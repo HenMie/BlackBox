@@ -83,6 +83,9 @@ describe("useChatStore", () => {
       streamingThinking: "",
       imageJobs: {},
       pendingTableEdits: {},
+      branchCache: {},
+      branchCacheEpoch: 0,
+      branchCacheKeyVersions: {},
       lastTokenUsage: null,
       memoryStatus: { updatedAt: null },
       loading: false,
@@ -962,6 +965,125 @@ describe("useChatStore", () => {
 
     expect(result).toHaveLength(2);
     expect(useChatStore.getState().branchCache).toEqual({});
+  });
+
+  it("switchBranch invalidates an older request for the same branch cache key", async () => {
+    const branchSwitch = createDeferred<unknown>();
+    const messagePage = createDeferred<ReturnType<typeof createMessagePage>>();
+    const staleBranches = createDeferred<Message[]>();
+    const freshBranches = createDeferred<Message[]>();
+    let branchRequestCount = 0;
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/branches?parent_id=parent-1") {
+        branchRequestCount += 1;
+        return branchRequestCount === 1 ? staleBranches.promise : freshBranches.promise;
+      }
+      if (path === "/v1/conversations/conv-1/branches/switch") {
+        return branchSwitch.promise;
+      }
+      if (path === "/v1/conversations/conv-1/messages?limit=10") {
+        return messagePage.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        { ...createMessage("branch-1", "conv-1", "Old branch"), parent_id: "parent-1" },
+      ],
+      branchCache: {},
+    });
+
+    const staleLoad = useChatStore.getState().getBranches("conv-1", "parent-1");
+    const switchLoad = useChatStore.getState().switchBranch("conv-1", "branch-1");
+
+    branchSwitch.resolve(undefined);
+    await branchSwitch.promise;
+    await Promise.resolve();
+    staleBranches.resolve([
+      { ...createMessage("stale-branch", "conv-1", "Stale"), parent_id: "parent-1" },
+    ]);
+    await staleLoad;
+    messagePage.resolve(
+      createMessagePage([
+        { ...createMessage("active-branch", "conv-1", "Active"), parent_id: "parent-1" },
+      ]),
+    );
+    await switchLoad;
+
+    expect(branchRequestCount).toBe(2);
+    freshBranches.resolve([
+      { ...createMessage("fresh-branch", "conv-1", "Fresh"), parent_id: "parent-1" },
+    ]);
+    await freshBranches.promise;
+    await vi.waitFor(() => {
+      expect(useChatStore.getState().branchCache["conv-1:parent-1"]).toEqual([
+        expect.objectContaining({ id: "fresh-branch" }),
+      ]);
+    });
+  });
+
+  it("selectConversation invalidates an old branch request across A to B to A", async () => {
+    const staleBranches = createDeferred<Message[]>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-a/branches?parent_id=parent-1") {
+        return staleBranches.promise;
+      }
+      if (
+        path === "/v1/conversations/conv-a/messages?limit=10" ||
+        path === "/v1/conversations/conv-b/messages?limit=10"
+      ) {
+        return Promise.resolve(createMessagePage([]));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({ currentConversationId: "conv-a", branchCache: {} });
+
+    const staleLoad = useChatStore.getState().getBranches("conv-a", "parent-1");
+    await useChatStore.getState().selectConversation("conv-b");
+    await useChatStore.getState().selectConversation("conv-a");
+
+    staleBranches.resolve([
+      { ...createMessage("stale-branch", "conv-a", "Stale"), parent_id: "parent-1" },
+    ]);
+    await staleLoad;
+
+    expect(useChatStore.getState().currentConversationId).toBe("conv-a");
+    expect(useChatStore.getState().branchCache).toEqual({});
+  });
+
+  it("invalidating one branch cache key does not discard another key request", async () => {
+    const otherBranches = createDeferred<Message[]>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/branches?parent_id=parent-2") {
+        return otherBranches.promise;
+      }
+      if (path === "/v1/conversations/conv-1/branches/switch") {
+        return Promise.resolve(undefined);
+      }
+      if (path === "/v1/conversations/conv-1/messages?limit=10") {
+        return Promise.resolve(createMessagePage([]));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        { ...createMessage("branch-1", "conv-1", "Branch 1"), parent_id: "parent-1" },
+      ],
+      branchCache: {},
+    });
+
+    const otherLoad = useChatStore.getState().getBranches("conv-1", "parent-2");
+    await useChatStore.getState().switchBranch("conv-1", "branch-1");
+    otherBranches.resolve([
+      { ...createMessage("branch-2", "conv-1", "Branch 2"), parent_id: "parent-2" },
+    ]);
+    await otherLoad;
+
+    expect(useChatStore.getState().branchCache["conv-1:parent-2"]).toEqual([
+      expect.objectContaining({ id: "branch-2" }),
+    ]);
   });
 
   it("switchBranch does not reload its old conversation after selecting another one", async () => {

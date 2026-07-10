@@ -232,6 +232,8 @@ interface ChatState {
 
   // Branch cache
   branchCache: Record<string, Message[]>;
+  branchCacheEpoch: number;
+  branchCacheKeyVersions: Record<string, number>;
 
   // UI 状态
   loading: boolean;
@@ -310,6 +312,14 @@ function canApplyLatestMessagesResponse(
   );
 }
 
+function invalidateAllBranchCache(state: ChatState) {
+  return {
+    branchCache: {},
+    branchCacheEpoch: state.branchCacheEpoch + 1,
+    branchCacheKeyVersions: {},
+  };
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
   currentConversationId: null,
@@ -325,6 +335,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   memoryVisibility: { recallVisible: true, writeVisible: true },
   memoryVersion: 0,
   branchCache: {},
+  branchCacheEpoch: 0,
+  branchCacheKeyVersions: {},
   loading: false,
   sending: false,
   error: null,
@@ -367,7 +379,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Reset chunk batching state
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     pendingChunks = "";
-    set({
+    set((s) => ({
       currentConversationId: id,
       messages: [],
       streamingMessageId: null,
@@ -376,13 +388,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       imageJobs: {},
       promptInspectData: {},
       memoryStatus: { recall: { steps: [], is_complete: false }, updatedAt: null },
-      branchCache: {},
+      ...invalidateAllBranchCache(s),
       error: null,
       hasOlderMessages: false,
       olderCursor: null,
       loadingOlder: false,
       olderMessagesError: null,
-    });
+    }));
     await get().loadMessages(id);
   },
 
@@ -489,7 +501,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         };
       });
       // Clear branch cache before prefetch so stale entries are discarded
-      set({ branchCache: {} });
+      set((s) => invalidateAllBranchCache(s));
       const allMessages = get().messages;
       const messagesWithParent = allMessages.filter(m => m.parent_id);
       const uniqueParentIds = [...new Set(messagesWithParent.map(m => m.parent_id!))];
@@ -702,7 +714,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set((s) => {
         const newCache = { ...s.branchCache };
         delete newCache[cacheKey];
-        return { branchCache: newCache };
+        return {
+          branchCache: newCache,
+          branchCacheKeyVersions: {
+            ...s.branchCacheKeyVersions,
+            [cacheKey]: (s.branchCacheKeyVersions[cacheKey] ?? 0) + 1,
+          },
+        };
       });
     }
     await get().loadMessages(conversationId);
@@ -710,13 +728,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   getBranches: async (conversationId, parentId) => {
     const cacheKey = `${conversationId}:${parentId}`;
-    const cached = get().branchCache[cacheKey];
+    const requestState = get();
+    const cached = requestState.branchCache[cacheKey];
     if (cached) return cached;
+    const requestEpoch = requestState.branchCacheEpoch;
+    const requestKeyVersion = requestState.branchCacheKeyVersions[cacheKey] ?? 0;
 
     const query = parentId ? `?parent_id=${parentId}` : "";
     const res = await api<Message[]>(`/v1/conversations/${conversationId}/branches${query}`);
-    const currentConversationId = get().currentConversationId;
-    if (currentConversationId === null || currentConversationId === conversationId) {
+    const responseState = get();
+    if (
+      (responseState.currentConversationId === null ||
+        responseState.currentConversationId === conversationId) &&
+      responseState.branchCacheEpoch === requestEpoch &&
+      (responseState.branchCacheKeyVersions[cacheKey] ?? 0) === requestKeyVersion
+    ) {
       set((s) => ({
         branchCache: { ...s.branchCache, [cacheKey]: res },
       }));
@@ -775,7 +801,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ...(wasCurrent
           ? {
               messages: [],
-              branchCache: {},
+              ...invalidateAllBranchCache(s),
               streamingContent: "",
               streamingThinking: "",
             }
