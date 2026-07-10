@@ -361,6 +361,125 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().messages).toEqual([]);
   });
 
+  it("deleting the current conversation invalidates an in-flight initial message load", async () => {
+    const messageRequest = createDeferred<ReturnType<typeof createMessagePage>>();
+    const conversation = createConversation("conv-current", "active");
+    mockedApi
+      .mockReturnValueOnce(messageRequest.promise)
+      .mockResolvedValueOnce(undefined);
+    useChatStore.setState({
+      conversations: [conversation],
+      currentConversationId: conversation.id,
+      hasOlderMessages: true,
+      olderCursor: "old-cursor",
+      olderMessagesError: "old pagination failure",
+    });
+
+    const load = useChatStore.getState().loadMessages(conversation.id);
+    await useChatStore.getState().deleteConversation(conversation.id);
+
+    expect(useChatStore.getState()).toMatchObject({
+      currentConversationId: null,
+      messages: [],
+      loading: false,
+      hasOlderMessages: false,
+      olderCursor: null,
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    messageRequest.resolve(createMessagePage([
+      createMessage("msg-stale", conversation.id, "Deleted conversation message"),
+    ]));
+    await load;
+
+    expect(useChatStore.getState().currentConversationId).toBeNull();
+    expect(useChatStore.getState().messages).toEqual([]);
+    expect(useChatStore.getState().loading).toBe(false);
+  });
+
+  it("deleting the current conversation invalidates an in-flight latest-message replacement", async () => {
+    const reloadRequest = createDeferred<ReturnType<typeof createMessagePage>>();
+    const conversation = createConversation("conv-current", "active");
+    mockedApi
+      .mockReturnValueOnce(reloadRequest.promise)
+      .mockResolvedValueOnce(undefined);
+    useChatStore.setState({
+      conversations: [conversation],
+      currentConversationId: conversation.id,
+      messages: [createMessage("msg-existing", conversation.id, "Existing")],
+    });
+
+    const reload = useChatStore.getState().reloadLatestMessages(conversation.id);
+    await useChatStore.getState().deleteConversation(conversation.id);
+    reloadRequest.resolve(createMessagePage([
+      createMessage("msg-stale", conversation.id, "Deleted conversation message"),
+    ]));
+    await reload;
+
+    expect(useChatStore.getState().currentConversationId).toBeNull();
+    expect(useChatStore.getState().messages).toEqual([]);
+    expect(useChatStore.getState().loading).toBe(false);
+  });
+
+  it("deleting the current conversation aborts its active stream", async () => {
+    const conversation = createConversation("conv-current", "active");
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, "abort");
+    mockedApi.mockResolvedValueOnce(undefined);
+    useChatStore.setState({
+      conversations: [conversation],
+      currentConversationId: conversation.id,
+      abortController: controller,
+      sending: true,
+      streamingMessageId: "msg-streaming",
+      streamingContent: "partial",
+      streamingThinking: "thinking",
+    });
+
+    await useChatStore.getState().deleteConversation(conversation.id);
+
+    expect(abortSpy).toHaveBeenCalledOnce();
+    expect(useChatStore.getState()).toMatchObject({
+      currentConversationId: null,
+      abortController: null,
+      sending: false,
+      streamingMessageId: null,
+      streamingContent: "",
+      streamingThinking: "",
+    });
+  });
+
+  it("deleting another conversation preserves the current stream lifecycle", async () => {
+    const currentConversation = createConversation("conv-current", "active");
+    const deletedConversation = createConversation("conv-deleted", "active");
+    const currentMessage = createMessage("msg-current", currentConversation.id, "Current");
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, "abort");
+    mockedApi.mockResolvedValueOnce(undefined);
+    useChatStore.setState({
+      conversations: [currentConversation, deletedConversation],
+      currentConversationId: currentConversation.id,
+      messages: [currentMessage],
+      abortController: controller,
+      sending: true,
+      streamingMessageId: "msg-streaming",
+      streamingContent: "partial",
+    });
+
+    await useChatStore.getState().deleteConversation(deletedConversation.id);
+
+    expect(abortSpy).not.toHaveBeenCalled();
+    expect(useChatStore.getState()).toMatchObject({
+      currentConversationId: currentConversation.id,
+      messages: [currentMessage],
+      abortController: controller,
+      sending: true,
+      streamingMessageId: "msg-streaming",
+      streamingContent: "partial",
+    });
+  });
+
   it("loadConversations does not revert a conversation updated after the request started", async () => {
     const listRequest = createDeferred<Conversation[]>();
     const original = createConversation("conv-updated", "active");

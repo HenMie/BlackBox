@@ -337,6 +337,13 @@ function invalidateAllBranchCache(state: ChatState) {
   };
 }
 
+function invalidateMessageRequests() {
+  messageListRequestSeq += 1;
+  olderMessagesRequestSeq += 1;
+  messageSetReplacementSeq += 1;
+  activeMessageSetReplacementSeq = null;
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
   currentConversationId: null,
@@ -862,8 +869,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   deleteConversation: async (id) => {
     await api(`/v1/conversations/${id}`, { method: "DELETE" });
     conversationListRequestSeq += 1;
+    const wasCurrent = get().currentConversationId === id;
+    if (wasCurrent) {
+      get().stopStreaming();
+      invalidateMessageRequests();
+    }
     set((s) => {
-      const wasCurrent = s.currentConversationId === id;
       return {
         conversations: s.conversations.filter((c) => c.id !== id),
         conversationsLoading: false,
@@ -872,8 +883,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ? {
               messages: [],
               ...invalidateAllBranchCache(s),
+              imageJobs: {},
+              promptInspectData: {},
               streamingContent: "",
               streamingThinking: "",
+              loading: false,
+              error: null,
+              hasOlderMessages: false,
+              olderCursor: null,
+              loadingOlder: false,
+              olderMessagesError: null,
             }
           : {}),
       };
