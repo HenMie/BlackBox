@@ -225,6 +225,49 @@ describe("useChatStore", () => {
     expect(mockedConnectSSE).not.toHaveBeenCalled();
   });
 
+  it("sendMessage ignores a delayed stream after switching conversations", async () => {
+    const connection = createDeferred<AbortController>();
+    const delayedController = new AbortController();
+    const abortSpy = vi.spyOn(delayedController, "abort");
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce((_path, _body, options) => {
+      streamOptions = options;
+      return connection.promise;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("msg-b", "conv-b", "Conversation B")]),
+    );
+    useChatStore.setState({
+      currentConversationId: "conv-a",
+      messages: [createMessage("msg-a", "conv-a", "Conversation A")],
+    });
+
+    const send = useChatStore.getState().sendMessage({ content: "Hello A" });
+    await useChatStore.getState().selectConversation("conv-b");
+
+    streamOptions?.onEvent({
+      event: "message_start",
+      data: { message_id: "stale-msg-a" },
+    });
+    streamOptions?.onError?.(new Error("stale stream failure"));
+    streamOptions?.onClose?.();
+    connection.resolve(delayedController);
+    await send;
+
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-b");
+    expect(state.messages).toEqual([createMessage("msg-b", "conv-b", "Conversation B")]);
+    expect(state.sending).toBe(false);
+    expect(state.error).toBeNull();
+    expect(state.streamingMessageId).toBeNull();
+    expect(state.abortController).toBeNull();
+    expect(abortSpy).toHaveBeenCalledOnce();
+    expect(mockedApi).toHaveBeenCalledTimes(1);
+    expect(mockedApi).toHaveBeenCalledWith(
+      "/v1/conversations/conv-b/messages?limit=10",
+    );
+  });
+
   it("handleSSEEvent for content_chunk appends to streamingContent", () => {
     // We simulate what handleSSEEvent does by extracting its logic:
     // Set up initial state as if message_start was received
@@ -935,6 +978,137 @@ describe("useChatStore", () => {
     const state = useChatStore.getState();
     expect(state.sending).toBe(false);
     expect(state.error).toBe("regeneration stream rejected");
+  });
+
+  it("regenerateMessage does not replace an active send stream", async () => {
+    const controller = new AbortController();
+    mockedConnectSSE.mockResolvedValue(controller);
+    useChatStore.setState({ currentConversationId: "conv-a" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello A" });
+    useChatStore.setState({
+      streamingMessageId: "active-msg-a",
+      streamingContent: "Active response",
+      streamingThinking: "Active thinking",
+    });
+
+    await useChatStore.getState().regenerateMessage("old-msg-a");
+
+    const state = useChatStore.getState();
+    expect(mockedConnectSSE).toHaveBeenCalledOnce();
+    expect(state.abortController).toBe(controller);
+    expect(state.sending).toBe(true);
+    expect(state.streamingMessageId).toBe("active-msg-a");
+    expect(state.streamingContent).toBe("Active response");
+    expect(state.streamingThinking).toBe("Active thinking");
+
+    useChatStore.getState().stopStreaming();
+  });
+
+  it("stale onClose clears its safety timer after the stream is stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+      mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+        streamOptions = options;
+        return controller;
+      });
+      useChatStore.setState({ currentConversationId: "conv-a" });
+
+      await useChatStore.getState().sendMessage({ content: "Hello A" });
+      expect(vi.getTimerCount()).toBe(1);
+
+      useChatStore.getState().stopStreaming();
+      streamOptions?.onClose?.();
+
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(240_000);
+      expect(mockedApi).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an old stream close cannot clear the new conversation controller", async () => {
+    vi.useFakeTimers();
+    try {
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      let streamOptionsA: Parameters<typeof connectSSE>[2] | undefined;
+      mockedConnectSSE
+        .mockImplementationOnce(async (_path, _body, options) => {
+          streamOptionsA = options;
+          return controllerA;
+        })
+        .mockResolvedValueOnce(controllerB);
+      mockedApi.mockResolvedValueOnce(
+        createMessagePage([createMessage("msg-b", "conv-b", "Conversation B")]),
+      );
+      useChatStore.setState({ currentConversationId: "conv-a" });
+
+      await useChatStore.getState().sendMessage({ content: "Hello A" });
+      await useChatStore.getState().selectConversation("conv-b");
+      await useChatStore.getState().sendMessage({ content: "Hello B" });
+
+      streamOptionsA?.onClose?.();
+
+      const state = useChatStore.getState();
+      expect(state.currentConversationId).toBe("conv-b");
+      expect(state.abortController).toBe(controllerB);
+      expect(state.sending).toBe(true);
+      expect(mockedApi).toHaveBeenCalledOnce();
+      expect(mockedApi).toHaveBeenCalledWith(
+        "/v1/conversations/conv-b/messages?limit=10",
+      );
+
+      useChatStore.getState().stopStreaming();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("regenerateMessage ignores a delayed stream after switching conversations", async () => {
+    const connection = createDeferred<AbortController>();
+    const delayedController = new AbortController();
+    const abortSpy = vi.spyOn(delayedController, "abort");
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce((_path, _body, options) => {
+      streamOptions = options;
+      return connection.promise;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("msg-b", "conv-b", "Conversation B")]),
+    );
+    useChatStore.setState({
+      currentConversationId: "conv-a",
+      messages: [createMessage("msg-a", "conv-a", "Conversation A")],
+    });
+
+    const regenerate = useChatStore.getState().regenerateMessage("msg-a");
+    await useChatStore.getState().selectConversation("conv-b");
+
+    streamOptions?.onEvent({
+      event: "message_start",
+      data: { message_id: "stale-msg-a" },
+    });
+    streamOptions?.onError?.(new Error("stale regeneration failure"));
+    streamOptions?.onClose?.();
+    connection.resolve(delayedController);
+    await regenerate;
+
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-b");
+    expect(state.messages).toEqual([createMessage("msg-b", "conv-b", "Conversation B")]);
+    expect(state.sending).toBe(false);
+    expect(state.error).toBeNull();
+    expect(state.streamingMessageId).toBeNull();
+    expect(state.abortController).toBeNull();
+    expect(abortSpy).toHaveBeenCalledOnce();
+    expect(mockedApi).toHaveBeenCalledTimes(1);
+    expect(mockedApi).toHaveBeenCalledWith(
+      "/v1/conversations/conv-b/messages?limit=10",
+    );
   });
 
   it("handleSSEEvent for thinking_chunk appends to streamingThinking", () => {

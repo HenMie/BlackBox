@@ -152,6 +152,7 @@ let pendingThinkingChunks = "";
 let thinkingRafId: number | null = null;
 let messageListRequestSeq = 0;
 let olderMessagesRequestSeq = 0;
+let streamSessionId = 0;
 
 function flushThinkingChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
   if (pendingThinkingChunks) {
@@ -284,6 +285,14 @@ function canApplyOlderMessagesResponse(
   conversationId: string,
 ) {
   return requestSeq === olderMessagesRequestSeq && state.currentConversationId === conversationId;
+}
+
+function isCurrentStreamSession(
+  sessionId: number,
+  conversationId: string,
+  get: () => ChatState,
+) {
+  return streamSessionId === sessionId && get().currentConversationId === conversationId;
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -479,6 +488,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (get().sending) return;
     const convId = get().currentConversationId;
     if (!convId) return;
+    const sessionId = ++streamSessionId;
 
     // 乐观添加用户消息到列表
     const optimisticUserMsg: Message = {
@@ -516,8 +526,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       body,
       {
         lastEventId: get().lastEventId || undefined,
-        onEvent: (event) => handleSSEEvent(event, set, get),
+        onEvent: (event) => {
+          if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          handleSSEEvent(event, set, get);
+        },
         onError: (error) => {
+          if (!isCurrentStreamSession(sessionId, convId, get)) return;
           if (safetyTimer) clearTimeout(safetyTimer);
           set({
             sending: false,
@@ -526,18 +540,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
-          set({ sending: false, streamingMessageId: null });
+          if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          streamSessionId += 1;
+          set({ sending: false, streamingMessageId: null, abortController: null });
           // 重新加载消息确保一致性
           get().reloadLatestMessages(convId);
         },
       },
     );
 
+    if (!isCurrentStreamSession(sessionId, convId, get)) {
+      controller.abort();
+      return;
+    }
     set({ abortController: controller });
 
     // Safety timeout: force-reset if sending stays true for >240s
     safetyTimer = setTimeout(() => {
-      if (get().sending) {
+      if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
         set({ sending: false, streamingMessageId: null });
@@ -547,8 +567,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   regenerateMessage: async (messageId) => {
+    if (get().sending) return;
     const convId = get().currentConversationId;
     if (!convId) return;
+    const sessionId = ++streamSessionId;
 
     set({ sending: true, error: null, streamingContent: "", streamingThinking: "" });
 
@@ -558,8 +580,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       `/v1/conversations/messages/${messageId}/regenerate`,
       {},
       {
-        onEvent: (event) => handleSSEEvent(event, set, get),
+        onEvent: (event) => {
+          if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          handleSSEEvent(event, set, get);
+        },
         onError: (error) => {
+          if (!isCurrentStreamSession(sessionId, convId, get)) return;
           if (safetyTimer) clearTimeout(safetyTimer);
           set({
             sending: false,
@@ -568,17 +594,23 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
-          set({ sending: false, streamingMessageId: null });
+          if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          streamSessionId += 1;
+          set({ sending: false, streamingMessageId: null, abortController: null });
           get().reloadLatestMessages(convId);
         },
       },
     );
 
+    if (!isCurrentStreamSession(sessionId, convId, get)) {
+      controller.abort();
+      return;
+    }
     set({ abortController: controller });
 
     // Safety timeout: force-reset if sending stays true for >240s
     safetyTimer = setTimeout(() => {
-      if (get().sending) {
+      if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
         set({ sending: false, streamingMessageId: null });
@@ -665,6 +697,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   stopStreaming: () => {
+    streamSessionId += 1;
     // Cancel RAF and discard unflushed chunks (user intentionally stopped)
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     pendingChunks = "";
@@ -673,8 +706,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const controller = get().abortController;
     if (controller) {
       controller.abort();
-      set({ abortController: null, sending: false, streamingMessageId: null });
     }
+    set({ abortController: null, sending: false, streamingMessageId: null });
   },
 
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => {
