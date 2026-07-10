@@ -28,6 +28,8 @@ export interface Conversation {
   updated_at: string;
 }
 
+export type ConversationLoadResult = "applied" | "superseded";
+
 export interface MediaAttachment {
   id: string;
   media_asset_id: string;
@@ -239,6 +241,7 @@ interface ChatState {
   // UI 状态
   loading: boolean;
   conversationsLoading: boolean;
+  conversationsError: string | null;
   sending: boolean;
   error: string | null;
   lastEventId: string | null;
@@ -251,7 +254,9 @@ interface ChatState {
   olderMessagesError: string | null;
 
   // 操作
-  loadConversations: (statusFilter?: "active" | "archived" | "all") => Promise<void>;
+  loadConversations: (
+    statusFilter?: "active" | "archived" | "all",
+  ) => Promise<ConversationLoadResult>;
   createConversation: (characterId: string, title: string | undefined, userProfileId: string) => Promise<Conversation>;
   selectConversation: (id: string) => Promise<void>;
   loadMessages: (conversationId: string) => Promise<void>;
@@ -345,6 +350,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   branchCacheKeyVersions: {},
   loading: false,
   conversationsLoading: false,
+  conversationsError: null,
   sending: false,
   error: null,
   lastEventId: null,
@@ -357,16 +363,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadConversations: async (statusFilter = "active") => {
     const requestSeq = conversationListRequestSeq + 1;
     conversationListRequestSeq = requestSeq;
-    set({ conversationsLoading: true, error: null });
+    set({ conversationsLoading: true, conversationsError: null });
     try {
       const qs = new URLSearchParams();
       qs.set("status_filter", statusFilter);
       const data = await api<Conversation[]>(`/v1/conversations?${qs.toString()}`);
-      if (!canApplyConversationListResponse(requestSeq)) return;
-      set({ conversations: data });
+      if (!canApplyConversationListResponse(requestSeq)) return "superseded";
+      set({ conversations: data, conversationsError: null });
+      return "applied";
     } catch (error) {
-      if (!canApplyConversationListResponse(requestSeq)) return;
-      set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_CONVERSATIONS) });
+      if (!canApplyConversationListResponse(requestSeq)) return "superseded";
+      set({
+        conversationsError: resolveStoreErrorMessage(error, ERROR_LOAD_CONVERSATIONS),
+      });
+      throw error;
     } finally {
       if (canApplyConversationListResponse(requestSeq)) {
         set({ conversationsLoading: false });

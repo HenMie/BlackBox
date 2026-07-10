@@ -105,6 +105,7 @@ describe("useChatStore", () => {
       memoryStatus: { updatedAt: null },
       loading: false,
       conversationsLoading: false,
+      conversationsError: null,
       sending: false,
       error: null,
       lastEventId: null,
@@ -135,13 +136,18 @@ describe("useChatStore", () => {
       },
     ];
     mockedApi.mockResolvedValueOnce(mockConversations);
+    useChatStore.setState({
+      error: "message stream warning",
+      conversationsError: "old conversation failure",
+    });
 
-    await useChatStore.getState().loadConversations();
+    await expect(useChatStore.getState().loadConversations()).resolves.toBe("applied");
 
     const state = useChatStore.getState();
     expect(state.conversations).toEqual(mockConversations);
     expect(state.loading).toBe(false);
-    expect(state.error).toBeNull();
+    expect(state.error).toBe("message stream warning");
+    expect(state.conversationsError).toBeNull();
   });
 
   it("loadConversations owns its loading state independently", async () => {
@@ -160,14 +166,18 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().loading).toBe(false);
   });
 
-  it("loadConversations sets error on failure", async () => {
-    mockedApi.mockRejectedValueOnce(new Error("Network error"));
+  it("loadConversations rejects and sets its own error on failure", async () => {
+    const failure = new Error("Network error");
+    mockedApi.mockRejectedValueOnce(failure);
+    useChatStore.setState({ error: "message stream warning" });
 
-    await useChatStore.getState().loadConversations();
+    await expect(useChatStore.getState().loadConversations()).rejects.toBe(failure);
 
     const state = useChatStore.getState();
     expect(state.conversations).toEqual([]);
-    expect(state.error).toBe("Network error");
+    expect(state.conversationsError).toBe("Network error");
+    expect(state.error).toBe("message stream warning");
+    expect(state.conversationsLoading).toBe(false);
     expect(state.loading).toBe(false);
   });
 
@@ -177,19 +187,21 @@ describe("useChatStore", () => {
     mockedApi
       .mockReturnValueOnce(allRequest.promise)
       .mockReturnValueOnce(activeRequest.promise);
+    useChatStore.setState({ error: "message stream warning" });
 
     const loadAll = useChatStore.getState().loadConversations("all");
     const loadActive = useChatStore.getState().loadConversations("active");
     activeRequest.resolve([createConversation("conv-active", "active")]);
-    await loadActive;
+    await expect(loadActive).resolves.toBe("applied");
     allRequest.resolve([createConversation("conv-archived", "archived")]);
-    await loadAll;
+    await expect(loadAll).resolves.toBe("superseded");
 
     const state = useChatStore.getState();
     expect(state.conversations).toEqual([
       expect.objectContaining({ id: "conv-active", status: "active" }),
     ]);
-    expect(state.error).toBeNull();
+    expect(state.error).toBe("message stream warning");
+    expect(state.conversationsError).toBeNull();
     expect(state.loading).toBe(false);
   });
 
@@ -199,19 +211,21 @@ describe("useChatStore", () => {
     mockedApi
       .mockReturnValueOnce(allRequest.promise)
       .mockReturnValueOnce(activeRequest.promise);
+    useChatStore.setState({ error: "message stream warning" });
 
     const loadAll = useChatStore.getState().loadConversations("all");
     const loadActive = useChatStore.getState().loadConversations("active");
     activeRequest.resolve([createConversation("conv-active", "active")]);
-    await loadActive;
+    await expect(loadActive).resolves.toBe("applied");
     allRequest.reject(new Error("old all request failed"));
-    await loadAll;
+    await expect(loadAll).resolves.toBe("superseded");
 
     const state = useChatStore.getState();
     expect(state.conversations).toEqual([
       expect.objectContaining({ id: "conv-active", status: "active" }),
     ]);
-    expect(state.error).toBeNull();
+    expect(state.error).toBe("message stream warning");
+    expect(state.conversationsError).toBeNull();
     expect(state.loading).toBe(false);
   });
 
@@ -225,7 +239,7 @@ describe("useChatStore", () => {
     const loadAll = useChatStore.getState().loadConversations("all");
     const loadActive = useChatStore.getState().loadConversations("active");
     allRequest.resolve([createConversation("conv-archived", "archived")]);
-    await loadAll;
+    await expect(loadAll).resolves.toBe("superseded");
 
     expect(useChatStore.getState().conversationsLoading).toBe(true);
     expect(useChatStore.getState().loading).toBe(false);
@@ -349,6 +363,39 @@ describe("useChatStore", () => {
     await load;
 
     expect(useChatStore.getState().conversations).toEqual([updated]);
+  });
+
+  it.each([
+    {
+      name: "createConversation",
+      seed: [] as Conversation[],
+      mutationResult: createConversation("conv-created", "active"),
+      mutate: () => useChatStore.getState().createConversation("char-1", "Created", "profile-1"),
+    },
+    {
+      name: "deleteConversation",
+      seed: [createConversation("conv-server", "active")],
+      mutationResult: undefined,
+      mutate: () => useChatStore.getState().deleteConversation("conv-server"),
+    },
+    {
+      name: "updateConversation",
+      seed: [createConversation("conv-server", "active")],
+      mutationResult: { ...createConversation("conv-server", "active"), title: "Updated" },
+      mutate: () => useChatStore.getState().updateConversation("conv-server", { title: "Updated" }),
+    },
+  ])("$name success marks a pending all load as superseded", async ({ seed, mutationResult, mutate }) => {
+    const listRequest = createDeferred<Conversation[]>();
+    useChatStore.setState({ conversations: seed });
+    mockedApi
+      .mockReturnValueOnce(listRequest.promise)
+      .mockResolvedValueOnce(mutationResult);
+
+    const load = useChatStore.getState().loadConversations("all");
+    await mutate();
+    listRequest.resolve(seed);
+
+    await expect(load).resolves.toBe("superseded");
   });
 
   it.each([

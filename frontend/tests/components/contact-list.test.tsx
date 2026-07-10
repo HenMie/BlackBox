@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { ContactList } from "@/components/contact-list";
@@ -19,7 +19,12 @@ vi.mock("@/components/motion", async (importOriginal) => {
 
 // Mock CharacterDialog (complex dialog component)
 vi.mock("@/components/character-dialog", () => ({
-  CharacterDialog: () => null,
+  CharacterDialog: ({ open, onSaved }: { open: boolean; onSaved: () => void }) =>
+    open ? (
+      <button type="button" onClick={onSaved}>
+        character-dialog-saved
+      </button>
+    ) : null,
 }));
 
 // Mock useUserProfiles
@@ -139,7 +144,7 @@ const mockConversations: Conversation[] = [
 
 const mockSelectConversation = vi.fn();
 const mockCreateConversation = vi.fn();
-const mockLoadConversations = vi.fn().mockResolvedValue(undefined);
+let mockLoadConversations = vi.fn().mockResolvedValue("applied");
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -165,6 +170,7 @@ vi.mock("@/stores/chat-store", () => ({
 describe("ContactList", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLoadConversations = vi.fn().mockResolvedValue("applied");
     mockProfiles = [];
     mockCurrentConversationId = null;
     mockConversations[0].updated_at = "2026-02-01T12:00:00Z";
@@ -213,6 +219,105 @@ describe("ContactList", () => {
       const alert = screen.getByRole("alert", { name: "loadConversationsFailed" });
       expect(alert).toHaveAccessibleDescription("Conversation index unavailable");
       expect(alert).toHaveTextContent("Conversation index unavailable");
+    });
+  });
+
+  it("retries a failed conversation load once and clears the error after success", async () => {
+    const user = userEvent.setup();
+    const retryRequest = createDeferred<"applied" | "superseded">();
+    mockLoadConversations
+      .mockRejectedValueOnce(new Error("Conversation index unavailable"))
+      .mockReturnValueOnce(retryRequest.promise);
+
+    await renderContactList();
+
+    const retryButton = await screen.findByRole("button", {
+      name: "retryLoadConversations",
+    });
+    await user.click(retryButton);
+
+    expect(retryButton).toBeDisabled();
+    expect(retryButton).toHaveAttribute("aria-busy", "true");
+    expect(retryButton).toHaveAccessibleName("retryingLoadConversations");
+    await user.click(retryButton);
+    expect(mockLoadConversations).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      retryRequest.resolve("applied");
+      await retryRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert", { name: "loadConversationsFailed" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("ignores a stale load failure after the conversation loader changes", async () => {
+    const staleRequest = createDeferred<"applied" | "superseded">();
+    mockLoadConversations = vi.fn().mockReturnValueOnce(staleRequest.promise);
+    const view = render(
+      <ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />,
+    );
+    await waitFor(() => {
+      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
+    });
+
+    const latestLoader = vi.fn().mockResolvedValue("applied");
+    mockLoadConversations = latestLoader;
+    view.rerender(
+      <ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />,
+    );
+    await waitFor(() => {
+      expect(latestLoader).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      staleRequest.reject(new Error("stale conversation load failure"));
+      await staleRequest.promise.catch(() => undefined);
+    });
+
+    expect(screen.queryByText("stale conversation load failure")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "loadConversationsFailed" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["without a previous error", false],
+    ["while retrying a previous error", true],
+  ])("keeps an explicit retry path when a load is superseded %s", async (_case, retry) => {
+    const user = userEvent.setup();
+    if (retry) {
+      mockLoadConversations = vi.fn()
+        .mockRejectedValueOnce(new Error("Conversation index unavailable"))
+        .mockResolvedValueOnce("superseded");
+    } else {
+      mockLoadConversations = vi.fn().mockResolvedValueOnce("superseded");
+    }
+
+    await renderContactList();
+    if (retry) {
+      await user.click(await screen.findByRole("button", {
+        name: "retryLoadConversations",
+      }));
+    }
+
+    const alert = await screen.findByRole("alert", { name: "loadConversationsFailed" });
+    expect(alert).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "retryLoadConversations" })).toBeEnabled();
+  });
+
+  it("shows a character-save conversation refresh failure without an unhandled rejection", async () => {
+    const user = userEvent.setup();
+
+    await renderContactList();
+    mockLoadConversations.mockRejectedValueOnce(new Error("Saved character refresh failed"));
+
+    await user.click(screen.getByRole("button", { name: "newChat" }));
+    await user.click(screen.getByRole("button", { name: "character-dialog-saved" }));
+
+    expect(mockRefreshCharacters).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      const alert = screen.getByRole("alert", { name: "loadConversationsFailed" });
+      expect(alert).toHaveAccessibleDescription("Saved character refresh failed");
     });
   });
 

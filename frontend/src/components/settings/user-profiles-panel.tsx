@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { useChatStore } from "@/stores/chat-store";
@@ -73,22 +73,71 @@ export function UserProfilesPanel() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<UserProfileFormState>(EMPTY_USER_PROFILE_FORM);
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [defaultingId, setDefaultingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState<UserProfilePanelMessage | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [conversationLoadError, setConversationLoadError] = useState<string | null>(null);
+  const [conversationLoadPending, setConversationLoadPending] = useState(false);
+  const [conversationBindingsReady, setConversationBindingsReady] = useState(false);
   const saveRequestSeqRef = useRef(0);
   const deleteRequestSeqRef = useRef(0);
   const defaultRequestSeqRef = useRef(0);
+  const conversationLoadRequestSeqRef = useRef(0);
+  const conversationLoadPendingRef = useRef(false);
+  const conversationBindingsReadyRef = useRef(false);
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
   const defaultingRef = useRef<string | null>(null);
 
+  const conversationLoadFallback = t("conversationLoadFailed");
+  const loadConversationBindings = useCallback(async () => {
+    if (conversationLoadPendingRef.current) return;
+
+    const requestSeq = conversationLoadRequestSeqRef.current + 1;
+    conversationLoadRequestSeqRef.current = requestSeq;
+    conversationLoadPendingRef.current = true;
+    conversationBindingsReadyRef.current = false;
+    setConversationLoadPending(true);
+    setConversationBindingsReady(false);
+    try {
+      const result = await loadConversations("all");
+      if (conversationLoadRequestSeqRef.current !== requestSeq) return;
+      if (result !== "applied") {
+        conversationBindingsReadyRef.current = false;
+        setConversationBindingsReady(false);
+        setConversationLoadError(conversationLoadFallback);
+        return;
+      }
+      conversationBindingsReadyRef.current = true;
+      setConversationBindingsReady(true);
+      setConversationLoadError(null);
+    } catch (error) {
+      if (conversationLoadRequestSeqRef.current !== requestSeq) return;
+      conversationBindingsReadyRef.current = false;
+      setConversationBindingsReady(false);
+      setConversationLoadError(
+        resolveUserProfilesPanelErrorMessage(error, conversationLoadFallback),
+      );
+    } finally {
+      if (conversationLoadRequestSeqRef.current === requestSeq) {
+        conversationLoadPendingRef.current = false;
+        setConversationLoadPending(false);
+      }
+    }
+  }, [conversationLoadFallback, loadConversations]);
+
   useEffect(() => {
-    void loadConversations("all");
-  }, [loadConversations]);
+    void loadConversationBindings();
+    return () => {
+      conversationLoadRequestSeqRef.current += 1;
+      conversationLoadPendingRef.current = false;
+      conversationBindingsReadyRef.current = false;
+      setConversationBindingsReady(false);
+    };
+  }, [loadConversationBindings]);
 
   useEffect(() => {
     return () => {
@@ -126,6 +175,47 @@ export function UserProfilesPanel() {
 
   function getBindCount(profileId: string) {
     return bindCounts.get(profileId) ?? 0;
+  }
+
+  function resolveCanonicalProfile(profileId: string) {
+    return profiles.find((profile) => profile.id === profileId) ?? null;
+  }
+
+  function canDeleteProfile(profileId: string) {
+    const profile = resolveCanonicalProfile(profileId);
+    return profile !== null
+      && conversationBindingsReadyRef.current
+      && defaultingRef.current === null
+      && !profile.is_default
+      && profiles.length > 1
+      && getBindCount(profile.id) === 0;
+  }
+
+  function getDeleteActionTitle(profileId: string) {
+    const profile = resolveCanonicalProfile(profileId);
+    if (!profile) {
+      return t("cannotDeleteMissing");
+    }
+    const profileName = profile.username.trim() || t("notProvided");
+    if (defaultingId !== null) {
+      return t("cannotDeleteWhileSettingDefaultFor", { name: profileName });
+    }
+    if (!conversationBindingsReady) {
+      return t("cannotDeleteBindingsUnknownFor", { name: profileName });
+    }
+    if (profile.is_default) {
+      return t("cannotDeleteDefault");
+    }
+    if (profiles.length <= 1) {
+      return t("cannotDeleteLast");
+    }
+    if (getBindCount(profile.id) > 0) {
+      return t("cannotDeleteBoundFor", {
+        name: profileName,
+        count: getBindCount(profile.id),
+      });
+    }
+    return t("deleteProfileFor", { name: profileName });
   }
 
   function invalidateSaveRequest() {
@@ -206,19 +296,20 @@ export function UserProfilesPanel() {
   }
 
   async function handleDelete() {
-    if (!deleteTarget) return;
+    if (!deleteTargetId) return;
+    if (!canDeleteProfile(deleteTargetId)) return;
     if (deletingRef.current) return;
     const requestSeq = deleteRequestSeqRef.current + 1;
     deleteRequestSeqRef.current = requestSeq;
     deletingRef.current = true;
-    const requestTargetId = deleteTarget.id;
+    const requestTargetId = deleteTargetId;
     setDeleting(true);
     setDeleteError("");
     try {
       await remove(requestTargetId);
       if (deleteRequestSeqRef.current !== requestSeq) return;
       setMessage({ type: "success", text: t("deleteSuccess") });
-      setDeleteTarget(null);
+      setDeleteTargetId(null);
     } catch (error) {
       if (deleteRequestSeqRef.current !== requestSeq) return;
       setDeleteError(
@@ -259,11 +350,12 @@ export function UserProfilesPanel() {
   }
 
   function openDelete(profile: UserProfile) {
+    if (!canDeleteProfile(profile.id)) return;
     deleteRequestSeqRef.current += 1;
     deletingRef.current = false;
     setDeleting(false);
     setDeleteError("");
-    setDeleteTarget(profile);
+    setDeleteTargetId(profile.id);
   }
 
   const statusMessage = message ?? (error && profiles.length > 0
@@ -271,6 +363,15 @@ export function UserProfilesPanel() {
     : null);
   const selectedProfile =
     profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
+  const canonicalDeleteTarget = deleteTargetId
+    ? resolveCanonicalProfile(deleteTargetId)
+    : null;
+  const deleteTargetCanDelete = deleteTargetId ? canDeleteProfile(deleteTargetId) : false;
+  const deleteActionTitle = deleting
+    ? tc("deleting")
+    : deleteTargetId && !deleteTargetCanDelete
+      ? getDeleteActionTitle(deleteTargetId)
+      : tc("confirm");
 
   return (
     <div className="space-y-6">
@@ -284,6 +385,35 @@ export function UserProfilesPanel() {
           </Button>
         }
       />
+
+      {conversationLoadError ? (
+        <div className="flex flex-col items-start gap-3">
+          <ProfileInlineAlert
+            title={t("conversationLoadFailed")}
+            detail={conversationLoadError}
+            className="border-0 bg-transparent px-0 py-0"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void loadConversationBindings()}
+            disabled={conversationLoadPending}
+            aria-busy={conversationLoadPending}
+            aria-label={t(
+              conversationLoadPending ? "retryingConversationLoad" : "retryConversationLoad",
+            )}
+            title={t(
+              conversationLoadPending ? "retryingConversationLoad" : "retryConversationLoad",
+            )}
+          >
+            {t(conversationLoadPending ? "retryingConversationLoad" : "retryConversationLoad")}
+          </Button>
+        </div>
+      ) : conversationLoadPending ? (
+        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">
+          {t("retryingConversationLoad")}
+        </p>
+      ) : null}
 
       {statusMessage?.type === "error" ? (
         <ProfileInlineAlert
@@ -349,6 +479,7 @@ export function UserProfilesPanel() {
               <ProfileCard
                 key={profile.id}
                 bindCount={getBindCount(profile.id)}
+                bindingsReady={conversationBindingsReady}
                 defaultingId={defaultingId}
                 isSelected={profile.id === selectedProfile?.id}
                 profile={profile}
@@ -364,6 +495,7 @@ export function UserProfilesPanel() {
           {selectedProfile ? (
             <SelectedProfileWorkbench
               bindCount={getBindCount(selectedProfile.id)}
+              bindingsReady={conversationBindingsReady}
               defaultingId={defaultingId}
               profile={selectedProfile}
               profilesCount={profiles.length}
@@ -387,13 +519,13 @@ export function UserProfilesPanel() {
       />
 
       <AlertDialog
-        open={!!deleteTarget}
+        open={deleteTargetId !== null}
         onOpenChange={(open) => {
           if (!open && !deletingRef.current) {
             deleteRequestSeqRef.current += 1;
             deletingRef.current = false;
             setDeleting(false);
-            setDeleteTarget(null);
+            setDeleteTargetId(null);
             setDeleteError("");
           }
         }}
@@ -402,7 +534,7 @@ export function UserProfilesPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteProfile")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("deleteConfirm", { name: deleteTarget?.username ?? "" })}
+              {t("deleteConfirm", { name: canonicalDeleteTarget?.username ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
@@ -421,10 +553,10 @@ export function UserProfilesPanel() {
                 event.preventDefault();
                 void handleDelete();
               }}
-              disabled={deleting}
+              disabled={deleting || !deleteTargetCanDelete}
               aria-busy={deleting}
-              title={deleting ? tc("deleting") : tc("confirm")}
-              aria-label={deleting ? tc("deleting") : tc("confirm")}
+              title={deleteActionTitle}
+              aria-label={deleteActionTitle}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleting ? tc("deleting") : tc("confirm")}
@@ -440,6 +572,7 @@ function ProfileCard({
   profile,
   profilesCount,
   bindCount,
+  bindingsReady,
   defaultingId,
   isSelected,
   onEdit,
@@ -450,6 +583,7 @@ function ProfileCard({
   profile: UserProfile;
   profilesCount: number;
   bindCount: number;
+  bindingsReady: boolean;
   defaultingId: string | null;
   isSelected: boolean;
   onEdit: () => void;
@@ -459,16 +593,25 @@ function ProfileCard({
 }) {
   const t = useTranslations("userProfile");
   const profileName = profile.username.trim() || t("notProvided");
-  const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
+  const defaultChangePending = defaultingId !== null;
+  const canDelete = bindingsReady
+    && !defaultChangePending
+    && !profile.is_default
+    && profilesCount > 1
+    && bindCount === 0;
   const editTitle = t("editProfileFor", { name: profileName });
   const setDefaultTitle = t("setDefaultFor", { name: profileName });
   const isDefaulting = defaultingId === profile.id;
   const defaultActionTitle = isDefaulting
     ? t("settingDefaultFor", { name: profileName })
     : setDefaultTitle;
-  const deleteTitle = canDelete
-    ? t("deleteProfileFor", { name: profileName })
-    : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
+  const deleteTitle = defaultChangePending
+    ? t("cannotDeleteWhileSettingDefaultFor", { name: profileName })
+    : !bindingsReady
+      ? t("cannotDeleteBindingsUnknownFor", { name: profileName })
+      : canDelete
+        ? t("deleteProfileFor", { name: profileName })
+        : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
   const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
 
   return (
@@ -585,6 +728,7 @@ function SelectedProfileWorkbench({
   profile,
   profilesCount,
   bindCount,
+  bindingsReady,
   defaultingId,
   onEdit,
   onSetDefault,
@@ -593,22 +737,32 @@ function SelectedProfileWorkbench({
   profile: UserProfile;
   profilesCount: number;
   bindCount: number;
+  bindingsReady: boolean;
   defaultingId: string | null;
   onEdit: () => void;
   onSetDefault: () => void;
   onDelete: () => void;
 }) {
   const t = useTranslations("userProfile");
-  const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
+  const defaultChangePending = defaultingId !== null;
+  const canDelete = bindingsReady
+    && !defaultChangePending
+    && !profile.is_default
+    && profilesCount > 1
+    && bindCount === 0;
   const profileName = profile.username.trim() || t("notProvided");
   const isDefaulting = defaultingId === profile.id;
   const editTitle = t("editProfileFor", { name: profileName });
   const defaultActionTitle = isDefaulting
     ? t("settingDefaultFor", { name: profileName })
     : t("setDefaultFor", { name: profileName });
-  const deleteTitle = canDelete
-    ? t("deleteProfileFor", { name: profileName })
-    : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
+  const deleteTitle = defaultChangePending
+    ? t("cannotDeleteWhileSettingDefaultFor", { name: profileName })
+    : !bindingsReady
+      ? t("cannotDeleteBindingsUnknownFor", { name: profileName })
+      : canDelete
+        ? t("deleteProfileFor", { name: profileName })
+        : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
 
   return (
         <Card className="overflow-hidden rounded-xl border-border/60 bg-background/96 shadow-none">
@@ -684,6 +838,7 @@ function SelectedProfileWorkbench({
               onClick={onDelete}
               disabled={!canDelete}
               title={deleteTitle}
+              aria-label={deleteTitle}
               className="rounded-lg px-4 text-destructive hover:text-destructive"
             >
               <Trash2 aria-hidden="true" className="size-4" />

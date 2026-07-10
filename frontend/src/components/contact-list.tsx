@@ -63,6 +63,7 @@ export function ContactList({
   const t = useTranslations("contacts");
   const tCharacter = useTranslations("character");
   const tProfile = useTranslations("userProfile");
+  const loadConversationsFailedText = t("loadConversationsFailed");
   const searchInputId = useId();
   const contactErrorTitleId = useId();
   const contactErrorDetailId = useId();
@@ -82,40 +83,64 @@ export function ContactList({
   const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
   const [selectingConversationId, setSelectingConversationId] = useState<string | null>(null);
   const createRequestSeqRef = useRef(0);
+  const conversationLoadRequestSeqRef = useRef(0);
+  const conversationLoadPendingRef = useRef(false);
+  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [collapsedOverrides, setCollapsedOverrides] = useState<Record<string, boolean>>({});
   // Track which character is showing the profile selector for new conversation
   const [creatingForCharId, setCreatingForCharId] = useState<string | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string>("");
 
-  useEffect(() => {
-    let animationTimer: ReturnType<typeof setTimeout> | null = null;
-    let cancelled = false;
+  const loadConversationList = useCallback(async () => {
+    if (conversationLoadPendingRef.current) return;
+
+    const requestSeq = conversationLoadRequestSeqRef.current + 1;
+    conversationLoadRequestSeqRef.current = requestSeq;
+    conversationLoadPendingRef.current = true;
     setLoading(true);
-    setLoadingError(null);
-    loadConversations()
-      .catch((error) => {
-        if (cancelled) return;
-        const fallback = t("loadConversationsFailed");
-        setLoadingError({
-          title: fallback,
-          message: resolveContactErrorMessage(error, fallback),
+    try {
+      const result = await loadConversations();
+      if (conversationLoadRequestSeqRef.current !== requestSeq) return;
+      if (result !== "applied") {
+        setLoadingError((currentError) => currentError ?? {
+          title: loadConversationsFailedText,
+          message: loadConversationsFailedText,
         });
-      })
-      .finally(() => {
-        if (cancelled) return;
+        return;
+      }
+      setLoadingError(null);
+    } catch (error) {
+      if (conversationLoadRequestSeqRef.current !== requestSeq) return;
+      setLoadingError({
+        title: loadConversationsFailedText,
+        message: resolveContactErrorMessage(error, loadConversationsFailedText),
+      });
+    } finally {
+      if (conversationLoadRequestSeqRef.current === requestSeq) {
+        conversationLoadPendingRef.current = false;
         setLoading(false);
-        animationTimer = setTimeout(() => {
+        if (animationTimerRef.current) {
+          clearTimeout(animationTimerRef.current);
+        }
+        animationTimerRef.current = setTimeout(() => {
           setHasAnimated(true);
         }, 500);
-      });
+      }
+    }
+  }, [loadConversations, loadConversationsFailedText]);
+
+  useEffect(() => {
+    void loadConversationList();
     return () => {
-      cancelled = true;
-      if (animationTimer) {
-        clearTimeout(animationTimer);
+      conversationLoadRequestSeqRef.current += 1;
+      conversationLoadPendingRef.current = false;
+      if (animationTimerRef.current) {
+        clearTimeout(animationTimerRef.current);
+        animationTimerRef.current = null;
       }
     };
-  }, [loadConversations, t]);
+  }, [loadConversationList]);
 
   // Build character lookup
   const charMap = useMemo(() => {
@@ -279,6 +304,12 @@ export function ContactList({
     []
   );
 
+  const handleCharacterSaved = useCallback(() => {
+    refreshCharacters();
+    setConversationError(null);
+    void loadConversationList();
+  }, [loadConversationList, refreshCharacters]);
+
   const handlePrepareFirstConversation = useCallback((characterId: string) => {
     if (creatingConversationFor) return;
 
@@ -345,6 +376,21 @@ export function ContactList({
               {contactError.title}
             </p>
             <p id={contactErrorDetailId}>{contactError.message}</p>
+            {loadingError && !conversationError ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void loadConversationList()}
+                disabled={loading}
+                aria-busy={loading}
+                aria-label={t(loading ? "retryingLoadConversations" : "retryLoadConversations")}
+                title={t(loading ? "retryingLoadConversations" : "retryLoadConversations")}
+                className="mt-2 h-7 rounded-md px-2 text-xs text-destructive hover:text-destructive"
+              >
+                {t(loading ? "retryingLoadConversations" : "retryLoadConversations")}
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -562,10 +608,7 @@ export function ContactList({
         character={null}
         onOpenCharacterSettings={onEditCharacter}
         onCreateFirstConversation={handlePrepareFirstConversation}
-        onSaved={() => {
-          refreshCharacters();
-          loadConversations();
-        }}
+        onSaved={handleCharacterSaved}
       />
     </div>
   );

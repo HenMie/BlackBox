@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserProfilesPanel } from "@/components/settings/user-profiles-panel";
@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   setDefault: vi.fn(),
   refresh: vi.fn(),
-  loadConversations: vi.fn().mockResolvedValue(undefined),
+  loadConversations: vi.fn().mockResolvedValue("applied"),
   conversations: [] as Array<Record<string, unknown>>,
 }));
 
@@ -91,6 +91,29 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
+function setDeletableProfileFixtures() {
+  mocks.profiles = [
+    {
+      id: "profile-1",
+      username: "Avery",
+      avatar_url: null,
+      persona: null,
+      signature: null,
+      birthday: null,
+      is_default: false,
+    },
+    {
+      id: "profile-2",
+      username: "Morgan",
+      avatar_url: null,
+      persona: null,
+      signature: null,
+      birthday: null,
+      is_default: true,
+    },
+  ];
+}
+
 describe("UserProfilesPanel", () => {
   beforeEach(() => {
     mocks.profiles = [];
@@ -102,7 +125,7 @@ describe("UserProfilesPanel", () => {
     mocks.remove.mockReset();
     mocks.setDefault.mockReset();
     mocks.refresh.mockReset();
-    mocks.loadConversations.mockClear();
+    mocks.loadConversations.mockReset().mockResolvedValue("applied");
   });
 
   it("shows a guided empty state and create action", async () => {
@@ -118,6 +141,327 @@ describe("UserProfilesPanel", () => {
 
     await user.click(addButtons[1]);
     expect(mocks.loadConversations).toHaveBeenCalledWith("all");
+  });
+
+  it("shows conversation binding load failures separately from profile failures", async () => {
+    mocks.error = "profile store offline";
+    mocks.loadConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
+
+    render(<UserProfilesPanel />);
+
+    expect(await screen.findByRole("alert", {
+      name: "userProfile.conversationLoadFailed",
+    })).toHaveAccessibleDescription("conversation bindings offline");
+    expect(screen.getByRole("alert", { name: "userProfile.loadFailed" })).toHaveAccessibleDescription(
+      "profile store offline",
+    );
+  });
+
+  it("makes conversation binding retries explicit and blocks duplicate retries", async () => {
+    const user = userEvent.setup();
+    const retryRequest = createDeferred<"applied" | "superseded">();
+    mocks.loadConversations
+      .mockRejectedValueOnce(new Error("conversation bindings offline"))
+      .mockReturnValueOnce(retryRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    const retryButton = await screen.findByRole("button", {
+      name: "userProfile.retryConversationLoad",
+    });
+    await user.click(retryButton);
+
+    expect(retryButton).toBeDisabled();
+    expect(retryButton).toHaveAttribute("aria-busy", "true");
+    expect(retryButton).toHaveAccessibleName("userProfile.retryingConversationLoad");
+    await user.click(retryButton);
+    expect(mocks.loadConversations).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      retryRequest.resolve("applied");
+      await retryRequest.promise;
+    });
+
+    expect(screen.queryByRole("alert", {
+      name: "userProfile.conversationLoadFailed",
+    })).not.toBeInTheDocument();
+  });
+
+  it("ignores stale conversation binding callbacks after the loader changes", async () => {
+    const staleRequest = createDeferred<"applied" | "superseded">();
+    mocks.loadConversations.mockReturnValueOnce(staleRequest.promise);
+    const view = render(<UserProfilesPanel />);
+    await waitFor(() => {
+      expect(mocks.loadConversations).toHaveBeenCalledTimes(1);
+    });
+
+    const latestLoader = vi.fn().mockResolvedValue("applied");
+    mocks.loadConversations = latestLoader;
+    view.rerender(<UserProfilesPanel />);
+    await waitFor(() => {
+      expect(latestLoader).toHaveBeenCalledWith("all");
+    });
+
+    await act(async () => {
+      staleRequest.reject(new Error("stale conversation binding failure"));
+      await staleRequest.promise.catch(() => undefined);
+    });
+
+    expect(screen.queryByText("stale conversation binding failure")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert", {
+      name: "userProfile.conversationLoadFailed",
+    })).not.toBeInTheDocument();
+  });
+
+  it("keeps both delete entries disabled while conversation bindings are loading", async () => {
+    const loadRequest = createDeferred<"applied" | "superseded">();
+    setDeletableProfileFixtures();
+    mocks.loadConversations.mockReturnValueOnce(loadRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    const deleteButtons = screen.getAllByRole("button", {
+      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    });
+    expect(deleteButtons).toHaveLength(2);
+    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["empty", []],
+    ["active-only", [{ id: "conv-active", status: "active", user_profile_id: "profile-2" }]],
+  ])("keeps delete disabled after a binding load failure with %s cached conversations", async (_cache, conversations) => {
+    setDeletableProfileFixtures();
+    mocks.conversations = conversations;
+    mocks.loadConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
+
+    render(<UserProfilesPanel />);
+
+    expect(await screen.findByRole("alert", {
+      name: "userProfile.conversationLoadFailed",
+    })).toBeInTheDocument();
+    const deleteButtons = screen.getAllByRole("button", {
+      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    });
+    expect(deleteButtons).toHaveLength(2);
+    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("restores deletion from the complete bind count after a successful retry", async () => {
+    const user = userEvent.setup();
+    const retryRequest = createDeferred<"applied" | "superseded">();
+    setDeletableProfileFixtures();
+    mocks.loadConversations
+      .mockRejectedValueOnce(new Error("conversation bindings offline"))
+      .mockReturnValueOnce(retryRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    const retryButton = await screen.findByRole("button", {
+      name: "userProfile.retryConversationLoad",
+    });
+    expect(screen.getAllByRole("button", {
+      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    })).toHaveLength(2);
+
+    await user.click(retryButton);
+    expect(screen.getAllByRole("button", {
+      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    }).every((button) => button.hasAttribute("disabled"))).toBe(true);
+
+    mocks.conversations = [];
+    await act(async () => {
+      retryRequest.resolve("applied");
+      await retryRequest.promise;
+    });
+
+    const deleteButtons = await screen.findAllByRole("button", {
+      name: "userProfile.deleteProfileFor.Avery",
+    });
+    expect(deleteButtons).toHaveLength(2);
+    deleteButtons.forEach((button) => expect(button).toBeEnabled());
+
+    await user.click(deleteButtons[0]);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("blocks confirmation when binding ownership becomes unknown after the dialog opens", async () => {
+    const user = userEvent.setup();
+    setDeletableProfileFixtures();
+    const view = render(<UserProfilesPanel />);
+
+    const [deleteButton] = await screen.findAllByRole("button", {
+      name: "userProfile.deleteProfileFor.Avery",
+    });
+    await user.click(deleteButton);
+    const dialog = screen.getByRole("alertdialog");
+
+    const pendingLoad = createDeferred<"applied" | "superseded">();
+    mocks.loadConversations = vi.fn().mockReturnValueOnce(pendingLoad.promise);
+    view.rerender(<UserProfilesPanel />);
+
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    });
+    expect(confirmButton).toBeDisabled();
+    expect(confirmButton).toHaveAttribute(
+      "title",
+      "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    );
+    await user.click(confirmButton);
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["initial all load", false],
+    ["explicit retry", true],
+  ])("keeps bindings unready when a %s is superseded", async (_phase, retry) => {
+    const user = userEvent.setup();
+    setDeletableProfileFixtures();
+    if (retry) {
+      mocks.loadConversations
+        .mockRejectedValueOnce(new Error("conversation bindings offline"))
+        .mockResolvedValueOnce("superseded");
+    } else {
+      mocks.loadConversations.mockResolvedValueOnce("superseded");
+    }
+
+    render(<UserProfilesPanel />);
+
+    if (retry) {
+      await user.click(await screen.findByRole("button", {
+        name: "userProfile.retryConversationLoad",
+      }));
+    }
+
+    expect(await screen.findByRole("alert", {
+      name: "userProfile.conversationLoadFailed",
+    })).toBeInTheDocument();
+    expect(screen.getByRole("button", {
+      name: "userProfile.retryConversationLoad",
+    })).toBeEnabled();
+    const deleteButtons = screen.getAllByRole("button", {
+      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+    });
+    expect(deleteButtons).toHaveLength(2);
+    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+  });
+
+  it("keeps confirmation disabled when a reload applies a real binding", async () => {
+    const user = userEvent.setup();
+    setDeletableProfileFixtures();
+    const view = render(<UserProfilesPanel />);
+
+    const [deleteButton] = await screen.findAllByRole("button", {
+      name: "userProfile.deleteProfileFor.Avery",
+    });
+    await user.click(deleteButton);
+    const dialog = screen.getByRole("alertdialog");
+
+    const reloadRequest = createDeferred<"applied" | "superseded">();
+    mocks.loadConversations = vi.fn().mockReturnValueOnce(reloadRequest.promise);
+    mocks.conversations = [{ id: "conv-bound", user_profile_id: "profile-1" }];
+    view.rerender(<UserProfilesPanel />);
+    await act(async () => {
+      reloadRequest.resolve("applied");
+      await reloadRequest.promise;
+    });
+
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "userProfile.cannotDeleteBoundFor.Avery.1",
+    });
+    expect(confirmButton).toBeDisabled();
+    expect(confirmButton).toHaveAttribute("title", "userProfile.cannotDeleteBoundFor.Avery.1");
+    await user.click(confirmButton);
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("disables both delete entries while a default change is pending", async () => {
+    const user = userEvent.setup();
+    const defaultRequest = createDeferred<unknown>();
+    setDeletableProfileFixtures();
+    mocks.setDefault.mockReturnValueOnce(defaultRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    await user.click(await screen.findByRole("button", {
+      name: "userProfile.setDefaultFor.Avery",
+    }));
+
+    const deleteButtons = screen.getAllByRole("button", {
+      name: "userProfile.cannotDeleteWhileSettingDefaultFor.Avery",
+    });
+    expect(deleteButtons).toHaveLength(2);
+    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+    await user.click(deleteButtons[0]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("invalidates an open confirmation when the canonical target becomes default", async () => {
+    const user = userEvent.setup();
+    setDeletableProfileFixtures();
+    const view = render(<UserProfilesPanel />);
+
+    const [deleteButton] = await screen.findAllByRole("button", {
+      name: "userProfile.deleteProfileFor.Avery",
+    });
+    await user.click(deleteButton);
+    const dialog = screen.getByRole("alertdialog");
+
+    mocks.profiles = [
+      { ...mocks.profiles[0], is_default: true },
+      { ...mocks.profiles[1], is_default: false },
+    ];
+    view.rerender(<UserProfilesPanel />);
+
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "userProfile.cannotDeleteDefault",
+    });
+    expect(confirmButton).toBeDisabled();
+    expect(confirmButton).toHaveAttribute("title", "userProfile.cannotDeleteDefault");
+    await user.click(confirmButton);
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      state: "the target disappears",
+      profiles: [
+        { id: "profile-2", username: "Morgan", is_default: true },
+        { id: "profile-3", username: "Riley", is_default: false },
+      ],
+      reason: "userProfile.cannotDeleteMissing",
+    },
+    {
+      state: "the target becomes the last profile",
+      profiles: [
+        { id: "profile-1", username: "Avery", is_default: false },
+      ],
+      reason: "userProfile.cannotDeleteLast",
+    },
+  ])("invalidates an open confirmation when $state", async ({ profiles, reason }) => {
+    const user = userEvent.setup();
+    setDeletableProfileFixtures();
+    const view = render(<UserProfilesPanel />);
+
+    const [deleteButton] = await screen.findAllByRole("button", {
+      name: "userProfile.deleteProfileFor.Avery",
+    });
+    await user.click(deleteButton);
+    const dialog = screen.getByRole("alertdialog");
+
+    mocks.profiles = profiles;
+    view.rerender(<UserProfilesPanel />);
+
+    const confirmButton = within(dialog).getByRole("button", { name: reason });
+    expect(confirmButton).toBeDisabled();
+    expect(confirmButton).toHaveAttribute("title", reason);
+    await user.click(confirmButton);
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it("shows a retryable load failure instead of the empty profile state", async () => {
@@ -236,7 +580,10 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    await user.click(screen.getByRole("button", { name: "userProfile.deleteProfileFor.Avery" }));
+    const [deleteButton] = await screen.findAllByRole("button", {
+      name: "userProfile.deleteProfileFor.Avery",
+    });
+    await user.click(deleteButton);
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "common.confirm" }));
 
@@ -244,7 +591,10 @@ describe("UserProfilesPanel", () => {
     expect(deletingButton).toHaveAttribute("aria-busy", "true");
     expect(deletingButton).toHaveAttribute("title", "common.deleting");
 
-    deleteRequest.reject(new Error("profile is linked to active chats"));
+    await act(async () => {
+      deleteRequest.reject(new Error("profile is linked to active chats"));
+      await deleteRequest.promise.catch(() => undefined);
+    });
 
     expect(await within(dialog).findByRole("alert", { name: "userProfile.deleteFailed" })).toHaveAccessibleDescription(
       "profile is linked to active chats",
@@ -355,7 +705,7 @@ describe("UserProfilesPanel", () => {
     );
   });
 
-  it("keeps birthday in the detail section and disables delete for bound profiles", () => {
+  it("keeps birthday in the detail section and disables delete for bound profiles", async () => {
     mocks.profiles = [
       {
         id: "profile-1",
@@ -382,6 +732,10 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
+    await waitFor(() => {
+      expect(screen.queryByText("userProfile.retryingConversationLoad")).not.toBeInTheDocument();
+    });
+
     expect(screen.getByText("2024-02-03")).toBeInTheDocument();
     expect(screen.getByText("userProfile.boundCount.1")).toBeInTheDocument();
     expect(screen.getAllByText("2024-02-03")).toHaveLength(1);
@@ -392,10 +746,13 @@ describe("UserProfilesPanel", () => {
       screen.getByRole("button", { name: "userProfile.setDefaultFor.Avery" }),
     ).toHaveAttribute("title", "userProfile.setDefaultFor.Avery");
 
-    const deleteButton = screen.getByRole("button", {
+    const deleteButtons = screen.getAllByRole("button", {
       name: "userProfile.cannotDeleteBoundFor.Avery.1",
     });
-    expect(deleteButton).toHaveAttribute("title", "userProfile.cannotDeleteBoundFor.Avery.1");
-    expect(deleteButton).toBeDisabled();
+    expect(deleteButtons).toHaveLength(2);
+    deleteButtons.forEach((deleteButton) => {
+      expect(deleteButton).toHaveAttribute("title", "userProfile.cannotDeleteBoundFor.Avery.1");
+      expect(deleteButton).toBeDisabled();
+    });
   });
 });
