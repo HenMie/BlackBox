@@ -155,6 +155,8 @@ let thinkingRafId: number | null = null;
 let conversationListRequestSeq = 0;
 let messageListRequestSeq = 0;
 let olderMessagesRequestSeq = 0;
+let messageSetReplacementSeq = 0;
+let activeMessageSetReplacementSeq: number | null = null;
 let streamSessionId = 0;
 
 function flushThinkingChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
@@ -429,7 +431,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadMessages: async (conversationId) => {
     const requestSeq = messageListRequestSeq + 1;
     messageListRequestSeq = requestSeq;
-    set({ loading: true });
+    const replacementSeq = messageSetReplacementSeq + 1;
+    messageSetReplacementSeq = replacementSeq;
+    activeMessageSetReplacementSeq = replacementSeq;
+    olderMessagesRequestSeq += 1;
+    set({ loading: true, loadingOlder: false, olderMessagesError: null });
     try {
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${INITIAL_MESSAGES_LIMIT}`,
@@ -455,7 +461,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
       set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES) });
     } finally {
-      if (canApplyMessageListResponse(get(), requestSeq, conversationId)) {
+      if (activeMessageSetReplacementSeq === replacementSeq) {
+        activeMessageSetReplacementSeq = null;
         set({ loading: false });
       }
     }
@@ -463,7 +470,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   loadOlderMessages: async () => {
     const { olderCursor, hasOlderMessages, loadingOlder, currentConversationId } = get();
-    if (!currentConversationId || !hasOlderMessages || !olderCursor || loadingOlder) return;
+    if (
+      !currentConversationId ||
+      !hasOlderMessages ||
+      !olderCursor ||
+      activeMessageSetReplacementSeq !== null ||
+      loadingOlder
+    ) return;
 
     const requestConversationId = currentConversationId;
     const requestSeq = olderMessagesRequestSeq + 1;
@@ -501,6 +514,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
   reloadLatestMessages: async (conversationId, expectedStreamSessionId, preservedError) => {
     const requestSeq = messageListRequestSeq + 1;
     messageListRequestSeq = requestSeq;
+    const replacementSeq = messageSetReplacementSeq + 1;
+    messageSetReplacementSeq = replacementSeq;
+    activeMessageSetReplacementSeq = replacementSeq;
+    olderMessagesRequestSeq += 1;
+    set({ loading: true, loadingOlder: false, olderMessagesError: null });
     try {
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${PAGE_MESSAGES_LIMIT}`,
@@ -546,6 +564,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         expectedStreamSessionId,
       )) return;
       set({ error: resolveStoreErrorMessage(error, ERROR_REFRESH_MESSAGES) });
+    } finally {
+      if (activeMessageSetReplacementSeq === replacementSeq) {
+        activeMessageSetReplacementSeq = null;
+        set({ loading: false });
+      }
     }
   },
 

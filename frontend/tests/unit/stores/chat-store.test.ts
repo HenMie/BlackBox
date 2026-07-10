@@ -1103,6 +1103,141 @@ describe("useChatStore", () => {
     expect(state.olderMessagesError).toBeNull();
   });
 
+  it("switchBranch replacement invalidates a pending older page in the same conversation", async () => {
+    const olderPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/messages?before=old-cursor&limit=30") {
+        return olderPage.promise;
+      }
+      if (path === "/v1/conversations/conv-1/branches/switch") {
+        return Promise.resolve(undefined);
+      }
+      if (path === "/v1/conversations/conv-1/messages?limit=10") {
+        return Promise.resolve(
+          createMessagePage(
+            [createMessage("fresh-branch-message", "conv-1", "Fresh branch")],
+            "fresh-cursor",
+            true,
+          ),
+        );
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("old-branch-message", "conv-1", "Old branch")],
+      hasOlderMessages: true,
+      olderCursor: "old-cursor",
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    const oldLoad = useChatStore.getState().loadOlderMessages();
+    await useChatStore.getState().switchBranch("conv-1", "old-branch-message");
+
+    expect(useChatStore.getState().messages).toEqual([
+      expect.objectContaining({ id: "fresh-branch-message" }),
+    ]);
+    expect(useChatStore.getState().olderCursor).toBe("fresh-cursor");
+
+    olderPage.resolve(
+      createMessagePage(
+        [createMessage("stale-older-message", "conv-1", "Stale older")],
+        "stale-cursor",
+        false,
+      ),
+    );
+    await oldLoad;
+
+    const state = useChatStore.getState();
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "fresh-branch-message" }),
+    ]);
+    expect(state.hasOlderMessages).toBe(true);
+    expect(state.olderCursor).toBe("fresh-cursor");
+    expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBeNull();
+  });
+
+  it("loadMessages blocks another older-page request while replacement is pending", async () => {
+    const freshPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/messages?limit=10") {
+        return freshPage.promise;
+      }
+      if (path === "/v1/conversations/conv-1/messages?before=old-cursor&limit=30") {
+        return Promise.resolve(createMessagePage([]));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("current-message", "conv-1", "Current")],
+      hasOlderMessages: true,
+      olderCursor: "old-cursor",
+      loadingOlder: false,
+      olderMessagesError: "previous older failure",
+    });
+
+    const replacement = useChatStore.getState().loadMessages("conv-1");
+    await useChatStore.getState().loadOlderMessages();
+
+    expect(mockedApi).toHaveBeenCalledOnce();
+    expect(useChatStore.getState().loading).toBe(true);
+    expect(useChatStore.getState().loadingOlder).toBe(false);
+    expect(useChatStore.getState().olderMessagesError).toBeNull();
+
+    freshPage.resolve(
+      createMessagePage(
+        [createMessage("fresh-message", "conv-1", "Fresh")],
+        "fresh-cursor",
+        true,
+      ),
+    );
+    await replacement;
+  });
+
+  it("loadMessages replacement ignores a delayed older-page failure in the same conversation", async () => {
+    const olderPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/messages?before=old-cursor&limit=30") {
+        return olderPage.promise;
+      }
+      if (path === "/v1/conversations/conv-1/messages?limit=10") {
+        return Promise.resolve(
+          createMessagePage(
+            [createMessage("fresh-message", "conv-1", "Fresh")],
+            "fresh-cursor",
+            true,
+          ),
+        );
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("current-message", "conv-1", "Current")],
+      hasOlderMessages: true,
+      olderCursor: "old-cursor",
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    const oldLoad = useChatStore.getState().loadOlderMessages();
+    await useChatStore.getState().loadMessages("conv-1");
+    olderPage.reject(new Error("stale older failure"));
+    await oldLoad;
+
+    const state = useChatStore.getState();
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "fresh-message" }),
+    ]);
+    expect(state.hasOlderMessages).toBe(true);
+    expect(state.olderCursor).toBe("fresh-cursor");
+    expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBeNull();
+  });
+
   it("loadOlderMessages exposes concrete failures without clearing pagination state", async () => {
     useChatStore.setState({
       currentConversationId: "conv-1",
@@ -1149,6 +1284,228 @@ describe("useChatStore", () => {
 
     expect(mockedApi).not.toHaveBeenCalled();
   });
+
+  it("reloadLatestMessages invalidates a pending overlapping older page", async () => {
+    const olderPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/messages?before=cursor-71&limit=30") {
+        return olderPage.promise;
+      }
+      if (path === "/v1/conversations/conv-1/messages?limit=30") {
+        return Promise.resolve(
+          createMessagePage(
+            [
+              createMessage("msg-71", "conv-1", "Fresh 71", "2026-01-02T00:00:00Z"),
+              createMessage("msg-100", "conv-1", "Fresh 100", "2026-01-03T00:00:00Z"),
+            ],
+            "reload-cursor",
+            true,
+          ),
+        );
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        createMessage("msg-71", "conv-1", "Current 71", "2026-01-02T00:00:00Z"),
+        createMessage("msg-90", "conv-1", "Current 90", "2026-01-02T12:00:00Z"),
+      ],
+      hasOlderMessages: true,
+      olderCursor: "cursor-71",
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    const oldLoad = useChatStore.getState().loadOlderMessages();
+    await useChatStore.getState().reloadLatestMessages("conv-1");
+
+    olderPage.resolve(
+      createMessagePage(
+        [
+          createMessage("msg-61", "conv-1", "Stale 61", "2026-01-01T00:00:00Z"),
+          createMessage("msg-71", "conv-1", "Stale 71", "2026-01-02T00:00:00Z"),
+        ],
+        "stale-older-cursor",
+        false,
+      ),
+    );
+    await oldLoad;
+
+    const state = useChatStore.getState();
+    expect(state.messages.map((message) => message.id)).toEqual(["msg-71", "msg-100"]);
+    expect(state.hasOlderMessages).toBe(true);
+    expect(state.olderCursor).toBe("reload-cursor");
+    expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBeNull();
+  });
+
+  it("reloadLatestMessages blocks a new older-page request while reconciliation is pending", async () => {
+    const latestPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/messages?limit=30") {
+        return latestPage.promise;
+      }
+      if (path === "/v1/conversations/conv-1/messages?before=old-cursor&limit=30") {
+        return Promise.resolve(createMessagePage([]));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("current-message", "conv-1", "Current")],
+      hasOlderMessages: true,
+      olderCursor: "old-cursor",
+      loadingOlder: false,
+      olderMessagesError: "previous older failure",
+    });
+
+    const reload = useChatStore.getState().reloadLatestMessages("conv-1");
+    await useChatStore.getState().loadOlderMessages();
+
+    expect(mockedApi).toHaveBeenCalledOnce();
+    expect(useChatStore.getState().loadingOlder).toBe(false);
+    expect(useChatStore.getState().olderMessagesError).toBeNull();
+
+    latestPage.resolve(
+      createMessagePage(
+        [createMessage("fresh-message", "conv-1", "Fresh")],
+        "fresh-cursor",
+        true,
+      ),
+    );
+    await reload;
+  });
+
+  it("reloadLatestMessages ignores a delayed older-page failure", async () => {
+    const olderPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-1/messages?before=old-cursor&limit=30") {
+        return olderPage.promise;
+      }
+      if (path === "/v1/conversations/conv-1/messages?limit=30") {
+        return Promise.resolve(
+          createMessagePage(
+            [createMessage("fresh-message", "conv-1", "Fresh")],
+            "fresh-cursor",
+            true,
+          ),
+        );
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("current-message", "conv-1", "Current")],
+      hasOlderMessages: true,
+      olderCursor: "old-cursor",
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    const oldLoad = useChatStore.getState().loadOlderMessages();
+    await useChatStore.getState().reloadLatestMessages("conv-1");
+    olderPage.reject(new Error("stale older failure"));
+    await oldLoad;
+
+    const state = useChatStore.getState();
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "fresh-message" }),
+    ]);
+    expect(state.hasOlderMessages).toBe(true);
+    expect(state.olderCursor).toBe("fresh-cursor");
+    expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBeNull();
+  });
+
+  it.each([
+    { reloadResult: "success" as const, firstLoadFinishes: "before" as const },
+    { reloadResult: "success" as const, firstLoadFinishes: "after" as const },
+    { reloadResult: "failure" as const, firstLoadFinishes: "before" as const },
+    { reloadResult: "failure" as const, firstLoadFinishes: "after" as const },
+  ])(
+    "keeps replacement loading owned by a $reloadResult reload when the old load finishes $firstLoadFinishes it",
+    async ({ reloadResult, firstLoadFinishes }) => {
+      const firstPage = createDeferred<ReturnType<typeof createMessagePage>>();
+      const latestPage = createDeferred<ReturnType<typeof createMessagePage>>();
+      mockedApi.mockImplementation((path: string) => {
+        if (path === "/v1/conversations/conv-1/messages?limit=10") {
+          return firstPage.promise;
+        }
+        if (path === "/v1/conversations/conv-1/messages?limit=30") {
+          return latestPage.promise;
+        }
+        if (path === "/v1/conversations/conv-1/messages?before=old-cursor&limit=30") {
+          return Promise.resolve(createMessagePage([]));
+        }
+        throw new Error(`Unexpected API call: ${path}`);
+      });
+      useChatStore.setState({
+        currentConversationId: "conv-1",
+        messages: [
+          createMessage("current-message", "conv-1", "Current", "2026-01-02T00:00:00Z"),
+        ],
+        loading: false,
+        hasOlderMessages: true,
+        olderCursor: "old-cursor",
+        loadingOlder: false,
+        olderMessagesError: null,
+        error: null,
+      });
+
+      const firstLoad = useChatStore.getState().loadMessages("conv-1");
+      const reload = useChatStore.getState().reloadLatestMessages("conv-1");
+
+      const settleFirstLoad = async () => {
+        firstPage.resolve(
+          createMessagePage([
+            createMessage("stale-first-message", "conv-1", "Stale first load"),
+          ]),
+        );
+        await firstLoad;
+      };
+      const settleReload = async () => {
+        if (reloadResult === "success") {
+          latestPage.resolve(
+            createMessagePage([
+              createMessage("fresh-reload-message", "conv-1", "Fresh reload", "2026-01-02T00:00:00Z"),
+            ]),
+          );
+        } else {
+          latestPage.reject(new Error("latest replacement unavailable"));
+        }
+        await reload;
+      };
+
+      if (firstLoadFinishes === "before") {
+        await settleFirstLoad();
+        expect(useChatStore.getState().loading).toBe(true);
+        await useChatStore.getState().loadOlderMessages();
+        expect(mockedApi).toHaveBeenCalledTimes(2);
+        await settleReload();
+      } else {
+        await settleReload();
+        expect(useChatStore.getState().loading).toBe(false);
+        await settleFirstLoad();
+      }
+
+      const state = useChatStore.getState();
+      expect(state.loading).toBe(false);
+      expect(state.loadingOlder).toBe(false);
+      expect(state.olderMessagesError).toBeNull();
+      if (reloadResult === "success") {
+        expect(state.messages).toEqual([
+          expect.objectContaining({ id: "fresh-reload-message" }),
+        ]);
+        expect(state.error).toBeNull();
+      } else {
+        expect(state.messages).toEqual([
+          expect.objectContaining({ id: "current-message" }),
+        ]);
+        expect(state.error).toBe("latest replacement unavailable");
+      }
+    },
+  );
 
   it("reloadLatestMessages merges with older loaded messages", async () => {
     useChatStore.setState({
