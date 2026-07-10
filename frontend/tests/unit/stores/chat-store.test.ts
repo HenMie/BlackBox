@@ -1068,6 +1068,106 @@ describe("useChatStore", () => {
     }
   });
 
+  it("an old stream reload cannot replace a newer send in the same conversation", async () => {
+    vi.useFakeTimers();
+    try {
+      const reload = createDeferred<ReturnType<typeof createMessagePage>>();
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      let streamOptionsA: Parameters<typeof connectSSE>[2] | undefined;
+      let streamOptionsB: Parameters<typeof connectSSE>[2] | undefined;
+      mockedConnectSSE
+        .mockImplementationOnce(async (_path, _body, options) => {
+          streamOptionsA = options;
+          return controllerA;
+        })
+        .mockImplementationOnce(async (_path, _body, options) => {
+          streamOptionsB = options;
+          return controllerB;
+        });
+      mockedApi.mockReturnValueOnce(reload.promise);
+      useChatStore.setState({ currentConversationId: "conv-a" });
+
+      await useChatStore.getState().sendMessage({ content: "Send A" });
+      streamOptionsA?.onClose?.();
+      await useChatStore.getState().sendMessage({ content: "Send B" });
+      streamOptionsB?.onEvent({
+        event: "message_start",
+        data: { message_id: "stream-msg-b" },
+      });
+
+      reload.resolve(
+        createMessagePage([createMessage("server-msg-a", "conv-a", "Server A")]),
+      );
+      await reload.promise;
+      await Promise.resolve();
+
+      const state = useChatStore.getState();
+      expect(state.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ role: "user", content: "Send B" }),
+        ]),
+      );
+      expect(state.sending).toBe(true);
+      expect(state.streamingMessageId).toBe("stream-msg-b");
+      expect(state.abortController).toBe(controllerB);
+
+      useChatStore.getState().stopStreaming();
+      streamOptionsB?.onClose?.();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a timed-out stream reload cannot replace a newer send", async () => {
+    vi.useFakeTimers();
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const reload = createDeferred<ReturnType<typeof createMessagePage>>();
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      let streamOptionsB: Parameters<typeof connectSSE>[2] | undefined;
+      mockedConnectSSE
+        .mockResolvedValueOnce(controllerA)
+        .mockImplementationOnce(async (_path, _body, options) => {
+          streamOptionsB = options;
+          return controllerB;
+        });
+      mockedApi.mockReturnValueOnce(reload.promise);
+      useChatStore.setState({ currentConversationId: "conv-a" });
+
+      await useChatStore.getState().sendMessage({ content: "Send A" });
+      await vi.advanceTimersByTimeAsync(240_000);
+      await useChatStore.getState().sendMessage({ content: "Send B" });
+      streamOptionsB?.onEvent({
+        event: "message_start",
+        data: { message_id: "stream-msg-b" },
+      });
+
+      reload.resolve(
+        createMessagePage([createMessage("server-msg-a", "conv-a", "Server A")]),
+      );
+      await reload.promise;
+      await Promise.resolve();
+
+      const state = useChatStore.getState();
+      expect(state.messages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ role: "user", content: "Send B" }),
+        ]),
+      );
+      expect(state.sending).toBe(true);
+      expect(state.streamingMessageId).toBe("stream-msg-b");
+      expect(state.abortController).toBe(controllerB);
+
+      useChatStore.getState().stopStreaming();
+      streamOptionsB?.onClose?.();
+    } finally {
+      consoleWarn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("regenerateMessage ignores a delayed stream after switching conversations", async () => {
     const connection = createDeferred<AbortController>();
     const delayedController = new AbortController();

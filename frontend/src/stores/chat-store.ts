@@ -265,7 +265,10 @@ interface ChatState {
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
   clearPendingTableEdits: (messageId: string) => void;
   loadOlderMessages: () => Promise<void>;
-  reloadLatestMessages: (conversationId: string) => Promise<void>;
+  reloadLatestMessages: (
+    conversationId: string,
+    expectedStreamSessionId?: number,
+  ) => Promise<void>;
 }
 
 function canApplyMessageListResponse(
@@ -293,6 +296,18 @@ function isCurrentStreamSession(
   get: () => ChatState,
 ) {
   return streamSessionId === sessionId && get().currentConversationId === conversationId;
+}
+
+function canApplyLatestMessagesResponse(
+  state: ChatState,
+  requestSeq: number,
+  conversationId: string,
+  expectedStreamSessionId?: number,
+) {
+  return (
+    canApplyMessageListResponse(state, requestSeq, conversationId) &&
+    (expectedStreamSessionId === undefined || expectedStreamSessionId === streamSessionId)
+  );
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -443,14 +458,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  reloadLatestMessages: async (conversationId: string) => {
+  reloadLatestMessages: async (conversationId, expectedStreamSessionId) => {
     const requestSeq = messageListRequestSeq + 1;
     messageListRequestSeq = requestSeq;
     try {
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${PAGE_MESSAGES_LIMIT}`,
       );
-      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
+      if (!canApplyLatestMessagesResponse(
+        get(),
+        requestSeq,
+        conversationId,
+        expectedStreamSessionId,
+      )) return;
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => {
         const newEarliest = data.messages[0]?.created_at;
@@ -479,7 +499,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         reportBranchPreloadFailure("reloadLatestMessages", error);
       });
     } catch (error) {
-      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
+      if (!canApplyLatestMessagesResponse(
+        get(),
+        requestSeq,
+        conversationId,
+        expectedStreamSessionId,
+      )) return;
       set({ error: resolveStoreErrorMessage(error, ERROR_REFRESH_MESSAGES) });
     }
   },
@@ -541,10 +566,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          streamSessionId += 1;
+          const reloadSessionId = ++streamSessionId;
           set({ sending: false, streamingMessageId: null, abortController: null });
           // 重新加载消息确保一致性
-          get().reloadLatestMessages(convId);
+          get().reloadLatestMessages(convId, reloadSessionId);
         },
       },
     );
@@ -560,8 +585,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
+        const reloadSessionId = streamSessionId;
         set({ sending: false, streamingMessageId: null });
-        get().reloadLatestMessages(convId);
+        get().reloadLatestMessages(convId, reloadSessionId);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
   },
@@ -595,9 +621,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          streamSessionId += 1;
+          const reloadSessionId = ++streamSessionId;
           set({ sending: false, streamingMessageId: null, abortController: null });
-          get().reloadLatestMessages(convId);
+          get().reloadLatestMessages(convId, reloadSessionId);
         },
       },
     );
@@ -613,8 +639,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
+        const reloadSessionId = streamSessionId;
         set({ sending: false, streamingMessageId: null });
-        get().reloadLatestMessages(convId);
+        get().reloadLatestMessages(convId, reloadSessionId);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
   },
