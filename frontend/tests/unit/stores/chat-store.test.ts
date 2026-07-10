@@ -487,6 +487,132 @@ describe("useChatStore", () => {
     expect(state.error).toBe("provider stream rejected");
   });
 
+  it("sendMessage preserves its terminal stream error after close reconciliation succeeds", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("send-reconciled", "conv-1", "Reconciled")]),
+    );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onError?.(new Error("provider stream rejected"));
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledOnce();
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "send-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBe("provider stream rejected");
+    });
+  });
+
+  it("sendMessage reports the reconciliation failure when refresh fails after a terminal error", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockRejectedValueOnce(new Error("message reconciliation unavailable"));
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onError?.(new Error("provider stream rejected"));
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledOnce();
+      expect(useChatStore.getState().error).toBe("message reconciliation unavailable");
+    });
+  });
+
+  it("sendMessage preserves an SSE error event after close reconciliation succeeds", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("event-reconciled", "conv-1", "Reconciled")]),
+    );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onEvent({
+      event: "error",
+      data: { error: "model quota exhausted" },
+    });
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledOnce();
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "event-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBe("model quota exhausted");
+    });
+  });
+
+  it("sendMessage preserves the first provider error when a transport error follows", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("combined-send-reconciled", "conv-1", "Reconciled")]),
+    );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onEvent({
+      event: "error",
+      data: { error: "provider rejected the prompt" },
+    });
+    streamOptions?.onError?.(new Error("stream connection reset"));
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "combined-send-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBe("provider rejected the prompt");
+    });
+  });
+
+  it("sendMessage clears unrelated errors after a normal close reconciliation", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("normal-reconciled", "conv-1", "Reconciled")]),
+    );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    useChatStore.setState({ error: "unrelated stale error" });
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledOnce();
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "normal-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBeNull();
+    });
+  });
+
   it("sendMessage does nothing when no conversation is selected", async () => {
     useChatStore.setState({ currentConversationId: null });
 
@@ -1438,6 +1564,104 @@ describe("useChatStore", () => {
     const state = useChatStore.getState();
     expect(state.sending).toBe(false);
     expect(state.error).toBe("regeneration stream rejected");
+  });
+
+  it("regenerateMessage preserves its terminal stream error after close reconciliation succeeds", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("regen-reconciled", "conv-1", "Reconciled")]),
+    );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().regenerateMessage("msg-1");
+    streamOptions?.onError?.(new Error("regeneration stream rejected"));
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledOnce();
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "regen-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBe("regeneration stream rejected");
+    });
+  });
+
+  it("regenerateMessage preserves the first provider error when a transport error follows", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(
+      createMessagePage([createMessage("combined-regen-reconciled", "conv-1", "Reconciled")]),
+    );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().regenerateMessage("msg-1");
+    streamOptions?.onEvent({
+      event: "error",
+      data: { error: "provider rejected regeneration" },
+    });
+    streamOptions?.onError?.(new Error("stream connection reset"));
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "combined-regen-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBe("provider rejected regeneration");
+    });
+  });
+
+  it("keeps terminal errors scoped to their originating stream session", async () => {
+    const reloadA = createDeferred<ReturnType<typeof createMessagePage>>();
+    const controllerA = new AbortController();
+    const controllerB = new AbortController();
+    let streamOptionsA: Parameters<typeof connectSSE>[2] | undefined;
+    let streamOptionsB: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE
+      .mockImplementationOnce(async (_path, _body, options) => {
+        streamOptionsA = options;
+        return controllerA;
+      })
+      .mockImplementationOnce(async (_path, _body, options) => {
+        streamOptionsB = options;
+        return controllerB;
+      });
+    mockedApi
+      .mockReturnValueOnce(reloadA.promise)
+      .mockResolvedValueOnce(
+        createMessagePage([createMessage("second-reconciled", "conv-1", "Reconciled")]),
+      );
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "First" });
+    streamOptionsA?.onError?.(new Error("first stream failed"));
+    streamOptionsA?.onClose?.();
+
+    await useChatStore.getState().sendMessage({ content: "Second" });
+    streamOptionsB?.onError?.(new Error("second stream failed"));
+    streamOptionsB?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledTimes(2);
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "second-reconciled" }),
+      ]);
+      expect(useChatStore.getState().error).toBe("second stream failed");
+    });
+
+    reloadA.resolve(createMessagePage([]));
+    await reloadA.promise;
+    await Promise.resolve();
+
+    expect(useChatStore.getState().error).toBe("second stream failed");
   });
 
   it("regenerateMessage does not replace an active send stream", async () => {

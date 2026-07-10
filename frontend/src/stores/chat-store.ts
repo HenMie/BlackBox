@@ -277,6 +277,7 @@ interface ChatState {
   reloadLatestMessages: (
     conversationId: string,
     expectedStreamSessionId?: number,
+    preservedError?: string,
   ) => Promise<void>;
 }
 
@@ -497,7 +498,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  reloadLatestMessages: async (conversationId, expectedStreamSessionId) => {
+  reloadLatestMessages: async (conversationId, expectedStreamSessionId, preservedError) => {
     const requestSeq = messageListRequestSeq + 1;
     messageListRequestSeq = requestSeq;
     try {
@@ -523,7 +524,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             olderMessages.length > 0
               ? (olderMessages[0]?.created_at ?? data.next_cursor)
               : data.next_cursor,
-          error: null,
+          error: preservedError ?? null,
           promptInspectData: { ...s.promptInspectData, ...extracted },
         };
       });
@@ -584,6 +585,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (payload.media_asset_ids?.length) body.media_asset_ids = payload.media_asset_ids;
 
     let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    let terminalError: string | undefined;
 
     const controller = await connectSSE(
       `/v1/conversations/${convId}/messages`,
@@ -592,14 +594,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
         lastEventId: get().lastEventId || undefined,
         onEvent: (event) => {
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          if (event.event === "error" && typeof event.data.error === "string") {
+            terminalError ??= event.data.error;
+          }
           handleSSEEvent(event, set, get);
         },
         onError: (error) => {
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
           if (safetyTimer) clearTimeout(safetyTimer);
+          terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
           set({
             sending: false,
-            error: resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE),
+            error: terminalError,
           });
         },
         onClose: () => {
@@ -608,7 +614,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           const reloadSessionId = ++streamSessionId;
           set({ sending: false, streamingMessageId: null, abortController: null });
           // 重新加载消息确保一致性
-          get().reloadLatestMessages(convId, reloadSessionId);
+          get().reloadLatestMessages(convId, reloadSessionId, terminalError);
         },
       },
     );
@@ -640,6 +646,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ sending: true, error: null, streamingContent: "", streamingThinking: "" });
 
     let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    let terminalError: string | undefined;
 
     const controller = await connectSSE(
       `/v1/conversations/messages/${messageId}/regenerate`,
@@ -647,14 +654,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
       {
         onEvent: (event) => {
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          if (event.event === "error" && typeof event.data.error === "string") {
+            terminalError ??= event.data.error;
+          }
           handleSSEEvent(event, set, get);
         },
         onError: (error) => {
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
           if (safetyTimer) clearTimeout(safetyTimer);
+          terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
           set({
             sending: false,
-            error: resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE),
+            error: terminalError,
           });
         },
         onClose: () => {
@@ -662,7 +673,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
           const reloadSessionId = ++streamSessionId;
           set({ sending: false, streamingMessageId: null, abortController: null });
-          get().reloadLatestMessages(convId, reloadSessionId);
+          get().reloadLatestMessages(convId, reloadSessionId, terminalError);
         },
       },
     );
