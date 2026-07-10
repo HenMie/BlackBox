@@ -143,15 +143,16 @@ export interface MemoryVisibility {
 // Components that display memory data can use this as a refresh trigger.
 let _memoryVersion = 0;
 
-// Content chunk batching: coalesce high-frequency chunks into per-frame updates
-let pendingChunks = "";
-let rafId: number | null = null;
-
 const SSE_SAFETY_TIMEOUT_MS = 240_000;
 
-// Thinking chunk batching: same RAF pattern as content chunks
-let pendingThinkingChunks = "";
-let thinkingRafId: number | null = null;
+type StreamChunkBuffer = {
+  chunks: string;
+  rafId: number | null;
+  sessionId: number | null;
+};
+
+const contentChunkBuffer: StreamChunkBuffer = { chunks: "", rafId: null, sessionId: null };
+const thinkingChunkBuffer: StreamChunkBuffer = { chunks: "", rafId: null, sessionId: null };
 let conversationListRequestSeq = 0;
 let messageListRequestSeq = 0;
 let olderMessagesRequestSeq = 0;
@@ -159,38 +160,60 @@ let messageSetReplacementSeq = 0;
 let activeMessageSetReplacementSeq: number | null = null;
 let streamSessionId = 0;
 
-function flushThinkingChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
-  if (pendingThinkingChunks) {
-    const chunks = pendingThinkingChunks;
-    pendingThinkingChunks = "";
-    set((s) => ({ streamingThinking: s.streamingThinking + chunks }));
+function discardChunkBuffer(buffer: StreamChunkBuffer, expectedSessionId?: number) {
+  if (expectedSessionId !== undefined && buffer.sessionId !== expectedSessionId) return;
+  if (buffer.rafId !== null) {
+    cancelAnimationFrame(buffer.rafId);
   }
-  thinkingRafId = null;
+  buffer.chunks = "";
+  buffer.rafId = null;
+  buffer.sessionId = null;
 }
 
-function flushChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
-  if (pendingChunks) {
-    const chunks = pendingChunks;
-    pendingChunks = "";
-    set((s) => ({ streamingContent: s.streamingContent + chunks }));
-  }
-  rafId = null;
+function discardPendingStreamChunks(expectedSessionId?: number) {
+  discardChunkBuffer(contentChunkBuffer, expectedSessionId);
+  discardChunkBuffer(thinkingChunkBuffer, expectedSessionId);
 }
 
-/** Cancel pending RAF and synchronously flush remaining chunks */
-function cancelAndFlush(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
-  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-  if (pendingChunks) {
-    const chunks = pendingChunks;
-    pendingChunks = "";
+function flushChunkBuffer(
+  buffer: StreamChunkBuffer,
+  sessionId: number,
+  append: (chunks: string) => void,
+) {
+  if (buffer.sessionId !== sessionId) return;
+  const chunks = buffer.chunks;
+  discardChunkBuffer(buffer, sessionId);
+  if (chunks && streamSessionId === sessionId) append(chunks);
+}
+
+function enqueueStreamChunk(
+  buffer: StreamChunkBuffer,
+  sessionId: number,
+  chunk: string,
+  append: (chunks: string) => void,
+) {
+  if (buffer.sessionId !== sessionId) {
+    discardChunkBuffer(buffer);
+    buffer.sessionId = sessionId;
+  }
+  buffer.chunks += chunk;
+  if (buffer.rafId === null) {
+    buffer.rafId = requestAnimationFrame(() => {
+      flushChunkBuffer(buffer, sessionId, append);
+    });
+  }
+}
+
+function cancelAndFlushStreamChunks(
+  set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void,
+  sessionId: number,
+) {
+  flushChunkBuffer(contentChunkBuffer, sessionId, (chunks) => {
     set((s) => ({ streamingContent: s.streamingContent + chunks }));
-  }
-  if (thinkingRafId) { cancelAnimationFrame(thinkingRafId); thinkingRafId = null; }
-  if (pendingThinkingChunks) {
-    const chunks = pendingThinkingChunks;
-    pendingThinkingChunks = "";
+  });
+  flushChunkBuffer(thinkingChunkBuffer, sessionId, (chunks) => {
     set((s) => ({ streamingThinking: s.streamingThinking + chunks }));
-  }
+  });
 }
 
 function resolveStoreErrorMessage(error: unknown, fallback: string) {
@@ -420,9 +443,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectConversation: async (id) => {
     get().stopStreaming();
-    // Reset chunk batching state
-    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    pendingChunks = "";
     set((s) => ({
       currentConversationId: id,
       messages: [],
@@ -590,6 +610,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (get().sending) return;
     const convId = get().currentConversationId;
     if (!convId) return;
+    discardPendingStreamChunks();
     const sessionId = ++streamSessionId;
 
     // 乐观添加用户消息到列表
@@ -634,7 +655,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (event.event === "error" && typeof event.data.error === "string") {
             terminalError ??= event.data.error;
           }
-          handleSSEEvent(event, set, get);
+          handleSSEEvent(event, set, get, sessionId);
         },
         onError: (error) => {
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
@@ -648,6 +669,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          discardPendingStreamChunks(sessionId);
           const reloadSessionId = ++streamSessionId;
           set({ sending: false, streamingMessageId: null, abortController: null });
           // 重新加载消息确保一致性
@@ -678,6 +700,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (get().sending) return;
     const convId = get().currentConversationId;
     if (!convId) return;
+    discardPendingStreamChunks();
     const sessionId = ++streamSessionId;
 
     set({ sending: true, error: null, streamingContent: "", streamingThinking: "" });
@@ -694,7 +717,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           if (event.event === "error" && typeof event.data.error === "string") {
             terminalError ??= event.data.error;
           }
-          handleSSEEvent(event, set, get);
+          handleSSEEvent(event, set, get, sessionId);
         },
         onError: (error) => {
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
@@ -708,6 +731,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
           if (!isCurrentStreamSession(sessionId, convId, get)) return;
+          discardPendingStreamChunks(sessionId);
           const reloadSessionId = ++streamSessionId;
           set({ sending: false, streamingMessageId: null, abortController: null });
           get().reloadLatestMessages(convId, reloadSessionId, terminalError);
@@ -827,11 +851,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   stopStreaming: () => {
     streamSessionId += 1;
-    // Cancel RAF and discard unflushed chunks (user intentionally stopped)
-    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    pendingChunks = "";
-    if (thinkingRafId) { cancelAnimationFrame(thinkingRafId); thinkingRafId = null; }
-    pendingThinkingChunks = "";
+    discardPendingStreamChunks();
     const controller = get().abortController;
     if (controller) {
       controller.abort();
@@ -927,6 +947,7 @@ function handleSSEEvent(
   event: SSEEvent,
   set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void,
   get: () => ChatState,
+  sessionId: number,
 ) {
   if (event.id) {
     set({ lastEventId: event.id });
@@ -948,18 +969,16 @@ function handleSSEEvent(
     }
     case "content_chunk": {
       const chunk = event.data.content as string;
-      pendingChunks += chunk;
-      if (!rafId) {
-        rafId = requestAnimationFrame(() => flushChunks(set));
-      }
+      enqueueStreamChunk(contentChunkBuffer, sessionId, chunk, (chunks) => {
+        set((s) => ({ streamingContent: s.streamingContent + chunks }));
+      });
       break;
     }
     case "thinking_chunk": {
       const chunk = event.data.content as string;
-      pendingThinkingChunks += chunk;
-      if (!thinkingRafId) {
-        thinkingRafId = requestAnimationFrame(() => flushThinkingChunks(set));
-      }
+      enqueueStreamChunk(thinkingChunkBuffer, sessionId, chunk, (chunks) => {
+        set((s) => ({ streamingThinking: s.streamingThinking + chunks }));
+      });
       break;
     }
     case "memory_recall_progress": {
@@ -1128,7 +1147,7 @@ function handleSSEEvent(
     }
     case "done": {
       // Flush any remaining buffered chunks before finalizing
-      cancelAndFlush(set);
+      cancelAndFlushStreamChunks(set, sessionId);
       // 流完成，将流式内容合并为正式消息
       const state = get();
       if (state.streamingMessageId) {

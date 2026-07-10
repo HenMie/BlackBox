@@ -2156,6 +2156,66 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().error).toBe("second stream failed");
   });
 
+  it("a raced RAF callback from a closed stream cannot consume the next stream buffers", async () => {
+    const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+    const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let nextFrameId = 1;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      const frameId = nextFrameId;
+      nextFrameId += 1;
+      callbacks.set(frameId, callback);
+      return frameId;
+    });
+    // Keep cancelled callbacks addressable to model a callback that already entered the frame queue.
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    try {
+      const controllerA = new AbortController();
+      const controllerB = new AbortController();
+      let streamOptionsA: Parameters<typeof connectSSE>[2] | undefined;
+      let streamOptionsB: Parameters<typeof connectSSE>[2] | undefined;
+      mockedConnectSSE
+        .mockImplementationOnce(async (_path, _body, options) => {
+          streamOptionsA = options;
+          return controllerA;
+        })
+        .mockImplementationOnce(async (_path, _body, options) => {
+          streamOptionsB = options;
+          return controllerB;
+        });
+      mockedApi.mockResolvedValueOnce(createMessagePage([]));
+      useChatStore.setState({ currentConversationId: "conv-1" });
+
+      await useChatStore.getState().sendMessage({ content: "First" });
+      streamOptionsA?.onEvent({ event: "message_start", data: { message_id: "msg-a" } });
+      streamOptionsA?.onEvent({ event: "content_chunk", data: { content: "old content" } });
+      streamOptionsA?.onEvent({ event: "thinking_chunk", data: { content: "old thinking" } });
+      const staleCallbacks = [...callbacks.values()];
+      expect(staleCallbacks).toHaveLength(2);
+
+      streamOptionsA?.onClose?.();
+      await useChatStore.getState().sendMessage({ content: "Second" });
+      streamOptionsB?.onEvent({ event: "message_start", data: { message_id: "msg-b" } });
+      streamOptionsB?.onEvent({ event: "content_chunk", data: { content: "new content" } });
+      streamOptionsB?.onEvent({ event: "thinking_chunk", data: { content: "new thinking" } });
+      const currentCallbacks = [...callbacks.values()].slice(2);
+      expect(currentCallbacks).toHaveLength(2);
+
+      staleCallbacks.forEach((callback) => callback(0));
+      expect(useChatStore.getState().streamingContent).toBe("");
+      expect(useChatStore.getState().streamingThinking).toBe("");
+
+      currentCallbacks.forEach((callback) => callback(0));
+      expect(useChatStore.getState().streamingContent).toBe("new content");
+      expect(useChatStore.getState().streamingThinking).toBe("new thinking");
+      useChatStore.getState().stopStreaming();
+    } finally {
+      vi.stubGlobal("requestAnimationFrame", originalRequestAnimationFrame);
+      vi.stubGlobal("cancelAnimationFrame", originalCancelAnimationFrame);
+    }
+  });
+
   it("regenerateMessage does not replace an active send stream", async () => {
     const controller = new AbortController();
     mockedConnectSSE.mockResolvedValue(controller);
