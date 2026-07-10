@@ -10,6 +10,7 @@ const ERROR_LOAD_MESSAGES = "Failed to load messages";
 const ERROR_LOAD_OLDER_MESSAGES = "Failed to load older messages";
 const ERROR_SEND_MESSAGE = "Message send failed";
 const ERROR_REFRESH_MESSAGES = "Failed to refresh messages";
+const ERROR_STREAM_TIMEOUT = "Message stream timed out after 240 seconds";
 const INITIAL_MESSAGES_LIMIT = 10;
 const PAGE_MESSAGES_LIMIT = 30;
 
@@ -690,8 +691,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
         const reloadSessionId = streamSessionId;
-        set({ sending: false, streamingMessageId: null });
-        get().reloadLatestMessages(convId, reloadSessionId);
+        set({ sending: false, streamingMessageId: null, error: ERROR_STREAM_TIMEOUT });
+        get().reloadLatestMessages(convId, reloadSessionId, ERROR_STREAM_TIMEOUT);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
   },
@@ -751,8 +752,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
         const reloadSessionId = streamSessionId;
-        set({ sending: false, streamingMessageId: null });
-        get().reloadLatestMessages(convId, reloadSessionId);
+        set({ sending: false, streamingMessageId: null, error: ERROR_STREAM_TIMEOUT });
+        get().reloadLatestMessages(convId, reloadSessionId, ERROR_STREAM_TIMEOUT);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
   },

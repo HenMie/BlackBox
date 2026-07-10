@@ -2404,6 +2404,62 @@ describe("useChatStore", () => {
     }
   });
 
+  it.each([
+    ["send", () => useChatStore.getState().sendMessage({ content: "Hello" })],
+    ["regenerate", () => useChatStore.getState().regenerateMessage("msg-1")],
+  ])("%s exposes a stream timeout after reconciliation succeeds", async (_mode, startStream) => {
+    vi.useFakeTimers();
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const controller = new AbortController();
+      const abortSpy = vi.spyOn(controller, "abort");
+      mockedConnectSSE.mockResolvedValueOnce(controller);
+      mockedApi.mockResolvedValueOnce(
+        createMessagePage([createMessage("msg-reconciled", "conv-1", "Reconciled")]),
+      );
+      useChatStore.setState({ currentConversationId: "conv-1" });
+
+      await startStream();
+      await vi.advanceTimersByTimeAsync(240_000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(abortSpy).toHaveBeenCalledOnce();
+      expect(mockedApi).toHaveBeenCalledWith("/v1/conversations/conv-1/messages?limit=30");
+      expect(useChatStore.getState()).toMatchObject({
+        sending: false,
+        abortController: null,
+        error: "Message stream timed out after 240 seconds",
+      });
+      expect(useChatStore.getState().messages).toEqual([
+        expect.objectContaining({ id: "msg-reconciled" }),
+      ]);
+    } finally {
+      consoleWarn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("a reconciliation failure replaces the stream timeout with the concrete refresh error", async () => {
+    vi.useFakeTimers();
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      mockedConnectSSE.mockResolvedValueOnce(new AbortController());
+      mockedApi.mockRejectedValueOnce(new Error("timeout reconciliation unavailable"));
+      useChatStore.setState({ currentConversationId: "conv-1" });
+
+      await useChatStore.getState().sendMessage({ content: "Hello" });
+      await vi.advanceTimersByTimeAsync(240_000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(useChatStore.getState().error).toBe("timeout reconciliation unavailable");
+    } finally {
+      consoleWarn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("regenerateMessage ignores a delayed stream after switching conversations", async () => {
     const connection = createDeferred<AbortController>();
     const delayedController = new AbortController();
