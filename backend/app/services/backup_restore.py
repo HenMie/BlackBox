@@ -942,7 +942,7 @@ _IMPORT_ORDER = [
     (MemoryChatSummary, "memory_chat_summaries"),
     (MemoryEvent, "memory_events"),
     (MemoryVisibilityConfig, "memory_visibility_config"),
-    (MemoryAuditLog, "memory_audit_logs"),
+    (MemoryAuditLog, "memory_audit_log"),
     (AIDiaryEntry, "ai_diary_entries"),
     (TokenUsageLedger, "token_usage_ledger"),
     (TokenUsageDaily, "token_usage_daily"),

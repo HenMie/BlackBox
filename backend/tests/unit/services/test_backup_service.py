@@ -202,6 +202,10 @@ class TestBackupConfig:
         names = [name for _, name in _IMPORT_ORDER]
         assert len(names) == len(set(names))
 
+    def test_import_order_uses_current_model_table_names(self):
+        for model, table_name in _IMPORT_ORDER:
+            assert table_name == model.__tablename__
+
 
 # ---------------------------------------------------------------------------
 # _export_user_data -- structure check
