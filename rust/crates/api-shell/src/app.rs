@@ -3534,7 +3534,8 @@ fn map_restore_archive_inspection_error(
         | RestoreArchiveInspectionError::StagePathAlias
         | RestoreArchiveInspectionError::UnsafeUploadPath(_)
         | RestoreArchiveInspectionError::DuplicateUploadPath(_)
-        | RestoreArchiveInspectionError::InvalidDataTableRows(_) => {
+        | RestoreArchiveInspectionError::InvalidDataTableRows(_)
+        | RestoreArchiveInspectionError::InvalidMessageGraph(_) => {
             validation_error_owned(&err.to_string())
         }
         RestoreArchiveInspectionError::Io(_) | RestoreArchiveInspectionError::Json(_) => {
@@ -4023,6 +4024,18 @@ mod tests {
                 .error
                 .contains("Parent message is no longer active")
         );
+    }
+
+    #[test]
+    fn invalid_restore_message_graph_maps_to_validation_error() {
+        let (status, payload) = super::map_restore_archive_inspection_error(
+            crate::restore_archive::RestoreArchiveInspectionError::InvalidMessageGraph(
+                "message references a conversation outside the archive".to_string(),
+            ),
+        );
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(payload.0.error.contains("conversation outside the archive"));
     }
 
     use super::{

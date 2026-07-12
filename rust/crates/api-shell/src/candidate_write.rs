@@ -119,9 +119,9 @@ use crate::reliable_queue_redis::{
     validate_redis_reliable_queue_processing_key,
 };
 use crate::restore_archive::{
-    plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
+    plan_restore_import_from_data_json, read_restore_archive_payload, stage_restore_upload_files,
 };
-use crate::restore_closeout_plan::plan_restore_runtime_closeout_for_task;
+use crate::restore_closeout_plan::plan_restore_job_closeout;
 use crate::restore_execution_effects_packet_readiness::{
     RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket, RestoreExecutionQueuedRebuildJob,
 };
@@ -4004,8 +4004,6 @@ impl SqlxCandidateWriteRepository {
         storage_root: &Path,
     ) -> Result<CandidateRestoreRuntimeImportOutcome, CandidateWriteError> {
         let result = async {
-            let import_plan = plan_restore_import_from_archive(archive_path)
-                .map_err(restore_archive_inspection_error)?;
             let payload = read_restore_archive_payload(archive_path)
                 .map_err(restore_archive_inspection_error)?;
             let data_json = payload.data_json.as_object().ok_or_else(|| {
@@ -4013,6 +4011,8 @@ impl SqlxCandidateWriteRepository {
                     "restore archive data.json must be a JSON object".to_string(),
                 )
             })?;
+            let import_plan = plan_restore_import_from_data_json(data_json)
+                .map_err(restore_archive_inspection_error)?;
 
             let mut tx = self.pool.begin().await?;
             let user_row = sqlx::query(
@@ -4034,7 +4034,8 @@ impl SqlxCandidateWriteRepository {
 
             let mut default_profile_id = load_restore_default_profile_id(&mut tx, user_id).await?;
             for table_name in restore_import_table_names() {
-                let rows = restore_rows_for_table(data_json, table_name, default_profile_id)?;
+                let rows =
+                    restore_rows_for_table(data_json, table_name, default_profile_id, user_id)?;
                 import_restore_table_rows(&mut tx, table_name, rows).await?;
                 if *table_name == "user_profiles" {
                     default_profile_id = load_restore_default_profile_id(&mut tx, user_id).await?;
@@ -4089,15 +4090,6 @@ impl SqlxCandidateWriteRepository {
             }),
             Err(err) => {
                 let message = restore_runtime_error_text(&err);
-                let _ = sqlx::query(
-                    "UPDATE users
-                     SET status = 'active',
-                         updated_at = NOW()
-                     WHERE id = $1",
-                )
-                .bind(user_id)
-                .execute(&self.pool)
-                .await;
                 Ok(CandidateRestoreRuntimeImportOutcome {
                     job_id,
                     status: "error".to_string(),
@@ -4933,6 +4925,7 @@ fn normalize_restore_import_rows(
     table_name: &str,
     rows: &mut [Value],
     default_profile_id: Option<Uuid>,
+    user_id: Uuid,
 ) -> Result<(), CandidateWriteError> {
     for row in rows {
         let row = row.as_object_mut().ok_or_else(|| {
@@ -4940,6 +4933,17 @@ fn normalize_restore_import_rows(
                 "restore table {table_name} rows must be JSON objects"
             ))
         })?;
+        if !matches!(
+            table_name,
+            "messages"
+                | "message_media"
+                | "stickers"
+                | "prompt_blocks"
+                | "table_fill_scheme_blocks"
+                | "ai_moment_media"
+        ) {
+            row.insert("user_id".to_string(), Value::String(user_id.to_string()));
+        }
         match table_name {
             "stickers" => normalize_restore_sticker_row(row),
             "ai_characters" => {
@@ -4970,6 +4974,7 @@ fn restore_rows_for_table(
     data_json: &JsonMap<String, Value>,
     table_name: &str,
     default_profile_id: Option<Uuid>,
+    user_id: Uuid,
 ) -> Result<Vec<Value>, CandidateWriteError> {
     let Some(value) = data_json.get(table_name) else {
         return Ok(vec![]);
@@ -4983,7 +4988,7 @@ fn restore_rows_for_table(
         return Ok(vec![]);
     }
     let mut rows = rows.clone();
-    normalize_restore_import_rows(table_name, &mut rows, default_profile_id)?;
+    normalize_restore_import_rows(table_name, &mut rows, default_profile_id, user_id)?;
     Ok(rows)
 }
 
@@ -6375,8 +6380,6 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                 ));
             }
 
-            let import_plan = plan_restore_import_from_archive(&archive_path)
-                .map_err(restore_archive_inspection_error)?;
             let payload = read_restore_archive_payload(&archive_path)
                 .map_err(restore_archive_inspection_error)?;
             let data_json = payload.data_json.as_object().ok_or_else(|| {
@@ -6384,6 +6387,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                     "restore archive data.json must be a JSON object".to_string(),
                 )
             })?;
+            let import_plan = plan_restore_import_from_data_json(data_json)
+                .map_err(restore_archive_inspection_error)?;
 
             let mut tx = self.pool.begin().await?;
             let user_row = sqlx::query(
@@ -6410,7 +6415,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             let mut default_profile_id =
                 load_restore_default_profile_id(&mut tx, request.user_id).await?;
             for table_name in restore_import_table_names() {
-                let rows = restore_rows_for_table(data_json, table_name, default_profile_id)?;
+                let rows = restore_rows_for_table(
+                    data_json,
+                    table_name,
+                    default_profile_id,
+                    request.user_id,
+                )?;
                 import_restore_table_rows(&mut tx, table_name, rows).await?;
                 if *table_name == "user_profiles" {
                     default_profile_id =
@@ -6462,15 +6472,6 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             }),
             Err(err) => {
                 let message = restore_runtime_error_text(&err);
-                let _ = sqlx::query(
-                    "UPDATE users
-                     SET status = 'active',
-                         updated_at = NOW()
-                     WHERE id = $1",
-                )
-                .bind(request.user_id)
-                .execute(&self.pool)
-                .await;
                 Ok(CandidateRestoreRuntimeImportOutcome {
                     job_id: request.job_id,
                     status: "error".to_string(),
@@ -6492,7 +6493,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     ) -> Result<(), CandidateWriteError> {
         let result_json = serde_json::to_value(result)?;
         let job_row = sqlx::query(
-            "SELECT user_id
+            "SELECT 1
              FROM async_jobs
              WHERE id = $1
                AND job_type = 'restore'",
@@ -6500,30 +6501,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         .bind(job_id)
         .fetch_optional(&self.pool)
         .await?;
-        let Some(job_row) = job_row else {
+        if job_row.is_none() {
             return Err(CandidateWriteError::NotFound(
                 "Restore job not found".to_string(),
             ));
-        };
-        let user_id: Uuid = job_row.try_get("user_id")?;
-        let closeout_plan = plan_restore_runtime_closeout_for_task(
-            user_id.to_string(),
-            job_id.to_string(),
-            result_json,
-        );
-        let user_status_after_closeout = closeout_plan.user_status_after_closeout;
-        let job_closeout = closeout_plan.job_closeout;
-
-        sqlx::query(
-            "UPDATE users
-             SET status = $2,
-                 updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(user_id)
-        .bind(user_status_after_closeout)
-        .execute(&self.pool)
-        .await?;
+        }
+        let job_closeout = plan_restore_job_closeout(result_json);
 
         if job_closeout.job_status == "completed" {
             sqlx::query(
@@ -20825,6 +20808,32 @@ mod tests {
             "INSERT INTO \"memory_audit_log\" SELECT * FROM jsonb_populate_recordset(NULL::\"memory_audit_log\", $1::jsonb)"
         );
         assert!(build_restore_insert_table_query("memory_audit_logs; DROP TABLE users").is_err());
+    }
+
+    #[test]
+    fn restore_row_normalization_rebinds_direct_tenant_rows_only() {
+        let user_id = Uuid::new_v4();
+        let foreign_user_id = Uuid::new_v4();
+        let conversation_id = Uuid::new_v4();
+        let mut profiles = vec![json!({
+            "id": Uuid::new_v4(),
+            "user_id": foreign_user_id,
+            "username": "imported"
+        })];
+        let mut messages = vec![json!({
+            "id": Uuid::new_v4(),
+            "conversation_id": conversation_id,
+            "role": "user"
+        })];
+
+        normalize_restore_import_rows("user_profiles", &mut profiles, None, user_id)
+            .expect("direct rows should normalize");
+        normalize_restore_import_rows("messages", &mut messages, None, user_id)
+            .expect("indirect rows should normalize without owner injection");
+
+        assert_eq!(profiles[0]["user_id"], user_id.to_string());
+        assert!(messages[0].get("user_id").is_none());
+        assert_eq!(messages[0]["conversation_id"], conversation_id.to_string());
     }
 
     #[test]

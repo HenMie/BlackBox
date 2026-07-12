@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -222,6 +222,8 @@ pub enum RestoreArchiveInspectionError {
     DuplicateUploadPath(String),
     #[error("restore archive table {0} must be a JSON array")]
     InvalidDataTableRows(String),
+    #[error("invalid restore message graph: {0}")]
+    InvalidMessageGraph(String),
 }
 
 fn normalize_archive_path(path: &Path) -> String {
@@ -339,32 +341,6 @@ fn parse_data_json_object(
     }
 }
 
-fn read_restore_data_json(archive_path: &Path) -> Result<Value, RestoreArchiveInspectionError> {
-    let mut archive = open_restore_archive(archive_path)?;
-    let entries = archive
-        .entries()
-        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-    for entry in entries {
-        let mut entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        let entry_path: PathBuf = entry
-            .path()
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
-            .into_owned();
-        if normalize_archive_path(&entry_path) != "data.json"
-            || !entry.header().entry_type().is_file()
-        {
-            continue;
-        }
-        let mut contents = String::new();
-        entry
-            .read_to_string(&mut contents)
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        return serde_json::from_str(&contents)
-            .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()));
-    }
-    Err(RestoreArchiveInspectionError::MissingDataJson)
-}
-
 fn import_table_rows<'a>(
     data_json: &'a serde_json::Map<String, Value>,
     table_name: &str,
@@ -377,6 +353,97 @@ fn import_table_rows<'a>(
             table_name.to_string(),
         )),
     }
+}
+
+fn required_restore_uuid(
+    row: &serde_json::Map<String, Value>,
+    table_name: &str,
+    field_name: &str,
+) -> Result<Uuid, RestoreArchiveInspectionError> {
+    row.get(field_name)
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .filter(|value| !value.is_nil())
+        .ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "{table_name}.{field_name} must be a UUID"
+            ))
+        })
+}
+
+fn validate_restore_message_graph(
+    data_json: &serde_json::Map<String, Value>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    let mut conversation_ids = BTreeSet::new();
+    for row in import_table_rows(data_json, "conversations")?
+        .into_iter()
+        .flatten()
+    {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidMessageGraph(
+                "conversations rows must be JSON objects".to_string(),
+            )
+        })?;
+        let conversation_id = required_restore_uuid(row, "conversations", "id")?;
+        if !conversation_ids.insert(conversation_id) {
+            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "duplicate conversation id: {conversation_id}"
+            )));
+        }
+    }
+
+    let message_rows = import_table_rows(data_json, "messages")?;
+    let mut message_conversations = BTreeMap::new();
+    for row in message_rows.into_iter().flatten() {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidMessageGraph(
+                "messages rows must be JSON objects".to_string(),
+            )
+        })?;
+        let message_id = required_restore_uuid(row, "messages", "id")?;
+        let conversation_id = required_restore_uuid(row, "messages", "conversation_id")?;
+        if !conversation_ids.contains(&conversation_id) {
+            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "message {message_id} references a conversation outside the archive"
+            )));
+        }
+        if message_conversations
+            .insert(message_id, conversation_id)
+            .is_some()
+        {
+            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "duplicate message id: {message_id}"
+            )));
+        }
+    }
+
+    for row in message_rows.into_iter().flatten() {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidMessageGraph(
+                "messages rows must be JSON objects".to_string(),
+            )
+        })?;
+        let Some(parent_value) = row.get("parent_id") else {
+            continue;
+        };
+        if parent_value.is_null() {
+            continue;
+        }
+        let message_id = required_restore_uuid(row, "messages", "id")?;
+        let parent_id = required_restore_uuid(row, "messages", "parent_id")?;
+        let Some(parent_conversation_id) = message_conversations.get(&parent_id) else {
+            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "message {message_id} references a parent outside the archive"
+            )));
+        };
+        if Some(parent_conversation_id) != message_conversations.get(&message_id) {
+            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "message {message_id} references a parent from another conversation"
+            )));
+        }
+    }
+
+    Ok(())
 }
 
 fn json_value_is_python_truthy(value: &Value) -> bool {
@@ -591,13 +658,13 @@ pub fn read_restore_archive_payload(
     })
 }
 
-pub fn plan_restore_import_from_archive(
-    archive_path: impl AsRef<Path>,
+pub(crate) fn plan_restore_import_from_data_json(
+    data_json: &serde_json::Map<String, Value>,
 ) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
-    let data_json = parse_data_json_object(read_restore_data_json(archive_path.as_ref())?)?;
+    validate_restore_message_graph(data_json)?;
     let mut table_rows = Vec::new();
     for table_name in RESTORE_IMPORT_TABLES {
-        let Some(rows) = import_table_rows(&data_json, table_name)? else {
+        let Some(rows) = import_table_rows(data_json, table_name)? else {
             continue;
         };
         table_rows.push(RestoreImportTableRows {
@@ -628,8 +695,19 @@ pub fn plan_restore_import_from_archive(
         has_user_metadata: data_json.get("user").is_some_and(Value::is_object),
         has_user_profiles,
         keep_existing_user_profiles: !has_user_profiles,
-        normalization: plan_restore_import_normalization(&data_json)?,
+        normalization: plan_restore_import_normalization(data_json)?,
     })
+}
+
+pub fn plan_restore_import_from_archive(
+    archive_path: impl AsRef<Path>,
+) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
+    let payload = read_restore_archive_payload(archive_path)?;
+    let data_json = payload
+        .data_json
+        .as_object()
+        .ok_or(RestoreArchiveInspectionError::DataJsonNotObject)?;
+    plan_restore_import_from_data_json(data_json)
 }
 
 fn restore_uploads_root_exists_no_follow(
@@ -1630,10 +1708,15 @@ mod tests {
     fn plan_restore_import_from_archive_counts_tables_and_rebuild_ids() {
         let path = temp_archive_path("import-plan.tar.gz");
         let character_id = Uuid::new_v4();
+        let conversation_id = Uuid::new_v4();
         let data = serde_json::json!({
             "user": {"display_name": "Ada"},
             "user_profiles": [{"id": Uuid::new_v4().to_string()}],
-            "messages": [{"id": Uuid::new_v4().to_string()}, {"id": Uuid::new_v4().to_string()}],
+            "conversations": [{"id": conversation_id.to_string()}],
+            "messages": [
+                {"id": Uuid::new_v4().to_string(), "conversation_id": conversation_id.to_string()},
+                {"id": Uuid::new_v4().to_string(), "conversation_id": conversation_id.to_string()}
+            ],
             "ai_characters": [
                 {"id": character_id.to_string()},
                 {"id": "not-a-uuid"},
@@ -1658,6 +1741,10 @@ mod tests {
                         row_count: 4,
                     },
                     RestoreImportTableRows {
+                        table_name: "conversations".to_string(),
+                        row_count: 1,
+                    },
+                    RestoreImportTableRows {
                         table_name: "messages".to_string(),
                         row_count: 2,
                     },
@@ -1666,7 +1753,10 @@ mod tests {
                 has_user_metadata: true,
                 has_user_profiles: true,
                 keep_existing_user_profiles: false,
-                normalization: empty_normalization_plan(),
+                normalization: RestoreImportNormalizationPlan {
+                    conversation_rows_needing_default_profile: 1,
+                    ..empty_normalization_plan()
+                },
             }
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
@@ -1739,9 +1829,14 @@ mod tests {
     #[test]
     fn plan_restore_import_from_archive_preserves_existing_profiles_when_missing() {
         let path = temp_archive_path("import-plan-keep-profiles.tar.gz");
+        let conversation_id = Uuid::new_v4();
         let data = serde_json::json!({
             "user": {"display_name": "Ada"},
-            "messages": [{"id": Uuid::new_v4().to_string()}],
+            "conversations": [{"id": conversation_id.to_string()}],
+            "messages": [{
+                "id": Uuid::new_v4().to_string(),
+                "conversation_id": conversation_id.to_string()
+            }],
         });
         write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
 
@@ -1749,8 +1844,101 @@ mod tests {
 
         assert!(!plan.has_user_profiles);
         assert!(plan.keep_existing_user_profiles);
-        assert_eq!(plan.normalization, empty_normalization_plan());
+        assert_eq!(
+            plan.normalization,
+            RestoreImportNormalizationPlan {
+                conversation_rows_needing_default_profile: 1,
+                ..empty_normalization_plan()
+            }
+        );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_open_and_cross_conversation_message_edges() {
+        let first_conversation = Uuid::new_v4();
+        let second_conversation = Uuid::new_v4();
+        let root = Uuid::new_v4();
+        let child = Uuid::new_v4();
+        let cases = [
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": child.to_string(),
+                        "conversation_id": second_conversation.to_string()
+                    }]
+                }),
+                "conversation outside the archive",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": child.to_string(),
+                        "conversation_id": first_conversation.to_string(),
+                        "parent_id": root.to_string()
+                    }]
+                }),
+                "parent outside the archive",
+            ),
+            (
+                json!({
+                    "conversations": [
+                        {"id": first_conversation.to_string()},
+                        {"id": second_conversation.to_string()}
+                    ],
+                    "messages": [
+                        {
+                            "id": root.to_string(),
+                            "conversation_id": first_conversation.to_string()
+                        },
+                        {
+                            "id": child.to_string(),
+                            "conversation_id": second_conversation.to_string(),
+                            "parent_id": root.to_string()
+                        }
+                    ]
+                }),
+                "parent from another conversation",
+            ),
+            (
+                json!({
+                    "conversations": [
+                        {"id": first_conversation.to_string()},
+                        {"id": first_conversation.to_string()}
+                    ]
+                }),
+                "duplicate conversation id",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [
+                        {
+                            "id": root.to_string(),
+                            "conversation_id": first_conversation.to_string()
+                        },
+                        {
+                            "id": root.to_string(),
+                            "conversation_id": first_conversation.to_string()
+                        }
+                    ]
+                }),
+                "duplicate message id",
+            ),
+        ];
+
+        for (index, (data, expected_error)) in cases.into_iter().enumerate() {
+            let path = temp_archive_path(&format!("invalid-message-graph-{index}.tar.gz"));
+            write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+            let error = plan_restore_import_from_archive(&path)
+                .expect_err("invalid message graph should fail before restore execution");
+
+            assert!(error.to_string().contains(expected_error));
+            let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+        }
     }
 
     #[test]
@@ -1846,6 +2034,7 @@ mod tests {
     fn plan_restore_archive_preflight_reports_upload_replace_without_mutating_uploads() {
         let path = temp_archive_path("preflight-replace.tar.gz");
         let character_id = Uuid::new_v4();
+        let conversation_id = Uuid::new_v4();
         write_archive(
             &path,
             &[
@@ -1854,7 +2043,11 @@ mod tests {
                     serde_json::to_vec(&json!({
                         "user": {"display_name": "Ada"},
                         "ai_characters": [{"id": character_id.to_string()}],
-                        "messages": [{"id": Uuid::new_v4().to_string()}],
+                        "conversations": [{"id": conversation_id.to_string()}],
+                        "messages": [{
+                            "id": Uuid::new_v4().to_string(),
+                            "conversation_id": conversation_id.to_string()
+                        }],
                     }))
                     .expect("json bytes"),
                 ),
@@ -1874,6 +2067,7 @@ mod tests {
             RestoreArchivePreflight {
                 data_json_tables: vec![
                     "ai_characters".to_string(),
+                    "conversations".to_string(),
                     "messages".to_string(),
                     "user".to_string(),
                 ],
@@ -1881,6 +2075,10 @@ mod tests {
                 import_table_rows: vec![
                     RestoreImportTableRows {
                         table_name: "ai_characters".to_string(),
+                        row_count: 1,
+                    },
+                    RestoreImportTableRows {
+                        table_name: "conversations".to_string(),
                         row_count: 1,
                     },
                     RestoreImportTableRows {
@@ -1892,7 +2090,10 @@ mod tests {
                 has_user_metadata: true,
                 has_user_profiles: false,
                 keep_existing_user_profiles: true,
-                normalization: empty_normalization_plan(),
+                normalization: RestoreImportNormalizationPlan {
+                    conversation_rows_needing_default_profile: 1,
+                    ..empty_normalization_plan()
+                },
                 upload_stage_would_replace_existing: true,
             }
         );
@@ -1906,12 +2107,17 @@ mod tests {
     #[test]
     fn plan_restore_archive_preflight_reports_no_upload_replace_when_archive_has_no_uploads() {
         let path = temp_archive_path("preflight-no-uploads.tar.gz");
+        let conversation_id = Uuid::new_v4();
         write_archive(
             &path,
             &[(
                 "data.json",
                 serde_json::to_vec(&json!({
-                    "messages": [{"id": Uuid::new_v4().to_string()}],
+                    "conversations": [{"id": conversation_id.to_string()}],
+                    "messages": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "conversation_id": conversation_id.to_string()
+                    }],
                 }))
                 .expect("json bytes"),
             )],
@@ -2209,6 +2415,7 @@ mod tests {
     fn materializes_restore_artifact_cleanup_evidence_as_partial_matrix_entry() {
         let path = temp_archive_path("restore-artifact-evidence.tar.gz");
         let character_id = Uuid::new_v4();
+        let conversation_id = Uuid::new_v4();
         write_archive(
             &path,
             &[
@@ -2216,7 +2423,11 @@ mod tests {
                     "data.json",
                     serde_json::to_vec(&json!({
                         "ai_characters": [{"id": character_id.to_string()}],
-                        "messages": [{"id": Uuid::new_v4().to_string()}],
+                        "conversations": [{"id": conversation_id.to_string()}],
+                        "messages": [{
+                            "id": Uuid::new_v4().to_string(),
+                            "conversation_id": conversation_id.to_string()
+                        }],
                     }))
                     .expect("json bytes"),
                 ),
@@ -2257,7 +2468,7 @@ mod tests {
             "restore-artifact-evidence.tar.gz"
         );
         assert!(evidence.archive_size_bytes > 0);
-        assert_eq!(evidence.import_table_count, 2);
+        assert_eq!(evidence.import_table_count, 3);
         assert_eq!(evidence.upload_file_count, 1);
         assert_eq!(evidence.rollback_existing_upload_count, 1);
         assert_eq!(evidence.staged_upload_file_count, 1);
@@ -2286,7 +2497,7 @@ mod tests {
                 .partial_observation
                 .observation
                 .rust_discover_or_serve_evidence_ref
-                .contains("restore_preflight:restore-artifact-evidence.tar.gz:tables=2")
+                .contains("restore_preflight:restore-artifact-evidence.tar.gz:tables=3")
         );
         assert!(
             evidence

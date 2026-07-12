@@ -5,16 +5,21 @@ import tarfile
 from pathlib import Path
 import uuid
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
+from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation, Message
+from app.models.user_profile import UserProfile
 from app.services.backup_restore import (
     RebuildQueueResult,
     _candidate_import_upload_stage_or_false,
     _candidate_restore_upload_stage_or_false,
     _candidate_restore_same_effects_python_rollback_visibility_matches_packet,
     _candidate_restore_same_effects_python_rollback_visibility_packet,
+    _normalize_import_rows,
+    _validate_message_import_graph,
     _wipe_and_import,
     enqueue_vector_rebuilds,
     import_user_data,
@@ -61,6 +66,319 @@ def _restore_archive_preflight_payload(
         },
         "upload_stage_would_replace_existing": False,
     }
+
+
+def test_normalize_import_rows_binds_direct_rows_to_authenticated_user():
+    foreign_user_id = uuid.uuid4()
+    rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": str(foreign_user_id),
+            "username": "Imported",
+        }
+    ]
+
+    normalized = _normalize_import_rows(UserProfile, rows, None, USER_ID)
+
+    assert normalized[0]["user_id"] == str(USER_ID)
+    assert rows[0]["user_id"] == str(foreign_user_id)
+
+
+def test_normalize_import_rows_preserves_indirect_rows_without_tenant_field():
+    rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "conversation_id": str(uuid.uuid4()),
+            "role": "user",
+        }
+    ]
+
+    normalized = _normalize_import_rows(Message, rows, None, USER_ID)
+
+    assert normalized == rows
+    assert normalized is not rows
+    assert normalized[0] is not rows[0]
+
+
+def test_normalize_import_rows_applies_model_specific_rules_after_tenant_binding():
+    foreign_user_id = uuid.uuid4()
+    default_profile_id = uuid.uuid4()
+    character_rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": str(foreign_user_id),
+            "user_profile_id": str(uuid.uuid4()),
+            "diary_profile_id": str(uuid.uuid4()),
+        }
+    ]
+    conversation_rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": str(foreign_user_id),
+            "user_profile_id": None,
+        }
+    ]
+
+    normalized_characters = _normalize_import_rows(
+        AICharacter,
+        character_rows,
+        default_profile_id,
+        USER_ID,
+    )
+    normalized_conversations = _normalize_import_rows(
+        Conversation,
+        conversation_rows,
+        default_profile_id,
+        USER_ID,
+    )
+
+    assert normalized_characters == [
+        {
+            "id": character_rows[0]["id"],
+            "user_id": str(USER_ID),
+        }
+    ]
+    assert normalized_conversations[0]["user_id"] == str(USER_ID)
+    assert normalized_conversations[0]["user_profile_id"] == str(default_profile_id)
+
+
+def test_validate_message_import_graph_accepts_closed_multi_conversation_graph():
+    first_conversation = uuid.uuid4()
+    second_conversation = uuid.uuid4()
+    root = uuid.uuid4()
+    child = uuid.uuid4()
+
+    _validate_message_import_graph(
+        {
+            "conversations": [
+                {"id": str(first_conversation)},
+                {"id": str(second_conversation)},
+            ],
+            "messages": [
+                {
+                    "id": str(root),
+                    "conversation_id": str(first_conversation),
+                    "parent_id": None,
+                },
+                {
+                    "id": str(child),
+                    "conversation_id": str(first_conversation),
+                    "parent_id": str(root),
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "conversation_id": str(second_conversation),
+                    "parent_id": None,
+                },
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        (
+            {
+                "conversations": [{"id": "00000000-0000-0000-0000-000000000001"}],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000002",
+                    }
+                ],
+            },
+            "conversation outside the archive",
+        ),
+        (
+            {
+                "conversations": [{"id": "00000000-0000-0000-0000-000000000001"}],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000011",
+                    }
+                ],
+            },
+            "parent outside the archive",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"},
+                    {"id": "00000000-0000-0000-0000-000000000002"},
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000011",
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000011",
+                        "conversation_id": "00000000-0000-0000-0000-000000000002",
+                    },
+                ],
+            },
+            "parent from another conversation",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"},
+                    {"id": "00000000-0000-0000-0000-000000000001"},
+                ]
+            },
+            "Duplicate restore conversation id",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    },
+                ],
+            },
+            "Duplicate restore message id",
+        ),
+    ],
+)
+def test_validate_message_import_graph_rejects_open_or_cross_conversation_edges(payload, error):
+    with pytest.raises(ValueError, match=error):
+        _validate_message_import_graph(payload)
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_foreign_conversation_before_user_or_data_mutation(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    archive_path = tmp_path / "foreign-conversation.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "conversations": [{"id": "00000000-0000-0000-0000-000000000001"}],
+            "messages": [
+                {
+                    "id": "00000000-0000-0000-0000-000000000010",
+                    "conversation_id": "00000000-0000-0000-0000-000000000002",
+                }
+            ],
+        },
+    )
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
+
+    assert result["status"] == "error"
+    assert "conversation outside the archive" in result["error"]
+    mock_db.execute.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_foreign_conversation_without_changing_user_status(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    backup_dir = tmp_path / "backups" / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "foreign-conversation.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "conversations": [{"id": "00000000-0000-0000-0000-000000000001"}],
+            "messages": [
+                {
+                    "id": "00000000-0000-0000-0000-000000000010",
+                    "conversation_id": "00000000-0000-0000-0000-000000000002",
+                }
+            ],
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one_or_none.return_value = user
+    mock_db.execute = AsyncMock(return_value=user_result)
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_restore_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert result["status"] == "error"
+    assert "conversation outside the archive" in result["error"]
+    assert user.status == "suspended"
+    mock_db.execute.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
+    mock_db.rollback.assert_awaited_once()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_wipe_and_import_rebinds_rows_before_persistence(monkeypatch, tmp_path):
+    archive_path = tmp_path / "tenant-binding.tar.gz"
+    _write_restore_archive(archive_path, {"user": {"username": "Imported"}})
+    foreign_user_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    delete_user_data = AsyncMock()
+    load_default_profile_id = AsyncMock(return_value=None)
+    import_table_data = AsyncMock()
+    extract_upload_files = MagicMock()
+
+    monkeypatch.setattr("app.services.backup_restore._delete_user_data", delete_user_data)
+    monkeypatch.setattr(
+        "app.services.backup_restore._load_default_profile_id",
+        load_default_profile_id,
+    )
+    monkeypatch.setattr("app.services.backup_restore._import_table_data", import_table_data)
+    monkeypatch.setattr("app.services.backup_restore._extract_upload_files", extract_upload_files)
+
+    await _wipe_and_import(
+        MagicMock(),
+        USER_ID,
+        {
+            "user_profiles": [
+                {
+                    "id": str(profile_id),
+                    "user_id": str(foreign_user_id),
+                    "username": "Imported",
+                }
+            ]
+        },
+        lambda: tarfile.open(archive_path, "r:gz"),
+    )
+
+    import_table_data.assert_awaited_once_with(
+        ANY,
+        UserProfile,
+        [
+            {
+                "id": str(profile_id),
+                "user_id": str(USER_ID),
+                "username": "Imported",
+            }
+        ],
+    )
 
 
 @pytest.mark.asyncio

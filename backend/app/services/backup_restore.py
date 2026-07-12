@@ -1154,17 +1154,88 @@ async def _load_default_profile_id(
     return fallback_result.scalar_one_or_none()
 
 
-def _normalize_import_rows(model, rows: list[dict], default_profile_id: uuid.UUID | None):
+def _normalize_import_rows(
+    model,
+    rows: list[dict],
+    default_profile_id: uuid.UUID | None,
+    user_id: uuid.UUID,
+) -> list[dict]:
+    normalized_rows = [dict(row) for row in rows]
+    if "user_id" in model.__table__.columns:
+        for row in normalized_rows:
+            row["user_id"] = str(user_id)
     if model is Sticker:
-        return _migrate_old_sticker_rows(rows)
+        return _migrate_old_sticker_rows(normalized_rows)
     if model is AICharacter:
-        for row in rows:
+        for row in normalized_rows:
             row.pop("user_profile_id", None)
             row.pop("diary_profile_id", None)
     if model is Conversation and default_profile_id is not None:
-        for row in rows:
+        for row in normalized_rows:
             row["user_profile_id"] = row.get("user_profile_id") or str(default_profile_id)
-    return rows
+    return normalized_rows
+
+
+def _required_restore_uuid(row: dict, table_name: str, field_name: str) -> uuid.UUID:
+    value = row.get(field_name)
+    if not isinstance(value, str):
+        raise ValueError(f"Restore {table_name}.{field_name} must be a UUID")
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError as exc:
+        raise ValueError(f"Restore {table_name}.{field_name} must be a UUID") from exc
+    if parsed.int == 0:
+        raise ValueError(f"Restore {table_name}.{field_name} must be a UUID")
+    return parsed
+
+
+def _restore_table_rows(backup_data: dict, table_name: str) -> list[dict]:
+    raw_rows = backup_data.get(table_name, [])
+    if raw_rows is None:
+        return []
+    if not isinstance(raw_rows, list):
+        raise ValueError(f"Restore table {table_name} must be a JSON array")
+    if not all(isinstance(row, dict) for row in raw_rows):
+        raise ValueError(f"Restore table {table_name} rows must be JSON objects")
+    return raw_rows
+
+
+def _validate_message_import_graph(backup_data: dict) -> None:
+    conversation_ids: set[uuid.UUID] = set()
+    for row in _restore_table_rows(backup_data, "conversations"):
+        conversation_id = _required_restore_uuid(row, "conversations", "id")
+        if conversation_id in conversation_ids:
+            raise ValueError(f"Duplicate restore conversation id: {conversation_id}")
+        conversation_ids.add(conversation_id)
+
+    message_conversations: dict[uuid.UUID, uuid.UUID] = {}
+    message_rows = _restore_table_rows(backup_data, "messages")
+    for row in message_rows:
+        message_id = _required_restore_uuid(row, "messages", "id")
+        if message_id in message_conversations:
+            raise ValueError(f"Duplicate restore message id: {message_id}")
+        conversation_id = _required_restore_uuid(row, "messages", "conversation_id")
+        if conversation_id not in conversation_ids:
+            raise ValueError(
+                f"Restore message {message_id} references a conversation outside the archive"
+            )
+        message_conversations[message_id] = conversation_id
+
+    for row in message_rows:
+        parent_value = row.get("parent_id")
+        if parent_value is None:
+            continue
+        message_id = _required_restore_uuid(row, "messages", "id")
+        parent_id = _required_restore_uuid(row, "messages", "parent_id")
+        parent_conversation_id = message_conversations.get(parent_id)
+        if parent_conversation_id is None:
+            raise ValueError(
+                f"Restore message {message_id} references a parent outside the archive"
+            )
+        if parent_conversation_id != message_conversations[message_id]:
+            raise ValueError(
+                f"Restore message {message_id} references a parent from another conversation"
+            )
 
 
 async def _wipe_and_import(
@@ -1186,7 +1257,8 @@ async def _wipe_and_import(
         rows = backup_data.get(table_name, [])
         if not rows:
             continue
-        await _import_table_data(db, model, _normalize_import_rows(model, rows, default_profile_id))
+        normalized_rows = _normalize_import_rows(model, rows, default_profile_id, user_id)
+        await _import_table_data(db, model, normalized_rows)
         if model is UserProfile:
             default_profile_id = await _load_default_profile_id(db, user_id)
 
@@ -1293,6 +1365,8 @@ async def restore_from_backup(
     if not user:
         return {"status": "error", "error": "User not found"}
 
+    original_user_status = user.status
+    restore_status_committed = False
     try:
         with tarfile.open(str(backup_path), "r:gz") as tar:
             data_file = tar.extractfile("data.json")
@@ -1304,6 +1378,8 @@ async def restore_from_backup(
                 data_file.close()
             upload_file_entries = _archive_upload_file_entries(tar)
 
+        _validate_message_import_graph(backup_data)
+
         matched_rust_preflight = await _candidate_restore_archive_preflight_matches_python_plan_or_none(
             user_id=user_id,
             filename=filename,
@@ -1314,6 +1390,7 @@ async def restore_from_backup(
 
         user.status = "restoring"
         await db.commit()
+        restore_status_committed = True
 
         def tar_opener():
             return tarfile.open(str(backup_path), "r:gz")
@@ -1345,11 +1422,12 @@ async def restore_from_backup(
     except Exception as exc:
         logger.error("Restore failed for user %s: %s", user_id, exc)
         await db.rollback()
-        try:
-            user.status = "active"
-            await db.commit()
-        except Exception:
-            pass
+        if restore_status_committed:
+            try:
+                user.status = original_user_status
+                await db.commit()
+            except Exception:
+                pass
         return {"status": "error", "error": str(exc)}
 
 
@@ -1373,8 +1451,11 @@ async def import_user_data(
         if mode != "replace":
             return {"status": "error", "error": f"Unsupported import mode: {mode}"}
 
+        _validate_message_import_graph(import_data)
+
         user_result = await db.execute(select(User).where(User.id == user_id))
         user = user_result.scalar_one()
+        original_user_status = user.status
 
         import_archive_path = Path(archive_path)
         import_filename = _request_scoped_import_candidate_filename(
@@ -1431,7 +1512,7 @@ async def import_user_data(
             return result
         except Exception:
             await db.rollback()
-            user.status = "active"
+            user.status = original_user_status
             await db.commit()
             raise
     except Exception as exc:
