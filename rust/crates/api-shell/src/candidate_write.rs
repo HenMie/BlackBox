@@ -4945,6 +4945,12 @@ fn normalize_restore_import_rows(
             row.insert("user_id".to_string(), Value::String(user_id.to_string()));
         }
         match table_name {
+            "messages" => {
+                row.entry("is_active".to_string())
+                    .or_insert(Value::Bool(true));
+                row.entry("is_deleted".to_string())
+                    .or_insert(Value::Bool(false));
+            }
             "stickers" => normalize_restore_sticker_row(row),
             "ai_characters" => {
                 row.remove("user_profile_id");
@@ -20834,6 +20840,8 @@ mod tests {
         assert_eq!(profiles[0]["user_id"], user_id.to_string());
         assert!(messages[0].get("user_id").is_none());
         assert_eq!(messages[0]["conversation_id"], conversation_id.to_string());
+        assert_eq!(messages[0]["is_active"], true);
+        assert_eq!(messages[0]["is_deleted"], false);
     }
 
     #[test]

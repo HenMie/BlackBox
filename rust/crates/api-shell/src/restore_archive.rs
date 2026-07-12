@@ -371,6 +371,20 @@ fn required_restore_uuid(
         })
 }
 
+fn restore_message_boolean(
+    row: &serde_json::Map<String, Value>,
+    field_name: &str,
+    default: bool,
+) -> Result<bool, RestoreArchiveInspectionError> {
+    match row.get(field_name) {
+        None => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+            "messages.{field_name} must be a boolean"
+        ))),
+    }
+}
+
 fn validate_restore_message_graph(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
@@ -394,6 +408,7 @@ fn validate_restore_message_graph(
 
     let message_rows = import_table_rows(data_json, "messages")?;
     let mut message_conversations = BTreeMap::new();
+    let mut active_branch_slots = BTreeSet::new();
     for row in message_rows.into_iter().flatten() {
         let row = row.as_object().ok_or_else(|| {
             RestoreArchiveInspectionError::InvalidMessageGraph(
@@ -423,23 +438,37 @@ fn validate_restore_message_graph(
                 "messages rows must be JSON objects".to_string(),
             )
         })?;
-        let Some(parent_value) = row.get("parent_id") else {
-            continue;
-        };
-        if parent_value.is_null() {
-            continue;
-        }
         let message_id = required_restore_uuid(row, "messages", "id")?;
-        let parent_id = required_restore_uuid(row, "messages", "parent_id")?;
-        let Some(parent_conversation_id) = message_conversations.get(&parent_id) else {
-            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
-                "message {message_id} references a parent outside the archive"
-            )));
+        let parent_id = match row.get("parent_id") {
+            None | Some(Value::Null) => None,
+            Some(_) => {
+                let parent_id = required_restore_uuid(row, "messages", "parent_id")?;
+                let Some(parent_conversation_id) = message_conversations.get(&parent_id) else {
+                    return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                        "message {message_id} references a parent outside the archive"
+                    )));
+                };
+                if Some(parent_conversation_id) != message_conversations.get(&message_id) {
+                    return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                        "message {message_id} references a parent from another conversation"
+                    )));
+                }
+                Some(parent_id)
+            }
         };
-        if Some(parent_conversation_id) != message_conversations.get(&message_id) {
-            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
-                "message {message_id} references a parent from another conversation"
-            )));
+
+        let is_active = restore_message_boolean(row, "is_active", true)?;
+        let is_deleted = restore_message_boolean(row, "is_deleted", false)?;
+        if is_active && !is_deleted {
+            let conversation_id = message_conversations[&message_id];
+            if !active_branch_slots.insert((conversation_id, parent_id)) {
+                let branch = parent_id
+                    .map(|parent_id| format!("parent {parent_id}"))
+                    .unwrap_or_else(|| "root".to_string());
+                return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                    "conversation {conversation_id} has multiple active messages for {branch}"
+                )));
+            }
         }
     }
 
@@ -1715,7 +1744,11 @@ mod tests {
             "conversations": [{"id": conversation_id.to_string()}],
             "messages": [
                 {"id": Uuid::new_v4().to_string(), "conversation_id": conversation_id.to_string()},
-                {"id": Uuid::new_v4().to_string(), "conversation_id": conversation_id.to_string()}
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "is_active": false
+                }
             ],
             "ai_characters": [
                 {"id": character_id.to_string()},
@@ -1855,7 +1888,56 @@ mod tests {
     }
 
     #[test]
-    fn plan_restore_import_rejects_open_and_cross_conversation_message_edges() {
+    fn plan_restore_import_accepts_inactive_and_deleted_sibling_alternatives() {
+        let path = temp_archive_path("import-plan-message-alternatives.tar.gz");
+        let conversation_id = Uuid::new_v4();
+        let root = Uuid::new_v4();
+        let data = json!({
+            "conversations": [{"id": conversation_id.to_string()}],
+            "messages": [
+                {
+                    "id": root.to_string(),
+                    "conversation_id": conversation_id.to_string()
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "is_active": false
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "is_deleted": true
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "parent_id": root.to_string()
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "parent_id": root.to_string(),
+                    "is_active": false
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "parent_id": root.to_string(),
+                    "is_deleted": true
+                }
+            ]
+        });
+        write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+        plan_restore_import_from_archive(&path)
+            .expect("inactive and deleted sibling alternatives should be accepted");
+
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_invalid_message_graphs() {
         let first_conversation = Uuid::new_v4();
         let second_conversation = Uuid::new_v4();
         let root = Uuid::new_v4();
@@ -1926,6 +2008,66 @@ mod tests {
                     ]
                 }),
                 "duplicate message id",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [
+                        {
+                            "id": root.to_string(),
+                            "conversation_id": first_conversation.to_string()
+                        },
+                        {
+                            "id": child.to_string(),
+                            "conversation_id": first_conversation.to_string()
+                        }
+                    ]
+                }),
+                "multiple active messages for root",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [
+                        {
+                            "id": root.to_string(),
+                            "conversation_id": first_conversation.to_string()
+                        },
+                        {
+                            "id": child.to_string(),
+                            "conversation_id": first_conversation.to_string(),
+                            "parent_id": root.to_string()
+                        },
+                        {
+                            "id": Uuid::new_v4().to_string(),
+                            "conversation_id": first_conversation.to_string(),
+                            "parent_id": root.to_string()
+                        }
+                    ]
+                }),
+                "multiple active messages for parent",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": root.to_string(),
+                        "conversation_id": first_conversation.to_string(),
+                        "is_active": "true"
+                    }]
+                }),
+                "messages.is_active must be a boolean",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": root.to_string(),
+                        "conversation_id": first_conversation.to_string(),
+                        "is_deleted": null
+                    }]
+                }),
+                "messages.is_deleted must be a boolean",
             ),
         ];
 

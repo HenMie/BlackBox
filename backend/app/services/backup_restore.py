@@ -1173,6 +1173,10 @@ def _normalize_import_rows(
     if model is Conversation and default_profile_id is not None:
         for row in normalized_rows:
             row["user_profile_id"] = row.get("user_profile_id") or str(default_profile_id)
+    if model is Message:
+        for row in normalized_rows:
+            row.setdefault("is_active", True)
+            row.setdefault("is_deleted", False)
     return normalized_rows
 
 
@@ -1200,6 +1204,13 @@ def _restore_table_rows(backup_data: dict, table_name: str) -> list[dict]:
     return raw_rows
 
 
+def _restore_message_boolean(row: dict, field_name: str, default: bool) -> bool:
+    value = row.get(field_name, default)
+    if not isinstance(value, bool):
+        raise ValueError(f"Restore messages.{field_name} must be a boolean")
+    return value
+
+
 def _validate_message_import_graph(backup_data: dict) -> None:
     conversation_ids: set[uuid.UUID] = set()
     for row in _restore_table_rows(backup_data, "conversations"):
@@ -1221,21 +1232,33 @@ def _validate_message_import_graph(backup_data: dict) -> None:
             )
         message_conversations[message_id] = conversation_id
 
+    active_branch_slots: set[tuple[uuid.UUID, uuid.UUID | None]] = set()
     for row in message_rows:
         parent_value = row.get("parent_id")
-        if parent_value is None:
-            continue
         message_id = _required_restore_uuid(row, "messages", "id")
-        parent_id = _required_restore_uuid(row, "messages", "parent_id")
-        parent_conversation_id = message_conversations.get(parent_id)
-        if parent_conversation_id is None:
-            raise ValueError(
-                f"Restore message {message_id} references a parent outside the archive"
-            )
-        if parent_conversation_id != message_conversations[message_id]:
-            raise ValueError(
-                f"Restore message {message_id} references a parent from another conversation"
-            )
+        parent_id = None
+        if parent_value is not None:
+            parent_id = _required_restore_uuid(row, "messages", "parent_id")
+            parent_conversation_id = message_conversations.get(parent_id)
+            if parent_conversation_id is None:
+                raise ValueError(
+                    f"Restore message {message_id} references a parent outside the archive"
+                )
+            if parent_conversation_id != message_conversations[message_id]:
+                raise ValueError(
+                    f"Restore message {message_id} references a parent from another conversation"
+                )
+
+        is_active = _restore_message_boolean(row, "is_active", True)
+        is_deleted = _restore_message_boolean(row, "is_deleted", False)
+        if is_active and not is_deleted:
+            slot = (message_conversations[message_id], parent_id)
+            if slot in active_branch_slots:
+                branch = "root" if parent_id is None else f"parent {parent_id}"
+                raise ValueError(
+                    f"Restore conversation {slot[0]} has multiple active messages for {branch}"
+                )
+            active_branch_slots.add(slot)
 
 
 async def _wipe_and_import(

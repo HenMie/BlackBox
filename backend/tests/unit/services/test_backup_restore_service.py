@@ -84,7 +84,7 @@ def test_normalize_import_rows_binds_direct_rows_to_authenticated_user():
     assert rows[0]["user_id"] == str(foreign_user_id)
 
 
-def test_normalize_import_rows_preserves_indirect_rows_without_tenant_field():
+def test_normalize_import_rows_applies_message_defaults_without_mutating_source():
     rows = [
         {
             "id": str(uuid.uuid4()),
@@ -95,7 +95,15 @@ def test_normalize_import_rows_preserves_indirect_rows_without_tenant_field():
 
     normalized = _normalize_import_rows(Message, rows, None, USER_ID)
 
-    assert normalized == rows
+    assert normalized == [
+        {
+            **rows[0],
+            "is_active": True,
+            "is_deleted": False,
+        }
+    ]
+    assert "is_active" not in rows[0]
+    assert "is_deleted" not in rows[0]
     assert normalized is not rows
     assert normalized[0] is not rows[0]
 
@@ -167,8 +175,32 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
                 },
                 {
                     "id": str(uuid.uuid4()),
+                    "conversation_id": str(first_conversation),
+                    "parent_id": str(root),
+                    "is_active": False,
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "conversation_id": str(first_conversation),
+                    "parent_id": str(root),
+                    "is_deleted": True,
+                },
+                {
+                    "id": str(uuid.uuid4()),
                     "conversation_id": str(second_conversation),
                     "parent_id": None,
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "conversation_id": str(second_conversation),
+                    "parent_id": None,
+                    "is_active": False,
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "conversation_id": str(second_conversation),
+                    "parent_id": None,
+                    "is_deleted": True,
                 },
             ],
         }
@@ -250,9 +282,81 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
             },
             "Duplicate restore message id",
         ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000011",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    },
+                ],
+            },
+            "multiple active messages for root",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000011",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000012",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                    },
+                ],
+            },
+            "multiple active messages for parent",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "is_active": "true",
+                    }
+                ],
+            },
+            "messages.is_active must be a boolean",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "is_deleted": None,
+                    }
+                ],
+            },
+            "messages.is_deleted must be a boolean",
+        ),
     ],
 )
-def test_validate_message_import_graph_rejects_open_or_cross_conversation_edges(payload, error):
+def test_validate_message_import_graph_rejects_invalid_graphs(payload, error):
     with pytest.raises(ValueError, match=error):
         _validate_message_import_graph(payload)
 
