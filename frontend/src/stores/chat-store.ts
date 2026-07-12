@@ -296,7 +296,7 @@ interface ChatState {
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
   deleteMessagesFrom: (messageId: string) => Promise<number>;
-  switchBranch: (conversationId: string, messageId: string) => Promise<void>;
+  switchBranch: (conversationId: string, messageId: string, parentId: string) => Promise<void>;
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   cancelGeneration: () => void;
   stopStreaming: () => void;
@@ -818,28 +818,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return result.deleted_count;
   },
 
-  switchBranch: async (conversationId, messageId) => {
-    const parentId = get().messages.find(m => m.id === messageId)?.parent_id;
+  switchBranch: async (conversationId, messageId, parentId) => {
     await api(`/v1/conversations/${conversationId}/branches/switch`, {
       method: "POST",
       body: JSON.stringify({ message_id: messageId }),
     });
     if (get().currentConversationId !== conversationId) return;
     // Invalidate branch cache for this parent so next load gets fresh data
-    if (parentId) {
-      const cacheKey = `${conversationId}:${parentId}`;
-      set((s) => {
-        const newCache = { ...s.branchCache };
-        delete newCache[cacheKey];
-        return {
-          branchCache: newCache,
-          branchCacheKeyVersions: {
-            ...s.branchCacheKeyVersions,
-            [cacheKey]: (s.branchCacheKeyVersions[cacheKey] ?? 0) + 1,
-          },
-        };
-      });
-    }
+    const cacheKey = `${conversationId}:${parentId}`;
+    set((s) => {
+      const newCache = { ...s.branchCache };
+      delete newCache[cacheKey];
+      return {
+        branchCache: newCache,
+        branchCacheKeyVersions: {
+          ...s.branchCacheKeyVersions,
+          [cacheKey]: (s.branchCacheKeyVersions[cacheKey] ?? 0) + 1,
+        },
+      };
+    });
     await get().loadMessages(conversationId);
   },
 

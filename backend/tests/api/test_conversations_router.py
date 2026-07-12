@@ -4,8 +4,10 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 from starlette.responses import Response
 
+from app.routers.conversations import _effective_active_message_ids_query
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import (
     USER_ID,
@@ -16,6 +18,25 @@ from tests.conftest import (
     make_conversation,
     make_message,
 )
+
+
+def test_effective_active_message_ids_query_has_recursive_active_filters():
+    query = _effective_active_message_ids_query(CONV_ID)
+    sql = str(
+        query.select()
+        .compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "messages_1.is_active = true" in sql
+    assert "messages_1.is_deleted = false" in sql
 
 
 @pytest.mark.asyncio

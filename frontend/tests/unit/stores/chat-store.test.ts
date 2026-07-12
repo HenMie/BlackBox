@@ -1415,7 +1415,7 @@ describe("useChatStore", () => {
     });
 
     const oldLoad = useChatStore.getState().loadOlderMessages();
-    await useChatStore.getState().switchBranch("conv-1", "old-branch-message");
+    await useChatStore.getState().switchBranch("conv-1", "old-branch-message", "parent-1");
 
     expect(useChatStore.getState().messages).toEqual([
       expect.objectContaining({ id: "fresh-branch-message" }),
@@ -1452,7 +1452,7 @@ describe("useChatStore", () => {
     });
 
     await expect(
-      useChatStore.getState().switchBranch("conv-1", "branch-message"),
+      useChatStore.getState().switchBranch("conv-1", "branch-message", "parent-1"),
     ).rejects.toBe(failure);
 
     expect(mockedApi).toHaveBeenNthCalledWith(
@@ -2046,14 +2046,16 @@ describe("useChatStore", () => {
     });
     useChatStore.setState({
       currentConversationId: "conv-1",
-      messages: [
-        { ...createMessage("branch-1", "conv-1", "Old branch"), parent_id: "parent-1" },
-      ],
+      messages: [],
       branchCache: {},
     });
 
     const staleLoad = useChatStore.getState().getBranches("conv-1", "parent-1");
-    const switchLoad = useChatStore.getState().switchBranch("conv-1", "branch-1");
+    const switchLoad = useChatStore.getState().switchBranch(
+      "conv-1",
+      "branch-1",
+      "parent-1",
+    );
 
     branchSwitch.resolve(undefined);
     await branchSwitch.promise;
@@ -2133,7 +2135,7 @@ describe("useChatStore", () => {
     });
 
     const otherLoad = useChatStore.getState().getBranches("conv-1", "parent-2");
-    await useChatStore.getState().switchBranch("conv-1", "branch-1");
+    await useChatStore.getState().switchBranch("conv-1", "branch-1", "parent-1");
     otherBranches.resolve([
       { ...createMessage("branch-2", "conv-1", "Branch 2"), parent_id: "parent-2" },
     ]);
@@ -2165,7 +2167,7 @@ describe("useChatStore", () => {
       messages: [createMessage("branch-a", "conv-a", "Branch A")],
     });
 
-    const switchA = useChatStore.getState().switchBranch("conv-a", "branch-a");
+    const switchA = useChatStore.getState().switchBranch("conv-a", "branch-a", "parent-1");
     const selectB = useChatStore.getState().selectConversation("conv-b");
 
     branchSwitch.resolve(undefined);
@@ -2207,7 +2209,7 @@ describe("useChatStore", () => {
       messages: [createMessage("branch-a", "conv-a", "Branch A")],
     });
 
-    const switchA = useChatStore.getState().switchBranch("conv-a", "branch-a");
+    const switchA = useChatStore.getState().switchBranch("conv-a", "branch-a", "parent-1");
     useChatStore.setState({ currentConversationId: "conv-b", messages: [] });
     branchSwitch.reject(new Error("branch switch unavailable"));
 

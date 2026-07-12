@@ -160,7 +160,7 @@ describe("BranchNavigator", () => {
     expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveTextContent("branchSwitchErrorDesc");
     expect(screen.getByTitle("switch blocked")).not.toHaveClass("truncate");
-    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
+    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2", "parent-1");
   });
 
   it("marks branch switching busy and blocks duplicate requests", async () => {
@@ -186,7 +186,7 @@ describe("BranchNavigator", () => {
     fireEvent.click(nextButton);
 
     expect(mockSwitchBranch).toHaveBeenCalledTimes(1);
-    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
+    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2", "parent-1");
     await waitFor(() => {
       expect(nextButton).toBeDisabled();
       expect(nextButton).toHaveAttribute("aria-busy", "true");
@@ -244,6 +244,6 @@ describe("BranchNavigator", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(screen.getByText("1/2")).toBeInTheDocument();
     });
-    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
+    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2", "parent-1");
   });
 });

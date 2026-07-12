@@ -174,7 +174,7 @@ export const BranchNavigator = memo(function BranchNavigator({
     setSwitchError(null);
     setSwitchingMessageId(messageId);
     try {
-      await switchBranch(requestScope.conversationId, messageId);
+      await switchBranch(requestScope.conversationId, messageId, requestScope.parentId);
     } catch (error) {
       if (!isCurrentSwitchRequest(requestSeq, requestScope)) return;
       setSwitchError(resolveBranchErrorMessage(error, branchSwitchFailedText));

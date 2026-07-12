@@ -537,10 +537,28 @@ fn table_memory_remove_deleted_source_ids_query(table_name: &str) -> String {
 }
 
 fn message_page_base_query() -> &'static str {
-    "SELECT id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
-     is_active, is_deleted, thinking, metadata \
-     FROM messages \
-     WHERE conversation_id = "
+    "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
+       SELECT root.id, root.conversation_id FROM messages root \
+       WHERE root.conversation_id = "
+}
+
+fn message_page_recursive_query() -> &'static str {
+    " AND root.parent_id IS NULL \
+       AND root.is_active = TRUE AND root.is_deleted = FALSE \
+       UNION ALL \
+       SELECT child.id, child.conversation_id FROM messages child \
+       JOIN effective_active_messages parent \
+         ON child.parent_id = parent.id \
+        AND child.conversation_id = parent.conversation_id \
+       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+     ) \
+     SELECT message.id, message.created_at, message.conversation_id, message.parent_id, \
+       message.regen_group_id, message.role, message.content, message.is_active, \
+       message.is_deleted, message.thinking, message.metadata \
+     FROM messages message \
+     JOIN effective_active_messages active \
+       ON message.id = active.id AND message.conversation_id = active.conversation_id \
+     WHERE TRUE"
 }
 
 fn owned_message_base_query() -> &'static str {
@@ -4148,7 +4166,7 @@ pub async fn list_messages(
 
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(message_page_base_query());
     builder.push_bind(conversation_id);
-    builder.push(" AND is_deleted = FALSE");
+    builder.push(message_page_recursive_query());
     if let Some(before) = before {
         builder.push(" AND created_at < ").push_bind(before);
     }
@@ -4672,13 +4690,14 @@ mod tests {
         memory_characters_vector_recall_base_query, memory_events_vector_recall_base_query,
         memory_health_stale_insert_query, memory_mental_state_recall_query,
         memory_tasks_vector_recall_base_query, memory_world_anchor_recall_query,
-        message_branches_base_query, message_page_base_query, message_send_conversation_lock_query,
-        message_send_deactivate_siblings_query, message_send_parent_lock_query,
-        message_send_sibling_lock_query, message_turn_counts_for_chunk_query,
-        next_chat_summary_for_chunk_query, normalized_import_format, nullable_string_value,
-        nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
-        parse_lobehub_import, parse_sillytavern_import, parse_source_message_ids,
-        plan_chat_import_merge, previous_chat_summary_for_chunk_query, push_branch_parent_filter,
+        message_branches_base_query, message_page_base_query, message_page_recursive_query,
+        message_send_conversation_lock_query, message_send_deactivate_siblings_query,
+        message_send_parent_lock_query, message_send_sibling_lock_query,
+        message_turn_counts_for_chunk_query, next_chat_summary_for_chunk_query,
+        normalized_import_format, nullable_string_value, nullable_uuid_value,
+        owned_message_base_query, parse_before_cursor, parse_import_datetime, parse_lobehub_import,
+        parse_sillytavern_import, parse_source_message_ids, plan_chat_import_merge,
+        previous_chat_summary_for_chunk_query, push_branch_parent_filter,
         push_chat_vector_recall_query, push_structured_vector_recall_query,
         recent_chat_summaries_recall_query, regenerate_group_update_query,
         response_from_conversation_row, response_from_media_row, response_from_message_row,
@@ -5187,7 +5206,11 @@ mod tests {
             "{} {} {} {}",
             list_conversations_base_query(),
             conversation_detail_query(),
-            message_page_base_query(),
+            &format!(
+                "{}{}",
+                message_page_base_query(),
+                message_page_recursive_query()
+            ),
             message_branches_base_query()
         );
 
@@ -5196,6 +5219,12 @@ mod tests {
         assert!(joined.contains("LEFT JOIN LATERAL"));
         assert!(joined.contains("LEFT(lm.content, 100)"));
         assert!(joined.contains("FROM messages"));
+        assert!(joined.contains("WITH RECURSIVE effective_active_messages"));
+        assert!(joined.contains("root.parent_id IS NULL"));
+        assert!(joined.contains("child.parent_id = parent.id"));
+        assert!(joined.contains("child.conversation_id = parent.conversation_id"));
+        assert!(joined.contains("child.is_active = TRUE"));
+        assert!(joined.contains("child.is_deleted = FALSE"));
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
