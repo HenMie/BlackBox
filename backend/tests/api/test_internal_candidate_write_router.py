@@ -1010,6 +1010,68 @@ async def test_internal_candidate_memory_writeback_execute_returns_embedding_err
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_rejects_vector_count_mismatch(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    progress_message_id = uuid.uuid4()
+    chunks = [
+        _FakeChunk(text="first", metadata={"message_ids": [str(progress_message_id)]}),
+        _FakeChunk(text="second", metadata={"message_ids": [str(progress_message_id)]}),
+    ]
+    compression = AsyncMock(side_effect=AssertionError("compression should not run"))
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(
+                progress_message_id=progress_message_id,
+                user_profile_id=None,
+                messages=[MagicMock(id=progress_message_id)],
+                chunks=chunks,
+                skip_reason=None,
+            ),
+        ),
+        patch(
+            "app.routers.internal_candidate_write.embed_texts",
+            new_callable=AsyncMock,
+            return_value=[[0.1, 0.2]],
+        ),
+        patch(
+            "app.routers.internal_candidate_write.run_compression",
+            new=compression,
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "message_ids": [str(progress_message_id)],
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(progress_message_id),
+        "user_profile_id": None,
+        "status": "embedding_error",
+        "chunks_stored": 0,
+        "compression": None,
+        "error": "embedding_vector_count_mismatch: expected=2 actual=1",
+    }
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+    compression.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_memory_writeback_execute_stores_vectors_and_compresses(
     client,
     mock_db,

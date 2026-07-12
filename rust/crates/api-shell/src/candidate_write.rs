@@ -8814,6 +8814,13 @@ where
             ));
         }
         let execution = self.embedding_gateway.embed_texts(request).await?;
+        if execution.response.vectors.len() != request.texts.len() {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "embedding_vector_count_mismatch: expected={} actual={}",
+                request.texts.len(),
+                execution.response.vectors.len()
+            )));
+        }
         let embedding_dim = execution
             .response
             .vectors
@@ -21943,6 +21950,122 @@ mod tests {
                 "storing:completed".to_string(),
                 "compressing:running".to_string(),
                 "compressing:completed".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn execute_memory_vector_pipeline_rejects_embedding_count_mismatch() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let execution = CandidateMemoryWritebackEmbedExecution {
+            response: CandidateMemoryWritebackEmbedResponse {
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                vectors: vec![vec![0.1, 0.2]],
+                prompt_tokens: 8,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: 0,
+                total_tokens: 8,
+                estimated_cost: 0.0008,
+            },
+            token_usage: TokenUsageLedgerWrite {
+                user_id: Uuid::new_v4(),
+                conversation_id: Some(Uuid::new_v4()),
+                model_preset_id: None,
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                task_type: "embedding".to_string(),
+                prompt_tokens: 8,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: 0,
+                total_tokens: 8,
+                estimated_cost: 0.0008,
+            },
+        };
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            queue.clone(),
+            Arc::new(StubEmbeddingGateway { execution }),
+            Arc::new(StubTextGateway {
+                execution: CandidateTextGenerateExecution {
+                    response: CandidateTextGenerateResponse {
+                        provider: "openai".to_string(),
+                        model: "gpt-4o-mini".to_string(),
+                        content: "unused".to_string(),
+                        prompt_tokens: 0,
+                        cache_write_prompt_tokens: 0,
+                        cache_read_prompt_tokens: 0,
+                        completion_tokens: 0,
+                        total_tokens: 0,
+                        estimated_cost: 0.0,
+                    },
+                    token_usage: TokenUsageLedgerWrite {
+                        user_id: Uuid::new_v4(),
+                        conversation_id: None,
+                        model_preset_id: None,
+                        provider: "openai".to_string(),
+                        model: "gpt-4o-mini".to_string(),
+                        task_type: "main_chat".to_string(),
+                        prompt_tokens: 0,
+                        cache_write_prompt_tokens: 0,
+                        cache_read_prompt_tokens: 0,
+                        completion_tokens: 0,
+                        total_tokens: 0,
+                        estimated_cost: 0.0,
+                    },
+                },
+            }),
+        );
+        let plan = |content: &str| WritebackVectorRecordPlan {
+            content: content.to_string(),
+            chunk_metadata_json: "{}".to_string(),
+            source_message_ids: vec![Uuid::new_v4().to_string()],
+            user_profile_id: None,
+        };
+
+        let response = service
+            .execute_memory_vector_pipeline(CandidateMemoryVectorPipelineRequest {
+                user_id: Uuid::new_v4(),
+                character_id: Uuid::new_v4(),
+                conversation_id: Uuid::new_v4(),
+                progress_message_id: Some(Uuid::new_v4()),
+                user_profile_id: None,
+                record_plans: vec![plan("first"), plan("second")],
+                skip_compression: false,
+            })
+            .await
+            .expect("count mismatch should be shaped as an embedding error");
+
+        assert_eq!(response.status, "embedding_error");
+        assert_eq!(response.chunks_stored, 0);
+        assert_eq!(response.compression, None);
+        assert_eq!(
+            response.error.as_deref(),
+            Some("invalid input: embedding_vector_count_mismatch: expected=2 actual=1")
+        );
+        let records = repo.records.lock().unwrap().clone();
+        assert!(
+            !records
+                .iter()
+                .any(|item| item.starts_with("memory_vectors:"))
+        );
+        assert!(!records.iter().any(|item| item.starts_with("token_write:")));
+        assert!(
+            !records
+                .iter()
+                .any(|item| item.starts_with("embedding_lock:"))
+        );
+        assert_eq!(
+            queue.progress_entries.lock().unwrap().clone(),
+            vec![
+                "chunking:running".to_string(),
+                "chunking:completed".to_string(),
+                "embedding:running".to_string(),
+                "embedding:error".to_string(),
             ]
         );
     }

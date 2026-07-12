@@ -285,6 +285,32 @@ class TestVectorizeMoment:
             result = await vectorize_moment(mock_db, USER_ID, CHAR_ID, "", uuid.uuid4())
         assert result == 1  # [""] is one chunk
 
+    @pytest.mark.asyncio
+    async def test_vector_count_mismatch_does_not_store_or_commit(self, mock_db):
+        content = "第一段。" * 200
+
+        with (
+            patch(
+                "app.services.moments.embed_texts",
+                new_callable=AsyncMock,
+                return_value=[[0.1]],
+            ),
+            pytest.raises(
+                ValueError,
+                match=r"embedding_vector_count_mismatch: expected=2 actual=1",
+            ),
+        ):
+            await vectorize_moment(
+                mock_db,
+                USER_ID,
+                CHAR_ID,
+                content,
+                uuid.uuid4(),
+            )
+
+        mock_db.add.assert_not_called()
+        mock_db.commit.assert_not_awaited()
+
 
 class TestMomentAutoRuleEvaluation:
     def test_random_window_slots_are_deterministic(self):

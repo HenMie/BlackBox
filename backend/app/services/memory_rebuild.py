@@ -21,6 +21,7 @@ from app.services.message_branch import effective_active_character_message_ids_q
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.compressor import run_compression
 from app.services.rag.embedding import embed_texts
+from app.services.rag.writeback_validation import validate_embedding_vector_count
 from app.services.rust_candidate_write import (
     plan_candidate_memory_table_fill_batches,
     rust_candidate_write_enabled,
@@ -399,6 +400,10 @@ async def rebuild_vectors(
         for batch_start in range(0, len(texts), REBUILD_EMBED_BATCH_SIZE):
             batch = texts[batch_start : batch_start + REBUILD_EMBED_BATCH_SIZE]
             batch_vectors = await embed_texts(db, user_id, character_id, batch)
+            validate_embedding_vector_count(
+                expected=len(batch),
+                actual=len(batch_vectors),
+            )
             vectors.extend(batch_vectors)
 
         # Store vectors

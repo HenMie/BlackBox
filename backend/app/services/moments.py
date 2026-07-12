@@ -36,6 +36,7 @@ from app.services.prompt import (
 from app.services.prompt_variables import build_variable_context
 from app.services.recent_message_context import load_recent_effective_active_messages_text
 from app.services.rag.embedding import embed_texts
+from app.services.rag.writeback_validation import validate_embedding_vector_count
 from app.services.rag.trigger import load_memory_context
 from app.services.token_usage_runtime import safe_record_usage
 from app.taskiq_broker import broker
@@ -292,6 +293,7 @@ async def vectorize_moment(
         return 0
 
     vectors = await embed_texts(db, user_id, character_id, chunks)
+    validate_embedding_vector_count(expected=len(chunks), actual=len(vectors))
 
     stored = 0
     for chunk_text, vector in zip(chunks, vectors):

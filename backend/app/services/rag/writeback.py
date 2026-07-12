@@ -15,6 +15,7 @@ from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
 from app.services.rag.compressor import run_compression
 from app.services.rag.writeback_source import load_effective_writeback_messages
+from app.services.rag.writeback_validation import validate_embedding_vector_count
 from app.services.rust_candidate_write import (
     execute_candidate_memory_writeback,
     plan_candidate_memory_table_fill_finalize,
@@ -356,6 +357,10 @@ async def memory_writeback_task(
         await _set_progress(user_id, progress_msg_id, "embedding", "running")
         try:
             vectors = await embed_texts(db, uid, cid, texts)
+            validate_embedding_vector_count(
+                expected=len(chunks),
+                actual=len(vectors),
+            )
         except Exception as e:
             logger.error("Embedding failed in writeback: %s", e)
             await _set_progress(

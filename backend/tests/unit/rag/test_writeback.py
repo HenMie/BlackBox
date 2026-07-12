@@ -462,6 +462,64 @@ async def test_memory_writeback_embedding_error_sets_done_error(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("actual_count", [1, 3])
+async def test_memory_writeback_vector_count_mismatch_stops_before_storage(
+    monkeypatch,
+    actual_count: int,
+):
+    from app.services.rag import writeback as writeback_module
+
+    message_id = uuid.uuid4()
+    message = make_message(id=message_id, role="user", conversation_id=CONV_ID)
+    db = AsyncMock()
+    db.add = MagicMock()
+    load_messages = AsyncMock(return_value=[message])
+    chunks = [
+        _Chunk("first", [str(message_id)]),
+        _Chunk("second", [str(message_id)]),
+    ]
+    set_progress = AsyncMock()
+    compression = AsyncMock(side_effect=AssertionError("compression should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto-fill should not run"))
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: False)
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", AsyncMock(return_value=False))
+    monkeypatch.setattr(writeback_module, "load_effective_writeback_messages", load_messages)
+    monkeypatch.setattr(writeback_module, "_resolve_profile_id", AsyncMock(return_value=None))
+    monkeypatch.setattr(writeback_module, "_build_speaker_labels", AsyncMock(return_value={}))
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "chunk_by_turns", lambda *_args, **_kwargs: chunks)
+    monkeypatch.setattr(
+        writeback_module,
+        "embed_texts",
+        AsyncMock(return_value=[[0.1, 0.2]] * actual_count),
+    )
+    monkeypatch.setattr(writeback_module, "run_compression", compression)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[str(message_id)],
+    )
+
+    assert result == {
+        "status": "embedding_error",
+        "error": f"embedding_vector_count_mismatch: expected=2 actual={actual_count}",
+    }
+    db.add.assert_not_called()
+    db.commit.assert_not_awaited()
+    compression.assert_not_awaited()
+    auto_fill.assert_not_awaited()
+    progress_steps = [(call.args[2], call.args[3]) for call in set_progress.await_args_list]
+    assert ("embedding", "error") in progress_steps
+    assert ("done", "error") in progress_steps
+    assert not any(step in {"storing", "compressing", "auto_filling"} for step, _ in progress_steps)
+
+
+@pytest.mark.asyncio
 async def test_memory_writeback_skips_loading_messages_when_rebuild_is_in_progress(monkeypatch):
     from app.services.rag import writeback as writeback_module
 

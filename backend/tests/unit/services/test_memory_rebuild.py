@@ -448,6 +448,64 @@ class TestRebuildVectors:
         assert result["conversations_processed"] == 0
         assert result["chunks_stored"] == 0
 
+    @pytest.mark.asyncio
+    async def test_embedding_count_mismatch_stops_before_current_conversation_store(self, mock_db):
+        conv_id = uuid.uuid4()
+        message = MagicMock(conversation_id=conv_id)
+        chunks = [
+            MagicMock(text="first"),
+            MagicMock(text="second"),
+        ]
+
+        with (
+            patch(
+                "app.services.memory_rebuild.clear_character_vectors",
+                new_callable=AsyncMock,
+                return_value=3,
+            ),
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+                return_value=[(conv_id, [message])],
+            ),
+            patch(
+                "app.services.memory_rebuild._load_conversation_profile_map",
+                new_callable=AsyncMock,
+                return_value={},
+            ),
+            patch(
+                "app.services.memory_rebuild._load_profile_username_map",
+                new_callable=AsyncMock,
+                return_value={},
+            ),
+            patch(
+                "app.services.memory_rebuild._load_character_name",
+                new_callable=AsyncMock,
+                return_value="Ava",
+            ),
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+            patch(
+                "app.services.memory_rebuild.chunk_by_turns",
+                return_value=chunks,
+            ),
+            patch(
+                "app.services.memory_rebuild.embed_texts",
+                new_callable=AsyncMock,
+                return_value=[[0.1]],
+            ),
+            pytest.raises(
+                ValueError,
+                match=r"embedding_vector_count_mismatch: expected=2 actual=1",
+            ),
+        ):
+            await rebuild_vectors(mock_db, USER_ID, CHAR_ID, uuid.uuid4())
+
+        mock_db.add.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # rebuild_vectors (partial / start_from)

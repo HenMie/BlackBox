@@ -265,10 +265,12 @@ class TestVectorizeDiary:
         # Create content > 500 chars with sentence boundaries
         content = "这是第一句话。" * 50 + "这是第二句话。" * 50  # Well over 500 chars
 
-        mock_vectors = [[0.1]] * 10  # Enough vectors for any number of chunks
-
         with (
-            patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=mock_vectors),
+            patch(
+                "app.services.diary.embed_texts",
+                new_callable=AsyncMock,
+                side_effect=lambda _db, _uid, _cid, texts: [[0.1] for _ in texts],
+            ),
         ):
             stored = await vectorize_diary(mock_db, USER_ID, CHAR_ID, content, date(2026, 2, 9))
 
@@ -302,6 +304,33 @@ class TestVectorizeDiary:
         added_obj = mock_db.add.call_args[0][0]
         assert added_obj.user_id == USER_ID
         assert added_obj.character_id == CHAR_ID
+
+    @pytest.mark.asyncio
+    async def test_vector_count_mismatch_does_not_stage_records(self, mock_db):
+        content = "第一段。" * 200
+
+        with (
+            patch(
+                "app.services.diary.embed_texts",
+                new_callable=AsyncMock,
+                return_value=[[0.1]],
+            ),
+            pytest.raises(
+                ValueError,
+                match=r"embedding_vector_count_mismatch: expected=2 actual=1",
+            ),
+        ):
+            await vectorize_diary(
+                mock_db,
+                USER_ID,
+                CHAR_ID,
+                content,
+                date(2026, 2, 9),
+                commit=False,
+            )
+
+        mock_db.add.assert_not_called()
+        mock_db.commit.assert_not_awaited()
 
 
 class TestDiaryCronTask:

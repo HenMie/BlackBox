@@ -23,6 +23,7 @@ from app.services.rag.compressor import run_compression
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
 from app.services.rag.writeback_source import load_effective_writeback_messages
+from app.services.rag.writeback_validation import validate_embedding_vector_count
 from app.services.rag.writeback import (
     _build_speaker_labels,
     _is_rebuild_in_progress,
@@ -737,6 +738,10 @@ async def candidate_write_memory_writeback_execute(
             body.user_id,
             body.character_id,
             [chunk.text for chunk in prepared.chunks],
+        )
+        validate_embedding_vector_count(
+            expected=len(prepared.chunks),
+            actual=len(vectors),
         )
     except Exception as exc:
         return CandidateMemoryWritebackExecuteResponsePayload(
