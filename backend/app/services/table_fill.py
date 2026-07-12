@@ -24,6 +24,7 @@ from app.schemas.table_fill import (
 )
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
+from app.services.message_branch import effective_active_message_ids_query
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     apply_candidate_memory_table_fill_embeddings,
@@ -1501,6 +1502,34 @@ def _parse_llm_response(
 # ---------------------------------------------------------------------------
 
 
+async def _load_effective_table_fill_messages(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    context_depth: int,
+) -> list[dict]:
+    effective_message_ids = effective_active_message_ids_query(conversation_id)
+    result = await db.execute(
+        select(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .join(
+            effective_message_ids,
+            Message.id == effective_message_ids.c.id,
+        )
+        .where(
+            Message.conversation_id == conversation_id,
+            Conversation.user_id == user_id,
+        )
+        .order_by(Message.created_at.desc())
+        .limit(context_depth * 2)
+    )
+    messages = list(reversed(result.scalars().all()))
+    return [
+        {"role": message.role, "content": message.content or ""}
+        for message in messages
+    ]
+
+
 async def generate_fill_instructions(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -1575,23 +1604,12 @@ async def generate_fill_instructions(
     if messages_override is not None:
         messages = messages_override
     elif conversation_id:
-        result = await db.execute(
-            select(Message)
-            .join(Conversation, Message.conversation_id == Conversation.id)
-            .where(
-                Message.conversation_id == conversation_id,
-                Conversation.user_id == user_id,
-                Message.is_deleted == False,  # noqa: E712
-            )
-            .order_by(Message.created_at.desc())
-            .limit((context_depth or 3) * 2)  # context_depth is in rounds (1 round = user + assistant)
+        messages = await _load_effective_table_fill_messages(
+            db,
+            user_id,
+            conversation_id,
+            context_depth or 3,
         )
-        db_messages = list(result.scalars().all())
-        db_messages.reverse()
-        messages = [
-            {"role": m.role, "content": m.content or ""}
-            for m in db_messages
-        ]
 
     # Load character info
     char_result = await db.execute(
@@ -2075,16 +2093,23 @@ async def upsert_auto_fill_config(
 
 async def _count_messages_since(
     db: AsyncSession,
+    user_id: uuid.UUID,
     conversation_id: uuid.UUID,
     since: datetime | None,
 ) -> int:
-    """Count non-deleted messages in a conversation since a given timestamp."""
+    """Count effective active-branch messages since a given timestamp."""
+    effective_message_ids = effective_active_message_ids_query(conversation_id)
     stmt = (
         select(func.count())
         .select_from(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .join(
+            effective_message_ids,
+            Message.id == effective_message_ids.c.id,
+        )
         .where(
             Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
+            Conversation.user_id == user_id,
         )
     )
     if since:
@@ -2116,7 +2141,12 @@ async def auto_fill_if_due(
         await db.commit()
 
     # Count messages since last fill (using config.updated_at as the marker)
-    msg_count = await _count_messages_since(db, conversation_id, config.updated_at)
+    msg_count = await _count_messages_since(
+        db,
+        user_id,
+        conversation_id,
+        config.updated_at,
+    )
     # update_frequency is in "rounds" (one round = user + assistant = 2 messages)
     if msg_count < config.update_frequency * 2:
         return None

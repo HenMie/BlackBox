@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.schemas.table_fill import TableFillInstruction
 from app.services import table_fill as table_fill_module
@@ -27,6 +28,65 @@ def _make_scalar_one_or_none_result(value):
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=value)
     return result
+
+
+@pytest.mark.asyncio
+async def test_table_fill_context_uses_recent_effective_branch_messages(mock_db):
+    newest = make_message(role="assistant", content="Newest")
+    oldest = make_message(role="user", content="Oldest")
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result([newest, oldest]))
+
+    messages = await table_fill_module._load_effective_table_fill_messages(
+        mock_db,
+        USER_ID,
+        CONV_ID,
+        3,
+    )
+
+    assert messages == [
+        {"role": "user", "content": "Oldest"},
+        {"role": "assistant", "content": "Newest"},
+    ]
+    query = mock_db.execute.await_args.args[0]
+    sql = str(query.compile(dialect=postgresql.dialect()))
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "messages_1.conversation_id = %(conversation_id_2)s::UUID" in sql
+    assert "messages.id = effective_active_messages.id" in sql
+    assert "conversations.user_id = %(user_id_1)s::UUID" in sql
+    assert "conversations.status" not in sql
+    assert "ORDER BY messages.created_at DESC" in sql
+    assert "LIMIT %(param_1)s" in sql
+
+
+@pytest.mark.asyncio
+async def test_auto_fill_count_uses_effective_branch_before_timestamp_filter(mock_db):
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(2))
+    since = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+    count = await table_fill_module._count_messages_since(
+        mock_db,
+        USER_ID,
+        CONV_ID,
+        since,
+    )
+
+    assert count == 2
+    query = mock_db.execute.await_args.args[0]
+    sql = str(query.compile(dialect=postgresql.dialect()))
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "messages.id = effective_active_messages.id" in sql
+    assert "conversations.user_id = %(user_id_1)s::UUID" in sql
+    cte_sql, count_sql = sql.split("SELECT count(*)", maxsplit=1)
+    assert "messages.created_at" not in cte_sql
+    assert "messages.created_at >" in count_sql
 
 
 def test_normalize_chat_summaries_config_forces_enabled():

@@ -51,6 +51,8 @@ use crate::cleanup_plan::{
 use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
 use crate::effective_active_message_queries::{
     memory_rebuild_conversation_messages_query, memory_rebuild_flat_messages_query,
+    table_fill_conversation_message_count_query, table_fill_conversation_messages_query,
+    table_fill_conversation_messages_since_query,
 };
 use crate::error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupExecuteTask,
@@ -3674,21 +3676,13 @@ impl SqlxCandidateWriteRepository {
                 "context_depth must be between 1 and 200".to_string(),
             ));
         }
-        let rows = sqlx::query(
-            "SELECT m.role, COALESCE(m.content, '') AS content
-             FROM messages m
-             JOIN conversations c ON c.id = m.conversation_id
-             WHERE m.conversation_id = $1
-               AND c.user_id = $2
-               AND m.is_deleted = FALSE
-             ORDER BY m.created_at DESC
-             LIMIT $3",
-        )
-        .bind(conversation_id)
-        .bind(user_id)
-        .bind(i64::from(context_depth) * 2)
-        .fetch_all(&self.pool)
-        .await?;
+        let query = table_fill_conversation_messages_query();
+        let rows = sqlx::query(&query)
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(i64::from(context_depth) * 2)
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(rows
             .into_iter()
@@ -5709,28 +5703,21 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
 
         let updated_at: Option<DateTime<Utc>> = row.try_get("updated_at").ok();
         let messages_since_config_updated = if let Some(updated_at) = updated_at {
-            let count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*)::bigint
-                 FROM messages
-                 WHERE conversation_id = $1
-                   AND is_deleted = FALSE
-                   AND created_at > $2",
-            )
-            .bind(request.conversation_id)
-            .bind(updated_at)
-            .fetch_one(&self.pool)
-            .await?;
+            let query = table_fill_conversation_messages_since_query();
+            let count: i64 = sqlx::query_scalar(&query)
+                .bind(request.conversation_id)
+                .bind(request.user_id)
+                .bind(updated_at)
+                .fetch_one(&self.pool)
+                .await?;
             count
         } else {
-            let count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*)::bigint
-                 FROM messages
-                 WHERE conversation_id = $1
-                   AND is_deleted = FALSE",
-            )
-            .bind(request.conversation_id)
-            .fetch_one(&self.pool)
-            .await?;
+            let query = table_fill_conversation_message_count_query();
+            let count: i64 = sqlx::query_scalar(&query)
+                .bind(request.conversation_id)
+                .bind(request.user_id)
+                .fetch_one(&self.pool)
+                .await?;
             count
         };
 

@@ -31,6 +31,7 @@ use crate::candidate_write::{
     CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
     CandidateWriteError, CandidateWritePort, SqlxCandidateWriteRepository,
 };
+use crate::effective_active_message_queries::table_fill_conversation_messages_query;
 use crate::memory_table_fill_apply_plan::MemoryTableFillInstructionPlan;
 use crate::memory_table_fill_apply_runtime::{
     MemoryTableFillApplyRuntimeRequest, MemoryTableFillInstructionResult,
@@ -3121,22 +3122,14 @@ async fn load_table_fill_conversation_messages(
     let Some(conversation_id) = conversation_id else {
         return Ok(Vec::new());
     };
-    let rows = sqlx::query(
-        "SELECT m.role, COALESCE(m.content, '') AS content \
-         FROM messages m \
-         JOIN conversations c ON c.id = m.conversation_id \
-         WHERE m.conversation_id = $1 \
-           AND c.user_id = $2 \
-           AND m.is_deleted = FALSE \
-         ORDER BY m.created_at DESC \
-         LIMIT $3",
-    )
-    .bind(conversation_id)
-    .bind(user_id)
-    .bind(i64::from(context_depth) * 2)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load conversation messages"))?;
+    let query = table_fill_conversation_messages_query();
+    let rows = sqlx::query(&query)
+        .bind(conversation_id)
+        .bind(user_id)
+        .bind(i64::from(context_depth) * 2)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load conversation messages"))?;
 
     Ok(rows
         .into_iter()
