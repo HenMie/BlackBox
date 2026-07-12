@@ -84,6 +84,29 @@ describe("connectSSE", () => {
     expect(controller).toBeInstanceOf(AbortController);
   });
 
+  it("returns the abort controller before response headers arrive", async () => {
+    let resolveFetch!: (value: Response) => void;
+    const pendingResponse = new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockReturnValueOnce(pendingResponse);
+    const onClose = vi.fn();
+
+    const controller = await connectSSE("/v1/pending", {}, {
+      onEvent: vi.fn(),
+      onClose,
+    });
+
+    expect(controller).toBeInstanceOf(AbortController);
+    expect(onClose).not.toHaveBeenCalled();
+    controller.abort();
+    resolveFetch(new Response(buildSSEStream([]), { status: 200 }));
+
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+  });
+
   it("calls onEvent for each parsed SSE event", async () => {
     const sseText =
       "event: content_chunk\ndata: {\"content\":\"hello\"}\n\n" +
@@ -158,6 +181,9 @@ describe("connectSSE", () => {
 
     await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
 
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].message).toBe("Network failure");
     expect(onClose).toHaveBeenCalled();
@@ -175,6 +201,9 @@ describe("connectSSE", () => {
 
     await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
 
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].message).toBe("Internal Server Error");
     expect(onClose).toHaveBeenCalled();
@@ -190,6 +219,9 @@ describe("connectSSE", () => {
 
     await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
 
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].message).toBe("stream upstream offline");
     expect(onClose).toHaveBeenCalled();

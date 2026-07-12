@@ -5,7 +5,7 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { useTranslations } from "next-intl";
-import { Send, Paperclip, X, Loader2, Plus, ImageIcon, Brain } from "lucide-react";
+import { Send, Square, Paperclip, X, Loader2, Plus, ImageIcon, Brain } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
@@ -30,6 +30,9 @@ import type { SendMessagePayload } from "@/stores/chat-store";
 
 interface ChatInputProps {
   onSend: (payload: SendMessagePayload) => void;
+  onStop?: () => void;
+  generating?: boolean;
+  stopDisabled?: boolean;
   disabled?: boolean;
   className?: string;
   conversationId?: string | null;
@@ -133,6 +136,9 @@ function getComposerMotionState({
 
 export function ChatInput({
   onSend,
+  onStop,
+  generating = false,
+  stopDisabled = false,
   disabled,
   className,
   conversationId,
@@ -562,8 +568,21 @@ export function ChatInput({
               ) : null}
             </div>
 
-            {/* Right: Send */}
-            <motion.button
+            {/* Right: Send / stop */}
+            {generating ? (
+              <motion.button
+                type="button"
+                onClick={onStop}
+                disabled={stopDisabled}
+                aria-label={t("stopGenerating")}
+                title={t("stopGenerating")}
+                whileTap={shouldReduceMotion ? undefined : { scale: 0.94 }}
+                className="flex size-10 min-w-[3rem] items-center justify-center rounded-full bg-primary text-primary-foreground transition-[background-color,transform,opacity] duration-200 hover:bg-primary/88 active:scale-95 disabled:cursor-wait disabled:opacity-55"
+              >
+                <Square aria-hidden="true" className="size-3.5 fill-current" />
+              </motion.button>
+            ) : (
+              <motion.button
               key={sendBurst}
               type="button"
               onClick={handleSend}
@@ -615,7 +634,8 @@ export function ChatInput({
               >
                 <Send className="size-4" />
               </motion.span>
-            </motion.button>
+              </motion.button>
+            )}
           </div>
         </motion.div>
       </div>

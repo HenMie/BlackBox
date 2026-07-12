@@ -28,12 +28,17 @@ export interface ChatViewProps {
   currentProfileName?: string | null;
   ChatInputComponent: ComponentType<{
     onSend: (payload: SendMessagePayload) => void;
+    onStop?: () => void;
+    generating?: boolean;
+    stopDisabled?: boolean;
     disabled?: boolean;
     conversationId?: string | null;
     characterId?: string | null;
     onMemoryOpen?: () => void;
   }>;
   sendMessage: ReturnType<typeof useChatStore.getState>["sendMessage"];
+  cancelGeneration: ReturnType<typeof useChatStore.getState>["cancelGeneration"];
+  canCancelGeneration: boolean;
   sending: boolean;
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
@@ -59,6 +64,8 @@ export function DesktopChatView({
   currentProfileName,
   ChatInputComponent,
   sendMessage,
+  cancelGeneration,
+  canCancelGeneration,
   sending,
   lastTokenUsage,
   t,
@@ -207,6 +214,9 @@ export function DesktopChatView({
       <ChatInputComponent
         key={conversationId}
         onSend={sendMessage}
+        onStop={cancelGeneration}
+        generating={sending}
+        stopDisabled={!canCancelGeneration}
         disabled={sending}
         conversationId={conversationId}
         characterId={conv?.character_id}
@@ -223,6 +233,8 @@ export function MobileChatView({
   currentProfileName,
   ChatInputComponent,
   sendMessage,
+  cancelGeneration,
+  canCancelGeneration,
   sending,
   lastTokenUsage,
   onMemoryOpen,
@@ -273,6 +285,9 @@ export function MobileChatView({
       <ChatInputComponent
         key={conversationId}
         onSend={sendMessage}
+        onStop={cancelGeneration}
+        generating={sending}
+        stopDisabled={!canCancelGeneration}
         disabled={sending}
         conversationId={conversationId}
         characterId={conv?.character_id}

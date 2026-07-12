@@ -148,6 +148,8 @@ function buildDesktopProps(
     character: mockCharacter,
     ChatInputComponent: ChatInputStub,
     sendMessage: vi.fn(),
+    cancelGeneration: vi.fn(),
+    canCancelGeneration: true,
     sending: false,
     lastTokenUsage: null,
     t: ((key: string) => key) as ComponentProps<typeof DesktopChatView>["t"],
@@ -189,6 +191,36 @@ const tc = ((key: keyof typeof contactMessages) => contactMessages[key] ?? key) 
 >["tc"];
 
 describe("Chat page views", () => {
+  it("forwards generation cancellation to the desktop composer", async () => {
+    const user = userEvent.setup();
+    const cancelGeneration = vi.fn();
+    function GeneratingInput({
+      onStop,
+      generating,
+    }: {
+      onStop?: () => void;
+      generating?: boolean;
+    }) {
+      return generating ? (
+        <button type="button" onClick={onStop}>stop generation</button>
+      ) : null;
+    }
+
+    render(
+      <DesktopChatView
+        {...buildDesktopProps({
+          ChatInputComponent: GeneratingInput,
+          sending: true,
+          cancelGeneration,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "stop generation" }));
+
+    expect(cancelGeneration).toHaveBeenCalledOnce();
+  });
+
   it("forwards memory health refresh to desktop message list", () => {
     const onMemoryHealthRefresh = vi.fn();
 

@@ -191,6 +191,20 @@ describe("ChatInput", () => {
     expect(screen.getAllByRole("button").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("replaces send with an accessible stop action while generating", () => {
+    const onStop = vi.fn();
+
+    render(<ChatInput onSend={vi.fn()} onStop={onStop} generating disabled />);
+
+    expect(screen.queryByRole("button", { name: "send" })).not.toBeInTheDocument();
+    const stopButton = screen.getByRole("button", { name: "stopGenerating" });
+    expect(stopButton).toHaveAttribute("title", "stopGenerating");
+
+    fireEvent.click(stopButton);
+
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it("names the memory drawer trigger", () => {
     render(
       <ChatInput onSend={vi.fn()} characterId="char-1" onMemoryOpen={vi.fn()} />,

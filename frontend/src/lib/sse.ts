@@ -59,43 +59,40 @@ export async function connectSSE(
     return h;
   };
 
-  try {
-    let res = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      headers: buildHeaders(),
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+  void (async () => {
+    try {
+      let res = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers: buildHeaders(),
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
 
-    // 401 时自动刷新 token 并重试一次
-    if (res.status === 401) {
-      const status = await refreshTokens();
-      if (status === "success") {
-        res = await fetch(`${API_BASE}${path}`, {
-          method: "POST",
-          headers: buildHeaders(),
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-      } else {
-        clearTokens();
+      // 401 时自动刷新 token 并重试一次
+      if (res.status === 401) {
+        const status = await refreshTokens();
+        if (status === "success") {
+          res = await fetch(`${API_BASE}${path}`, {
+            method: "POST",
+            headers: buildHeaders(),
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
+        } else {
+          clearTokens();
+        }
       }
-    }
 
-    if (!res.ok) {
-      const detail = await getSSEErrorDetail(res, "Stream request failed");
-      throw new Error(detail || `HTTP ${res.status}`);
-    }
+      if (!res.ok) {
+        const detail = await getSSEErrorDetail(res, "Stream request failed");
+        throw new Error(detail || `HTTP ${res.status}`);
+      }
 
-    const reader = res.body?.getReader();
-    if (!reader) throw new Error("No response body");
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response body");
 
-    const decoder = new TextDecoder();
-
-    // 异步读取并通过 eventsource-parser 解析 SSE
-    (async () => {
+      const decoder = new TextDecoder();
       const { createParser } = await import("eventsource-parser");
-
       const parser = createParser({
         onEvent(event) {
           try {
@@ -114,26 +111,21 @@ export async function connectSSE(
         },
       });
 
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          parser.feed(decoder.decode(value, { stream: true }));
-        }
-        // 流结束后 flush TextDecoder 残余字节
-        parser.feed(decoder.decode());
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          options.onError?.(err instanceof Error ? err : new Error(String(err)));
-        }
-      } finally {
-        options.onClose?.();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parser.feed(decoder.decode(value, { stream: true }));
       }
-    })();
-  } catch (err) {
-    options.onError?.(err instanceof Error ? err : new Error(String(err)));
-    options.onClose?.();
-  }
+      parser.feed(decoder.decode());
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        options.onError?.(err instanceof Error ? err : new Error(String(err)));
+      }
+    } finally {
+      options.onClose?.();
+    }
+  })();
 
   return controller;
 }

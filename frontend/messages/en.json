@@ -320,6 +320,7 @@
     "generatedImageLoadFailed": "Generated image failed to load",
     "generatedImageAlt": "AI generated image",
     "send": "Send",
+    "stopGenerating": "Stop generating",
     "uploadFile": "Upload file",
     "uploadingAttachments": "Uploading attachments...",
     "uploadingAttachmentsStatus": "Attachments are uploading. You can send after they finish.",

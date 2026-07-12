@@ -972,6 +972,43 @@ describe("useChatStore", () => {
     expect(state.streamingMessageId).toBeNull();
   });
 
+  it("cancelGeneration preserves the current stream until close reconciliation", async () => {
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, "abort");
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    const persistedPartial = createMessage("assistant-partial", "conv-a", "Persisted partial");
+    mockedApi.mockResolvedValueOnce(createMessagePage([persistedPartial]));
+    useChatStore.setState({ currentConversationId: "conv-a" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onEvent({ event: "message_start", data: { message_id: "assistant-partial" } });
+    streamOptions?.onEvent({ event: "content_chunk", data: { content: "Partial" } });
+
+    useChatStore.getState().cancelGeneration();
+
+    expect(abortSpy).toHaveBeenCalledOnce();
+    expect(useChatStore.getState()).toMatchObject({
+      sending: true,
+      abortController: null,
+      streamingMessageId: "assistant-partial",
+    });
+
+    await useChatStore.getState().sendMessage({ content: "Too soon" });
+    expect(mockedConnectSSE).toHaveBeenCalledOnce();
+
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      expect(useChatStore.getState().messages).toEqual([persistedPartial]);
+    });
+    expect(useChatStore.getState().streamingMessageId).toBeNull();
+    expect(useChatStore.getState().sending).toBe(false);
+  });
+
   it("deleteMessage removes message from list", async () => {
     const messages = [
       {

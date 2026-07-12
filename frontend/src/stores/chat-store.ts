@@ -298,6 +298,7 @@ interface ChatState {
   deleteMessagesFrom: (messageId: string) => Promise<number>;
   switchBranch: (conversationId: string, messageId: string) => Promise<void>;
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
+  cancelGeneration: () => void;
   stopStreaming: () => void;
   deleteConversation: (id: string) => Promise<void>;
   updateConversation: (id: string, data: { title?: string; status?: string; user_profile_id?: string }) => Promise<void>;
@@ -874,6 +875,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       controller.abort();
     }
     set({ abortController: null, sending: false, streamingMessageId: null });
+  },
+
+  cancelGeneration: () => {
+    const { abortController, sending } = get();
+    if (!sending || !abortController) return;
+
+    abortController.abort();
+    set({ abortController: null });
   },
 
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => {

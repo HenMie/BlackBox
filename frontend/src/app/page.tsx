@@ -62,6 +62,8 @@ export default function Home() {
   const tc = useTranslations("contacts");
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const sendMessage = useChatStore((s) => s.sendMessage);
+  const cancelGeneration = useChatStore((s) => s.cancelGeneration);
+  const canCancelGeneration = useChatStore((s) => s.abortController !== null);
   const selectConversation = useChatStore((s) => s.selectConversation);
   const sending = useChatStore((s) => s.sending);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
@@ -301,6 +303,8 @@ export default function Home() {
               currentProfileName={resolvedCurrentProfileName}
               ChatInputComponent={ChatInput}
               sendMessage={sendMessage}
+              cancelGeneration={cancelGeneration}
+              canCancelGeneration={canCancelGeneration}
               sending={sending}
               lastTokenUsage={lastTokenUsage}
               t={t}
@@ -326,6 +330,8 @@ export default function Home() {
                 currentProfileName={resolvedCurrentProfileName}
                 ChatInputComponent={ChatInput}
                 sendMessage={sendMessage}
+                cancelGeneration={cancelGeneration}
+                canCancelGeneration={canCancelGeneration}
                 sending={sending}
                 lastTokenUsage={lastTokenUsage}
                 t={t}
