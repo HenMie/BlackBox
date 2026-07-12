@@ -266,6 +266,7 @@ interface ChatState {
 
   // UI 状态
   loading: boolean;
+  messageLoadError: string | null;
   conversationsLoading: boolean;
   conversationsError: string | null;
   sending: boolean;
@@ -386,6 +387,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   branchCacheEpoch: 0,
   branchCacheKeyVersions: {},
   loading: false,
+  messageLoadError: null,
   conversationsLoading: false,
   conversationsError: null,
   sending: false,
@@ -458,6 +460,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       hasOlderMessages: false,
       olderCursor: null,
       loadingOlder: false,
+      messageLoadError: null,
       olderMessagesError: null,
     }));
     await get().loadMessages(id);
@@ -470,7 +473,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     messageSetReplacementSeq = replacementSeq;
     activeMessageSetReplacementSeq = replacementSeq;
     olderMessagesRequestSeq += 1;
-    set({ loading: true, loadingOlder: false, olderMessagesError: null });
+    set({
+      loading: true,
+      loadingOlder: false,
+      messageLoadError: null,
+      olderMessagesError: null,
+    });
     try {
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${INITIAL_MESSAGES_LIMIT}`,
@@ -494,7 +502,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       });
     } catch (error) {
       if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
-      set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES) });
+      set({
+        messageLoadError: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES),
+      });
     } finally {
       if (activeMessageSetReplacementSeq === replacementSeq) {
         activeMessageSetReplacementSeq = null;
@@ -577,6 +587,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             olderMessages.length > 0
               ? (olderMessages[0]?.created_at ?? data.next_cursor)
               : data.next_cursor,
+          messageLoadError: null,
           error: preservedError ?? null,
           promptInspectData: { ...s.promptInspectData, ...extracted },
         };
@@ -911,6 +922,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               streamingContent: "",
               streamingThinking: "",
               loading: false,
+              messageLoadError: null,
               error: null,
               hasOlderMessages: false,
               olderCursor: null,

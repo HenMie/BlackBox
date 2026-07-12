@@ -104,6 +104,7 @@ describe("useChatStore", () => {
       lastTokenUsage: null,
       memoryStatus: { updatedAt: null },
       loading: false,
+      messageLoadError: null,
       conversationsLoading: false,
       conversationsError: null,
       sending: false,
@@ -632,7 +633,10 @@ describe("useChatStore", () => {
     mockedApi.mockResolvedValueOnce(
       createMessagePage([createMessage("send-reconciled", "conv-1", "Reconciled")]),
     );
-    useChatStore.setState({ currentConversationId: "conv-1" });
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messageLoadError: "stale conversation load failure",
+    });
 
     await useChatStore.getState().sendMessage({ content: "Hello" });
     streamOptions?.onError?.(new Error("provider stream rejected"));
@@ -644,6 +648,29 @@ describe("useChatStore", () => {
         expect.objectContaining({ id: "send-reconciled" }),
       ]);
       expect(useChatStore.getState().error).toBe("provider stream rejected");
+      expect(useChatStore.getState().messageLoadError).toBeNull();
+    });
+  });
+
+  it("keeps an empty conversation provider failure separate from message load failures", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockResolvedValueOnce(createMessagePage([]));
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onError?.(new Error("provider stream rejected"));
+    streamOptions?.onClose?.();
+
+    await vi.waitFor(() => {
+      const state = useChatStore.getState();
+      expect(state.messages).toEqual([]);
+      expect(state.error).toBe("provider stream rejected");
+      expect(state.messageLoadError).toBeNull();
     });
   });
 
@@ -1070,6 +1097,19 @@ describe("useChatStore", () => {
     expect(state.loading).toBe(false);
   });
 
+  it("loadMessages clears a previous load failure before a successful retry", async () => {
+    mockedApi.mockResolvedValueOnce(createMessagePage([]));
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messageLoadError: "conversation unavailable",
+    });
+
+    await useChatStore.getState().loadMessages("conv-1");
+
+    expect(useChatStore.getState().messageLoadError).toBeNull();
+    expect(useChatStore.getState().loading).toBe(false);
+  });
+
   it("loadMessages reports branch preload failures without blocking message load", async () => {
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const preloadFailure = new Error("branch preload unavailable");
@@ -1134,7 +1174,8 @@ describe("useChatStore", () => {
     const state = useChatStore.getState();
     expect(state.messages).toHaveLength(1);
     expect(state.messages[0].id).toBe("msg-existing");
-    expect(state.error).toBe("conversation unavailable");
+    expect(state.messageLoadError).toBe("conversation unavailable");
+    expect(state.error).toBeNull();
     expect(state.loading).toBe(false);
   });
 

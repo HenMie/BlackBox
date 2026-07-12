@@ -3,7 +3,7 @@
 import { useRef, useEffect, useId, useLayoutEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
+import { AlertCircle, Loader2, MessageSquareDashed, RefreshCw, Settings } from "lucide-react";
 import Link from "next/link";
 import { ApiError } from "@/lib/api";
 import { useChatStore } from "@/stores/chat-store";
@@ -64,7 +64,10 @@ export function MessageList({
   const promptInspectData = useChatStore((s) => s.promptInspectData);
   const memoryStatus = useChatStore((s) => s.memoryStatus);
   const streamingThinking = useChatStore((s) => s.streamingThinking);
+  const loading = useChatStore((s) => s.loading);
+  const messageLoadError = useChatStore((s) => s.messageLoadError);
   const error = useChatStore((s) => s.error);
+  const loadMessages = useChatStore((s) => s.loadMessages);
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
   const loadingOlder = useChatStore((s) => s.loadingOlder);
@@ -374,6 +377,41 @@ export function MessageList({
   }, [streamingMessageId, displayMessages, t]);
 
   if (displayMessages.length === 0) {
+    if (loading) {
+      return (
+        <section
+          role="status"
+          aria-busy="true"
+          aria-label={t("loadingMessages")}
+          className="flex flex-1 items-center justify-center px-6 py-6 text-muted-foreground"
+        >
+          <Loader2 aria-hidden="true" className="size-5 animate-spin" />
+          <span className="sr-only">{t("loadingMessages")}</span>
+        </section>
+      );
+    }
+
+    if (messageLoadError) {
+      return (
+        <MessageLoadErrorBanner
+          error={messageLoadError}
+          onRetry={() => void loadMessages(conversationId)}
+          t={t}
+          centered
+        />
+      );
+    }
+
+    if (error) {
+      return (
+        <section className="flex flex-1 items-center justify-center px-2 py-6">
+          <div className="w-full max-w-lg">
+            <ChatErrorBanner error={error} t={t} />
+          </div>
+        </section>
+      );
+    }
+
     return (
       <section
         className="flex flex-1 items-center justify-center px-6 py-6 text-center"
@@ -535,6 +573,13 @@ export function MessageList({
         {error && (
           <ChatErrorBanner error={error} t={t} />
         )}
+        {messageLoadError && (
+          <MessageLoadErrorBanner
+            error={messageLoadError}
+            onRetry={() => void loadMessages(conversationId)}
+            t={t}
+          />
+        )}
       </div>
       {/* 勾选删除底部操作栏 */}
       {selectMode && (
@@ -626,6 +671,62 @@ export function MessageList({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+function MessageLoadErrorBanner({
+  error,
+  onRetry,
+  t,
+  centered = false,
+}: {
+  error: string;
+  onRetry: () => void;
+  t: ReturnType<typeof useTranslations>;
+  centered?: boolean;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={
+        centered
+          ? "flex flex-1 items-center justify-center px-6 py-6 text-center"
+          : "mx-4 my-3 flex flex-col items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm"
+      }
+    >
+      <div className={centered ? "flex max-w-md flex-col items-center gap-4" : "flex flex-col items-start gap-2.5"}>
+        <div className={centered ? "flex flex-col items-center gap-2" : "flex items-start gap-2.5"}>
+          <AlertCircle
+            aria-hidden="true"
+            className={centered ? "size-8 text-destructive" : "mt-0.5 size-4 shrink-0 text-destructive"}
+          />
+          <div className={centered ? "space-y-2" : "space-y-1"}>
+            <p id={titleId} className="font-semibold text-foreground">
+              {t("messageLoadFailed")}
+            </p>
+            <p id={detailId} className="text-sm leading-6 text-muted-foreground">
+              {error}
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          aria-label={t("retryLoadMessages")}
+          title={t("retryLoadMessages")}
+        >
+          <RefreshCw aria-hidden="true" className="size-3.5" />
+          {t("retryLoadMessages")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

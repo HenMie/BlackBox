@@ -102,10 +102,13 @@ let mockStreamingThinking = "";
 let mockImageJobs: Record<string, ImageJobState> = {};
 let mockMemoryStatus: MemoryStatus = { updatedAt: null };
 let mockProfiles: Array<{ id: string; name: string; avatar_url: string | null }> = [];
+let mockLoading = false;
+let mockMessageLoadError: string | null = null;
 let mockStoreError: string | null = null;
 let mockOlderMessagesError: string | null = null;
 let mockHasOlderMessages = false;
 let mockLoadingOlder = false;
+const mockLoadMessages = vi.fn();
 const mockLoadOlderMessages = vi.fn();
 const mockDeleteMessage = vi.fn();
 const mockDeleteMessagesFrom = vi.fn();
@@ -146,7 +149,10 @@ vi.mock("@/stores/chat-store", () => ({
       promptInspectData: {},
       memoryStatus: mockMemoryStatus,
       streamingThinking: mockStreamingThinking,
+      loading: mockLoading,
+      messageLoadError: mockMessageLoadError,
       error: mockStoreError,
+      loadMessages: mockLoadMessages,
       loadOlderMessages: mockLoadOlderMessages,
       hasOlderMessages: mockHasOlderMessages,
       loadingOlder: mockLoadingOlder,
@@ -202,10 +208,13 @@ describe("MessageList", () => {
     mockImageJobs = {};
     mockMemoryStatus = { updatedAt: null };
     mockProfiles = [];
+    mockLoading = false;
+    mockMessageLoadError = null;
     mockStoreError = null;
     mockOlderMessagesError = null;
     mockHasOlderMessages = false;
     mockLoadingOlder = false;
+    mockLoadMessages.mockReset();
     mockLoadOlderMessages.mockReset();
     mockDeleteMessage.mockReset();
     mockDeleteMessagesFrom.mockReset();
@@ -222,6 +231,44 @@ describe("MessageList", () => {
     expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
   });
 
+  it("announces initial message loading instead of showing the empty state", () => {
+    mockLoading = true;
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const status = screen.getByRole("status", { name: "loadingMessages" });
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("startNewChat")).not.toBeInTheDocument();
+  });
+
+  it("shows empty message load failures with a retry action", async () => {
+    const user = userEvent.setup();
+    mockMessageLoadError = "conversation unavailable";
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const alert = screen.getByRole("alert", { name: "messageLoadFailed" });
+    const detail = screen.getByText("conversation unavailable");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(screen.queryByText("startNewChat")).not.toBeInTheDocument();
+
+    const retry = screen.getByRole("button", { name: "retryLoadMessages" });
+    expect(retry).toHaveAttribute("title", "retryLoadMessages");
+    await user.click(retry);
+
+    expect(mockLoadMessages).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("does not mislabel an empty provider failure as a conversation load failure", () => {
+    mockStoreError = "provider stream rejected";
+
+    render(<MessageList conversationId="conv-1" />);
+
+    expect(screen.getByRole("alert", { name: "errorGeneric" })).toHaveTextContent("errorGeneric");
+    expect(screen.queryByText("messageLoadFailed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "retryLoadMessages" })).not.toBeInTheDocument();
+  });
+
   it("renders messages from chat store", () => {
     mockMessages = [
       makeMessage("msg-1", "user", "Hello"),
@@ -232,6 +279,20 @@ describe("MessageList", () => {
 
     expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(screen.getByText("Hi there")).toBeInTheDocument();
+  });
+
+  it("keeps message load recovery available when existing messages remain", async () => {
+    const user = userEvent.setup();
+    mockMessages = [makeMessage("msg-1", "assistant", "Previously loaded")];
+    mockMessageLoadError = "conversation refresh unavailable";
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const alert = screen.getByRole("alert", { name: "messageLoadFailed" });
+    expect(alert).toHaveTextContent("conversation refresh unavailable");
+    await user.click(screen.getByRole("button", { name: "retryLoadMessages" }));
+
+    expect(mockLoadMessages).toHaveBeenCalledWith("conv-1");
   });
 
   it("marks consecutive messages so the UI can render a tighter chat rhythm", () => {
