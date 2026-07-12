@@ -951,6 +951,18 @@ _IMPORT_ORDER = [
     (ExternalDataSource, "external_data_sources"),
 ]
 
+_RESTORE_INTERNAL_FOREIGN_KEYS = (
+    ("message_media", "message_id", "messages"),
+    ("message_media", "media_asset_id", "media_assets"),
+    ("stickers", "pack_id", "sticker_packs"),
+    ("stickers", "media_asset_id", "media_assets"),
+    ("prompt_blocks", "template_id", "prompt_templates"),
+    ("table_fill_scheme_blocks", "scheme_id", "table_fill_schemes"),
+    ("ai_moment_media", "moment_id", "ai_moments"),
+    ("ai_moment_media", "media_asset_id", "media_assets"),
+    ("ai_moment_interactions", "moment_id", "ai_moments"),
+)
+
 
 def _parse_value(column, value):
     if value is None:
@@ -1293,6 +1305,45 @@ def _validate_message_import_graph(backup_data: dict) -> None:
         _validate_restore_message_role(row)
 
 
+def _restore_table_ids(backup_data: dict, table_name: str) -> set[uuid.UUID]:
+    result: set[uuid.UUID] = set()
+    for row in _restore_table_rows(backup_data, table_name):
+        row_id = _required_restore_uuid(row, table_name, "id")
+        if row_id in result:
+            raise ValueError(f"Duplicate restore {table_name} id: {row_id}")
+        result.add(row_id)
+    return result
+
+
+def _validate_restore_internal_foreign_keys(backup_data: dict) -> None:
+    table_ids: dict[str, set[uuid.UUID]] = {}
+
+    def ids_for(table_name: str) -> set[uuid.UUID]:
+        if table_name not in table_ids:
+            table_ids[table_name] = _restore_table_ids(backup_data, table_name)
+        return table_ids[table_name]
+
+    for child_table, field_name, parent_table in _RESTORE_INTERNAL_FOREIGN_KEYS:
+        child_rows = _restore_table_rows(backup_data, child_table)
+        if not child_rows:
+            continue
+        ids_for(child_table)
+        parent_ids = ids_for(parent_table)
+        for row in child_rows:
+            row_id = _required_restore_uuid(row, child_table, "id")
+            reference_id = _required_restore_uuid(row, child_table, field_name)
+            if reference_id not in parent_ids:
+                raise ValueError(
+                    f"Restore {child_table} {row_id} references {parent_table} "
+                    "outside the archive"
+                )
+
+
+def _validate_restore_import_graph(backup_data: dict) -> None:
+    _validate_message_import_graph(backup_data)
+    _validate_restore_internal_foreign_keys(backup_data)
+
+
 async def _wipe_and_import(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -1433,7 +1484,7 @@ async def restore_from_backup(
                 data_file.close()
             upload_file_entries = _archive_upload_file_entries(tar)
 
-        _validate_message_import_graph(backup_data)
+        _validate_restore_import_graph(backup_data)
 
         matched_rust_preflight = await _candidate_restore_archive_preflight_matches_python_plan_or_none(
             user_id=user_id,
@@ -1506,7 +1557,7 @@ async def import_user_data(
         if mode != "replace":
             return {"status": "error", "error": f"Unsupported import mode: {mode}"}
 
-        _validate_message_import_graph(import_data)
+        _validate_restore_import_graph(import_data)
 
         user_result = await db.execute(select(User).where(User.id == user_id))
         user = user_result.scalar_one()

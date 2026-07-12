@@ -3535,7 +3535,8 @@ fn map_restore_archive_inspection_error(
         | RestoreArchiveInspectionError::UnsafeUploadPath(_)
         | RestoreArchiveInspectionError::DuplicateUploadPath(_)
         | RestoreArchiveInspectionError::InvalidDataTableRows(_)
-        | RestoreArchiveInspectionError::InvalidMessageGraph(_) => {
+        | RestoreArchiveInspectionError::InvalidMessageGraph(_)
+        | RestoreArchiveInspectionError::InvalidImportGraph(_) => {
             validation_error_owned(&err.to_string())
         }
         RestoreArchiveInspectionError::Io(_) | RestoreArchiveInspectionError::Json(_) => {
@@ -4036,6 +4037,18 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(payload.0.error.contains("conversation outside the archive"));
+    }
+
+    #[test]
+    fn invalid_restore_import_graph_maps_to_validation_error() {
+        let (status, payload) = super::map_restore_archive_inspection_error(
+            crate::restore_archive::RestoreArchiveInspectionError::InvalidImportGraph(
+                "sticker references media_assets outside the archive".to_string(),
+            ),
+        );
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(payload.0.error.contains("media_assets outside the archive"));
     }
 
     use super::{
@@ -11531,7 +11544,14 @@ mod tests {
                 {"id": "00000000-0000-0000-0000-000000000456", "user_profile_id": "stale"}
             ],
             "conversations": [{"id": "00000000-0000-0000-0000-000000000789"}],
-            "stickers": [{"id": "00000000-0000-0000-0000-000000000999", "label": "wave"}]
+            "media_assets": [{"id": "00000000-0000-0000-0000-000000000401"}],
+            "sticker_packs": [{"id": "00000000-0000-0000-0000-000000000402"}],
+            "stickers": [{
+                "id": "00000000-0000-0000-0000-000000000999",
+                "pack_id": "00000000-0000-0000-0000-000000000402",
+                "media_asset_id": "00000000-0000-0000-0000-000000000401",
+                "label": "wave"
+            }]
         })
         .to_string();
         let mut data_header = tar::Header::new_gnu();

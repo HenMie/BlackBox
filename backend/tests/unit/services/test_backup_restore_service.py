@@ -20,6 +20,7 @@ from app.services.backup_restore import (
     _candidate_restore_same_effects_python_rollback_visibility_packet,
     _normalize_import_rows,
     _validate_message_import_graph,
+    _validate_restore_import_graph,
     _wipe_and_import,
     enqueue_vector_rebuilds,
     import_user_data,
@@ -234,6 +235,120 @@ def test_validate_message_import_graph_accepts_long_forward_parent_chain():
             "messages": list(reversed(messages)),
         }
     )
+
+
+def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
+    ids = {
+        name: str(uuid.uuid4())
+        for name in (
+            "message",
+            "conversation",
+            "media",
+            "pack",
+            "template",
+            "scheme",
+            "moment",
+        )
+    }
+
+    _validate_restore_import_graph(
+        {
+            "conversations": [{"id": ids["conversation"]}],
+            "messages": [
+                {
+                    "id": ids["message"],
+                    "conversation_id": ids["conversation"],
+                    "role": "user",
+                }
+            ],
+            "media_assets": [{"id": ids["media"]}],
+            "sticker_packs": [{"id": ids["pack"]}],
+            "prompt_templates": [{"id": ids["template"]}],
+            "table_fill_schemes": [{"id": ids["scheme"]}],
+            "ai_moments": [{"id": ids["moment"]}],
+            "message_media": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "message_id": ids["message"],
+                    "media_asset_id": ids["media"],
+                }
+            ],
+            "stickers": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "pack_id": ids["pack"],
+                    "media_asset_id": ids["media"],
+                }
+            ],
+            "prompt_blocks": [
+                {"id": str(uuid.uuid4()), "template_id": ids["template"]}
+            ],
+            "table_fill_scheme_blocks": [
+                {"id": str(uuid.uuid4()), "scheme_id": ids["scheme"]}
+            ],
+            "ai_moment_media": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "moment_id": ids["moment"],
+                    "media_asset_id": ids["media"],
+                }
+            ],
+            "ai_moment_interactions": [
+                {"id": str(uuid.uuid4()), "moment_id": ids["moment"]}
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("child_table", "field_name", "parent_table"),
+    [
+        ("message_media", "message_id", "messages"),
+        ("message_media", "media_asset_id", "media_assets"),
+        ("stickers", "pack_id", "sticker_packs"),
+        ("stickers", "media_asset_id", "media_assets"),
+        ("prompt_blocks", "template_id", "prompt_templates"),
+        ("table_fill_scheme_blocks", "scheme_id", "table_fill_schemes"),
+        ("ai_moment_media", "moment_id", "ai_moments"),
+        ("ai_moment_media", "media_asset_id", "media_assets"),
+        ("ai_moment_interactions", "moment_id", "ai_moments"),
+    ],
+)
+def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
+    child_table,
+    field_name,
+    parent_table,
+):
+    child_id = str(uuid.uuid4())
+    child_row = {"id": child_id, field_name: str(uuid.uuid4())}
+    payload = {child_table: [child_row]}
+    if child_table == "message_media" and field_name == "media_asset_id":
+        conversation_id = str(uuid.uuid4())
+        message_id = str(uuid.uuid4())
+        child_row["message_id"] = message_id
+        payload.update(
+            {
+                "conversations": [{"id": conversation_id}],
+                "messages": [
+                    {
+                        "id": message_id,
+                        "conversation_id": conversation_id,
+                        "role": "user",
+                    }
+                ],
+            }
+        )
+    elif child_table == "stickers" and field_name == "media_asset_id":
+        pack_id = str(uuid.uuid4())
+        child_row["pack_id"] = pack_id
+        payload["sticker_packs"] = [{"id": pack_id}]
+    elif child_table == "ai_moment_media" and field_name == "media_asset_id":
+        moment_id = str(uuid.uuid4())
+        child_row["moment_id"] = moment_id
+        payload["ai_moments"] = [{"id": moment_id}]
+
+    with pytest.raises(ValueError, match=f"references {parent_table} outside the archive"):
+        _validate_restore_import_graph(payload)
 
 
 @pytest.mark.parametrize(
@@ -643,6 +758,81 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
     assert expected_error in result["error"]
     assert user.status == "suspended"
     mock_db.commit.assert_not_awaited()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_external_internal_foreign_key_before_data_mutation(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    archive_path = tmp_path / "external-media-reference.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "message_media": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "message_id": str(uuid.uuid4()),
+                }
+            ]
+        },
+    )
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
+
+    assert result["status"] == "error"
+    assert "references messages outside the archive" in result["error"]
+    mock_db.execute.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_external_internal_foreign_key_before_data_mutation(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    backup_dir = tmp_path / "backups" / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "external-media-reference.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "message_media": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "message_id": str(uuid.uuid4()),
+                }
+            ]
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one_or_none.return_value = user
+    mock_db.execute = AsyncMock(return_value=user_result)
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_restore_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert result["status"] == "error"
+    assert "references messages outside the archive" in result["error"]
+    assert user.status == "suspended"
+    mock_db.execute.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
+    mock_db.rollback.assert_awaited_once()
     preflight.assert_not_awaited()
     wipe_and_import.assert_not_awaited()
 

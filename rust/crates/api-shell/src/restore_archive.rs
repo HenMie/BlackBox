@@ -55,6 +55,22 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
     "external_data_sources",
 ];
 
+const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
+    ("message_media", "message_id", "messages"),
+    ("message_media", "media_asset_id", "media_assets"),
+    ("stickers", "pack_id", "sticker_packs"),
+    ("stickers", "media_asset_id", "media_assets"),
+    ("prompt_blocks", "template_id", "prompt_templates"),
+    (
+        "table_fill_scheme_blocks",
+        "scheme_id",
+        "table_fill_schemes",
+    ),
+    ("ai_moment_media", "moment_id", "ai_moments"),
+    ("ai_moment_media", "media_asset_id", "media_assets"),
+    ("ai_moment_interactions", "moment_id", "ai_moments"),
+];
+
 const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
 pub const RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE: &str = concat!(
     "Rust restore upload rollback-discoverability planning is a non-mutating leaf proof only: ",
@@ -224,6 +240,8 @@ pub enum RestoreArchiveInspectionError {
     InvalidDataTableRows(String),
     #[error("invalid restore message graph: {0}")]
     InvalidMessageGraph(String),
+    #[error("invalid restore import graph: {0}")]
+    InvalidImportGraph(String),
 }
 
 fn normalize_archive_path(path: &Path) -> String {
@@ -525,6 +543,73 @@ fn validate_restore_message_graph(
     Ok(())
 }
 
+fn required_import_graph_uuid(
+    row: &serde_json::Map<String, Value>,
+    table_name: &str,
+    field_name: &str,
+) -> Result<Uuid, RestoreArchiveInspectionError> {
+    row.get(field_name)
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .filter(|value| !value.is_nil())
+        .ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                "{table_name}.{field_name} must be a UUID"
+            ))
+        })
+}
+
+fn restore_table_ids(
+    data_json: &serde_json::Map<String, Value>,
+    table_name: &str,
+) -> Result<BTreeSet<Uuid>, RestoreArchiveInspectionError> {
+    let mut result = BTreeSet::new();
+    for row in import_table_rows(data_json, table_name)?
+        .into_iter()
+        .flatten()
+    {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                "{table_name} rows must be JSON objects"
+            ))
+        })?;
+        let row_id = required_import_graph_uuid(row, table_name, "id")?;
+        if !result.insert(row_id) {
+            return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                "duplicate {table_name} id: {row_id}"
+            )));
+        }
+    }
+    Ok(result)
+}
+
+fn validate_restore_internal_foreign_keys(
+    data_json: &serde_json::Map<String, Value>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    for &(child_table, field_name, parent_table) in RESTORE_INTERNAL_FOREIGN_KEYS {
+        let Some(child_rows) = import_table_rows(data_json, child_table)? else {
+            continue;
+        };
+        restore_table_ids(data_json, child_table)?;
+        let parent_ids = restore_table_ids(data_json, parent_table)?;
+        for row in child_rows {
+            let row = row.as_object().ok_or_else(|| {
+                RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "{child_table} rows must be JSON objects"
+                ))
+            })?;
+            let row_id = required_import_graph_uuid(row, child_table, "id")?;
+            let reference_id = required_import_graph_uuid(row, child_table, field_name)?;
+            if !parent_ids.contains(&reference_id) {
+                return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "{child_table} {row_id} references {parent_table} outside the archive"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn json_value_is_python_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -741,6 +826,7 @@ pub(crate) fn plan_restore_import_from_data_json(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
     validate_restore_message_graph(data_json)?;
+    validate_restore_internal_foreign_keys(data_json)?;
     let mut table_rows = Vec::new();
     for table_name in RESTORE_IMPORT_TABLES {
         let Some(rows) = import_table_rows(data_json, table_name)? else {
@@ -1513,9 +1599,10 @@ mod tests {
         RestoreUploadPostStageVisibilityPlan, RestoreUploadRollbackDiscoverabilityPlan,
         RestoreUploadStageResult, inspect_restore_archive,
         materialize_restore_artifact_cleanup_evidence, plan_restore_archive_preflight,
-        plan_restore_import_from_archive, plan_restore_upload_post_stage_visibility,
-        plan_restore_upload_rollback_discoverability, plan_restore_upload_rollback_impact,
-        read_restore_archive_payload, rename_restore_path_no_replace, stage_restore_upload_files,
+        plan_restore_import_from_archive, plan_restore_import_from_data_json,
+        plan_restore_upload_post_stage_visibility, plan_restore_upload_rollback_discoverability,
+        plan_restore_upload_rollback_impact, read_restore_archive_payload,
+        rename_restore_path_no_replace, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -1854,21 +1941,37 @@ mod tests {
     fn plan_restore_import_from_archive_previews_python_row_normalization() {
         let path = temp_archive_path("import-normalization-plan.tar.gz");
         let sticker_with_migration = Uuid::new_v4();
+        let sticker_pack_id = Uuid::new_v4();
+        let media_asset_id = Uuid::new_v4();
         let data = serde_json::json!({
             "user": {
                 "username": "ada",
                 "timezone": "Asia/Shanghai",
                 "display_name": "ignored for restore metadata"
             },
+            "sticker_packs": [{"id": sticker_pack_id.to_string()}],
+            "media_assets": [{"id": media_asset_id.to_string()}],
             "stickers": [
                 {
                     "id": sticker_with_migration.to_string(),
+                    "pack_id": sticker_pack_id.to_string(),
+                    "media_asset_id": media_asset_id.to_string(),
                     "label": "Happy Cat",
                     "trigger_keywords": "cat, cute",
                     "emotion_tags": "happy"
                 },
-                {"id": Uuid::new_v4().to_string(), "tags": "already new"},
-                {"id": Uuid::new_v4().to_string(), "trigger_keywords": "cleanup only"}
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "pack_id": sticker_pack_id.to_string(),
+                    "media_asset_id": media_asset_id.to_string(),
+                    "tags": "already new"
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "pack_id": sticker_pack_id.to_string(),
+                    "media_asset_id": media_asset_id.to_string(),
+                    "trigger_keywords": "cleanup only"
+                }
             ],
             "ai_characters": [
                 {
@@ -2029,6 +2132,176 @@ mod tests {
             .expect("long forward parent chain should be accepted without recursion");
 
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_accepts_closed_internal_foreign_keys() {
+        let conversation_id = Uuid::new_v4();
+        let message_id = Uuid::new_v4();
+        let media_id = Uuid::new_v4();
+        let pack_id = Uuid::new_v4();
+        let template_id = Uuid::new_v4();
+        let scheme_id = Uuid::new_v4();
+        let moment_id = Uuid::new_v4();
+        let data = json!({
+            "conversations": [{"id": conversation_id.to_string()}],
+            "messages": [{
+                "id": message_id.to_string(),
+                "conversation_id": conversation_id.to_string(),
+                "role": "user"
+            }],
+            "media_assets": [{"id": media_id.to_string()}],
+            "sticker_packs": [{"id": pack_id.to_string()}],
+            "prompt_templates": [{"id": template_id.to_string()}],
+            "table_fill_schemes": [{"id": scheme_id.to_string()}],
+            "ai_moments": [{"id": moment_id.to_string()}],
+            "message_media": [{
+                "id": Uuid::new_v4().to_string(),
+                "message_id": message_id.to_string(),
+                "media_asset_id": media_id.to_string()
+            }],
+            "stickers": [{
+                "id": Uuid::new_v4().to_string(),
+                "pack_id": pack_id.to_string(),
+                "media_asset_id": media_id.to_string()
+            }],
+            "prompt_blocks": [{
+                "id": Uuid::new_v4().to_string(),
+                "template_id": template_id.to_string()
+            }],
+            "table_fill_scheme_blocks": [{
+                "id": Uuid::new_v4().to_string(),
+                "scheme_id": scheme_id.to_string()
+            }],
+            "ai_moment_media": [{
+                "id": Uuid::new_v4().to_string(),
+                "moment_id": moment_id.to_string(),
+                "media_asset_id": media_id.to_string()
+            }],
+            "ai_moment_interactions": [{
+                "id": Uuid::new_v4().to_string(),
+                "moment_id": moment_id.to_string()
+            }]
+        });
+
+        plan_restore_import_from_data_json(data.as_object().expect("object"))
+            .expect("archive-internal references should be accepted");
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_external_internal_foreign_keys() {
+        let conversation_id = Uuid::new_v4();
+        let message_id = Uuid::new_v4();
+        let pack_id = Uuid::new_v4();
+        let moment_id = Uuid::new_v4();
+        let cases = [
+            (
+                json!({
+                    "message_media": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "message_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "messages",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": conversation_id.to_string()}],
+                    "messages": [{
+                        "id": message_id.to_string(),
+                        "conversation_id": conversation_id.to_string(),
+                        "role": "user"
+                    }],
+                    "message_media": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "message_id": message_id.to_string(),
+                        "media_asset_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "media_assets",
+            ),
+            (
+                json!({
+                    "stickers": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "pack_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "sticker_packs",
+            ),
+            (
+                json!({
+                    "sticker_packs": [{"id": pack_id.to_string()}],
+                    "stickers": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "pack_id": pack_id.to_string(),
+                        "media_asset_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "media_assets",
+            ),
+            (
+                json!({
+                    "prompt_blocks": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "template_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_templates",
+            ),
+            (
+                json!({
+                    "table_fill_scheme_blocks": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "scheme_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "table_fill_schemes",
+            ),
+            (
+                json!({
+                    "ai_moment_media": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "moment_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_moments",
+            ),
+            (
+                json!({
+                    "ai_moments": [{"id": moment_id.to_string()}],
+                    "ai_moment_media": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "moment_id": moment_id.to_string(),
+                        "media_asset_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "media_assets",
+            ),
+            (
+                json!({
+                    "ai_moment_interactions": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "moment_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_moments",
+            ),
+        ];
+
+        for (data, parent_table) in cases {
+            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+                .expect_err("external internal foreign key should be rejected");
+            assert!(
+                matches!(err, RestoreArchiveInspectionError::InvalidImportGraph(_)),
+                "unexpected error: {err}"
+            );
+            assert!(
+                err.to_string()
+                    .contains(&format!("references {parent_table} outside the archive")),
+                "unexpected error: {err}"
+            );
+        }
     }
 
     #[test]
