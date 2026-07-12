@@ -87,7 +87,7 @@ fn materialize_conversation_message_regenerate_preflight_response(
         regenerate_allowed: true,
         non_mutating: true,
         permission_gate_sql: CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL,
-        regenerate_contract: "Rust public regenerate_message owns owned assistant lookup via preflight, assistant-role rejection, owned conversation/parent loading, regen_group_id assignment, original inactive mutation, commit, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains.",
+        regenerate_contract: "Rust public regenerate_message owns owned assistant lookup via preflight, assistant-role rejection, owned conversation/parent loading, atomic regen_group_id assignment, materialize_chat_sse_response SSE emission, atomic candidate insertion and sibling activation, token_usage event emission, and memory writeback enqueue where applicable; concurrent regenerations share the authoritative group and the original stays active when candidate creation fails; Python route code is compatibility/reference only; no mounted rollback target remains.",
         stop_line: CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE,
     }
 }

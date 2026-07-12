@@ -577,8 +577,8 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 "Rust preflight is non-mutating validation shared by the Rust public regenerate handler and Python compatibility/reference path: it validates the owned assistant message and parent-message gate; the preflight itself must not assign regen_group_id, mark the original inactive, commit or refresh, load the parent message for streaming, call materialize_chat_sse_response, emit SSE, or widen broad /api; it does not retire Python."
                     .to_string(),
             gateway_surface: "POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate is gateway-routed to Rust through the message-regenerate regex; non-POST/OPTIONS falls back to DEFAULT_API_UPSTREAM; Python regenerate_message is compatibility/reference only; no mounted rollback target remains.".to_string(),
-            regenerate_contract: "Rust public regenerate_message owns owned assistant lookup via preflight, assistant-role rejection, owned conversation/parent loading, regen_group_id assignment, original inactive mutation, commit, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains.".to_string(),
-            stop_line: "Conversation message-regenerate boundary now proves gateway-routed Rust POST ownership for owned assistant message and parent-message validation, regen_group_id assignment, original inactive mutation, parent loading, SSE response materialization, token usage event emission, and writeback enqueue where applicable; this is not table_fill/all runtime ownership, not storage/artifact handoff, not schedulers/workers ownership, not broad /api cutover, and not Python retirement.".to_string(),
+            regenerate_contract: "Rust public regenerate_message owns owned assistant lookup via preflight, assistant-role rejection, owned conversation/parent loading, atomic regen_group_id assignment, materialize_chat_sse_response SSE emission, atomic candidate insertion and sibling activation, token_usage event emission, and memory writeback enqueue where applicable; concurrent regenerations share the authoritative group and the original stays active when candidate creation fails; Python route code is compatibility/reference only; no mounted rollback target remains.".to_string(),
+            stop_line: "Conversation message-regenerate boundary now proves gateway-routed Rust POST ownership for owned assistant message and parent-message validation, atomic regen_group_id assignment, parent loading, atomic candidate insertion and sibling activation, SSE response materialization, token usage event emission, and writeback enqueue where applicable; this is not table_fill/all runtime ownership, not storage/artifact handoff, not schedulers/workers ownership, not broad /api cutover, and not Python retirement.".to_string(),
         },
         non_claims: vec![
             "not memory-write side-effect ownership beyond character row/default auto-fill config setup"
@@ -1487,6 +1487,26 @@ mod tests {
                 .contains("materialize_chat_sse_response")
         );
         assert!(boundary.regenerate_contract.contains("SSE emission"));
+        assert!(
+            boundary
+                .regenerate_contract
+                .contains("atomic regen_group_id assignment")
+        );
+        assert!(
+            boundary
+                .regenerate_contract
+                .contains("concurrent regenerations share the authoritative group")
+        );
+        assert!(
+            boundary
+                .regenerate_contract
+                .contains("atomic candidate insertion and sibling activation")
+        );
+        assert!(
+            boundary
+                .regenerate_contract
+                .contains("original stays active when candidate creation fails")
+        );
         assert!(
             boundary
                 .stop_line

@@ -692,11 +692,10 @@ fn message_history_prompt_rows_query() -> &'static str {
 }
 
 fn regenerate_group_update_query() -> &'static str {
-    "UPDATE messages SET regen_group_id = $1 WHERE id = $2"
-}
-
-fn deactivate_original_message_query() -> &'static str {
-    "UPDATE messages SET is_active = FALSE WHERE id = $1"
+    "UPDATE messages \
+     SET regen_group_id = COALESCE(regen_group_id, $1) \
+     WHERE id = $2 \
+     RETURNING regen_group_id"
 }
 
 fn update_message_content_query() -> &'static str {
@@ -4283,21 +4282,16 @@ pub async fn regenerate_message(
         ));
     }
 
-    let regen_group_id = original.message.regen_group_id.unwrap_or_else(Uuid::new_v4);
-    if original.message.regen_group_id.is_none() {
-        sqlx::query(regenerate_group_update_query())
-            .bind(regen_group_id)
+    let regen_group_id = if let Some(regen_group_id) = original.message.regen_group_id {
+        regen_group_id
+    } else {
+        sqlx::query_scalar::<_, Uuid>(regenerate_group_update_query())
+            .bind(Uuid::new_v4())
             .bind(message_id)
-            .execute(pool)
+            .fetch_one(pool)
             .await
-            .map_err(|_| ApiError::internal("Failed to assign regenerate group"))?;
-    }
-    sqlx::query(deactivate_original_message_query())
-        .bind(message_id)
-        .execute(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to deactivate original message"))?;
-
+            .map_err(|_| ApiError::internal("Failed to assign regenerate group"))?
+    };
     let context =
         load_conversation_stream_context(pool, original.message.conversation_id, user.id).await?;
     materialize_chat_sse_response(
@@ -4625,14 +4619,15 @@ mod tests {
         plan_chat_import_merge, previous_chat_summary_for_chunk_query, push_branch_parent_filter,
         push_chat_vector_recall_query, push_sibling_parent_filter,
         push_structured_vector_recall_query, recent_chat_summaries_recall_query,
-        response_from_conversation_row, response_from_media_row, response_from_message_row,
-        soft_delete_message_query, source_messages_for_chunk_context_query,
-        structured_recall_candidate_counts, structured_recall_table_visible,
-        structured_recall_visibility_query, switch_branch, switch_branch_deactivate_query,
-        switch_branch_sibling_lock_query, table_memory_cleanup_tables,
-        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
-        update_conversation, update_conversation_returning_select_suffix,
-        update_message_content_query, validate_message_edit_content,
+        regenerate_group_update_query, response_from_conversation_row, response_from_media_row,
+        response_from_message_row, soft_delete_message_query,
+        source_messages_for_chunk_context_query, structured_recall_candidate_counts,
+        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
+        switch_branch_deactivate_query, switch_branch_sibling_lock_query,
+        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
+        table_memory_remove_deleted_source_ids_query, update_conversation,
+        update_conversation_returning_select_suffix, update_message_content_query,
+        validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -4654,6 +4649,15 @@ mod tests {
         DateTime::parse_from_rfc3339(value)
             .expect("timestamp should parse")
             .with_timezone(&Utc)
+    }
+
+    #[test]
+    fn regenerate_group_assignment_preserves_the_first_concurrent_group() {
+        let query = regenerate_group_update_query();
+
+        assert!(query.contains("COALESCE(regen_group_id, $1)"));
+        assert!(query.contains("WHERE id = $2"));
+        assert!(query.contains("RETURNING regen_group_id"));
     }
 
     fn sample_conversation() -> ConversationRow {
