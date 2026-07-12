@@ -178,7 +178,9 @@ fn map_backup_list_lookup_error(_: crate::BackupListLookupError) -> ApiError {
 
 fn map_candidate_write_error(err: CandidateWriteError, internal_detail: &'static str) -> ApiError {
     match err {
-        CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
+        CandidateWriteError::OwnershipGate(detail) | CandidateWriteError::Conflict(detail) => {
+            ApiError::conflict(detail)
+        }
         CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
         CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
         CandidateWriteError::MissingConfig(detail) => {

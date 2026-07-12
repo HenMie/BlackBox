@@ -20,6 +20,11 @@ from app.services.llm.base import (
     UsageInfo,
 )
 from app.services.llm.gateway import ModelPolicy
+from app.services.message_branch import (
+    MessageBranchConflictError,
+    MessageBranchNotFoundError,
+    create_active_assistant_message,
+)
 from app.services.prompt import (
     assemble_prompt,
     collect_template_params,
@@ -367,24 +372,12 @@ async def _create_assistant_placeholder(
             uuid.UUID(start_payload["message_id"]),
         )
 
-    assistant_message = Message(
-        id=uuid.uuid4(),
+    assistant_message = await create_active_assistant_message(
+        db,
         conversation_id=conversation.id,
         parent_id=parent_message.id,
         regen_group_id=regen_group_id,
-        role="assistant",
-        content="",
-        is_active=True,
-        is_deleted=False,
     )
-    await deactivate_siblings(
-        db,
-        parent_message.id,
-        conversation.id,
-        assistant_message.id,
-    )
-    db.add(assistant_message)
-    await db.flush()
     await db.commit()
     await db.refresh(assistant_message)
     return assistant_message
@@ -461,6 +454,29 @@ async def stream_chat_response(
     try:
         with anyio.CancelScope(shield=True):
             assistant_msg = await asyncio.shield(creation_task)
+    except (
+        CandidateWriteClientError,
+        MessageBranchConflictError,
+        MessageBranchNotFoundError,
+    ) as err:
+        await db.rollback()
+        detail = str(err)
+        if isinstance(err, CandidateWriteClientError) and isinstance(err.body, dict):
+            detail = str(err.body.get("error") or err.body.get("detail") or detail)
+        yield {
+            "event": "error",
+            "data": json.dumps(
+                {"message_id": None, "error": detail},
+                ensure_ascii=False,
+            ),
+            "id": "1",
+        }
+        yield {
+            "event": "done",
+            "data": json.dumps({"message_id": None}, ensure_ascii=False),
+            "id": "2",
+        }
+        return
     except asyncio.CancelledError:
         with anyio.CancelScope(shield=True):
             try:

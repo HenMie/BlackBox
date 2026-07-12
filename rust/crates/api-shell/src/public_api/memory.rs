@@ -844,7 +844,9 @@ fn map_memory_rebuild_start_error(err: CandidateWriteError) -> ApiError {
         {
             ApiError::conflict(materialize_memory_rebuild_start_conflict_error().detail)
         }
-        CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
+        CandidateWriteError::OwnershipGate(detail) | CandidateWriteError::Conflict(detail) => {
+            ApiError::conflict(detail)
+        }
         CandidateWriteError::NotFound(_) => ApiError::not_found("Ai Character not found"),
         CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
         CandidateWriteError::MissingConfig(_)
@@ -870,7 +872,9 @@ fn map_memory_rebuild_cancel_error(err: CandidateWriteError) -> ApiError {
             ApiError::not_found(materialize_memory_rebuild_cancel_not_found_error().detail)
         }
         CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
-        CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
+        CandidateWriteError::OwnershipGate(detail) | CandidateWriteError::Conflict(detail) => {
+            ApiError::conflict(detail)
+        }
         CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
         CandidateWriteError::MissingConfig(detail) => {
             ApiError::internal(format!("candidate write configuration missing: {detail}"))

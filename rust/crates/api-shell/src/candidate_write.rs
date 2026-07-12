@@ -820,6 +820,8 @@ pub enum CandidateWriteError {
     MissingConfig(&'static str),
     #[error("ownership gate violation: {0}")]
     OwnershipGate(String),
+    #[error("state conflict: {0}")]
+    Conflict(String),
     #[error("resource not found: {0}")]
     NotFound(String),
     #[error("invalid input: {0}")]
@@ -842,6 +844,33 @@ pub enum CandidateWriteError {
     ArchiveIo(#[from] std::io::Error),
     #[error("archive path error: {0}")]
     ArchivePath(String),
+}
+
+const CANDIDATE_PARENT_LOCK_QUERY: &str = "SELECT role, is_deleted, is_active
+     FROM messages
+     WHERE id = $1
+       AND conversation_id = $2
+     FOR UPDATE";
+
+fn validate_candidate_parent_state(
+    parent: Option<(String, bool, bool)>,
+) -> Result<(), CandidateWriteError> {
+    let Some((role, is_deleted, is_active)) = parent else {
+        return Err(CandidateWriteError::NotFound(
+            "Parent message not found".to_string(),
+        ));
+    };
+    if role != "user" || is_deleted {
+        return Err(CandidateWriteError::NotFound(
+            "Parent message not found".to_string(),
+        ));
+    }
+    if !is_active {
+        return Err(CandidateWriteError::Conflict(
+            "Parent message is no longer active".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5228,25 +5257,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             ));
         }
 
-        let parent_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id
-             FROM messages
-             WHERE id = $1
-               AND conversation_id = $2
-               AND role = 'user'
-               AND is_deleted = FALSE
-             FOR UPDATE",
-        )
-        .bind(request.parent_id)
-        .bind(request.conversation_id)
-        .fetch_optional(tx.as_mut())
-        .await?
-        .is_some();
-        if !parent_exists {
-            return Err(CandidateWriteError::NotFound(
-                "Parent message not found".to_string(),
-            ));
-        }
+        let parent = sqlx::query_as::<_, (String, bool, bool)>(CANDIDATE_PARENT_LOCK_QUERY)
+            .bind(request.parent_id)
+            .bind(request.conversation_id)
+            .fetch_optional(tx.as_mut())
+            .await?;
+        validate_candidate_parent_state(parent)?;
 
         sqlx::query(
             "SELECT id
@@ -13850,6 +13866,7 @@ fn candidate_write_error_from_api_error(
     );
     match error.status.as_u16() {
         404 => CandidateWriteError::NotFound(detail),
+        409 => CandidateWriteError::Conflict(detail),
         _ => CandidateWriteError::InvalidInput(detail),
     }
 }
@@ -14779,6 +14796,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn candidate_parent_state_requires_active_user_message() {
+        assert!(validate_candidate_parent_state(Some(("user".to_string(), false, true))).is_ok());
+
+        for parent in [
+            None,
+            Some(("assistant".to_string(), false, true)),
+            Some(("user".to_string(), true, true)),
+        ] {
+            assert!(matches!(
+                validate_candidate_parent_state(parent),
+                Err(CandidateWriteError::NotFound(_))
+            ));
+        }
+
+        assert!(matches!(
+            validate_candidate_parent_state(Some(("user".to_string(), false, false))),
+            Err(CandidateWriteError::Conflict(detail))
+                if detail == "Parent message is no longer active"
+        ));
+    }
+
+    #[test]
+    fn candidate_parent_lock_reads_state_without_hiding_conflicts() {
+        assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("SELECT role, is_deleted, is_active"));
+        assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("FOR UPDATE"));
+        assert!(!CANDIDATE_PARENT_LOCK_QUERY.contains("is_active = TRUE"));
     }
 
     fn with_test_env(vars: &[(&'static str, &'static str)]) -> EnvGuard {

@@ -316,6 +316,47 @@ async def _fake_load_user_profile_context(*args, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_stream_chat_response_reports_inactive_parent_before_message_start(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID)
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_result(CONV_ID),
+            _make_scalar_result(False),
+        ]
+    )
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: False)
+
+    events = [
+        (payload["event"], json.loads(payload["data"]))
+        async for payload in chat_module.stream_chat_response(
+            mock_db,
+            USER_ID,
+            conversation,
+            parent_message,
+        )
+    ]
+
+    assert events == [
+        (
+            "error",
+            {"message_id": None, "error": "Parent message is no longer active"},
+        ),
+        ("done", {"message_id": None}),
+    ]
+    mock_db.rollback.assert_awaited_once()
+    mock_db.add.assert_not_called()
+    mock_db.flush.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_stream_chat_response_finalizes_when_cancelled_before_message_start(
     monkeypatch,
     mock_db,

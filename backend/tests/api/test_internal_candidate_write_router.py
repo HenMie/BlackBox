@@ -17,6 +17,12 @@ def _scalar_result(value):
     return result
 
 
+def _scalars_result(values):
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = values
+    return result
+
+
 class _FakeChunk:
     def __init__(self, text: str, metadata: dict):
         self.text = text
@@ -36,20 +42,16 @@ async def test_internal_candidate_message_start_creates_assistant_message(
     parent_id = uuid.uuid4()
     regen_group_id = uuid.uuid4()
 
-    async def _refresh_side_effect(message):
-        message.id = created_id
-        message.conversation_id = conversation_id
-        message.parent_id = parent_id
-        message.regen_group_id = regen_group_id
-        message.role = "assistant"
-        message.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    sibling = SimpleNamespace(is_active=True)
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _scalar_result(conversation_id),
+            _scalar_result(True),
+            _scalars_result([sibling]),
+        ]
+    )
 
-    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
-
-    with patch(
-        "app.routers.internal_candidate_write.deactivate_siblings",
-        new_callable=AsyncMock,
-    ) as mock_deactivate:
+    with patch("app.services.message_branch.uuid.uuid4", return_value=created_id):
         resp = await client.post(
             "/_internal/candidate-write/message-start",
             json={
@@ -67,13 +69,42 @@ async def test_internal_candidate_message_start_creates_assistant_message(
         "regen_group_id": str(regen_group_id),
     }
     mock_db.add.assert_called_once()
-    assert mock_db.commit.await_count == 2
-    mock_deactivate.assert_awaited_once_with(
-        mock_db,
-        parent_id,
-        conversation_id,
-        created_id,
+    mock_db.flush.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
+    mock_db.refresh.assert_awaited_once()
+    assert mock_db.execute.await_count == 3
+    assert sibling.is_active is False
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_message_start_rejects_inactive_parent(
+    client,
+    mock_db,
+):
+    conversation_id = uuid.uuid4()
+    parent_id = uuid.uuid4()
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _scalar_result(conversation_id),
+            _scalar_result(False),
+        ]
     )
+
+    resp = await client.post(
+        "/_internal/candidate-write/message-start",
+        json={
+            "conversation_id": str(conversation_id),
+            "parent_id": str(parent_id),
+            "regen_group_id": None,
+        },
+    )
+
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "Parent message is no longer active"}
+    mock_db.add.assert_not_called()
+    mock_db.flush.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+    mock_db.rollback.assert_awaited_once()
 
 
 @pytest.mark.asyncio

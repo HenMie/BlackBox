@@ -3953,7 +3953,7 @@ async fn materialize_chat_sse_response(
             regen_group_id,
         })
         .await
-        .map_err(|err| ApiError::internal(format!("Failed to create assistant message: {err}")))?;
+        .map_err(map_candidate_message_start_error)?;
     let assistant = MessageRow {
         id: start.message_id,
         created_at: Utc::now(),
@@ -4111,6 +4111,27 @@ async fn materialize_chat_sse_response(
         json!({ "message_id": assistant.id.to_string() }),
     ));
     Ok(sse_response(frames))
+}
+
+fn map_candidate_message_start_error(err: crate::CandidateWriteError) -> ApiError {
+    match err {
+        crate::CandidateWriteError::Conflict(detail)
+        | crate::CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
+        crate::CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
+        crate::CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
+        crate::CandidateWriteError::MissingConfig(_)
+        | crate::CandidateWriteError::Database(_)
+        | crate::CandidateWriteError::Redis(_)
+        | crate::CandidateWriteError::Serialization(_)
+        | crate::CandidateWriteError::EmbeddingRuntime(_)
+        | crate::CandidateWriteError::TextRuntime(_)
+        | crate::CandidateWriteError::TableFillApplyRuntime(_)
+        | crate::CandidateWriteError::TableFillEmbeddingRuntime(_)
+        | crate::CandidateWriteError::ArchiveIo(_)
+        | crate::CandidateWriteError::ArchivePath(_) => {
+            ApiError::internal(format!("Failed to create assistant message: {err}"))
+        }
+    }
 }
 
 pub async fn list_messages(
@@ -4626,6 +4647,8 @@ mod tests {
     use sqlx::{Postgres, QueryBuilder};
     use uuid::Uuid;
 
+    use crate::CandidateWriteError;
+
     use super::{
         BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ChatSummaryRecallHit,
         ChatVectorRecallHit, ChunkContextSummaryHit, ChunkContextSummaryPosition,
@@ -4681,6 +4704,16 @@ mod tests {
             role: "user".to_string(),
             last_online_at: Some(Utc::now()),
         }
+    }
+
+    #[test]
+    fn candidate_message_start_conflict_remains_http_conflict() {
+        let error = super::map_candidate_message_start_error(CandidateWriteError::Conflict(
+            "Parent message is no longer active".to_string(),
+        ));
+
+        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert_eq!(error.detail, "Parent message is no longer active");
     }
 
     fn ts(value: &str) -> DateTime<Utc> {

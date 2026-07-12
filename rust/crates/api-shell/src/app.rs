@@ -3929,7 +3929,9 @@ fn map_memory_table_fill_scheme_preflight_error(
 
 fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<ErrorPayload>) {
     let status = match err {
-        CandidateWriteError::OwnershipGate(_) => StatusCode::CONFLICT,
+        CandidateWriteError::OwnershipGate(_) | CandidateWriteError::Conflict(_) => {
+            StatusCode::CONFLICT
+        }
         CandidateWriteError::NotFound(_) => StatusCode::NOT_FOUND,
         CandidateWriteError::InvalidInput(_) => StatusCode::UNPROCESSABLE_ENTITY,
         CandidateWriteError::MissingConfig(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -4005,6 +4007,23 @@ mod tests {
     use serde_json::{Map, Value, json};
     use tower::ServiceExt;
     use uuid::Uuid;
+
+    #[test]
+    fn candidate_write_conflict_maps_to_http_conflict() {
+        let (status, payload) = super::map_candidate_write_error(
+            crate::candidate_write::CandidateWriteError::Conflict(
+                "Parent message is no longer active".to_string(),
+            ),
+        );
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(
+            payload
+                .0
+                .error
+                .contains("Parent message is no longer active")
+        );
+    }
 
     use super::{
         AppState, build_app_state_from_config, build_router, health_payload,

@@ -27,7 +27,11 @@ from app.services.rag.writeback import (
     _is_rebuild_in_progress,
     _resolve_profile_id,
 )
-from app.services.chat import deactivate_siblings
+from app.services.message_branch import (
+    MessageBranchConflictError,
+    MessageBranchNotFoundError,
+    create_active_assistant_message,
+)
 from app.services.llm.gateway import ModelPolicy
 from app.services.llm.base import UsageInfo
 from app.services.rust_candidate_write import (
@@ -428,26 +432,21 @@ async def candidate_write_message_start(
     body: CandidateMessageStartRequestPayload,
     db: AsyncSession = Depends(get_db),
 ):
-    assistant_msg = Message(
-        conversation_id=body.conversation_id,
-        parent_id=body.parent_id,
-        regen_group_id=body.regen_group_id,
-        role="assistant",
-        content="",
-        is_active=True,
-        is_deleted=False,
-    )
-    db.add(assistant_msg)
+    try:
+        assistant_msg = await create_active_assistant_message(
+            db,
+            conversation_id=body.conversation_id,
+            parent_id=body.parent_id,
+            regen_group_id=body.regen_group_id,
+        )
+    except MessageBranchNotFoundError as err:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(err)) from err
+    except MessageBranchConflictError as err:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err)) from err
     await db.commit()
     await db.refresh(assistant_msg)
-
-    await deactivate_siblings(
-        db,
-        body.parent_id,
-        body.conversation_id,
-        assistant_msg.id,
-    )
-    await db.commit()
 
     return CandidateMessageStartResponsePayload(
         message_id=assistant_msg.id,

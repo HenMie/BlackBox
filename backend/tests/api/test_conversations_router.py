@@ -1088,7 +1088,7 @@ async def test_regenerate_message_candidate_write_preflights_before_python_mutat
     mock_preflight.assert_awaited_once_with(user_id=USER_ID, message_id=MSG_ID)
     assert events == ["execute", "execute", "preflight", "commit", "execute"]
     assert original.regen_group_id is not None
-    assert original.is_active is False
+    assert original.is_active is True
     mock_stream.assert_called_once_with(
         mock_db,
         USER_ID,

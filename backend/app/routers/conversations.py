@@ -832,8 +832,6 @@ async def regenerate_message(
     if not original.regen_group_id:
         original.regen_group_id = regen_group
 
-    # Deactivate the original
-    original.is_active = False
     await db.commit()
 
     # Find the parent (user) message
