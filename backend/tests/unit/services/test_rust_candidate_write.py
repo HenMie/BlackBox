@@ -16,6 +16,8 @@ from app.services.rust_candidate_write import (
     build_candidate_character_memory_recall_update_payload,
     build_candidate_character_write_create_defaults_payload,
     build_candidate_character_write_update_defaults_payload,
+    cancel_candidate_message_stream,
+    persist_candidate_message_content,
     create_candidate_backup_start,
     create_candidate_export_start,
     create_candidate_restore_start,
@@ -305,6 +307,87 @@ def test_chat_candidate_write_routes_use_chat_upstream_when_present():
             _candidate_write_base_url_for_path("/_internal/candidate-write/message-start")
             == "http://chat-switch.internal:18080"
         )
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/message-cancel")
+            == "http://chat-switch.internal:18080"
+        )
+
+
+@pytest.mark.asyncio
+async def test_cancel_candidate_message_stream_posts_complete_contract():
+    assistant_message_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    parent_message_id = uuid.uuid4()
+    restore_message_id = uuid.uuid4()
+    client = _successful_async_client(
+        {
+            "assistant_message_id": str(assistant_message_id),
+            "outcome": "soft_deleted",
+            "restored_message_id": str(restore_message_id),
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(CHAT_API_UPSTREAM="chat-switch.internal:18080"),
+    ):
+        payload = await cancel_candidate_message_stream(
+            assistant_message_id=assistant_message_id,
+            conversation_id=conversation_id,
+            parent_message_id=parent_message_id,
+            partial_content="",
+            thinking=None,
+            restore_message_id=restore_message_id,
+        )
+
+    assert payload["outcome"] == "soft_deleted"
+    client.post.assert_awaited_once_with(
+        "http://chat-switch.internal:18080/_internal/candidate-write/message-cancel",
+        json={
+            "assistant_message_id": str(assistant_message_id),
+            "conversation_id": str(conversation_id),
+            "parent_message_id": str(parent_message_id),
+            "partial_content": "",
+            "thinking": None,
+            "restore_message_id": str(restore_message_id),
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_persist_candidate_message_content_preserves_draft_lifecycle_contract():
+    assistant_message_id = uuid.uuid4()
+    client = _successful_async_client(
+        {"assistant_message_id": str(assistant_message_id)}
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(CHAT_API_UPSTREAM="chat-switch.internal:18080"),
+    ):
+        await persist_candidate_message_content(
+            assistant_message_id=assistant_message_id,
+            final_content="",
+            metadata={"prompt_inspect": {"total_token_estimate": 3}},
+            finalize=False,
+        )
+
+    client.post.assert_awaited_once_with(
+        "http://chat-switch.internal:18080/_internal/candidate-write/message-content",
+        json={
+            "assistant_message_id": str(assistant_message_id),
+            "final_content": "",
+            "thinking": None,
+            "metadata": {"prompt_inspect": {"total_token_estimate": 3}},
+            "finalize": False,
+        },
+    )
 
 
 def test_token_usage_candidate_write_route_uses_token_upstream_when_present():

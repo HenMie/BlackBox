@@ -292,6 +292,7 @@ pub use candidate_write::{
     CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
     CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
     CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
+    CandidateMessageCancelOutcome, CandidateMessageCancelRequest, CandidateMessageCancelResponse,
     CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageRecord,
     CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreExecuteRequest,
     CandidateRestoreExecuteResponse, CandidateRestoreRuntimeImportOutcome,

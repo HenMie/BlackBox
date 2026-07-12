@@ -542,6 +542,7 @@ mod tests {
         CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
         CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
         CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
+        CandidateMessageCancelRequest, CandidateMessageCancelResponse,
         CandidateMessageContentRequest, CandidateMessageContentResponse,
         CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreStartRequest,
         CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
@@ -707,6 +708,13 @@ mod tests {
             &self,
             _request: &CandidateMessageContentRequest,
         ) -> Result<CandidateMessageContentResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn cancel_chat_message(
+            &self,
+            _request: &CandidateMessageCancelRequest,
+        ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
             unreachable!("not used in backup public api tests")
         }
 

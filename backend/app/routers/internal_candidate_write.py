@@ -105,6 +105,7 @@ class CandidateMessageContentRequestPayload(BaseModel):
     final_content: str
     thinking: str | None = None
     metadata: dict[str, Any] | None = None
+    finalize: bool = True
 
 
 class CandidateMessageContentResponsePayload(BaseModel):
@@ -287,8 +288,16 @@ async def _materialize_message_not_found_detail() -> tuple[int, str]:
 async def _load_message_or_404(
     db: AsyncSession,
     message_id: uuid.UUID,
+    *,
+    writable_assistant: bool = False,
 ) -> Message:
-    result = await db.execute(select(Message).where(Message.id == message_id))
+    statement = select(Message).where(Message.id == message_id)
+    if writable_assistant:
+        statement = statement.where(
+            Message.role == "assistant",
+            Message.is_deleted == False,  # noqa: E712
+        ).with_for_update()
+    result = await db.execute(statement)
     message = result.scalar_one_or_none()
     if message is None:
         if rust_candidate_write_enabled():
@@ -456,11 +465,28 @@ async def candidate_write_message_content(
     body: CandidateMessageContentRequestPayload,
     db: AsyncSession = Depends(get_db),
 ):
-    message = await _load_message_or_404(db, body.assistant_message_id)
+    message = await _load_message_or_404(
+        db,
+        body.assistant_message_id,
+        writable_assistant=True,
+    )
+    lifecycle = (message.metadata_ or {}).get("_stream_lifecycle")
+    if lifecycle in {"cancelled_partial", "cancelled_empty"} or (
+        not body.finalize and lifecycle == "finalized"
+    ):
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Assistant message is no longer writable",
+        )
     message.content = body.final_content
     message.thinking = body.thinking
-    if body.metadata is not None:
-        message.metadata_ = body.metadata
+    metadata = body.metadata if body.metadata is not None else message.metadata_
+    message.metadata_ = (
+        {**(metadata or {}), "_stream_lifecycle": "finalized"}
+        if body.finalize
+        else metadata
+    )
     await db.commit()
     return CandidateMessageContentResponsePayload(
         assistant_message_id=message.id,

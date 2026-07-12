@@ -1095,6 +1095,7 @@ async def test_regenerate_message_candidate_write_preflights_before_python_mutat
         conv,
         parent,
         regen_group_id=original.regen_group_id,
+        cancel_restore_message_id=original.id,
         user_timezone="UTC",
     )
     mock_streaming_response.assert_called_once()
@@ -1351,22 +1352,28 @@ async def test_delete_messages_from_calls_memory_cleanup(client, mock_db):
     anchor_id = anchor.id
 
     # 1: get_or_404 for conv, 2: _get_user_message for anchor,
-    # 3: SELECT message IDs, 4: UPDATE soft-delete
+    # 3: lock conversation, 4: lock message IDs, 5: UPDATE soft-delete
     result_conv = MagicMock()
     result_conv.scalar_one_or_none = MagicMock(return_value=conv)
     result_anchor = MagicMock()
     result_anchor.scalar_one_or_none = MagicMock(return_value=anchor)
 
-    id_row = MagicMock()
-    id_row.__getitem__ = lambda self, idx: anchor_id
+    result_conversation_lock = MagicMock()
+    result_conversation_lock.scalar_one_or_none = MagicMock(return_value=CONV_ID)
     result_ids = MagicMock()
-    result_ids.all = MagicMock(return_value=[id_row])
+    result_ids.scalars.return_value.all.return_value = [anchor_id]
 
     result_update = MagicMock()
     result_update.rowcount = 1
 
     mock_db.execute = AsyncMock(
-        side_effect=[result_conv, result_anchor, result_ids, result_update]
+        side_effect=[
+            result_conv,
+            result_anchor,
+            result_conversation_lock,
+            result_ids,
+            result_update,
+        ]
     )
 
     with patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]) as mock_health, \
@@ -1399,10 +1406,10 @@ async def test_delete_messages_from_candidate_write_preflights_before_python_bat
     result_anchor = MagicMock()
     result_anchor.scalar_one_or_none = MagicMock(return_value=anchor)
 
-    id_row = MagicMock()
-    id_row.__getitem__ = lambda self, idx: anchor_id
+    result_conversation_lock = MagicMock()
+    result_conversation_lock.scalar_one_or_none = MagicMock(return_value=CONV_ID)
     result_ids = MagicMock()
-    result_ids.all = MagicMock(return_value=[id_row])
+    result_ids.scalars.return_value.all.return_value = [anchor_id]
 
     result_update = MagicMock()
     result_update.rowcount = 1
@@ -1411,7 +1418,13 @@ async def test_delete_messages_from_candidate_write_preflights_before_python_bat
 
     async def _execute_side_effect(*_args, **_kwargs):
         events.append("execute")
-        return [result_conv, result_anchor, result_ids, result_update][
+        return [
+            result_conv,
+            result_anchor,
+            result_conversation_lock,
+            result_ids,
+            result_update,
+        ][
             events.count("execute") - 1
         ]
 
@@ -1454,8 +1467,15 @@ async def test_delete_messages_from_candidate_write_preflights_before_python_bat
         conversation_id=CONV_ID,
         anchor_message_id=anchor_id,
     )
-    assert events[:5] == ["execute", "execute", "preflight", "execute", "execute"]
-    assert events[5] == "commit"
+    assert events[:6] == [
+        "execute",
+        "execute",
+        "preflight",
+        "execute",
+        "execute",
+        "execute",
+    ]
+    assert events[6] == "commit"
 
 
 @pytest.mark.asyncio

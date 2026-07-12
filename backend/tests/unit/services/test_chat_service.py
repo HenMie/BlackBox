@@ -1,5 +1,6 @@
 """Unit tests for app.services.chat -- deactivate_siblings, load_conversation_messages, build_llm_messages."""
 
+import asyncio
 import uuid
 import json
 import re
@@ -74,7 +75,7 @@ class TestDeactivateSiblings:
         ))
 
         await deactivate_siblings(mock_db, None, CONV_ID, uuid.uuid4())
-        mock_db.execute.assert_awaited_once()
+        assert mock_db.execute.await_count == 2
 
 
 # ---------------------------------------------------------------------------
@@ -315,6 +316,912 @@ async def _fake_load_user_profile_context(*args, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_stream_chat_response_finalizes_when_cancelled_before_message_start(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID)
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    creation_started = asyncio.Event()
+    release_creation = asyncio.Event()
+
+    async def _create_placeholder(*args, **kwargs):
+        creation_started.set()
+        await release_creation.wait()
+        return assistant_message
+
+    finalize = AsyncMock()
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(chat_module, "_create_assistant_placeholder", _create_placeholder)
+    monkeypatch.setattr(chat_module, "_finalize_stream_cancellation", finalize)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    )
+    pending_event = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(creation_started.wait(), timeout=1)
+    pending_event.cancel()
+    release_creation.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pending_event
+
+    finalize.assert_awaited_once_with(
+        mock_db,
+        candidate_write_active=True,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_message.id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_re_raises_cancellation_when_finalization_fails(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID)
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    creation_started = asyncio.Event()
+    release_creation = asyncio.Event()
+
+    async def _create_placeholder(*args, **kwargs):
+        creation_started.set()
+        await release_creation.wait()
+        return assistant_message
+
+    finalize = AsyncMock(side_effect=RuntimeError("cleanup failed"))
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(chat_module, "_create_assistant_placeholder", _create_placeholder)
+    monkeypatch.setattr(chat_module, "_finalize_stream_cancellation", finalize)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    )
+    pending_event = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(creation_started.wait(), timeout=1)
+    pending_event.cancel()
+    release_creation.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pending_event
+
+    finalize.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_soft_deletes_empty_placeholder_when_task_is_cancelled(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="stop before the reply starts",
+    )
+
+    created_messages: list = []
+    assistant_message_id = uuid.uuid4()
+    load_started = asyncio.Event()
+
+    async def _refresh(message):
+        message.id = assistant_message_id
+
+    async def _blocking_load(*args, **kwargs):
+        load_started.set()
+        await asyncio.Event().wait()
+
+    execute_calls = 0
+
+    async def _execute(*args, **kwargs):
+        nonlocal execute_calls
+        execute_calls += 1
+        if execute_calls == 1:
+            return _make_scalar_result(CONV_ID)
+        if execute_calls == 2:
+            return _make_scalar_result(parent_message.id)
+        if execute_calls == 3:
+            return _make_scalars_result([])
+        if execute_calls == 4:
+            return _make_scalar_result(CONV_ID)
+        if execute_calls == 5:
+            return _make_scalar_result(parent_message)
+        return _make_scalars_result([created_messages[0]])
+
+    mock_db.add = MagicMock(side_effect=created_messages.append)
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    mock_db.refresh = AsyncMock(side_effect=_refresh)
+    mock_db.execute = AsyncMock(side_effect=_execute)
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: False)
+    monkeypatch.setattr(chat_module, "load_conversation_messages", _blocking_load)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    )
+    first_event = await anext(stream)
+    pending_event = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(load_started.wait(), timeout=1)
+    pending_event.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pending_event
+
+    assert first_event["event"] == "message_start"
+    assert len(created_messages) == 1
+    assert created_messages[0].is_active is False
+    assert created_messages[0].is_deleted is True
+    assert mock_db.rollback.await_count == 1
+    assert mock_db.execute.await_count == 6
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_persists_partial_content_when_task_is_cancelled(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="start a reply",
+    )
+    assistant_message_id = uuid.uuid4()
+    created_messages: list = []
+    adapter_waiting = asyncio.Event()
+
+    async def _refresh(message):
+        message.id = assistant_message_id
+
+    async def _fake_resolve(*args, **kwargs):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*stream_args, **stream_kwargs):
+            yield LLMStreamEvent(type="content", text="visible partial")
+            adapter_waiting.set()
+            await asyncio.Event().wait()
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    execute_calls = 0
+
+    async def _execute(*args, **kwargs):
+        nonlocal execute_calls
+        execute_calls += 1
+        if execute_calls == 1:
+            return _make_scalar_result(CONV_ID)
+        if execute_calls == 2:
+            return _make_scalar_result(parent_message.id)
+        if execute_calls == 3:
+            return _make_scalars_result([])
+        if execute_calls == 4:
+            return _make_scalar_result(character)
+        if execute_calls == 5:
+            return _make_scalar_result(CONV_ID)
+        if execute_calls == 6:
+            return _make_scalar_result(parent_message)
+        return _make_scalars_result([created_messages[0]])
+
+    mock_db.add = MagicMock(side_effect=created_messages.append)
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    mock_db.refresh = AsyncMock(side_effect=_refresh)
+    mock_db.execute = AsyncMock(side_effect=_execute)
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        chat_module,
+        "load_conversation_messages",
+        AsyncMock(return_value=[parent_message]),
+    )
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    )
+    emitted_events = []
+    while True:
+        event = await anext(stream)
+        emitted_events.append(event["event"])
+        if event["event"] == "content_chunk":
+            break
+
+    pending_event = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(adapter_waiting.wait(), timeout=1)
+    pending_event.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pending_event
+
+    assert emitted_events == ["message_start", "prompt_inspect", "content_chunk"]
+    assert created_messages[0].content == "visible partial"
+    assert created_messages[0].is_active is True
+    assert created_messages[0].is_deleted is False
+
+
+@pytest.mark.asyncio
+async def test_candidate_stream_finalizes_empty_cancellation_through_rust_owner(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID)
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    restore_message_id = uuid.uuid4()
+    load_started = asyncio.Event()
+
+    async def _blocking_load(*args, **kwargs):
+        load_started.set()
+        await asyncio.Event().wait()
+
+    create_start = AsyncMock(return_value={"message_id": str(assistant_message.id)})
+    cancel_stream = AsyncMock(return_value={
+        "assistant_message_id": str(assistant_message.id),
+        "outcome": "soft_deleted",
+        "restored_message_id": str(restore_message_id),
+    })
+    mock_db.rollback = AsyncMock()
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(chat_module, "create_candidate_message_start", create_start)
+    monkeypatch.setattr(
+        chat_module,
+        "load_message_by_id",
+        AsyncMock(return_value=assistant_message),
+    )
+    monkeypatch.setattr(chat_module, "load_conversation_messages", _blocking_load)
+    monkeypatch.setattr(chat_module, "cancel_candidate_message_stream", cancel_stream)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+        regen_group_id=uuid.uuid4(),
+        cancel_restore_message_id=restore_message_id,
+    )
+    first_event = await anext(stream)
+    pending_event = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(load_started.wait(), timeout=1)
+    pending_event.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pending_event
+
+    assert first_event["event"] == "message_start"
+    cancel_stream.assert_awaited_once_with(
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_message.id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=restore_message_id,
+    )
+    mock_db.rollback.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_candidate_stream_persists_partial_cancellation_through_rust_owner(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="reply")
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    adapter_waiting = asyncio.Event()
+
+    async def _fake_resolve(*args, **kwargs):
+        adapter = MagicMock(provider="fake", model="fake-model")
+
+        async def _stream(*stream_args, **stream_kwargs):
+            yield LLMStreamEvent(type="content", text="candidate partial")
+            adapter_waiting.set()
+            await asyncio.Event().wait()
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    cancel_stream = AsyncMock(return_value={
+        "assistant_message_id": str(assistant_message.id),
+        "outcome": "partial_persisted",
+        "restored_message_id": None,
+    })
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(character))
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        chat_module,
+        "create_candidate_message_start",
+        AsyncMock(return_value={"message_id": str(assistant_message.id)}),
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_message_by_id",
+        AsyncMock(return_value=assistant_message),
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_conversation_messages",
+        AsyncMock(return_value=[parent_message]),
+    )
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "persist_candidate_message_content", AsyncMock())
+    monkeypatch.setattr(chat_module, "cancel_candidate_message_stream", cancel_stream)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    )
+    emitted_events = []
+    while True:
+        event = await anext(stream)
+        emitted_events.append(event["event"])
+        if event["event"] == "content_chunk":
+            break
+
+    pending_event = asyncio.create_task(anext(stream))
+    await asyncio.wait_for(adapter_waiting.wait(), timeout=1)
+    pending_event.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await pending_event
+
+    assert emitted_events == ["message_start", "prompt_inspect", "content_chunk"]
+    cancel_stream.assert_awaited_once_with(
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_message.id,
+        partial_content="candidate partial",
+        thinking=None,
+        restore_message_id=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_candidate_draft_failure_never_commits_through_python(
+    monkeypatch,
+    mock_db,
+):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="reply",
+    )
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    async def _fake_resolve(*args, **kwargs):
+        return MagicMock(provider="fake", model="fake-model")
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    persist_content = AsyncMock(
+        side_effect=CandidateWriteClientError(
+            "draft rejected",
+            status_code=409,
+            body={"error": "Assistant message is no longer writable"},
+        )
+    )
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(character))
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        chat_module,
+        "create_candidate_message_start",
+        AsyncMock(return_value={"message_id": str(assistant_message.id)}),
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_message_by_id",
+        AsyncMock(return_value=assistant_message),
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_conversation_messages",
+        AsyncMock(return_value=[parent_message]),
+    )
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "persist_candidate_message_content", persist_content)
+
+    stream = chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    )
+    assert (await anext(stream))["event"] == "message_start"
+    with pytest.raises(CandidateWriteClientError, match="draft rejected"):
+        await anext(stream)
+
+    persist_content.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
+    mock_db.rollback.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_persists_partial_content(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="visible partial reply",
+        thinking="partial reasoning",
+        restore_message_id=None,
+    )
+
+    assert outcome == "partial_persisted"
+    assert assistant_message.content == "visible partial reply"
+    assert assistant_message.thinking == "partial reasoning"
+    assert assistant_message.is_active is True
+    assert assistant_message.is_deleted is False
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_does_not_overwrite_completed_content(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="completed reply",
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="stale partial",
+        thinking="stale reasoning",
+        restore_message_id=None,
+    )
+
+    assert outcome == "already_finalized"
+    assert assistant_message.content == "completed reply"
+    assert assistant_message.thinking is None
+    mock_db.commit.assert_not_awaited()
+    assert mock_db.rollback.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_preserves_finalized_empty_content(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+        metadata_={"_stream_lifecycle": "finalized", "sticker_ids": ["sticker-1"]},
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=None,
+    )
+
+    assert outcome == "already_finalized"
+    assert assistant_message.is_deleted is False
+    assert assistant_message.metadata_["sticker_ids"] == ["sticker-1"]
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_persists_thinking_only_partial(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="",
+        thinking="visible reasoning",
+        restore_message_id=None,
+    )
+
+    assert outcome == "partial_persisted"
+    assert assistant_message.content == ""
+    assert assistant_message.thinking == "visible reasoning"
+    assert assistant_message.metadata_["_stream_lifecycle"] == "cancelled_partial"
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_restores_regenerated_sibling(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    regen_group_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+        regen_group_id=regen_group_id,
+    )
+    original_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="original",
+        is_active=False,
+        regen_group_id=regen_group_id,
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message, original_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=original_message.id,
+    )
+
+    assert outcome == "soft_deleted"
+    assert assistant_message.is_active is False
+    assert assistant_message.is_deleted is True
+    assert original_message.is_active is True
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_does_not_restore_wrong_regeneration_group(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+        regen_group_id=uuid.uuid4(),
+    )
+    original_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="original",
+        is_active=False,
+        regen_group_id=uuid.uuid4(),
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message, original_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=original_message.id,
+    )
+
+    assert outcome == "soft_deleted"
+    assert original_message.is_active is False
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_does_not_restore_over_active_sibling(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    regen_group_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+        regen_group_id=regen_group_id,
+    )
+    original_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="original",
+        is_active=False,
+        regen_group_id=regen_group_id,
+    )
+    active_sibling = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="newer active reply",
+        is_active=True,
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(make_message(id=parent_id, conversation_id=CONV_ID)),
+        _make_scalars_result([assistant_message, original_message, active_sibling]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=original_message.id,
+    )
+
+    assert outcome == "soft_deleted"
+    assert original_message.is_active is False
+    assert active_sibling.is_active is True
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_finalize_cancelled_stream_cleans_child_of_deleted_parent_without_restore(mock_db):
+    from app.services import chat as chat_module
+
+    parent_id = uuid.uuid4()
+    regen_group_id = uuid.uuid4()
+    assistant_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="",
+        regen_group_id=regen_group_id,
+    )
+    original_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_id,
+        role="assistant",
+        content="original",
+        is_active=False,
+        regen_group_id=regen_group_id,
+    )
+    deleted_parent = make_message(
+        id=parent_id,
+        conversation_id=CONV_ID,
+        is_deleted=True,
+    )
+    mock_db.rollback = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(deleted_parent),
+        _make_scalars_result([assistant_message, original_message]),
+    ])
+
+    outcome = await chat_module._finalize_cancelled_stream(
+        mock_db,
+        assistant_message_id=assistant_message.id,
+        conversation_id=CONV_ID,
+        parent_message_id=parent_id,
+        partial_content="",
+        thinking=None,
+        restore_message_id=original_message.id,
+    )
+
+    assert outcome == "soft_deleted"
+    assert assistant_message.is_deleted is True
+    assert original_message.is_active is False
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_write(monkeypatch, mock_db):
     """Recall/write continue while memory_trigger and memory_update are hidden."""
     from app.services import chat as chat_module
@@ -385,6 +1292,8 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -514,6 +1423,8 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -555,7 +1466,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
 
     fake_module = types.ModuleType("app.services.rag.writeback")
     fake_module.memory_writeback_task = _FakeTask()
-    sys.modules["app.services.rag.writeback"] = fake_module
+    monkeypatch.setitem(sys.modules, "app.services.rag.writeback", fake_module)
 
     memory_trigger_payload = None
     async for payload in chat_module.stream_chat_response(
@@ -663,6 +1574,8 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
     }
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -752,6 +1665,8 @@ async def test_stream_chat_response_emits_memory_recall_progress_error_status(mo
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -856,6 +1771,8 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -898,6 +1815,7 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     assistant_msg = assistant_messages[0]
     assert assistant_msg.content == "final"
     assert assistant_msg.thinking == "step 1"
+    assert assistant_msg.metadata_["_stream_lifecycle"] == "finalized"
 
 
 @pytest.mark.asyncio
@@ -947,6 +1865,8 @@ async def test_stream_chat_response_estimates_usage_when_stream_omits_usage(monk
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -1036,6 +1956,8 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([older_user, older_assistant, parent_message]),
         _make_scalar_result(character),
@@ -1150,6 +2072,8 @@ async def test_stream_chat_response_reports_openai_compat_token_metadata(monkeyp
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -1258,6 +2182,8 @@ async def test_stream_chat_response_errors_when_template_has_no_user_message(mon
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),
@@ -1343,6 +2269,8 @@ async def test_stream_chat_response_injects_sticker_context_into_chat_current_in
     character.memory_write_visible_in_chat = False
 
     mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(CONV_ID),
+        _make_scalar_result(parent_message.id),
         _make_scalars_result([]),
         _make_scalars_result([parent_message]),
         _make_scalar_result(character),

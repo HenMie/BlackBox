@@ -220,11 +220,38 @@ pub struct CandidateMessageContentRequest {
     pub final_content: String,
     pub thinking: Option<String>,
     pub metadata: Option<serde_json::Value>,
+    pub finalize: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CandidateMessageContentResponse {
     pub assistant_message_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateMessageCancelRequest {
+    pub assistant_message_id: Uuid,
+    pub conversation_id: Uuid,
+    pub parent_message_id: Uuid,
+    pub partial_content: String,
+    pub thinking: Option<String>,
+    pub restore_message_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CandidateMessageCancelOutcome {
+    PartialPersisted,
+    SoftDeleted,
+    AlreadyAbsent,
+    AlreadyFinalized,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CandidateMessageCancelResponse {
+    pub assistant_message_id: Uuid,
+    pub outcome: CandidateMessageCancelOutcome,
+    pub restored_message_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -2854,6 +2881,11 @@ pub trait CandidateWriteRepository: Send + Sync {
         request: &CandidateMessageContentRequest,
     ) -> Result<(), CandidateWriteError>;
 
+    async fn cancel_chat_message(
+        &self,
+        request: &CandidateMessageCancelRequest,
+    ) -> Result<CandidateMessageCancelResponse, CandidateWriteError>;
+
     async fn finalize_chat_message(
         &self,
         request: &CandidateChatFinalizeRequest,
@@ -5091,6 +5123,92 @@ fn restore_runtime_error_text(err: &CandidateWriteError) -> String {
     raw.chars().take(500).collect()
 }
 
+const STREAM_LIFECYCLE_KEY: &str = "_stream_lifecycle";
+const STREAM_FINALIZED: &str = "finalized";
+
+fn update_chat_message_content_query() -> &'static str {
+    "UPDATE messages
+     SET content = $2,
+         thinking = $3,
+         metadata = CASE
+             WHEN $5 THEN jsonb_set(
+                 COALESCE($4::jsonb, metadata, '{}'::jsonb),
+                 '{_stream_lifecycle}',
+                 to_jsonb('finalized'::text),
+                 TRUE
+             )
+             ELSE COALESCE($4::jsonb, metadata)
+         END
+     WHERE id = $1
+       AND role = 'assistant'
+       AND is_deleted = FALSE
+       AND COALESCE(metadata->>'_stream_lifecycle', '')
+           NOT IN ('cancelled_partial', 'cancelled_empty')
+       AND ($5 OR COALESCE(metadata->>'_stream_lifecycle', '') <> 'finalized')"
+}
+
+async fn lock_writable_assistant_branch(
+    tx: &mut Transaction<'_, Postgres>,
+    assistant_message_id: Uuid,
+) -> Result<bool, CandidateWriteError> {
+    let coordinates = sqlx::query(
+        "SELECT conversation_id, parent_id
+         FROM messages
+         WHERE id = $1
+           AND role = 'assistant'",
+    )
+    .bind(assistant_message_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    let Some(coordinates) = coordinates else {
+        return Ok(false);
+    };
+    let conversation_id: Uuid = coordinates.get("conversation_id");
+    let Some(parent_id) = coordinates.get::<Option<Uuid>, _>("parent_id") else {
+        return Ok(false);
+    };
+
+    let conversation_exists =
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE id = $1 FOR UPDATE")
+            .bind(conversation_id)
+            .fetch_optional(tx.as_mut())
+            .await?
+            .is_some();
+    if !conversation_exists {
+        return Ok(false);
+    }
+
+    let parent_deleted = sqlx::query_scalar::<_, bool>(
+        "SELECT is_deleted
+         FROM messages
+         WHERE id = $1
+           AND conversation_id = $2
+           AND role = 'user'
+         FOR UPDATE",
+    )
+    .bind(parent_id)
+    .bind(conversation_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    if parent_deleted != Some(false) {
+        return Ok(false);
+    }
+
+    sqlx::query(
+        "SELECT id
+         FROM messages
+         WHERE conversation_id = $1
+           AND parent_id = $2
+         ORDER BY id
+         FOR UPDATE",
+    )
+    .bind(conversation_id)
+    .bind(parent_id)
+    .fetch_all(tx.as_mut())
+    .await?;
+    Ok(true)
+}
+
 #[async_trait]
 impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     async fn insert_assistant_message(
@@ -5098,6 +5216,51 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         request: &CandidateMessageStartRequest,
     ) -> Result<CandidateMessageRecord, CandidateWriteError> {
         let mut tx = self.pool.begin().await?;
+        let conversation_exists =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE id = $1 FOR UPDATE")
+                .bind(request.conversation_id)
+                .fetch_optional(tx.as_mut())
+                .await?
+                .is_some();
+        if !conversation_exists {
+            return Err(CandidateWriteError::NotFound(
+                "Conversation not found".to_string(),
+            ));
+        }
+
+        let parent_exists = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id
+             FROM messages
+             WHERE id = $1
+               AND conversation_id = $2
+               AND role = 'user'
+               AND is_deleted = FALSE
+             FOR UPDATE",
+        )
+        .bind(request.parent_id)
+        .bind(request.conversation_id)
+        .fetch_optional(tx.as_mut())
+        .await?
+        .is_some();
+        if !parent_exists {
+            return Err(CandidateWriteError::NotFound(
+                "Parent message not found".to_string(),
+            ));
+        }
+
+        sqlx::query(
+            "SELECT id
+             FROM messages
+             WHERE conversation_id = $1
+               AND parent_id = $2
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(request.conversation_id)
+        .bind(request.parent_id)
+        .fetch_all(tx.as_mut())
+        .await?;
+
         let message_id = Uuid::new_v4();
         let row = sqlx::query(
             "INSERT INTO messages
@@ -5139,17 +5302,41 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         &self,
         request: &CandidateChatFinalizeRequest,
     ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
+        let mut tx = self.pool.begin().await?;
+        if !lock_writable_assistant_branch(&mut tx, request.assistant_message_id).await? {
+            return Err(CandidateWriteError::NotFound(
+                "Assistant message is no longer writable".to_string(),
+            ));
+        }
+        let updated = sqlx::query(
             "UPDATE messages
-             SET content = $2, thinking = $3, metadata = $4
-             WHERE id = $1",
+             SET content = $2,
+                 thinking = $3,
+                 metadata = jsonb_set(
+                     COALESCE($4::jsonb, metadata, '{}'::jsonb),
+                     '{_stream_lifecycle}',
+                     to_jsonb('finalized'::text),
+                     TRUE
+                 )
+             WHERE id = $1
+               AND role = 'assistant'
+               AND is_deleted = FALSE
+               AND COALESCE(metadata->>'_stream_lifecycle', '')
+                   NOT IN ('cancelled_partial', 'cancelled_empty')",
         )
         .bind(request.assistant_message_id)
         .bind(&request.final_content)
         .bind(&request.thinking)
         .bind(&request.metadata)
-        .execute(&self.pool)
-        .await?;
+        .execute(tx.as_mut())
+        .await?
+        .rows_affected();
+        if updated != 1 {
+            return Err(CandidateWriteError::NotFound(
+                "Assistant message is no longer writable".to_string(),
+            ));
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -5157,18 +5344,252 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         &self,
         request: &CandidateMessageContentRequest,
     ) -> Result<(), CandidateWriteError> {
+        let mut tx = self.pool.begin().await?;
+        if !lock_writable_assistant_branch(&mut tx, request.assistant_message_id).await? {
+            return Err(CandidateWriteError::NotFound(
+                "Assistant message is no longer writable".to_string(),
+            ));
+        }
+        let updated = sqlx::query(update_chat_message_content_query())
+            .bind(request.assistant_message_id)
+            .bind(&request.final_content)
+            .bind(&request.thinking)
+            .bind(&request.metadata)
+            .bind(request.finalize)
+            .execute(tx.as_mut())
+            .await?
+            .rows_affected();
+        if updated != 1 {
+            return Err(CandidateWriteError::NotFound(
+                "Assistant message is no longer writable".to_string(),
+            ));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn cancel_chat_message(
+        &self,
+        request: &CandidateMessageCancelRequest,
+    ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+        let mut tx = self.pool.begin().await?;
+
+        let conversation_exists =
+            sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE id = $1 FOR UPDATE")
+                .bind(request.conversation_id)
+                .fetch_optional(tx.as_mut())
+                .await?
+                .is_some();
+        if !conversation_exists {
+            tx.commit().await?;
+            return Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: CandidateMessageCancelOutcome::AlreadyAbsent,
+                restored_message_id: None,
+            });
+        }
+
+        let parent_deleted = sqlx::query_scalar::<_, bool>(
+            "SELECT is_deleted
+             FROM messages
+             WHERE id = $1
+               AND conversation_id = $2
+               AND role = 'user'
+             FOR UPDATE",
+        )
+        .bind(request.parent_message_id)
+        .bind(request.conversation_id)
+        .fetch_optional(tx.as_mut())
+        .await?;
+        let Some(parent_deleted) = parent_deleted else {
+            tx.commit().await?;
+            return Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: CandidateMessageCancelOutcome::AlreadyAbsent,
+                restored_message_id: None,
+            });
+        };
+
         sqlx::query(
-            "UPDATE messages
-             SET content = $2, thinking = $3, metadata = COALESCE($4, metadata)
-             WHERE id = $1",
+            "SELECT id
+             FROM messages
+             WHERE conversation_id = $1
+               AND parent_id = $2
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(request.conversation_id)
+        .bind(request.parent_message_id)
+        .fetch_all(tx.as_mut())
+        .await?;
+
+        let placeholder = sqlx::query(
+            "SELECT content, thinking, metadata, is_active, regen_group_id
+             FROM messages
+             WHERE id = $1
+               AND conversation_id = $2
+               AND parent_id = $3
+               AND role = 'assistant'
+               AND is_deleted = FALSE",
         )
         .bind(request.assistant_message_id)
-        .bind(&request.final_content)
-        .bind(&request.thinking)
-        .bind(&request.metadata)
-        .execute(&self.pool)
+        .bind(request.conversation_id)
+        .bind(request.parent_message_id)
+        .fetch_optional(tx.as_mut())
         .await?;
-        Ok(())
+
+        let Some(placeholder) = placeholder else {
+            tx.commit().await?;
+            return Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: CandidateMessageCancelOutcome::AlreadyAbsent,
+                restored_message_id: None,
+            });
+        };
+
+        let stored_content: Option<String> = placeholder.get("content");
+        let stored_thinking: Option<String> = placeholder.get("thinking");
+        let metadata: Option<Value> = placeholder.get("metadata");
+        let lifecycle = metadata
+            .as_ref()
+            .and_then(Value::as_object)
+            .and_then(|value| value.get(STREAM_LIFECYCLE_KEY))
+            .and_then(Value::as_str);
+        if stored_content
+            .as_deref()
+            .is_some_and(|content| !content.is_empty())
+            || stored_thinking
+                .as_deref()
+                .is_some_and(|thinking| !thinking.is_empty())
+            || lifecycle == Some(STREAM_FINALIZED)
+        {
+            tx.commit().await?;
+            return Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: CandidateMessageCancelOutcome::AlreadyFinalized,
+                restored_message_id: None,
+            });
+        }
+
+        if !request.partial_content.is_empty()
+            || request.thinking.as_deref().is_some_and(|v| !v.is_empty())
+        {
+            let updated = sqlx::query(
+                "UPDATE messages
+                 SET content = $2,
+                     thinking = $3,
+                     metadata = jsonb_set(
+                         COALESCE(metadata, '{}'::jsonb),
+                         '{_stream_lifecycle}',
+                         to_jsonb('cancelled_partial'::text),
+                         TRUE
+                     )
+                 WHERE id = $1
+                   AND conversation_id = $4
+                   AND parent_id = $5
+                   AND role = 'assistant'
+                   AND is_deleted = FALSE
+                   AND COALESCE(content, '') = ''
+                   AND COALESCE(thinking, '') = ''
+                   AND COALESCE(metadata->>'_stream_lifecycle', '') = ''",
+            )
+            .bind(request.assistant_message_id)
+            .bind(&request.partial_content)
+            .bind(&request.thinking)
+            .bind(request.conversation_id)
+            .bind(request.parent_message_id)
+            .execute(tx.as_mut())
+            .await?
+            .rows_affected();
+            if updated != 1 {
+                return Err(CandidateWriteError::Database(sqlx::Error::Protocol(
+                    "cancelled message partial-content compare-and-set failed".to_string(),
+                )));
+            }
+            tx.commit().await?;
+            return Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: CandidateMessageCancelOutcome::PartialPersisted,
+                restored_message_id: None,
+            });
+        }
+
+        let placeholder_was_active: bool = placeholder.get("is_active");
+        let regen_group_id: Option<Uuid> = placeholder.get("regen_group_id");
+        let deleted = sqlx::query(
+            "UPDATE messages
+             SET is_deleted = TRUE,
+                 is_active = FALSE,
+                 metadata = jsonb_set(
+                     COALESCE(metadata, '{}'::jsonb),
+                     '{_stream_lifecycle}',
+                     to_jsonb('cancelled_empty'::text),
+                     TRUE
+                 )
+             WHERE id = $1
+               AND conversation_id = $2
+               AND parent_id = $3
+               AND role = 'assistant'
+               AND is_deleted = FALSE
+               AND COALESCE(content, '') = ''
+               AND COALESCE(thinking, '') = ''
+               AND COALESCE(metadata->>'_stream_lifecycle', '') = ''",
+        )
+        .bind(request.assistant_message_id)
+        .bind(request.conversation_id)
+        .bind(request.parent_message_id)
+        .execute(tx.as_mut())
+        .await?
+        .rows_affected();
+        if deleted != 1 {
+            return Err(CandidateWriteError::Database(sqlx::Error::Protocol(
+                "cancelled empty message compare-and-set failed".to_string(),
+            )));
+        }
+
+        let restored_message_id = if placeholder_was_active && !parent_deleted {
+            if let (Some(restore_message_id), Some(regen_group_id)) =
+                (request.restore_message_id, regen_group_id)
+            {
+                let restored = sqlx::query(
+                    "UPDATE messages AS restored
+                     SET is_active = TRUE
+                     WHERE restored.id = $1
+                       AND restored.conversation_id = $2
+                       AND restored.parent_id = $3
+                       AND restored.role = 'assistant'
+                       AND restored.regen_group_id IS NOT DISTINCT FROM $4
+                       AND restored.is_deleted = FALSE
+                       AND NOT EXISTS (
+                           SELECT 1
+                           FROM messages AS active
+                           WHERE active.conversation_id = $2
+                             AND active.parent_id = $3
+                             AND active.is_active = TRUE
+                             AND active.is_deleted = FALSE
+                       )",
+                )
+                .bind(restore_message_id)
+                .bind(request.conversation_id)
+                .bind(request.parent_message_id)
+                .bind(regen_group_id)
+                .execute(tx.as_mut())
+                .await?
+                .rows_affected();
+                (restored == 1).then_some(restore_message_id)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        tx.commit().await?;
+        Ok(CandidateMessageCancelResponse {
+            assistant_message_id: request.assistant_message_id,
+            outcome: CandidateMessageCancelOutcome::SoftDeleted,
+            restored_message_id,
+        })
     }
 
     async fn insert_token_usage_entry(
@@ -7826,6 +8247,11 @@ pub trait CandidateWritePort: Send + Sync {
         request: &CandidateMessageContentRequest,
     ) -> Result<CandidateMessageContentResponse, CandidateWriteError>;
 
+    async fn cancel_chat_message(
+        &self,
+        request: &CandidateMessageCancelRequest,
+    ) -> Result<CandidateMessageCancelResponse, CandidateWriteError>;
+
     async fn finalize_chat_message(
         &self,
         request: &CandidateChatFinalizeRequest,
@@ -8311,6 +8737,16 @@ where
         Ok(CandidateMessageContentResponse {
             assistant_message_id: request.assistant_message_id,
         })
+    }
+
+    pub async fn cancel_chat_message(
+        &self,
+        request: &CandidateMessageCancelRequest,
+    ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("chat message cancellation write path")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        self.repo.cancel_chat_message(request).await
     }
 
     pub async fn record_token_usage(
@@ -9335,6 +9771,13 @@ where
         request: &CandidateMessageContentRequest,
     ) -> Result<CandidateMessageContentResponse, CandidateWriteError> {
         CandidateWriteService::persist_chat_message_content(self, request).await
+    }
+
+    async fn cancel_chat_message(
+        &self,
+        request: &CandidateMessageCancelRequest,
+    ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+        CandidateWriteService::cancel_chat_message(self, request).await
     }
 
     async fn record_token_usage(
@@ -17886,6 +18329,26 @@ mod tests {
             Ok(())
         }
 
+        async fn cancel_chat_message(
+            &self,
+            request: &CandidateMessageCancelRequest,
+        ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+            self.records.lock().unwrap().push("cancel".to_string());
+            Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: if request.partial_content.is_empty() {
+                    CandidateMessageCancelOutcome::SoftDeleted
+                } else {
+                    CandidateMessageCancelOutcome::PartialPersisted
+                },
+                restored_message_id: request
+                    .partial_content
+                    .is_empty()
+                    .then_some(request.restore_message_id)
+                    .flatten(),
+            })
+        }
+
         async fn insert_token_usage_entry(
             &self,
             plan: &ChatStreamWritePlan,
@@ -18382,6 +18845,42 @@ mod tests {
                 message_id: start.message_id,
                 status: "enqueued",
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn candidate_write_mode_allows_message_cancel() {
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+        );
+        let assistant_message_id = Uuid::new_v4();
+        let parent_message_id = Uuid::new_v4();
+        let restore_message_id = Uuid::new_v4();
+
+        let response = service
+            .cancel_chat_message(&CandidateMessageCancelRequest {
+                assistant_message_id,
+                conversation_id: Uuid::new_v4(),
+                parent_message_id,
+                partial_content: String::new(),
+                thinking: None,
+                restore_message_id: Some(restore_message_id),
+            })
+            .await
+            .expect("message cancel should succeed");
+
+        assert_eq!(response.assistant_message_id, assistant_message_id);
+        assert_eq!(response.outcome, CandidateMessageCancelOutcome::SoftDeleted);
+        assert_eq!(response.restored_message_id, Some(restore_message_id));
+        assert!(
+            repo.records
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|entry| entry == "cancel")
         );
     }
 
@@ -20483,6 +20982,13 @@ mod tests {
                 self.inner.update_chat_message_content(request).await
             }
 
+            async fn cancel_chat_message(
+                &self,
+                request: &CandidateMessageCancelRequest,
+            ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+                self.inner.cancel_chat_message(request).await
+            }
+
             async fn insert_token_usage_entry(
                 &self,
                 plan: &ChatStreamWritePlan,
@@ -20848,6 +21354,7 @@ mod tests {
             final_content: "cleaned".to_string(),
             thinking: Some("step 1".to_string()),
             metadata: Some(json!({"prompt_inspect": {"total_token_estimate": 3}})),
+            finalize: true,
         };
         let response = service
             .persist_chat_message_content(&request)
@@ -20864,6 +21371,16 @@ mod tests {
                 .lock()
                 .unwrap()
                 .contains(&"content".to_string())
+        );
+    }
+
+    #[test]
+    fn message_content_draft_query_preserves_finalized_lifecycle() {
+        let query = update_chat_message_content_query();
+
+        assert!(query.contains("NOT IN ('cancelled_partial', 'cancelled_empty')"));
+        assert!(
+            query.contains("($5 OR COALESCE(metadata->>'_stream_lifecycle', '') <> 'finalized')")
         );
     }
 
@@ -20914,6 +21431,13 @@ mod tests {
                 &self,
                 _request: &CandidateMessageContentRequest,
             ) -> Result<(), CandidateWriteError> {
+                unreachable!("not used")
+            }
+
+            async fn cancel_chat_message(
+                &self,
+                _request: &CandidateMessageCancelRequest,
+            ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
                 unreachable!("not used")
             }
 

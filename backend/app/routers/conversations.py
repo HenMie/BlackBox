@@ -854,6 +854,7 @@ async def regenerate_message(
             conv,
             parent_msg,
             regen_group_id=regen_group,
+            cancel_restore_message_id=original.id,
             user_timezone=user.timezone,
         )
     )
@@ -964,25 +965,45 @@ async def delete_messages_from(
         except CandidateWriteClientError as err:
             _raise_conversation_control_plane_error(err)
 
-    # Collect message IDs before soft-deleting (needed for memory cleanup)
-    id_result = await db.execute(
-        select(Message.id).where(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
-            Message.created_at >= anchor.created_at,
+    conversation_lock = await db.execute(
+        select(Conversation.id)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user.id,
         )
+        .with_for_update()
     )
-    deleted_msg_ids = [row[0] for row in id_result.all()]
+    if conversation_lock.scalar_one_or_none() is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found",
+        )
 
-    result = await db.execute(
-        update(Message)
+    # Stable row locking keeps batch deletion in the shared branch mutation order.
+    id_result = await db.execute(
+        select(Message.id)
         .where(
             Message.conversation_id == conversation_id,
             Message.is_deleted == False,  # noqa: E712
             Message.created_at >= anchor.created_at,
         )
-        .values(is_deleted=True)
+        .order_by(Message.id)
+        .with_for_update()
     )
+    deleted_msg_ids = list(id_result.scalars().all())
+
+    deleted_count = 0
+    if deleted_msg_ids:
+        result = await db.execute(
+            update(Message)
+            .where(
+                Message.id.in_(deleted_msg_ids),
+                Message.conversation_id == conversation_id,
+                Message.is_deleted == False,  # noqa: E712
+            )
+            .values(is_deleted=True)
+        )
+        deleted_count = result.rowcount
     await db.commit()
     # Cleanup associated memory data (best-effort; deletion already committed)
     if deleted_msg_ids:
@@ -1002,4 +1023,4 @@ async def delete_messages_from(
             )
         except Exception:
             logger.exception("Memory cleanup failed for batch-deleted messages in conversation %s", conversation_id)
-    return BatchDeleteResult(deleted_count=result.rowcount)
+    return BatchDeleteResult(deleted_count=deleted_count)

@@ -85,6 +85,14 @@ BASIC_REPLY_FIXTURE = json.loads(
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_sse_contracts_from_branch_locking(monkeypatch):
+    async def _deactivate_siblings(db, *_args, **_kwargs):
+        await db.execute(MagicMock())
+
+    monkeypatch.setattr(chat_module, "deactivate_siblings", _deactivate_siblings)
+
+
 def _candidate_loader(*messages):
     queue = list(messages)
 
@@ -455,6 +463,7 @@ async def test_chat_sse_basic_transcript_matches_fixture_under_candidate_write(m
                 final_content="",
                 thinking=None,
                 metadata=ANY,
+                finalize=False,
             ),
             call(
                 assistant_message_id=assistant_initial.id,
@@ -577,6 +586,7 @@ async def test_chat_sse_memory_update_uses_candidate_write_lane(monkeypatch, moc
                 final_content="",
                 thinking=None,
                 metadata=ANY,
+                finalize=False,
             ),
             call(
                 assistant_message_id=assistant_initial.id,
@@ -759,6 +769,7 @@ async def test_chat_sse_image_job_candidate_write_stop_line_matches_fixture(monk
                 final_content=contract["persisted_final_contents"][0],
                 thinking=None,
                 metadata=ANY,
+                finalize=False,
             ),
         ]
     )

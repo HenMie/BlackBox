@@ -31,6 +31,7 @@ class GatewayCandidateWriteRouteTests(unittest.TestCase):
             "/_internal/candidate-write/message-start",
             "/_internal/candidate-write/chat-finalize",
             "/_internal/candidate-write/message-content",
+            "/_internal/candidate-write/message-cancel",
         ):
             with self.subTest(path=path):
                 self.assert_location_uses_upstream(path, "CHAT_API_UPSTREAM")

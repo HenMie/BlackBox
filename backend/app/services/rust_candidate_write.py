@@ -17,6 +17,7 @@ _CHAT_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/message-start",
     "/_internal/candidate-write/chat-finalize",
     "/_internal/candidate-write/message-content",
+    "/_internal/candidate-write/message-cancel",
 }
 _TOKEN_USAGE_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/token-usage",
@@ -3443,6 +3444,7 @@ async def persist_candidate_message_content(
     final_content: str,
     thinking: str | None = None,
     metadata: dict[str, Any] | None = None,
+    finalize: bool = True,
 ) -> dict[str, Any]:
     return await _post_candidate_write(
         "/_internal/candidate-write/message-content",
@@ -3451,6 +3453,31 @@ async def persist_candidate_message_content(
             "final_content": final_content,
             "thinking": thinking,
             "metadata": metadata,
+            "finalize": finalize,
+        },
+    )
+
+
+async def cancel_candidate_message_stream(
+    *,
+    assistant_message_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    parent_message_id: uuid.UUID,
+    partial_content: str,
+    thinking: str | None = None,
+    restore_message_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/message-cancel",
+        {
+            "assistant_message_id": str(assistant_message_id),
+            "conversation_id": str(conversation_id),
+            "parent_message_id": str(parent_message_id),
+            "partial_content": partial_content,
+            "thinking": thinking,
+            "restore_message_id": (
+                str(restore_message_id) if restore_message_id else None
+            ),
         },
     )
 

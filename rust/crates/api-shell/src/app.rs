@@ -52,12 +52,13 @@ use crate::candidate_write::{
     CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
     CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
     CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-    CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
-    CandidateMessageContentResponse, CandidateMessageStartRequest, CandidateMessageStartResponse,
-    CandidateRestoreStartRequest, CandidateRestoreStartResponse, CandidateTextGenerateRequest,
-    CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateWriteConfig,
-    CandidateWriteError, CandidateWritePort, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
-    build_live_candidate_write_service, is_restore_archive_filename, validate_backup_target_date,
+    CandidateMemoryWritebackStatus, CandidateMessageCancelRequest, CandidateMessageCancelResponse,
+    CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageStartRequest,
+    CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
+    CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+    CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
+    RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, build_live_candidate_write_service,
+    is_restore_archive_filename, validate_backup_target_date,
 };
 use crate::{
     AsyncJobBackupStatusContracts, AsyncJobBackupStatusErrorContract,
@@ -522,6 +523,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/message-content",
             post(candidate_write_message_content),
+        )
+        .route(
+            "/_internal/candidate-write/message-cancel",
+            post(candidate_write_message_cancel),
         )
         .route(
             "/_internal/candidate-write/token-usage",
@@ -1488,6 +1493,21 @@ async fn candidate_write_message_content(
         .ok_or_else(|| internal_error("candidate write service is not configured"))?;
     service
         .persist_chat_message_content(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_message_cancel(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateMessageCancelRequest>,
+) -> Result<Json<CandidateMessageCancelResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .cancel_chat_message(&request)
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
@@ -4031,7 +4051,8 @@ mod tests {
         CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
         CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
         CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+        CandidateMemoryWritebackStatus, CandidateMessageCancelRequest,
+        CandidateMessageCancelResponse, CandidateMessageContentRequest,
         CandidateMessageContentResponse, CandidateMessageStartRequest,
         CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
         CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
@@ -4613,6 +4634,21 @@ mod tests {
         ) -> Result<CandidateMessageContentResponse, CandidateWriteError> {
             Ok(CandidateMessageContentResponse {
                 assistant_message_id: request.assistant_message_id,
+            })
+        }
+
+        async fn cancel_chat_message(
+            &self,
+            request: &CandidateMessageCancelRequest,
+        ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+            Ok(CandidateMessageCancelResponse {
+                assistant_message_id: request.assistant_message_id,
+                outcome: if request.partial_content.is_empty() {
+                    crate::candidate_write::CandidateMessageCancelOutcome::SoftDeleted
+                } else {
+                    crate::candidate_write::CandidateMessageCancelOutcome::PartialPersisted
+                },
+                restored_message_id: request.restore_message_id,
             })
         }
 
@@ -15681,6 +15717,7 @@ mod tests {
             final_content: "cleaned".to_string(),
             thinking: Some("step 1".to_string()),
             metadata: None,
+            finalize: true,
         })
         .expect("content body should serialize");
         let content_response = app
@@ -15705,6 +15742,45 @@ mod tests {
         assert_eq!(
             content_json["assistant_message_id"],
             "00000000-0000-0000-0000-000000000222"
+        );
+
+        let cancel_body = serde_json::to_string(&CandidateMessageCancelRequest {
+            assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
+                .expect("uuid should parse"),
+            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000010")
+                .expect("uuid should parse"),
+            parent_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000011")
+                .expect("uuid should parse"),
+            partial_content: String::new(),
+            thinking: None,
+            restore_message_id: Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000333").expect("uuid should parse"),
+            ),
+        })
+        .expect("cancel body should serialize");
+        let cancel_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/message-cancel")
+                    .header("content-type", "application/json")
+                    .body(Body::from(cancel_body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(cancel_response.status(), StatusCode::OK);
+        let cancel_json: Value = serde_json::from_slice(
+            &to_bytes(cancel_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(cancel_json["outcome"], "soft_deleted");
+        assert_eq!(
+            cancel_json["restored_message_id"],
+            "00000000-0000-0000-0000-000000000333"
         );
 
         let prepare_body = serde_json::to_string(&CandidateMemoryWritebackPrepareRequest {

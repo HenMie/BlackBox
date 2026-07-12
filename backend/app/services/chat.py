@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import uuid
 from typing import AsyncIterator
 
+import anyio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +42,7 @@ from app.services.prompt_metrics import (
 )
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    cancel_candidate_message_stream,
     create_candidate_message_start,
     enqueue_candidate_memory_writeback,
     materialize_candidate_message_not_found_detail,
@@ -51,6 +54,157 @@ from app.services.sticker import build_sticker_context_from_meta, resolve_sticke
 from app.services.token_usage_runtime import RuntimeUsageService
 
 logger = logging.getLogger(__name__)
+
+_STREAM_LIFECYCLE_KEY = "_stream_lifecycle"
+_STREAM_FINALIZED = "finalized"
+_STREAM_CANCELLED_PARTIAL = "cancelled_partial"
+_STREAM_CANCELLED_EMPTY = "cancelled_empty"
+
+
+def _with_stream_lifecycle(
+    metadata: dict | None,
+    state: str,
+) -> dict:
+    return {**(metadata or {}), _STREAM_LIFECYCLE_KEY: state}
+
+
+async def _finalize_cancelled_stream(
+    db: AsyncSession,
+    *,
+    assistant_message_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    parent_message_id: uuid.UUID,
+    partial_content: str,
+    thinking: str | None,
+    restore_message_id: uuid.UUID | None,
+) -> str:
+    """Persist visible partial output or remove an empty stream placeholder."""
+    await db.rollback()
+    conversation_result = await db.execute(
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .with_for_update()
+    )
+    if conversation_result.scalar_one_or_none() is None:
+        await db.rollback()
+        return "already_absent"
+
+    parent_result = await db.execute(
+        select(Message)
+        .where(
+            Message.id == parent_message_id,
+            Message.conversation_id == conversation_id,
+            Message.role == "user",
+        )
+        .with_for_update()
+    )
+    parent_message = parent_result.scalar_one_or_none()
+    if parent_message is None:
+        await db.rollback()
+        return "already_absent"
+
+    siblings_result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.parent_id == parent_message_id,
+        )
+        .order_by(Message.id)
+        .with_for_update()
+    )
+    siblings = list(siblings_result.scalars().all())
+    assistant_message = next(
+        (message for message in siblings if message.id == assistant_message_id),
+        None,
+    )
+    if (
+        assistant_message is None
+        or assistant_message.role != "assistant"
+        or assistant_message.is_deleted
+    ):
+        await db.rollback()
+        return "already_absent"
+    lifecycle = (assistant_message.metadata_ or {}).get(_STREAM_LIFECYCLE_KEY)
+    if assistant_message.content or assistant_message.thinking or lifecycle == _STREAM_FINALIZED:
+        await db.rollback()
+        return "already_finalized"
+
+    if partial_content or thinking:
+        assistant_message.content = partial_content
+        assistant_message.thinking = thinking
+        assistant_message.metadata_ = _with_stream_lifecycle(
+            assistant_message.metadata_,
+            _STREAM_CANCELLED_PARTIAL,
+        )
+        await db.commit()
+        return "partial_persisted"
+
+    should_restore = assistant_message.is_active and not assistant_message.is_deleted
+    assistant_message.is_active = False
+    assistant_message.is_deleted = True
+    assistant_message.metadata_ = _with_stream_lifecycle(
+        assistant_message.metadata_,
+        _STREAM_CANCELLED_EMPTY,
+    )
+
+    if should_restore and not parent_message.is_deleted and restore_message_id is not None:
+        has_other_active = any(
+            sibling.id != assistant_message_id
+            and sibling.id != restore_message_id
+            and sibling.is_active
+            and not sibling.is_deleted
+            for sibling in siblings
+        )
+        restore_message = next(
+            (
+                sibling
+                for sibling in siblings
+                if sibling.id == restore_message_id
+                and sibling.role == "assistant"
+                and sibling.regen_group_id == assistant_message.regen_group_id
+                and not sibling.is_deleted
+            ),
+            None,
+        )
+        if not has_other_active and restore_message is not None:
+            restore_message.is_active = True
+
+    await db.commit()
+    return "soft_deleted"
+
+
+async def _finalize_stream_cancellation(
+    db: AsyncSession,
+    *,
+    candidate_write_active: bool,
+    assistant_message_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    parent_message_id: uuid.UUID,
+    partial_content: str,
+    thinking: str | None,
+    restore_message_id: uuid.UUID | None,
+) -> None:
+    if candidate_write_active:
+        await cancel_candidate_message_stream(
+            assistant_message_id=assistant_message_id,
+            conversation_id=conversation_id,
+            parent_message_id=parent_message_id,
+            partial_content=partial_content,
+            thinking=thinking,
+            restore_message_id=restore_message_id,
+        )
+        await db.rollback()
+        return
+
+    await _finalize_cancelled_stream(
+        db,
+        assistant_message_id=assistant_message_id,
+        conversation_id=conversation_id,
+        parent_message_id=parent_message_id,
+        partial_content=partial_content,
+        thinking=thinking,
+        restore_message_id=restore_message_id,
+    )
 
 
 def _serialize_token_usage(usage: UsageInfo) -> dict:
@@ -194,6 +348,48 @@ def _dedupe_summaries(
     return unique
 
 
+async def _create_assistant_placeholder(
+    db: AsyncSession,
+    *,
+    candidate_write_active: bool,
+    conversation: Conversation,
+    parent_message: Message,
+    regen_group_id: uuid.UUID | None,
+) -> Message:
+    if candidate_write_active:
+        start_payload = await create_candidate_message_start(
+            conversation_id=conversation.id,
+            parent_id=parent_message.id,
+            regen_group_id=regen_group_id,
+        )
+        return await load_message_by_id(
+            db,
+            uuid.UUID(start_payload["message_id"]),
+        )
+
+    assistant_message = Message(
+        id=uuid.uuid4(),
+        conversation_id=conversation.id,
+        parent_id=parent_message.id,
+        regen_group_id=regen_group_id,
+        role="assistant",
+        content="",
+        is_active=True,
+        is_deleted=False,
+    )
+    await deactivate_siblings(
+        db,
+        parent_message.id,
+        conversation.id,
+        assistant_message.id,
+    )
+    db.add(assistant_message)
+    await db.flush()
+    await db.commit()
+    await db.refresh(assistant_message)
+    return assistant_message
+
+
 def _append_chat_section(sections: list[str], title: str, lines: list[str]) -> None:
     filtered = [line for line in lines if line]
     if filtered:
@@ -239,6 +435,7 @@ async def stream_chat_response(
     parent_message: Message,
     *,
     regen_group_id: uuid.UUID | None = None,
+    cancel_restore_message_id: uuid.UUID | None = None,
     user_timezone: str | None = None,
 ) -> AsyncIterator[dict]:
     """Stream an AI response as SSE events.
@@ -249,53 +446,63 @@ async def stream_chat_response(
     Args:
         parent_message: The message to attach the assistant reply to (user msg or regen parent).
         regen_group_id: If set, marks this as a regeneration in the given group.
+        cancel_restore_message_id: Regenerated message to reactivate if cancellation stays empty.
     """
     candidate_write_active = rust_candidate_write_enabled()
-    if candidate_write_active:
-        start_payload = await create_candidate_message_start(
-            conversation_id=conversation.id,
-            parent_id=parent_message.id,
-            regen_group_id=regen_group_id,
-        )
-        assistant_msg = await load_message_by_id(
+    creation_task = asyncio.create_task(
+        _create_assistant_placeholder(
             db,
-            uuid.UUID(start_payload["message_id"]),
-        )
-    else:
-        assistant_msg = Message(
-            conversation_id=conversation.id,
-            parent_id=parent_message.id,
+            candidate_write_active=candidate_write_active,
+            conversation=conversation,
+            parent_message=parent_message,
             regen_group_id=regen_group_id,
-            role="assistant",
-            content="",
-            is_active=True,
         )
-        db.add(assistant_msg)
-        await db.commit()
-        await db.refresh(assistant_msg)
-
-        # Deactivate sibling assistant messages at the same branch point
-        await deactivate_siblings(db, parent_message.id, conversation.id, assistant_msg.id)
-        await db.commit()
+    )
+    try:
+        with anyio.CancelScope(shield=True):
+            assistant_msg = await asyncio.shield(creation_task)
+    except asyncio.CancelledError:
+        with anyio.CancelScope(shield=True):
+            try:
+                assistant_msg = await creation_task
+                await _finalize_stream_cancellation(
+                    db,
+                    candidate_write_active=candidate_write_active,
+                    assistant_message_id=assistant_msg.id,
+                    conversation_id=conversation.id,
+                    parent_message_id=parent_message.id,
+                    partial_content="",
+                    thinking=None,
+                    restore_message_id=cancel_restore_message_id,
+                )
+            except Exception:
+                logger.exception(
+                    "stream creation cancellation finalization failed for conversation=%s",
+                    conversation.id,
+                )
+        raise
     assistant_msg_id = assistant_msg.id
 
     event_seq = 0
 
-    # message_start
-    event_seq += 1
-    start_data: dict = {
-        "message_id": str(assistant_msg.id),
-        "conversation_id": str(conversation.id),
-        "role": "assistant",
-    }
-    if regen_group_id:
-        start_data["regen_group_id"] = str(regen_group_id)
-    yield {"event": "message_start", "data": json.dumps(start_data, ensure_ascii=False), "id": str(event_seq)}
-
-    # Stream content from LLM
     collected_content: list[str] = []
+    collected_thinking: list[str] = []
+    finalized_content: str | None = None
+    stream_content_finalized = False
     content_write_delegated = False
     try:
+        # message_start
+        event_seq += 1
+        start_data: dict = {
+            "message_id": str(assistant_msg.id),
+            "conversation_id": str(conversation.id),
+            "role": "assistant",
+        }
+        if regen_group_id:
+            start_data["regen_group_id"] = str(regen_group_id)
+        yield {"event": "message_start", "data": json.dumps(start_data, ensure_ascii=False), "id": str(event_seq)}
+
+        # Stream content from LLM
         history = await load_conversation_messages(db, conversation.id)
 
         # Load AI character for memory toggle checks (8.8)
@@ -899,6 +1106,7 @@ async def stream_chat_response(
                 final_content=assistant_msg.content or "",
                 thinking=assistant_msg.thinking,
                 metadata=assistant_msg.metadata_,
+                finalize=False,
             )
             await db.rollback()
             assistant_msg = await load_message_by_id(db, assistant_msg_id)
@@ -912,7 +1120,6 @@ async def stream_chat_response(
             **prompt_inspect_data,
         }, ensure_ascii=False), "id": str(event_seq)}
 
-        collected_thinking: list[str] = []
         stream_usage: UsageInfo | None = None
         enable_thinking = tmpl_config.get("enable_thinking", False)
         stream_kwargs = dict(
@@ -974,6 +1181,12 @@ async def stream_chat_response(
             )
             assistant_msg.content = modified_text
 
+        finalized_content = assistant_msg.content or ""
+        assistant_msg.metadata_ = _with_stream_lifecycle(
+            assistant_msg.metadata_,
+            _STREAM_FINALIZED,
+        )
+
         content_write_delegated = candidate_write_active and not matched_stickers and not image_jobs
         if content_write_delegated:
             await persist_candidate_message_content(
@@ -986,6 +1199,7 @@ async def stream_chat_response(
             assistant_msg = await load_message_by_id(db, assistant_msg_id)
         else:
             await db.commit()
+        stream_content_finalized = True
 
         # Execute image generation jobs and send SSE events (13.6-13.7)
         for job in image_jobs:
@@ -1010,6 +1224,7 @@ async def stream_chat_response(
                 if completed_job.status == "completed":
                     placeholder = f"[generating_image:{completed_job.id}]"
                     assistant_msg.content = (assistant_msg.content or "").replace(placeholder, "").strip()
+                    finalized_content = assistant_msg.content
                     await db.commit()
 
             except Exception as e:
@@ -1137,6 +1352,7 @@ async def stream_chat_response(
                         flags=re.DOTALL,
                     ).strip()
                     assistant_msg.content = cleaned
+                    finalized_content = cleaned
                     if content_write_delegated:
                         await persist_candidate_message_content(
                             assistant_message_id=assistant_msg_id,
@@ -1151,15 +1367,42 @@ async def stream_chat_response(
             except Exception as e:
                 logger.warning("tableEdit extraction failed (non-fatal): %s", e)
 
+    except (asyncio.CancelledError, GeneratorExit):
+        if not stream_content_finalized:
+            partial_content = finalized_content
+            if partial_content is None:
+                partial_content = "".join(collected_content)
+            with anyio.CancelScope(shield=True):
+                try:
+                    await _finalize_stream_cancellation(
+                        db,
+                        candidate_write_active=candidate_write_active,
+                        assistant_message_id=assistant_msg_id,
+                        conversation_id=conversation.id,
+                        parent_message_id=parent_message.id,
+                        partial_content=partial_content,
+                        thinking="".join(collected_thinking) or None,
+                        restore_message_id=cancel_restore_message_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        "stream cancellation finalization failed for message=%s",
+                        assistant_msg_id,
+                    )
+        raise
     except Exception as e:
         logger.exception("stream_chat_response failed: %s", e)
         assistant_msg.content = "".join(collected_content) or None
-        if content_write_delegated:
+        if candidate_write_active:
+            if isinstance(e, CandidateWriteClientError):
+                await db.rollback()
+                raise
             await persist_candidate_message_content(
                 assistant_message_id=assistant_msg_id,
                 final_content=assistant_msg.content or "",
                 thinking=assistant_msg.thinking,
                 metadata=assistant_msg.metadata_,
+                finalize=False,
             )
             await db.rollback()
             assistant_msg = await load_message_by_id(db, assistant_msg_id)
@@ -1186,13 +1429,41 @@ async def deactivate_siblings(
     keep_active_id: uuid.UUID,
 ) -> None:
     """Set is_active=False on all sibling messages with the same parent, except keep_active_id."""
+    conversation_result = await db.execute(
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .with_for_update()
+    )
+    if conversation_result.scalar_one_or_none() is None:
+        return
+
+    if parent_id is not None:
+        branch_result = await db.execute(
+            select(Message.id)
+            .where(
+                Message.id == parent_id,
+                Message.conversation_id == conversation_id,
+                Message.is_deleted == False,  # noqa: E712
+            )
+            .with_for_update()
+        )
+        if branch_result.scalar_one_or_none() is None:
+            return
+    sibling_parent_clause = (
+        Message.parent_id == parent_id
+        if parent_id is not None
+        else Message.parent_id.is_(None)
+    )
     result = await db.execute(
-        select(Message).where(
+        select(Message)
+        .where(
             Message.conversation_id == conversation_id,
-            Message.parent_id == parent_id if parent_id else Message.parent_id.is_(None),
+            sibling_parent_clause,
             Message.id != keep_active_id,
             Message.is_active == True,  # noqa: E712
         )
+        .order_by(Message.id)
+        .with_for_update()
     )
     for sibling in result.scalars().all():
         sibling.is_active = False

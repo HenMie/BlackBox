@@ -713,13 +713,14 @@ fn soft_delete_message_query() -> &'static str {
 
 fn batch_delete_inventory_query() -> &'static str {
     "SELECT id FROM messages \
-     WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at >= $2"
+     WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at >= $2 \
+     ORDER BY id FOR UPDATE"
 }
 
 fn batch_delete_update_query() -> &'static str {
     "UPDATE messages \
      SET is_deleted = TRUE \
-     WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at >= $2"
+     WHERE conversation_id = $1 AND id = ANY($2) AND is_deleted = FALSE"
 }
 
 const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
@@ -756,8 +757,26 @@ fn activate_message_query() -> &'static str {
     "UPDATE messages \
      SET is_active = TRUE \
      WHERE id = $1 \
+       AND conversation_id = $2 \
+       AND parent_id IS NOT DISTINCT FROM $3 \
+       AND is_deleted = FALSE \
      RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
        is_active, is_deleted, thinking, metadata"
+}
+
+fn switch_branch_sibling_lock_query() -> &'static str {
+    "SELECT id FROM messages \
+     WHERE conversation_id = $1 AND parent_id IS NOT DISTINCT FROM $2 \
+     ORDER BY id FOR UPDATE"
+}
+
+fn switch_branch_deactivate_query() -> &'static str {
+    "UPDATE messages SET is_active = FALSE \
+     WHERE conversation_id = $1 \
+       AND parent_id IS NOT DISTINCT FROM $2 \
+       AND id != $3 \
+       AND is_active = TRUE \
+       AND is_deleted = FALSE"
 }
 
 fn message_branches_base_query() -> &'static str {
@@ -2027,19 +2046,6 @@ async fn deactivate_sibling_messages(
     Ok(())
 }
 
-async fn collect_batch_delete_message_ids(
-    pool: &PgPool,
-    conversation_id: Uuid,
-    anchor_created_at: DateTime<Utc>,
-) -> Result<Vec<Uuid>, ApiError> {
-    sqlx::query_scalar(batch_delete_inventory_query())
-        .bind(conversation_id)
-        .bind(anchor_created_at)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to collect conversation messages for delete"))
-}
-
 fn map_branch_switch_preflight_error(err: ConversationBranchSwitchPreflightError) -> ApiError {
     match err {
         ConversationBranchSwitchPreflightError::NotFound => {
@@ -2250,31 +2256,6 @@ async fn insert_user_message_for_send(
     Ok(user_message)
 }
 
-async fn insert_assistant_message_direct(
-    pool: &PgPool,
-    conversation_id: Uuid,
-    parent_id: Uuid,
-    regen_group_id: Option<Uuid>,
-) -> Result<MessageRow, ApiError> {
-    let row = sqlx::query(
-        "INSERT INTO messages \
-         (id, conversation_id, parent_id, regen_group_id, role, content, is_active, is_deleted) \
-         VALUES ($1, $2, $3, $4, 'assistant', '', TRUE, FALSE) \
-         RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
-           is_active, is_deleted, thinking, metadata",
-    )
-    .bind(Uuid::new_v4())
-    .bind(conversation_id)
-    .bind(parent_id)
-    .bind(regen_group_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to create assistant message"))?;
-    let assistant = message_row_from_pg(row);
-    deactivate_sibling_messages(pool, Some(parent_id), conversation_id, assistant.id).await?;
-    Ok(assistant)
-}
-
 async fn load_prompt_history(
     pool: &PgPool,
     conversation_id: Uuid,
@@ -2406,8 +2387,6 @@ fn prompt_inspect_event(
     })
 }
 
-const RUST_PUBLIC_RECALL_UNAVAILABLE_REASON: &str =
-    "rust_public_conversation_sse_recall_runtime_unavailable";
 const RUST_PUBLIC_STRUCTURED_RECALL_UNAVAILABLE_REASON: &str =
     "rust_public_conversation_sse_structured_recall_runtime_unavailable";
 const RUST_PUBLIC_RERANK_UNAVAILABLE_REASON: &str =
@@ -2433,32 +2412,6 @@ fn append_memory_recall_progress(
             "detail": detail,
         }),
     ));
-}
-
-fn append_memory_recall_runtime_unavailable_progress(
-    frames: &mut String,
-    seq: &mut u64,
-    message_id: Uuid,
-) {
-    let detail = json!({
-        "reason": RUST_PUBLIC_RECALL_UNAVAILABLE_REASON,
-        "owner": "rust_public_conversation_sse",
-    });
-    let steps = [
-        ("query_rewrite", "error"),
-        ("embedding", "skipped"),
-        ("structured_retrieval", "skipped"),
-        ("vector_retrieval", "skipped"),
-        ("structured_rerank", "skipped"),
-        ("chat_rerank", "skipped"),
-        ("chunk_context", "skipped"),
-        ("recent_summary", "skipped"),
-        ("done", "error"),
-    ];
-
-    for (step, status) in steps {
-        append_memory_recall_progress(frames, seq, message_id, step, status, detail.clone());
-    }
 }
 
 fn append_memory_trigger(
@@ -3982,20 +3935,6 @@ async fn append_recall_tail_after_structured(
     format_chat_summary_recall_context(&recent_summary_hits)
 }
 
-async fn persist_assistant_content_direct(
-    pool: &PgPool,
-    assistant_message_id: Uuid,
-    content: &str,
-) -> Result<(), ApiError> {
-    sqlx::query("UPDATE messages SET content = $1 WHERE id = $2")
-        .bind(content)
-        .bind(assistant_message_id)
-        .execute(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to persist assistant message content"))?;
-    Ok(())
-}
-
 async fn materialize_chat_sse_response(
     state: &AppState,
     pool: &PgPool,
@@ -4007,36 +3946,30 @@ async fn materialize_chat_sse_response(
     let mut seq = 0_u64;
     let mut frames = String::new();
 
-    let candidate_write = state.candidate_write.clone();
-    let assistant = if let Some(service) = candidate_write.as_ref() {
-        match service
-            .create_message_start(&crate::CandidateMessageStartRequest {
-                conversation_id: context.id,
-                parent_id: parent_message.id,
-                regen_group_id,
-            })
-            .await
-        {
-            Ok(start) => MessageRow {
-                id: start.message_id,
-                created_at: Utc::now(),
-                conversation_id: start.conversation_id,
-                parent_id: Some(parent_message.id),
-                regen_group_id: start.regen_group_id,
-                role: "assistant".to_string(),
-                content: Some(String::new()),
-                is_active: true,
-                is_deleted: false,
-                thinking: None,
-                metadata: None,
-            },
-            Err(_) => {
-                insert_assistant_message_direct(pool, context.id, parent_message.id, regen_group_id)
-                    .await?
-            }
-        }
-    } else {
-        insert_assistant_message_direct(pool, context.id, parent_message.id, regen_group_id).await?
+    let service = state
+        .candidate_write
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("candidate write service is not configured"))?;
+    let start = service
+        .create_message_start(&crate::CandidateMessageStartRequest {
+            conversation_id: context.id,
+            parent_id: parent_message.id,
+            regen_group_id,
+        })
+        .await
+        .map_err(|err| ApiError::internal(format!("Failed to create assistant message: {err}")))?;
+    let assistant = MessageRow {
+        id: start.message_id,
+        created_at: Utc::now(),
+        conversation_id: start.conversation_id,
+        parent_id: Some(parent_message.id),
+        regen_group_id: start.regen_group_id,
+        role: "assistant".to_string(),
+        content: Some(String::new()),
+        is_active: true,
+        is_deleted: false,
+        thinking: None,
+        metadata: None,
     };
 
     let mut start_data = json!({
@@ -4048,26 +3981,6 @@ async fn materialize_chat_sse_response(
         start_data["regen_group_id"] = json!(regen_group_id.to_string());
     }
     frames.push_str(&sse_frame(&mut seq, "message_start", start_data));
-
-    let Some(service) = candidate_write.as_ref() else {
-        if context.memory_recall_enabled && context.memory_recall_visible_in_chat {
-            append_memory_recall_runtime_unavailable_progress(&mut frames, &mut seq, assistant.id);
-        }
-        frames.push_str(&sse_frame(
-            &mut seq,
-            "error",
-            json!({
-                "message_id": assistant.id.to_string(),
-                "error": "candidate write service is not configured",
-            }),
-        ));
-        frames.push_str(&sse_frame(
-            &mut seq,
-            "done",
-            json!({ "message_id": assistant.id.to_string() }),
-        ));
-        return Ok(sse_response(frames));
-    };
 
     let recall_outcome = if context.memory_recall_enabled {
         Some(
@@ -4121,7 +4034,7 @@ async fn materialize_chat_sse_response(
                 prompt_inspect_event(assistant.id, &prompt, &generation),
             ));
 
-            let persist_result = service
+            service
                 .persist_chat_message_content(&CandidateMessageContentRequest {
                     assistant_message_id: assistant.id,
                     final_content: generation.content.clone(),
@@ -4136,11 +4049,12 @@ async fn materialize_chat_sse_response(
                             },
                         },
                     })),
+                    finalize: true,
                 })
-                .await;
-            if persist_result.is_err() {
-                persist_assistant_content_direct(pool, assistant.id, &generation.content).await?;
-            }
+                .await
+                .map_err(|err| {
+                    ApiError::internal(format!("Failed to persist assistant message: {err}"))
+                })?;
 
             if !generation.content.is_empty() {
                 frames.push_str(&sse_frame(
@@ -4423,19 +4337,64 @@ pub async fn switch_branch(
     .await
     .map_err(map_branch_switch_preflight_error)?;
 
-    deactivate_sibling_messages(
-        pool,
-        owned.message.parent_id,
-        conversation_id,
-        owned.message.id,
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start branch switch transaction"))?;
+    let conversation_locked = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE",
     )
-    .await?;
+    .bind(conversation_id)
+    .bind(user.id)
+    .fetch_optional(tx.as_mut())
+    .await
+    .map_err(|_| ApiError::internal("Failed to lock conversation for branch switch"))?
+    .is_some();
+    if !conversation_locked {
+        return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    if let Some(parent_id) = owned.message.parent_id {
+        let parent_locked = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM messages
+             WHERE id = $1 AND conversation_id = $2 AND is_deleted = FALSE
+             FOR UPDATE",
+        )
+        .bind(parent_id)
+        .bind(conversation_id)
+        .fetch_optional(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to lock branch parent"))?
+        .is_some();
+        if !parent_locked {
+            return Err(ApiError::not_found("Message not found"));
+        }
+    }
+
+    sqlx::query(switch_branch_sibling_lock_query())
+        .bind(conversation_id)
+        .bind(owned.message.parent_id)
+        .fetch_all(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to lock conversation branches"))?;
+    sqlx::query(switch_branch_deactivate_query())
+        .bind(conversation_id)
+        .bind(owned.message.parent_id)
+        .bind(owned.message.id)
+        .execute(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to deactivate conversation branches"))?;
     let row = sqlx::query(activate_message_query())
         .bind(owned.message.id)
-        .fetch_optional(pool)
+        .bind(conversation_id)
+        .bind(owned.message.parent_id)
+        .fetch_optional(tx.as_mut())
         .await
         .map_err(|_| ApiError::internal("Failed to switch conversation branch"))?
         .ok_or_else(|| ApiError::not_found("Message not found"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to commit conversation branch switch"))?;
 
     enrich_message(pool, message_row_from_pg(row))
         .await
@@ -4532,15 +4491,46 @@ pub async fn delete_messages_from(
     .await
     .map_err(map_message_batch_delete_preflight_error)?;
 
-    let deleted_msg_ids =
-        collect_batch_delete_message_ids(pool, conversation_id, anchor.message.created_at).await?;
-    let deleted_count = sqlx::query(batch_delete_update_query())
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start message deletion transaction"))?;
+    let conversation_locked = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id
+         FROM conversations
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE",
+    )
+    .bind(conversation_id)
+    .bind(user.id)
+    .fetch_optional(tx.as_mut())
+    .await
+    .map_err(|_| ApiError::internal("Failed to lock conversation for message deletion"))?
+    .is_some();
+    if !conversation_locked {
+        return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    let deleted_msg_ids = sqlx::query_scalar(batch_delete_inventory_query())
         .bind(conversation_id)
         .bind(anchor.message.created_at)
-        .execute(pool)
+        .fetch_all(tx.as_mut())
         .await
-        .map_err(|_| ApiError::internal("Failed to delete conversation messages"))?
-        .rows_affected();
+        .map_err(|_| ApiError::internal("Failed to lock conversation messages for deletion"))?;
+    let deleted_count = if deleted_msg_ids.is_empty() {
+        0
+    } else {
+        sqlx::query(batch_delete_update_query())
+            .bind(conversation_id)
+            .bind(&deleted_msg_ids)
+            .execute(tx.as_mut())
+            .await
+            .map_err(|_| ApiError::internal("Failed to delete conversation messages"))?
+            .rows_affected()
+    };
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to commit message deletion"))?;
 
     best_effort_conversation_delete_cleanup(pool, user.id, anchor.character_id, &deleted_msg_ids)
         .await;
@@ -4611,9 +4601,8 @@ mod tests {
         ConversationCreateRequest, ConversationRow, ConversationStreamContext,
         ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage, ImportRegenSibling,
         ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
-        NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON, RustPublicStructuredCharacter,
-        RustPublicStructuredEvent, RustPublicStructuredRecallContext, RustPublicStructuredTask,
-        activate_message_query, append_memory_recall_runtime_unavailable_progress,
+        NullablePatchField, RustPublicStructuredCharacter, RustPublicStructuredEvent,
+        RustPublicStructuredRecallContext, RustPublicStructuredTask, activate_message_query,
         batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_regen_siblings_query, chat_import_update_parent_query,
@@ -4639,7 +4628,8 @@ mod tests {
         response_from_conversation_row, response_from_media_row, response_from_message_row,
         soft_delete_message_query, source_messages_for_chunk_context_query,
         structured_recall_candidate_counts, structured_recall_table_visible,
-        structured_recall_visibility_query, switch_branch, table_memory_cleanup_tables,
+        structured_recall_visibility_query, switch_branch, switch_branch_deactivate_query,
+        switch_branch_sibling_lock_query, table_memory_cleanup_tables,
         table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
         update_conversation, update_conversation_returning_select_suffix,
         update_message_content_query, validate_message_edit_content,
@@ -4743,24 +4733,6 @@ mod tests {
         assert!(query.contains("memory_recall_visible_in_chat"));
         assert!(query.contains("memory_write_enabled"));
         assert!(query.contains("memory_write_visible_in_chat"));
-    }
-
-    #[test]
-    fn rust_public_sse_exposes_unavailable_memory_recall_runtime() {
-        let mut frames = String::new();
-        let mut seq = 0;
-        let message_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
-
-        append_memory_recall_runtime_unavailable_progress(&mut frames, &mut seq, message_id);
-
-        assert_eq!(seq, 9);
-        assert_eq!(frames.matches("event: memory_recall_progress").count(), 9);
-        assert!(frames.contains("\"step\":\"query_rewrite\""));
-        assert!(frames.contains("\"step\":\"done\""));
-        assert!(frames.contains("\"status\":\"error\""));
-        assert!(frames.contains("\"status\":\"skipped\""));
-        assert!(frames.contains(RUST_PUBLIC_RECALL_UNAVAILABLE_REASON));
     }
 
     #[test]
@@ -5345,7 +5317,12 @@ mod tests {
         assert!(joined.contains("SET content = $1"));
         assert!(joined.contains("SET is_deleted = TRUE"));
         assert!(joined.contains("created_at >= $2"));
+        assert!(joined.contains("ORDER BY id FOR UPDATE"));
+        assert!(joined.contains("id = ANY($2)"));
         assert!(joined.contains("SET is_active = TRUE"));
+        assert!(activate_message_query().contains("is_deleted = FALSE"));
+        assert!(switch_branch_sibling_lock_query().contains("ORDER BY id FOR UPDATE"));
+        assert!(switch_branch_deactivate_query().contains("is_deleted = FALSE"));
         assert!(joined.contains("RETURNING id, created_at, conversation_id"));
         assert!(!joined.contains("INSERT INTO messages"));
         assert!(!joined.contains("regenerate"));

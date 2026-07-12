@@ -103,8 +103,67 @@ async def test_internal_candidate_message_content_updates_existing_message(
     assert resp.json() == {"assistant_message_id": str(message_id)}
     assert message.content == "updated content"
     assert message.thinking == "step 1"
+    assert message.metadata_ == {
+        "prompt_inspect": {"total_token_estimate": 3},
+        "_stream_lifecycle": "finalized",
+    }
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_message_content_can_persist_draft_metadata(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    message = MagicMock()
+    message.id = message_id
+    message.content = ""
+    message.thinking = None
+    message.metadata_ = None
+    mock_db.execute = AsyncMock(return_value=_scalar_result(message))
+
+    resp = await client.post(
+        "/_internal/candidate-write/message-content",
+        json={
+            "assistant_message_id": str(message_id),
+            "final_content": "",
+            "metadata": {"prompt_inspect": {"total_token_estimate": 3}},
+            "finalize": False,
+        },
+    )
+
+    assert resp.status_code == 200
     assert message.metadata_ == {"prompt_inspect": {"total_token_estimate": 3}}
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lifecycle", ["cancelled_partial", "cancelled_empty", "finalized"])
+async def test_internal_candidate_message_content_rejects_non_writable_draft(
+    client,
+    mock_db,
+    lifecycle,
+):
+    message_id = uuid.uuid4()
+    message = MagicMock()
+    message.id = message_id
+    message.metadata_ = {"_stream_lifecycle": lifecycle}
+    mock_db.execute = AsyncMock(return_value=_scalar_result(message))
+
+    resp = await client.post(
+        "/_internal/candidate-write/message-content",
+        json={
+            "assistant_message_id": str(message_id),
+            "final_content": "stale draft",
+            "finalize": False,
+        },
+    )
+
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "Assistant message is no longer writable"}
+    mock_db.rollback.assert_awaited_once()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
