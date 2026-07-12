@@ -11,6 +11,20 @@ from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID, CONV_ID, make_conversation, make_message
 
 
+def make_scalar_result(value):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=value)
+    return result
+
+
+def make_messages_result(messages):
+    result = MagicMock()
+    result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=messages))
+    )
+    return result
+
+
 # ── Parser unit tests ────────────────────────────────────────────
 
 
@@ -214,11 +228,35 @@ class TestMergeIntoConversation:
         from app.services.chat_import import merge_into_conversation
 
         db = AsyncMock()
+        db.execute = AsyncMock(return_value=make_scalar_result(CONV_ID))
         result = await merge_into_conversation(db, CONV_ID, USER_ID, [])
 
         assert result["imported_count"] == 0
         assert result["skipped_count"] == 0
-        db.execute.assert_not_called()
+        db.execute.assert_awaited_once()
+        db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_merge_rejects_non_owner_before_reading_messages(self):
+        from app.exceptions import NotFoundError
+        from app.services.chat_import import merge_into_conversation, ImportedMessage
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=make_scalar_result(None))
+        imported = [
+            ImportedMessage(
+                role="user",
+                content="Must not be written",
+                created_at=datetime(2026, 2, 7, tzinfo=timezone.utc),
+            )
+        ]
+
+        with pytest.raises(NotFoundError, match="Conversation not found"):
+            await merge_into_conversation(db, CONV_ID, USER_ID, imported)
+
+        db.execute.assert_awaited_once()
+        db.add.assert_not_called()
+        db.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_merge_deduplicates_by_content_and_time(self):
@@ -232,15 +270,14 @@ class TestMergeIntoConversation:
         )
 
         # First execute: load existing messages
-        existing_result = MagicMock()
-        existing_result.scalars = MagicMock(
-            return_value=MagicMock(all=MagicMock(return_value=[existing_msg]))
-        )
+        existing_result = make_messages_result([existing_msg])
 
         db = AsyncMock()
         db.add = MagicMock()
         db.commit = AsyncMock()
-        db.execute = AsyncMock(return_value=existing_result)
+        db.execute = AsyncMock(
+            side_effect=[make_scalar_result(CONV_ID), existing_result]
+        )
 
         imported = [
             ImportedMessage(
@@ -268,15 +305,14 @@ class TestMergeIntoConversation:
         )
 
         # Existing messages query
-        existing_result = MagicMock()
-        existing_result.scalars = MagicMock(
-            return_value=MagicMock(all=MagicMock(return_value=[existing_msg]))
-        )
+        existing_result = make_messages_result([existing_msg])
 
         db = AsyncMock()
         db.add = MagicMock()
         db.commit = AsyncMock()
-        db.execute = AsyncMock(return_value=existing_result)
+        db.execute = AsyncMock(
+            side_effect=[make_scalar_result(CONV_ID), existing_result]
+        )
 
         imported = [
             ImportedMessage(
@@ -293,6 +329,88 @@ class TestMergeIntoConversation:
         added_msg = db.add.call_args_list[0][0][0]
         # Its parent should be the existing message
         assert added_msg.parent_id == existing_msg.id
+
+    @pytest.mark.asyncio
+    async def test_merge_preserves_descendants_of_inactive_branch(self):
+        from app.services.chat_import import ImportedMessage, merge_into_conversation
+
+        root_id = uuid.UUID("aaaa0000-0000-0000-0000-000000000010")
+        active_id = uuid.UUID("aaaa0000-0000-0000-0000-000000000011")
+        active_child_id = uuid.UUID("aaaa0000-0000-0000-0000-000000000012")
+        inactive_id = uuid.UUID("aaaa0000-0000-0000-0000-000000000013")
+        inactive_child_id = uuid.UUID("aaaa0000-0000-0000-0000-000000000014")
+        regen_group_id = uuid.UUID("aaaa0000-0000-0000-0000-000000000015")
+        ts_root = datetime(2026, 2, 7, 1, 0, tzinfo=timezone.utc)
+        ts_import = datetime(2026, 2, 7, 2, 0, tzinfo=timezone.utc)
+        ts_active = datetime(2026, 2, 7, 3, 0, tzinfo=timezone.utc)
+        ts_child = datetime(2026, 2, 7, 4, 0, tzinfo=timezone.utc)
+
+        root = make_message(id=root_id, created_at=ts_root)
+        active = make_message(
+            id=active_id,
+            parent_id=root_id,
+            regen_group_id=regen_group_id,
+            created_at=ts_active,
+        )
+        active_child = make_message(
+            id=active_child_id,
+            parent_id=active_id,
+            created_at=ts_child,
+        )
+        inactive = make_message(
+            id=inactive_id,
+            parent_id=root_id,
+            regen_group_id=regen_group_id,
+            is_active=False,
+            created_at=ts_active,
+        )
+        inactive_child = make_message(
+            id=inactive_child_id,
+            parent_id=inactive_id,
+            is_active=True,
+            created_at=ts_child,
+        )
+
+        db = AsyncMock()
+        db.add = MagicMock()
+        db.commit = AsyncMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                make_scalar_result(CONV_ID),
+                make_messages_result([root, active, active_child]),
+                make_messages_result([inactive]),
+            ]
+        )
+
+        result = await merge_into_conversation(
+            db,
+            CONV_ID,
+            USER_ID,
+            [ImportedMessage(role="user", content="Inserted", created_at=ts_import)],
+        )
+
+        imported = db.add.call_args_list[0][0][0]
+        assert result == {"imported_count": 1, "skipped_count": 0}
+        assert imported.id is not None
+        assert imported.parent_id == root_id
+        assert active.parent_id == imported.id
+        assert active_child.parent_id == active_id
+        assert inactive.parent_id == imported.id
+        assert inactive.is_active is False
+        assert inactive_child.parent_id == inactive_id
+        assert inactive_child.is_active is True
+
+        lock_sql = str(db.execute.await_args_list[0].args[0])
+        active_sql = str(db.execute.await_args_list[1].args[0])
+        sibling_sql = str(db.execute.await_args_list[2].args[0])
+        assert "FOR UPDATE" in lock_sql
+        assert "conversations.user_id" in lock_sql
+        assert "WITH RECURSIVE effective_active_messages" in active_sql
+        assert ".parent_id = effective_active_messages.id" in active_sql
+        assert "ORDER BY messages.created_at, messages.id" in active_sql
+        assert "FOR UPDATE" in active_sql
+        assert "ORDER BY messages.id" in sibling_sql
+        assert "FOR UPDATE" in sibling_sql
 
 
 # ── API route tests ──────────────────────────────────────────────
@@ -312,7 +430,9 @@ class TestImportRoute:
             return_value=MagicMock(all=MagicMock(return_value=[]))
         )
 
-        mock_db.execute = AsyncMock(side_effect=[conv_result, empty_result])
+        mock_db.execute = AsyncMock(
+            side_effect=[conv_result, make_scalar_result(CONV_ID), empty_result]
+        )
 
         meta_line = json.dumps({"chat_metadata": {}})
         msg_line = json.dumps({
@@ -345,7 +465,9 @@ class TestImportRoute:
             return_value=MagicMock(all=MagicMock(return_value=[]))
         )
 
-        mock_db.execute = AsyncMock(side_effect=[conv_result, empty_result])
+        mock_db.execute = AsyncMock(
+            side_effect=[conv_result, make_scalar_result(CONV_ID), empty_result]
+        )
 
         data = {
             "version": "2.0",
@@ -624,15 +746,14 @@ class TestTimestampCollision:
             parent_id=None,
         )
 
-        existing_result = MagicMock()
-        existing_result.scalars = MagicMock(
-            return_value=MagicMock(all=MagicMock(return_value=[existing_msg]))
-        )
+        existing_result = make_messages_result([existing_msg])
 
         db = AsyncMock()
         db.add = MagicMock()
         db.commit = AsyncMock()
-        db.execute = AsyncMock(return_value=existing_result)
+        db.execute = AsyncMock(
+            side_effect=[make_scalar_result(CONV_ID), existing_result]
+        )
 
         imported = [
             ImportedMessage(role="user", content="Imp1", created_at=ts),
@@ -712,15 +833,14 @@ class TestSwipeMerge:
         ts = datetime(2026, 2, 7, 2, 0, 0, tzinfo=timezone.utc)
 
         # Empty conversation
-        empty_result = MagicMock()
-        empty_result.scalars = MagicMock(
-            return_value=MagicMock(all=MagicMock(return_value=[]))
-        )
+        empty_result = make_messages_result([])
 
         db = AsyncMock()
         db.add = MagicMock()
         db.commit = AsyncMock()
-        db.execute = AsyncMock(return_value=empty_result)
+        db.execute = AsyncMock(
+            side_effect=[make_scalar_result(CONV_ID), empty_result]
+        )
 
         imported = [
             ImportedMessage(

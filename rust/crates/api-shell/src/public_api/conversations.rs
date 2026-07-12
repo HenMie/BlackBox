@@ -704,7 +704,7 @@ fn message_send_insert_user_query() -> &'static str {
        is_active, is_deleted, thinking, metadata"
 }
 
-fn message_send_conversation_lock_query() -> &'static str {
+fn owned_conversation_lock_query() -> &'static str {
     "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE"
 }
 
@@ -794,10 +794,25 @@ const MAX_IMPORT_MESSAGES: usize = 10_000;
 const MAX_SWIPE_ALTERNATIVES: usize = 50;
 
 fn chat_import_existing_active_messages_query() -> &'static str {
-    "SELECT id, created_at, parent_id, regen_group_id, content \
-     FROM messages \
-     WHERE conversation_id = $1 AND is_deleted = FALSE AND is_active = TRUE \
-     ORDER BY created_at"
+    "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
+       SELECT root.id, root.conversation_id FROM messages root \
+       WHERE root.conversation_id = $1 \
+         AND root.parent_id IS NULL \
+         AND root.is_active = TRUE AND root.is_deleted = FALSE \
+       UNION ALL \
+       SELECT child.id, child.conversation_id FROM messages child \
+       JOIN effective_active_messages parent \
+         ON child.parent_id = parent.id \
+        AND child.conversation_id = parent.conversation_id \
+       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+     ) \
+     SELECT message.id, message.created_at, message.parent_id, \
+       message.regen_group_id, message.content \
+     FROM messages message \
+     JOIN effective_active_messages active \
+       ON message.id = active.id AND message.conversation_id = active.conversation_id \
+     ORDER BY message.created_at, message.id \
+     FOR UPDATE OF message"
 }
 
 fn chat_import_regen_siblings_query() -> &'static str {
@@ -806,7 +821,8 @@ fn chat_import_regen_siblings_query() -> &'static str {
      WHERE conversation_id = $1 \
        AND regen_group_id = ANY($2::uuid[]) \
        AND is_deleted = FALSE \
-       AND is_active = FALSE"
+       AND is_active = FALSE \
+     ORDER BY id FOR UPDATE"
 }
 
 fn chat_import_insert_message_query() -> &'static str {
@@ -1382,19 +1398,35 @@ async fn apply_chat_import_merge_plan(
 async fn merge_imported_into_conversation(
     pool: &PgPool,
     conversation_id: Uuid,
+    user_id: Uuid,
     imported: Vec<ImportedChatMessage>,
 ) -> Result<ChatImportMergeStats, ApiError> {
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start chat import transaction"))?;
+    let conversation_locked = sqlx::query_scalar::<_, Uuid>(owned_conversation_lock_query())
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| ApiError::internal("Failed to lock conversation for chat import"))?
+        .is_some();
+    if !conversation_locked {
+        return Err(ApiError::not_found("Conversation not found"));
+    }
+
     if imported.is_empty() {
+        transaction
+            .commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to commit chat import"))?;
         return Ok(ChatImportMergeStats {
             imported_count: 0,
             skipped_count: 0,
         });
     }
 
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("Failed to start chat import transaction"))?;
     let existing = sqlx::query(chat_import_existing_active_messages_query())
         .bind(conversation_id)
         .fetch_all(&mut *transaction)
@@ -4274,7 +4306,7 @@ pub async fn send_message(
         .begin()
         .await
         .map_err(|_| ApiError::internal("Failed to start message send transaction"))?;
-    let conversation_locked = sqlx::query_scalar::<_, Uuid>(message_send_conversation_lock_query())
+    let conversation_locked = sqlx::query_scalar::<_, Uuid>(owned_conversation_lock_query())
         .bind(conversation_id)
         .bind(user.id)
         .fetch_optional(&mut *tx)
@@ -4668,7 +4700,8 @@ pub async fn import_chat_history(
     .map_err(map_chat_import_preflight_error)?;
 
     let (imported, parse_skipped_count) = parse_imported_messages(&import_format, &raw)?;
-    let merge_stats = merge_imported_into_conversation(pool, conversation_id, imported).await?;
+    let merge_stats =
+        merge_imported_into_conversation(pool, conversation_id, user.id, imported).await?;
     let total_skipped = parse_skipped_count + merge_stats.skipped_count;
 
     Ok(Json(ChatImportResponse {
@@ -4720,23 +4753,24 @@ mod tests {
         memory_health_stale_insert_query, memory_mental_state_recall_query,
         memory_tasks_vector_recall_base_query, memory_world_anchor_recall_query,
         message_branches_base_query, message_history_prompt_rows_query, message_page_base_query,
-        message_page_recursive_query, message_send_conversation_lock_query,
-        message_send_deactivate_siblings_query, message_send_parent_lock_query,
-        message_send_sibling_lock_query, message_turn_counts_for_chunk_query,
-        next_chat_summary_for_chunk_query, normalized_import_format, nullable_string_value,
-        nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
-        parse_lobehub_import, parse_sillytavern_import, parse_source_message_ids,
-        plan_chat_import_merge, previous_chat_summary_for_chunk_query, push_branch_parent_filter,
-        push_chat_vector_recall_query, push_structured_vector_recall_query,
-        recent_chat_summaries_recall_query, regenerate_group_update_query,
-        response_from_conversation_row, response_from_media_row, response_from_message_row,
-        soft_delete_message_query, source_messages_for_chunk_context_query,
-        structured_recall_candidate_counts, structured_recall_table_visible,
-        structured_recall_visibility_query, switch_branch, switch_branch_deactivate_query,
-        switch_branch_sibling_lock_query, table_memory_cleanup_tables,
-        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
-        update_conversation, update_conversation_returning_select_suffix,
-        update_message_content_query, validate_message_edit_content,
+        message_page_recursive_query, message_send_deactivate_siblings_query,
+        message_send_parent_lock_query, message_send_sibling_lock_query,
+        message_turn_counts_for_chunk_query, next_chat_summary_for_chunk_query,
+        normalized_import_format, nullable_string_value, nullable_uuid_value,
+        owned_conversation_lock_query, owned_message_base_query, parse_before_cursor,
+        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
+        parse_source_message_ids, plan_chat_import_merge, previous_chat_summary_for_chunk_query,
+        push_branch_parent_filter, push_chat_vector_recall_query,
+        push_structured_vector_recall_query, recent_chat_summaries_recall_query,
+        regenerate_group_update_query, response_from_conversation_row, response_from_media_row,
+        response_from_message_row, soft_delete_message_query,
+        source_messages_for_chunk_context_query, structured_recall_candidate_counts,
+        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
+        switch_branch_deactivate_query, switch_branch_sibling_lock_query,
+        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
+        table_memory_remove_deleted_source_ids_query, update_conversation,
+        update_conversation_returning_select_suffix, update_message_content_query,
+        validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -4772,7 +4806,7 @@ mod tests {
 
     #[test]
     fn message_send_queries_lock_the_branch_before_mutation() {
-        let conversation_lock = message_send_conversation_lock_query();
+        let conversation_lock = owned_conversation_lock_query();
         assert!(conversation_lock.contains("id = $1 AND user_id = $2"));
         assert!(conversation_lock.ends_with("FOR UPDATE"));
 
@@ -5530,12 +5564,22 @@ mod tests {
         assert_eq!(expected_import_extension("unknown"), None);
 
         let joined = format!(
-            "{} {} {} {}",
+            "{} {} {} {} {}",
+            owned_conversation_lock_query(),
             chat_import_existing_active_messages_query(),
             chat_import_regen_siblings_query(),
             chat_import_insert_message_query(),
             chat_import_update_parent_query()
         );
+        assert!(joined.contains("id = $1 AND user_id = $2 FOR UPDATE"));
+        assert!(joined.contains("WITH RECURSIVE effective_active_messages"));
+        assert!(joined.contains("root.parent_id IS NULL"));
+        assert!(joined.contains("child.parent_id = parent.id"));
+        assert!(joined.contains("child.conversation_id = parent.conversation_id"));
+        assert!(joined.contains("message.conversation_id = active.conversation_id"));
+        assert!(joined.contains("ORDER BY message.created_at, message.id"));
+        assert!(joined.contains("FOR UPDATE OF message"));
+        assert!(joined.contains("ORDER BY id FOR UPDATE"));
         assert!(joined.contains("is_deleted = FALSE"));
         assert!(joined.contains("is_active = TRUE"));
         assert!(joined.contains("is_active = FALSE"));
@@ -5694,6 +5738,71 @@ mod tests {
         assert!(!swipe.is_active);
         assert_eq!(plan.existing_parent_updates, vec![(e2, Some(active.id))]);
         assert!(plan.existing_regen_sibling_parent_updates.is_empty());
+    }
+
+    #[test]
+    fn chat_import_merge_plan_never_repairs_descendants_outside_effective_chain() {
+        let root = Uuid::from_u128(0x301);
+        let active = Uuid::from_u128(0x302);
+        let active_child = Uuid::from_u128(0x303);
+        let inactive_sibling = Uuid::from_u128(0x304);
+        let inactive_descendant = Uuid::from_u128(0x305);
+        let regen_group = Uuid::from_u128(0x306);
+        let existing = vec![
+            ImportExistingMessage {
+                id: root,
+                created_at: ts("2026-01-01T00:00:00Z"),
+                parent_id: None,
+                regen_group_id: None,
+                content: Some("root".to_string()),
+            },
+            ImportExistingMessage {
+                id: active,
+                created_at: ts("2026-01-01T00:00:03Z"),
+                parent_id: Some(root),
+                regen_group_id: Some(regen_group),
+                content: Some("active".to_string()),
+            },
+            ImportExistingMessage {
+                id: active_child,
+                created_at: ts("2026-01-01T00:00:04Z"),
+                parent_id: Some(active),
+                regen_group_id: None,
+                content: Some("active child".to_string()),
+            },
+        ];
+        let imported = vec![ImportedChatMessage {
+            role: "user".to_string(),
+            content: "inserted".to_string(),
+            created_at: ts("2026-01-01T00:00:02Z"),
+            thinking: None,
+            metadata: json!({"source": "lobehub"}),
+            swipe_alternatives: Vec::new(),
+        }];
+
+        let plan = plan_chat_import_merge(
+            &existing,
+            &[ImportRegenSibling {
+                id: inactive_sibling,
+                regen_group_id: regen_group,
+            }],
+            imported,
+        );
+
+        let inserted_id = plan.new_active_messages[0].id;
+        assert_eq!(
+            plan.existing_parent_updates,
+            vec![(active, Some(inserted_id))]
+        );
+        assert_eq!(
+            plan.existing_regen_sibling_parent_updates,
+            vec![(inactive_sibling, Some(inserted_id))]
+        );
+        assert!(
+            plan.existing_parent_updates
+                .iter()
+                .all(|(id, _)| *id != inactive_descendant)
+        );
     }
 
     #[test]

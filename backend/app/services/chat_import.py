@@ -16,8 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import MessageRole
-from app.exceptions import ValidationError
-from app.models.conversation import Message
+from app.exceptions import NotFoundError, ValidationError
+from app.models.conversation import Conversation, Message
+from app.services.message_branch import effective_active_message_ids_query
 
 # ── Limits ───────────────────────────────────────────────────────
 
@@ -220,18 +221,31 @@ async def merge_into_conversation(
 
     Returns a dict with ``imported_count`` and ``skipped_count``.
     """
+    lock_result = await db.execute(
+        select(Conversation.id)
+        .where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user_id,
+        )
+        .with_for_update()
+    )
+    if lock_result.scalar_one_or_none() is None:
+        raise NotFoundError("Conversation not found")
+
     if not imported:
+        await db.commit()
         return {"imported_count": 0, "skipped_count": 0}
 
-    # 1. Load existing active, non-deleted messages ordered by created_at
+    # 1. Load and lock only the branch reachable through active ancestors.
+    effective_message_ids = effective_active_message_ids_query(conversation_id)
     result = await db.execute(
         select(Message)
+        .join(effective_message_ids, Message.id == effective_message_ids.c.id)
         .where(
             Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
-            Message.is_active == True,  # noqa: E712
         )
-        .order_by(Message.created_at)
+        .order_by(Message.created_at, Message.id)
+        .with_for_update(of=Message)
     )
     existing: list[Message] = list(result.scalars().all())
 
@@ -251,6 +265,7 @@ async def merge_into_conversation(
             unique_imported.append(imp)
 
     if not unique_imported:
+        await db.commit()
         return {"imported_count": 0, "skipped_count": skipped}
 
     # 3. Resolve timestamp collisions — deterministic O(N) using a counter
@@ -272,6 +287,7 @@ async def merge_into_conversation(
 
     for imp in unique_imported:
         msg = Message(
+            id=uuid.uuid4(),
             conversation_id=conversation_id,
             role=imp.role,
             content=imp.content,
@@ -289,6 +305,7 @@ async def merge_into_conversation(
             msg.regen_group_id = regen_group
             for alt_content in imp.swipe_alternatives:
                 alt_msg = Message(
+                    id=uuid.uuid4(),
                     conversation_id=conversation_id,
                     role=imp.role,
                     content=alt_content,
@@ -319,6 +336,8 @@ async def merge_into_conversation(
                 Message.is_deleted == False,  # noqa: E712
                 Message.is_active == False,  # noqa: E712
             )
+            .order_by(Message.id)
+            .with_for_update(of=Message)
         )
         regen_siblings = list(sib_result.scalars().all())
 
