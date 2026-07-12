@@ -24,6 +24,7 @@ from app.services.message_branch import (
     MessageBranchConflictError,
     MessageBranchNotFoundError,
     create_active_assistant_message,
+    effective_active_message_ids_query,
 )
 from app.services.prompt import (
     assemble_prompt,
@@ -262,13 +263,15 @@ async def load_conversation_messages(
     db: AsyncSession,
     conversation_id: uuid.UUID,
 ) -> list[Message]:
-    """Load the active message chain for a conversation (following is_active path)."""
+    """Load the effective active message chain for a conversation."""
+    effective_active_message_ids = effective_active_message_ids_query(conversation_id)
     result = await db.execute(
-        select(Message).where(
-            Message.conversation_id == conversation_id,
-            Message.is_active == True,  # noqa: E712
-            Message.is_deleted == False,  # noqa: E712
-        ).order_by(Message.created_at)
+        select(Message)
+        .join(
+            effective_active_message_ids,
+            Message.id == effective_active_message_ids.c.id,
+        )
+        .order_by(Message.created_at)
     )
     return list(result.scalars().all())
 

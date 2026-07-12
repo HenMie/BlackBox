@@ -4,6 +4,8 @@ import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.selectable import CTE
 
 from app.models.conversation import Conversation, Message
 
@@ -14,6 +16,29 @@ class MessageBranchNotFoundError(Exception):
 
 class MessageBranchConflictError(Exception):
     pass
+
+
+def effective_active_message_ids_query(conversation_id: uuid.UUID) -> CTE:
+    active_message_ids = (
+        select(Message.id.label("id"))
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.parent_id.is_(None),
+            Message.is_active == True,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .cte("effective_active_messages", recursive=True)
+    )
+    child = aliased(Message)
+    return active_message_ids.union_all(
+        select(child.id.label("id"))
+        .join(active_message_ids, child.parent_id == active_message_ids.c.id)
+        .where(
+            child.conversation_id == conversation_id,
+            child.is_active == True,  # noqa: E712
+            child.is_deleted == False,  # noqa: E712
+        )
+    )
 
 
 async def create_active_assistant_message(

@@ -7,6 +7,7 @@ import re
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.services.token_estimation import PromptTokenCountService
 from app.services.chat import (
@@ -84,7 +85,7 @@ class TestDeactivateSiblings:
 
 class TestLoadConversationMessages:
     @pytest.mark.asyncio
-    async def test_returns_active_messages(self, mock_db):
+    async def test_queries_effective_active_messages(self, mock_db):
         msg1 = make_message(content="Hello")
         msg2 = make_message(id=uuid.uuid4(), content="World")
 
@@ -99,6 +100,13 @@ class TestLoadConversationMessages:
         assert len(result) == 2
         assert result[0].content == "Hello"
         assert result[1].content == "World"
+        query = mock_db.execute.await_args.args[0]
+        sql = str(query.compile(dialect=postgresql.dialect()))
+        assert "WITH RECURSIVE effective_active_messages" in sql
+        assert "messages.conversation_id = %(conversation_id_1)s::UUID" in sql
+        assert "messages_1.conversation_id = %(conversation_id_2)s::UUID" in sql
+        assert "messages.id = effective_active_messages.id" in sql
+        assert "ORDER BY messages.created_at" in sql
 
     @pytest.mark.asyncio
     async def test_empty_conversation(self, mock_db):

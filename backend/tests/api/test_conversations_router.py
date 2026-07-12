@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from starlette.responses import Response
 
-from app.routers.conversations import _effective_active_message_ids_query
+from app.services.message_branch import effective_active_message_ids_query
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import (
     USER_ID,
@@ -20,8 +20,8 @@ from tests.conftest import (
 )
 
 
-def test_effective_active_message_ids_query_has_recursive_active_filters():
-    query = _effective_active_message_ids_query(CONV_ID)
+def test_effective_active_message_ids_query_has_scoped_recursive_filters():
+    query = effective_active_message_ids_query(CONV_ID)
     sql = str(
         query.select()
         .compile(
@@ -31,10 +31,12 @@ def test_effective_active_message_ids_query_has_recursive_active_filters():
     )
 
     assert "WITH RECURSIVE effective_active_messages" in sql
+    assert f"messages.conversation_id = '{CONV_ID}'" in sql
     assert "messages.parent_id IS NULL" in sql
     assert "messages.is_active = true" in sql
     assert "messages.is_deleted = false" in sql
     assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert f"messages_1.conversation_id = '{CONV_ID}'" in sql
     assert "messages_1.is_active = true" in sql
     assert "messages_1.is_deleted = false" in sql
 

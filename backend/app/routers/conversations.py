@@ -7,8 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sse_starlette import EventSourceResponse
 from sqlalchemy import select, update, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
-from sqlalchemy.sql.selectable import CTE
 
 from app.constants import ConversationStatus, MessageRole
 from app.db import get_db
@@ -36,6 +34,7 @@ from app.services.memory import (
     delete_vectors_by_message_ids,
 )
 from app.services.memory_health import mark_memory_health_stale
+from app.services.message_branch import effective_active_message_ids_query
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_conversation_not_found_detail,
@@ -60,29 +59,6 @@ STREAM_SEND_TIMEOUT_SECONDS = 240
 
 
 # ---- helpers ----
-
-def _effective_active_message_ids_query(conversation_id: uuid.UUID) -> CTE:
-    active_message_ids = (
-        select(Message.id.label("id"))
-        .where(
-            Message.conversation_id == conversation_id,
-            Message.parent_id.is_(None),
-            Message.is_active == True,  # noqa: E712
-            Message.is_deleted == False,  # noqa: E712
-        )
-        .cte("effective_active_messages", recursive=True)
-    )
-    child = aliased(Message)
-    return active_message_ids.union_all(
-        select(child.id.label("id"))
-        .join(active_message_ids, child.parent_id == active_message_ids.c.id)
-        .where(
-            child.conversation_id == conversation_id,
-            child.is_active == True,  # noqa: E712
-            child.is_deleted == False,  # noqa: E712
-        )
-    )
-
 
 def _raise_conversation_control_plane_error(err: CandidateWriteClientError) -> None:
     detail = None
@@ -613,7 +589,7 @@ async def list_messages(
         user_id=user.id,
     )
 
-    effective_active_message_ids = _effective_active_message_ids_query(conversation_id)
+    effective_active_message_ids = effective_active_message_ids_query(conversation_id)
     query = select(Message).join(
         effective_active_message_ids,
         Message.id == effective_active_message_ids.c.id,

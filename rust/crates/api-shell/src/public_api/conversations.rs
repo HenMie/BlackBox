@@ -725,10 +725,23 @@ fn sticker_attachment_query() -> &'static str {
 }
 
 fn message_history_prompt_rows_query() -> &'static str {
-    "SELECT role, COALESCE(content, '') AS content \
-     FROM messages \
-     WHERE conversation_id = $1 AND is_active = TRUE AND is_deleted = FALSE \
-     ORDER BY created_at"
+    "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
+       SELECT root.id, root.conversation_id FROM messages root \
+       WHERE root.conversation_id = $1 \
+         AND root.parent_id IS NULL \
+         AND root.is_active = TRUE AND root.is_deleted = FALSE \
+       UNION ALL \
+       SELECT child.id, child.conversation_id FROM messages child \
+       JOIN effective_active_messages parent \
+         ON child.parent_id = parent.id \
+        AND child.conversation_id = parent.conversation_id \
+       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+     ) \
+     SELECT message.role, COALESCE(message.content, '') AS content \
+     FROM messages message \
+     JOIN effective_active_messages active \
+       ON message.id = active.id AND message.conversation_id = active.conversation_id \
+     ORDER BY message.created_at"
 }
 
 fn regenerate_group_update_query() -> &'static str {
@@ -4690,14 +4703,14 @@ mod tests {
         memory_characters_vector_recall_base_query, memory_events_vector_recall_base_query,
         memory_health_stale_insert_query, memory_mental_state_recall_query,
         memory_tasks_vector_recall_base_query, memory_world_anchor_recall_query,
-        message_branches_base_query, message_page_base_query, message_page_recursive_query,
-        message_send_conversation_lock_query, message_send_deactivate_siblings_query,
-        message_send_parent_lock_query, message_send_sibling_lock_query,
-        message_turn_counts_for_chunk_query, next_chat_summary_for_chunk_query,
-        normalized_import_format, nullable_string_value, nullable_uuid_value,
-        owned_message_base_query, parse_before_cursor, parse_import_datetime, parse_lobehub_import,
-        parse_sillytavern_import, parse_source_message_ids, plan_chat_import_merge,
-        previous_chat_summary_for_chunk_query, push_branch_parent_filter,
+        message_branches_base_query, message_history_prompt_rows_query, message_page_base_query,
+        message_page_recursive_query, message_send_conversation_lock_query,
+        message_send_deactivate_siblings_query, message_send_parent_lock_query,
+        message_send_sibling_lock_query, message_turn_counts_for_chunk_query,
+        next_chat_summary_for_chunk_query, normalized_import_format, nullable_string_value,
+        nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
+        parse_lobehub_import, parse_sillytavern_import, parse_source_message_ids,
+        plan_chat_import_merge, previous_chat_summary_for_chunk_query, push_branch_parent_filter,
         push_chat_vector_recall_query, push_structured_vector_recall_query,
         recent_chat_summaries_recall_query, regenerate_group_update_query,
         response_from_conversation_row, response_from_media_row, response_from_message_row,
@@ -4759,6 +4772,25 @@ mod tests {
         let deactivate = message_send_deactivate_siblings_query();
         assert!(deactivate.contains("conversation_id = $1 AND parent_id = $2"));
         assert!(deactivate.contains("id != $3 AND is_active = TRUE"));
+    }
+
+    #[test]
+    fn prompt_history_query_scopes_effective_active_ancestor_shape() {
+        let query = message_history_prompt_rows_query();
+
+        assert!(query.contains("WITH RECURSIVE effective_active_messages"));
+        assert!(query.contains("root.conversation_id = $1"));
+        assert!(query.contains("root.parent_id IS NULL"));
+        assert!(query.contains("root.is_active = TRUE"));
+        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("child.parent_id = parent.id"));
+        assert!(query.contains("child.conversation_id = parent.conversation_id"));
+        assert!(query.contains("child.is_active = TRUE"));
+        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(query.contains("JOIN effective_active_messages active"));
+        assert!(query.contains("message.id = active.id"));
+        assert!(query.contains("message.conversation_id = active.conversation_id"));
+        assert!(query.contains("ORDER BY message.created_at"));
     }
 
     #[test]
