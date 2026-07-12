@@ -57,6 +57,14 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
 
 const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("conversations", "character_id", "ai_characters"),
+    ("ai_moments", "character_id", "ai_characters"),
+    ("auto_fill_configs", "character_id", "ai_characters"),
+    (
+        "calendar_festival_preferences",
+        "character_id",
+        "ai_characters",
+    ),
+    ("ai_diary_entries", "character_id", "ai_characters"),
     ("message_media", "message_id", "messages"),
     ("message_media", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
@@ -2191,7 +2199,22 @@ mod tests {
             "sticker_packs": [{"id": pack_id.to_string()}],
             "prompt_templates": [{"id": template_id.to_string()}],
             "table_fill_schemes": [{"id": scheme_id.to_string()}],
-            "ai_moments": [{"id": moment_id.to_string()}],
+            "ai_moments": [{
+                "id": moment_id.to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "auto_fill_configs": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "calendar_festival_preferences": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "ai_diary_entries": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
             "message_media": [{
                 "id": Uuid::new_v4().to_string(),
                 "message_id": message_id.to_string(),
@@ -2236,6 +2259,42 @@ mod tests {
             (
                 json!({
                     "conversations": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_characters",
+            ),
+            (
+                json!({
+                    "ai_moments": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_characters",
+            ),
+            (
+                json!({
+                    "auto_fill_configs": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_characters",
+            ),
+            (
+                json!({
+                    "calendar_festival_preferences": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_characters",
+            ),
+            (
+                json!({
+                    "ai_diary_entries": [{
                         "id": Uuid::new_v4().to_string(),
                         "character_id": Uuid::new_v4().to_string()
                     }]
@@ -2320,7 +2379,11 @@ mod tests {
             ),
             (
                 json!({
-                    "ai_moments": [{"id": moment_id.to_string()}],
+                    "ai_characters": [{"id": character_id.to_string()}],
+                    "ai_moments": [{
+                        "id": moment_id.to_string(),
+                        "character_id": character_id.to_string()
+                    }],
                     "ai_moment_media": [{
                         "id": Uuid::new_v4().to_string(),
                         "moment_id": moment_id.to_string(),

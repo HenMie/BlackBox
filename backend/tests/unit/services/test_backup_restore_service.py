@@ -250,6 +250,9 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "template",
             "scheme",
             "moment",
+            "auto_fill_config",
+            "festival_preference",
+            "diary_entry",
         )
     }
 
@@ -276,7 +279,24 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "sticker_packs": [{"id": ids["pack"]}],
             "prompt_templates": [{"id": ids["template"]}],
             "table_fill_schemes": [{"id": ids["scheme"]}],
-            "ai_moments": [{"id": ids["moment"]}],
+            "ai_moments": [
+                {"id": ids["moment"], "character_id": ids["character"]}
+            ],
+            "auto_fill_configs": [
+                {
+                    "id": ids["auto_fill_config"],
+                    "character_id": ids["character"],
+                }
+            ],
+            "calendar_festival_preferences": [
+                {
+                    "id": ids["festival_preference"],
+                    "character_id": ids["character"],
+                }
+            ],
+            "ai_diary_entries": [
+                {"id": ids["diary_entry"], "character_id": ids["character"]}
+            ],
             "message_media": [
                 {
                     "id": str(uuid.uuid4()),
@@ -315,6 +335,10 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
     ("child_table", "field_name", "parent_table"),
     [
         ("conversations", "character_id", "ai_characters"),
+        ("ai_moments", "character_id", "ai_characters"),
+        ("auto_fill_configs", "character_id", "ai_characters"),
+        ("calendar_festival_preferences", "character_id", "ai_characters"),
+        ("ai_diary_entries", "character_id", "ai_characters"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),
@@ -360,8 +384,16 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
         payload["sticker_packs"] = [{"id": pack_id}]
     elif child_table == "ai_moment_media" and field_name == "media_asset_id":
         moment_id = str(uuid.uuid4())
+        character_id = str(uuid.uuid4())
         child_row["moment_id"] = moment_id
-        payload["ai_moments"] = [{"id": moment_id}]
+        payload.update(
+            {
+                "ai_characters": [{"id": character_id}],
+                "ai_moments": [
+                    {"id": moment_id, "character_id": character_id}
+                ],
+            }
+        )
 
     with pytest.raises(ValueError, match=f"references {parent_table} outside the archive"):
         _validate_restore_import_graph(payload)
@@ -823,6 +855,17 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
             },
             "references ai_characters outside the archive",
         ),
+        (
+            {
+                "ai_moments": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000030",
+                        "character_id": "00000000-0000-0000-0000-000000000031",
+                    }
+                ]
+            },
+            "references ai_characters outside the archive",
+        ),
     ],
 )
 async def test_import_rejects_external_internal_foreign_key_before_data_mutation(
@@ -867,6 +910,17 @@ async def test_import_rejects_external_internal_foreign_key_before_data_mutation
                     {
                         "id": "00000000-0000-0000-0000-000000000020",
                         "character_id": "00000000-0000-0000-0000-000000000021",
+                    }
+                ]
+            },
+            "references ai_characters outside the archive",
+        ),
+        (
+            {
+                "ai_moments": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000030",
+                        "character_id": "00000000-0000-0000-0000-000000000031",
                     }
                 ]
             },

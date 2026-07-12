@@ -953,6 +953,10 @@ _IMPORT_ORDER = [
 
 _RESTORE_INTERNAL_FOREIGN_KEYS = (
     ("conversations", "character_id", "ai_characters"),
+    ("ai_moments", "character_id", "ai_characters"),
+    ("auto_fill_configs", "character_id", "ai_characters"),
+    ("calendar_festival_preferences", "character_id", "ai_characters"),
+    ("ai_diary_entries", "character_id", "ai_characters"),
     ("message_media", "message_id", "messages"),
     ("message_media", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
