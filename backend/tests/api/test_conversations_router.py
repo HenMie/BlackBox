@@ -7,7 +7,10 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from starlette.responses import Response
 
-from app.services.message_branch import effective_active_message_ids_query
+from app.services.message_branch import (
+    effective_active_message_ids_query,
+    effective_user_message_ids_query,
+)
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import (
     USER_ID,
@@ -39,6 +42,34 @@ def test_effective_active_message_ids_query_has_scoped_recursive_filters():
     assert f"messages_1.conversation_id = '{CONV_ID}'" in sql
     assert "messages_1.is_active = true" in sql
     assert "messages_1.is_deleted = false" in sql
+
+
+def test_effective_user_message_ids_query_scopes_owned_recursive_chains():
+    conversation_ids = [CONV_ID, uuid.uuid4()]
+    query = effective_user_message_ids_query(USER_ID, conversation_ids)
+    sql = str(
+        query.select().compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert "JOIN conversations" in sql
+    assert f"conversations.user_id = '{USER_ID}'" in sql
+    assert "conversations.id IN" in sql
+    assert all(str(conversation_id) in sql for conversation_id in conversation_ids)
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert (
+        "messages_1.conversation_id = effective_active_messages.conversation_id"
+        in sql
+    )
+    assert "messages_1.is_active = true" in sql
+    assert "messages_1.is_deleted = false" in sql
+    assert "conversations.status" not in sql
 
 
 @pytest.mark.asyncio
@@ -236,6 +267,24 @@ async def test_list_conversations(client, mock_db):
     assert data_by_id[str(convs[1].id)]["message_count"] == 0
     assert data_by_id[str(convs[0].id)]["user_profile_name"] == "Default Profile"
 
+    preview_sql = str(
+        mock_db.execute.await_args_list[2].args[0].compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    count_sql = str(
+        mock_db.execute.await_args_list[3].args[0].compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    for sql in (preview_sql, count_sql):
+        assert "WITH RECURSIVE effective_active_messages" in sql
+        assert "messages.parent_id IS NULL" in sql
+        assert "messages_1.parent_id = effective_active_messages.id" in sql
+        assert "messages_1.conversation_id = effective_active_messages.conversation_id" in sql
+    assert "ORDER BY messages.conversation_id, messages.created_at DESC, messages.id DESC" in preview_sql
+    assert "count(effective_active_messages.id)" in count_sql
+
 
 @pytest.mark.asyncio
 async def test_get_conversation(client, mock_db):
@@ -263,6 +312,14 @@ async def test_get_conversation(client, mock_db):
     assert data["user_profile_id"] == str(PROFILE_ID)
     assert data["user_profile_name"] == "Default Profile"
     assert data["message_count"] == 0
+
+    count_sql = str(
+        mock_db.execute.await_args_list[1].args[0].compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "WITH RECURSIVE effective_active_messages" in count_sql
+    assert "count(effective_active_messages.id)" in count_sql
 
 
 @pytest.mark.asyncio

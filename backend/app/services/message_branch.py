@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,19 +42,23 @@ def effective_active_message_ids_query(conversation_id: uuid.UUID) -> CTE:
     )
 
 
-def _effective_character_message_ids_query(
+def _effective_owned_message_ids_query(
     user_id: uuid.UUID,
-    character_id: uuid.UUID,
     *,
+    character_id: uuid.UUID | None,
+    conversation_ids: Collection[uuid.UUID] | None = None,
     active_conversations_only: bool,
 ) -> CTE:
     root_filters = [
         Conversation.user_id == user_id,
-        Conversation.character_id == character_id,
         Message.parent_id.is_(None),
         Message.is_active == True,  # noqa: E712
         Message.is_deleted == False,  # noqa: E712
     ]
+    if character_id is not None:
+        root_filters.append(Conversation.character_id == character_id)
+    if conversation_ids is not None:
+        root_filters.append(Conversation.id.in_(conversation_ids))
     if active_conversations_only:
         root_filters.append(Conversation.status == "active")
 
@@ -88,9 +93,9 @@ def effective_active_character_message_ids_query(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
 ) -> CTE:
-    return _effective_character_message_ids_query(
+    return _effective_owned_message_ids_query(
         user_id,
-        character_id,
+        character_id=character_id,
         active_conversations_only=True,
     )
 
@@ -100,9 +105,22 @@ def effective_character_message_ids_query(
     character_id: uuid.UUID,
 ) -> CTE:
     """Return effective active-branch IDs across all owned conversations."""
-    return _effective_character_message_ids_query(
+    return _effective_owned_message_ids_query(
         user_id,
-        character_id,
+        character_id=character_id,
+        active_conversations_only=False,
+    )
+
+
+def effective_user_message_ids_query(
+    user_id: uuid.UUID,
+    conversation_ids: Collection[uuid.UUID],
+) -> CTE:
+    """Return effective active-branch IDs for a user's selected conversations."""
+    return _effective_owned_message_ids_query(
+        user_id,
+        character_id=None,
+        conversation_ids=conversation_ids,
         active_conversations_only=False,
     )
 

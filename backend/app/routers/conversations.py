@@ -34,7 +34,10 @@ from app.services.memory import (
     delete_vectors_by_message_ids,
 )
 from app.services.memory_health import mark_memory_health_stale
-from app.services.message_branch import effective_active_message_ids_query
+from app.services.message_branch import (
+    effective_active_message_ids_query,
+    effective_user_message_ids_query,
+)
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_conversation_not_found_detail,
@@ -358,17 +361,23 @@ async def list_conversations(
 
     # Enrich with last message preview (batch IN + map pattern)
     conv_ids = [c.id for c in convs]
+    effective_messages = effective_user_message_ids_query(user.id, conv_ids)
     last_msg_subq = (
         select(
             Message.conversation_id,
             Message.content,
         )
-        .where(
-            Message.conversation_id.in_(conv_ids),
-            Message.is_deleted == False,  # noqa: E712
-            Message.is_active == True,  # noqa: E712
+        .join(
+            effective_messages,
+            (Message.id == effective_messages.c.id)
+            & (Message.conversation_id == effective_messages.c.conversation_id),
         )
-        .order_by(Message.conversation_id, desc(Message.created_at))
+        .where(Message.conversation_id.in_(conv_ids))
+        .order_by(
+            Message.conversation_id,
+            desc(Message.created_at),
+            desc(Message.id),
+        )
         .distinct(Message.conversation_id)
     )
     msg_result = await db.execute(last_msg_subq)
@@ -381,14 +390,11 @@ async def list_conversations(
     # Batch count messages per conversation
     count_subq = (
         select(
-            Message.conversation_id,
-            func.count(Message.id).label("cnt"),
+            effective_messages.c.conversation_id,
+            func.count(effective_messages.c.id).label("cnt"),
         )
-        .where(
-            Message.conversation_id.in_(conv_ids),
-            Message.is_deleted == False,  # noqa: E712
-        )
-        .group_by(Message.conversation_id)
+        .where(effective_messages.c.conversation_id.in_(conv_ids))
+        .group_by(effective_messages.c.conversation_id)
     )
     count_result = await db.execute(count_subq)
     count_map: dict[uuid.UUID, int] = {
@@ -563,12 +569,10 @@ async def delete_conversation(
 
 
 async def _get_message_count(db: AsyncSession, conversation_id: uuid.UUID) -> int:
-    """Return non-deleted message count for a single conversation."""
+    """Return the effective active-branch message count for a conversation."""
+    effective_messages = effective_active_message_ids_query(conversation_id)
     result = await db.execute(
-        select(func.count(Message.id)).where(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
-        )
+        select(func.count(effective_messages.c.id))
     )
     return result.scalar() or 0
 

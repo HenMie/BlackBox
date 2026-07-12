@@ -409,35 +409,50 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
         .ok_or_else(|| ApiError::internal("database pool not configured"))
 }
 
-fn list_conversations_base_query() -> &'static str {
-    "SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
-     c.user_profile_id, up.username AS user_profile_name, LEFT(lm.content, 100) AS last_message_content, \
-     COALESCE(mc.message_count, 0)::BIGINT AS message_count \
+const EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL: &str = "LEFT JOIN LATERAL ( \
+       WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
+         SELECT root.id, root.conversation_id FROM messages root \
+         WHERE root.conversation_id = c.id \
+           AND root.parent_id IS NULL \
+           AND root.is_active = TRUE AND root.is_deleted = FALSE \
+         UNION ALL \
+         SELECT child.id, child.conversation_id FROM messages child \
+         JOIN effective_active_messages parent \
+           ON child.parent_id = parent.id \
+          AND child.conversation_id = parent.conversation_id \
+         WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+       ) \
+       SELECT \
+         (SELECT message.content FROM messages message \
+          JOIN effective_active_messages active \
+            ON message.id = active.id AND message.conversation_id = active.conversation_id \
+          ORDER BY message.created_at DESC, message.id DESC LIMIT 1) AS last_message_content, \
+         (SELECT COUNT(*)::BIGINT FROM effective_active_messages) AS message_count \
+     ) active_stats ON TRUE ";
+
+fn list_conversations_base_query() -> String {
+    format!(
+        "SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
+     c.user_profile_id, up.username AS user_profile_name, \
+     LEFT(active_stats.last_message_content, 100) AS last_message_content, \
+     COALESCE(active_stats.message_count, 0)::BIGINT AS message_count \
      FROM conversations c \
      JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
-     LEFT JOIN LATERAL ( \
-       SELECT m.content FROM messages m \
-       WHERE m.conversation_id = c.id AND m.is_deleted = FALSE AND m.is_active = TRUE \
-       ORDER BY m.created_at DESC LIMIT 1 \
-     ) lm ON TRUE \
-     LEFT JOIN LATERAL ( \
-       SELECT COUNT(*)::BIGINT AS message_count FROM messages m \
-       WHERE m.conversation_id = c.id AND m.is_deleted = FALSE \
-     ) mc ON TRUE \
+     {EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL} \
      WHERE c.user_id = "
+    )
 }
 
-fn conversation_detail_query() -> &'static str {
-    "SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
+fn conversation_detail_query() -> String {
+    format!(
+        "SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
      c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
-     COALESCE(mc.message_count, 0)::BIGINT AS message_count \
+     COALESCE(active_stats.message_count, 0)::BIGINT AS message_count \
      FROM conversations c \
      LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
-     LEFT JOIN LATERAL ( \
-       SELECT COUNT(*)::BIGINT AS message_count FROM messages m \
-       WHERE m.conversation_id = c.id AND m.is_deleted = FALSE \
-     ) mc ON TRUE \
+     {EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL} \
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
+    )
 }
 
 fn create_conversation_query() -> &'static str {
@@ -453,18 +468,17 @@ fn create_conversation_query() -> &'static str {
      JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id"
 }
 
-fn update_conversation_returning_select_suffix() -> &'static str {
-    " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
+fn update_conversation_returning_select_suffix() -> String {
+    format!(
+        " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
-       COALESCE(mc.message_count, 0)::BIGINT AS message_count \
+       COALESCE(active_stats.message_count, 0)::BIGINT AS message_count \
      FROM updated c \
      JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
-     LEFT JOIN LATERAL ( \
-       SELECT COUNT(*)::BIGINT AS message_count FROM messages m \
-       WHERE m.conversation_id = c.id AND m.is_deleted = FALSE \
-     ) mc ON TRUE"
+     {EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL}"
+    )
 }
 
 fn conversation_delete_inventory_query() -> &'static str {
@@ -1678,7 +1692,8 @@ pub async fn get_conversation(
     user: AuthUser,
 ) -> Result<Json<ConversationResponse>, ApiError> {
     let pool = db_pool(&state)?;
-    let row = sqlx::query(conversation_detail_query())
+    let detail_query = conversation_detail_query();
+    let row = sqlx::query(&detail_query)
         .bind(conversation_id)
         .bind(user.id)
         .fetch_optional(pool)
@@ -1779,7 +1794,8 @@ pub async fn update_conversation(
             None
         )
     ) {
-        let row = sqlx::query(conversation_detail_query())
+        let detail_query = conversation_detail_query();
+        let row = sqlx::query(&detail_query)
             .bind(conversation_id)
             .bind(user.id)
             .fetch_optional(pool)
@@ -5249,7 +5265,7 @@ mod tests {
         assert!(joined.contains("FROM conversations"));
         assert!(joined.contains("JOIN user_profiles"));
         assert!(joined.contains("LEFT JOIN LATERAL"));
-        assert!(joined.contains("LEFT(lm.content, 100)"));
+        assert!(joined.contains("LEFT(active_stats.last_message_content, 100)"));
         assert!(joined.contains("FROM messages"));
         assert!(joined.contains("WITH RECURSIVE effective_active_messages"));
         assert!(joined.contains("root.parent_id IS NULL"));
@@ -5260,6 +5276,28 @@ mod tests {
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
+    }
+
+    #[test]
+    fn conversation_summary_queries_use_only_effective_active_message_chains() {
+        let queries = [
+            list_conversations_base_query(),
+            conversation_detail_query(),
+            update_conversation_returning_select_suffix(),
+        ];
+
+        for query in queries {
+            assert!(query.contains("WITH RECURSIVE effective_active_messages"));
+            assert!(query.contains("root.conversation_id = c.id"));
+            assert!(query.contains("root.parent_id IS NULL"));
+            assert!(query.contains("root.is_active = TRUE AND root.is_deleted = FALSE"));
+            assert!(query.contains("child.parent_id = parent.id"));
+            assert!(query.contains("child.conversation_id = parent.conversation_id"));
+            assert!(query.contains("child.is_active = TRUE AND child.is_deleted = FALSE"));
+            assert!(query.contains("ORDER BY message.created_at DESC, message.id DESC LIMIT 1"));
+            assert!(query.contains("COUNT(*)::BIGINT FROM effective_active_messages"));
+            assert!(!query.contains("WHERE m.conversation_id = c.id AND m.is_deleted = FALSE"));
+        }
     }
 
     #[test]
@@ -5401,7 +5439,7 @@ mod tests {
         assert!(joined.contains("INSERT INTO conversations"));
         assert!(joined.contains("'active'"));
         assert!(joined.contains("RETURNING id, created_at, updated_at"));
-        assert!(joined.contains("COUNT(*)::BIGINT AS message_count"));
+        assert!(joined.contains("COUNT(*)::BIGINT FROM effective_active_messages"));
         assert!(!joined.contains("DELETE"));
         assert!(!joined.contains("INSERT INTO messages"));
         assert!(!joined.contains("UPDATE messages"));
