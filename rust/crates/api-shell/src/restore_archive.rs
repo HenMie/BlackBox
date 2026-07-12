@@ -56,6 +56,7 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
 ];
 
 const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
+    ("conversations", "character_id", "ai_characters"),
     ("message_media", "message_id", "messages"),
     ("message_media", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
@@ -586,6 +587,7 @@ fn restore_table_ids(
 fn validate_restore_internal_foreign_keys(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
+    restore_table_ids(data_json, "ai_characters")?;
     for &(child_table, field_name, parent_table) in RESTORE_INTERNAL_FOREIGN_KEYS {
         let Some(child_rows) = import_table_rows(data_json, child_table)? else {
             continue;
@@ -1878,7 +1880,11 @@ mod tests {
         let data = serde_json::json!({
             "user": {"display_name": "Ada"},
             "user_profiles": [{"id": Uuid::new_v4().to_string()}],
-            "conversations": [{"id": conversation_id.to_string()}],
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": [{
+                "id": conversation_id.to_string(),
+                "character_id": character_id.to_string()
+            }],
             "messages": [
                 {
                     "id": Uuid::new_v4().to_string(),
@@ -1891,12 +1897,6 @@ mod tests {
                     "role": "assistant",
                     "is_active": false
                 }
-            ],
-            "ai_characters": [
-                {"id": character_id.to_string()},
-                {"id": "not-a-uuid"},
-                {"name": "missing id"},
-                "not an object"
             ],
         });
         write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
@@ -1913,7 +1913,7 @@ mod tests {
                     },
                     RestoreImportTableRows {
                         table_name: "ai_characters".to_string(),
-                        row_count: 4,
+                        row_count: 1,
                     },
                     RestoreImportTableRows {
                         table_name: "conversations".to_string(),
@@ -1943,6 +1943,7 @@ mod tests {
         let sticker_with_migration = Uuid::new_v4();
         let sticker_pack_id = Uuid::new_v4();
         let media_asset_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
         let data = serde_json::json!({
             "user": {
                 "username": "ada",
@@ -1975,7 +1976,7 @@ mod tests {
             ],
             "ai_characters": [
                 {
-                    "id": Uuid::new_v4().to_string(),
+                    "id": character_id.to_string(),
                     "user_profile_id": Uuid::new_v4().to_string(),
                     "diary_profile_id": Uuid::new_v4().to_string()
                 },
@@ -1985,11 +1986,23 @@ mod tests {
                 }
             ],
             "conversations": [
-                {"id": Uuid::new_v4().to_string(), "user_profile_id": ""},
-                {"id": Uuid::new_v4().to_string(), "user_profile_id": null},
-                {"id": Uuid::new_v4().to_string()},
                 {
                     "id": Uuid::new_v4().to_string(),
+                    "character_id": character_id.to_string(),
+                    "user_profile_id": ""
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "character_id": character_id.to_string(),
+                    "user_profile_id": null
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "character_id": character_id.to_string()
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "character_id": character_id.to_string(),
                     "user_profile_id": Uuid::new_v4().to_string()
                 }
             ],
@@ -2021,9 +2034,18 @@ mod tests {
     fn plan_restore_import_from_archive_preserves_existing_profiles_when_missing() {
         let path = temp_archive_path("import-plan-keep-profiles.tar.gz");
         let conversation_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
+        let unused_character_id = Uuid::new_v4();
         let data = serde_json::json!({
             "user": {"display_name": "Ada"},
-            "conversations": [{"id": conversation_id.to_string()}],
+            "ai_characters": [
+                {"id": character_id.to_string()},
+                {"id": unused_character_id.to_string()}
+            ],
+            "conversations": [{
+                "id": conversation_id.to_string(),
+                "character_id": character_id.to_string()
+            }],
             "messages": [{
                 "id": Uuid::new_v4().to_string(),
                 "conversation_id": conversation_id.to_string(),
@@ -2050,9 +2072,14 @@ mod tests {
     fn plan_restore_import_accepts_inactive_and_deleted_sibling_alternatives() {
         let path = temp_archive_path("import-plan-message-alternatives.tar.gz");
         let conversation_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
         let root = Uuid::new_v4();
         let data = json!({
-            "conversations": [{"id": conversation_id.to_string()}],
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": [{
+                "id": conversation_id.to_string(),
+                "character_id": character_id.to_string()
+            }],
             "messages": [
                 {
                     "id": root.to_string(),
@@ -2105,6 +2132,7 @@ mod tests {
     fn plan_restore_import_accepts_long_forward_parent_chain() {
         let path = temp_archive_path("import-plan-long-message-chain.tar.gz");
         let conversation_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
         let message_ids = (0..2048).map(|_| Uuid::new_v4()).collect::<Vec<_>>();
         let mut messages = message_ids
             .iter()
@@ -2123,7 +2151,11 @@ mod tests {
             .collect::<Vec<_>>();
         messages.reverse();
         let data = json!({
-            "conversations": [{"id": conversation_id.to_string()}],
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": [{
+                "id": conversation_id.to_string(),
+                "character_id": character_id.to_string()
+            }],
             "messages": messages
         });
         write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
@@ -2137,6 +2169,7 @@ mod tests {
     #[test]
     fn plan_restore_import_accepts_closed_internal_foreign_keys() {
         let conversation_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
         let message_id = Uuid::new_v4();
         let media_id = Uuid::new_v4();
         let pack_id = Uuid::new_v4();
@@ -2144,7 +2177,11 @@ mod tests {
         let scheme_id = Uuid::new_v4();
         let moment_id = Uuid::new_v4();
         let data = json!({
-            "conversations": [{"id": conversation_id.to_string()}],
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": [{
+                "id": conversation_id.to_string(),
+                "character_id": character_id.to_string()
+            }],
             "messages": [{
                 "id": message_id.to_string(),
                 "conversation_id": conversation_id.to_string(),
@@ -2191,10 +2228,20 @@ mod tests {
     #[test]
     fn plan_restore_import_rejects_external_internal_foreign_keys() {
         let conversation_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
         let message_id = Uuid::new_v4();
         let pack_id = Uuid::new_v4();
         let moment_id = Uuid::new_v4();
         let cases = [
+            (
+                json!({
+                    "conversations": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_characters",
+            ),
             (
                 json!({
                     "message_media": [{
@@ -2206,7 +2253,11 @@ mod tests {
             ),
             (
                 json!({
-                    "conversations": [{"id": conversation_id.to_string()}],
+                    "ai_characters": [{"id": character_id.to_string()}],
+                    "conversations": [{
+                        "id": conversation_id.to_string(),
+                        "character_id": character_id.to_string()
+                    }],
                     "messages": [{
                         "id": message_id.to_string(),
                         "conversation_id": conversation_id.to_string(),
@@ -2301,6 +2352,32 @@ mod tests {
                     .contains(&format!("references {parent_table} outside the archive")),
                 "unexpected error: {err}"
             );
+        }
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_invalid_character_ids_without_conversations() {
+        let duplicate_id = Uuid::new_v4();
+        let cases = [
+            json!({"ai_characters": [{}]}),
+            json!({"ai_characters": [{"id": "not-a-uuid"}]}),
+            json!({"ai_characters": [{"id": Uuid::nil().to_string()}]}),
+            json!({
+                "ai_characters": [
+                    {"id": duplicate_id.to_string()},
+                    {"id": duplicate_id.to_string()}
+                ]
+            }),
+        ];
+
+        for data in cases {
+            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+                .expect_err("invalid character ids should be rejected without conversations");
+            assert!(
+                matches!(err, RestoreArchiveInspectionError::InvalidImportGraph(_)),
+                "unexpected error: {err}"
+            );
+            assert!(err.to_string().contains("ai_characters"));
         }
     }
 
@@ -2693,7 +2770,10 @@ mod tests {
                     serde_json::to_vec(&json!({
                         "user": {"display_name": "Ada"},
                         "ai_characters": [{"id": character_id.to_string()}],
-                        "conversations": [{"id": conversation_id.to_string()}],
+                        "conversations": [{
+                            "id": conversation_id.to_string(),
+                            "character_id": character_id.to_string()
+                        }],
                         "messages": [{
                             "id": Uuid::new_v4().to_string(),
                             "conversation_id": conversation_id.to_string(),
@@ -2759,12 +2839,17 @@ mod tests {
     fn plan_restore_archive_preflight_reports_no_upload_replace_when_archive_has_no_uploads() {
         let path = temp_archive_path("preflight-no-uploads.tar.gz");
         let conversation_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
         write_archive(
             &path,
             &[(
                 "data.json",
                 serde_json::to_vec(&json!({
-                    "conversations": [{"id": conversation_id.to_string()}],
+                    "ai_characters": [{"id": character_id.to_string()}],
+                    "conversations": [{
+                        "id": conversation_id.to_string(),
+                        "character_id": character_id.to_string()
+                    }],
                     "messages": [{
                         "id": Uuid::new_v4().to_string(),
                         "conversation_id": conversation_id.to_string(),
@@ -3075,7 +3160,10 @@ mod tests {
                     "data.json",
                     serde_json::to_vec(&json!({
                         "ai_characters": [{"id": character_id.to_string()}],
-                        "conversations": [{"id": conversation_id.to_string()}],
+                        "conversations": [{
+                            "id": conversation_id.to_string(),
+                            "character_id": character_id.to_string()
+                        }],
                         "messages": [{
                             "id": Uuid::new_v4().to_string(),
                             "conversation_id": conversation_id.to_string(),

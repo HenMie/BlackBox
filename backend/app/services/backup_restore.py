@@ -952,6 +952,7 @@ _IMPORT_ORDER = [
 ]
 
 _RESTORE_INTERNAL_FOREIGN_KEYS = (
+    ("conversations", "character_id", "ai_characters"),
     ("message_media", "message_id", "messages"),
     ("message_media", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
@@ -1323,6 +1324,7 @@ def _validate_restore_internal_foreign_keys(backup_data: dict) -> None:
             table_ids[table_name] = _restore_table_ids(backup_data, table_name)
         return table_ids[table_name]
 
+    ids_for("ai_characters")
     for child_table, field_name, parent_table in _RESTORE_INTERNAL_FOREIGN_KEYS:
         child_rows = _restore_table_rows(backup_data, child_table)
         if not child_rows:

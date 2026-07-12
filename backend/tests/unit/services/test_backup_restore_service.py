@@ -243,6 +243,8 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         for name in (
             "message",
             "conversation",
+            "character",
+            "unused_character",
             "media",
             "pack",
             "template",
@@ -253,7 +255,16 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
 
     _validate_restore_import_graph(
         {
-            "conversations": [{"id": ids["conversation"]}],
+            "ai_characters": [
+                {"id": ids["character"]},
+                {"id": ids["unused_character"]},
+            ],
+            "conversations": [
+                {
+                    "id": ids["conversation"],
+                    "character_id": ids["character"],
+                }
+            ],
             "messages": [
                 {
                     "id": ids["message"],
@@ -303,6 +314,7 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
 @pytest.mark.parametrize(
     ("child_table", "field_name", "parent_table"),
     [
+        ("conversations", "character_id", "ai_characters"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),
@@ -324,11 +336,15 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
     payload = {child_table: [child_row]}
     if child_table == "message_media" and field_name == "media_asset_id":
         conversation_id = str(uuid.uuid4())
+        character_id = str(uuid.uuid4())
         message_id = str(uuid.uuid4())
         child_row["message_id"] = message_id
         payload.update(
             {
-                "conversations": [{"id": conversation_id}],
+                "ai_characters": [{"id": character_id}],
+                "conversations": [
+                    {"id": conversation_id, "character_id": character_id}
+                ],
                 "messages": [
                     {
                         "id": message_id,
@@ -349,6 +365,25 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
 
     with pytest.raises(ValueError, match=f"references {parent_table} outside the archive"):
         _validate_restore_import_graph(payload)
+
+
+@pytest.mark.parametrize(
+    "character_rows",
+    [
+        [{}],
+        [{"id": "not-a-uuid"}],
+        [{"id": "00000000-0000-0000-0000-000000000000"}],
+        [
+            {"id": "00000000-0000-0000-0000-000000000010"},
+            {"id": "00000000-0000-0000-0000-000000000010"},
+        ],
+    ],
+)
+def test_validate_restore_import_graph_rejects_invalid_character_ids_without_conversations(
+    character_rows,
+):
+    with pytest.raises(ValueError, match="ai_characters"):
+        _validate_restore_import_graph({"ai_characters": character_rows})
 
 
 @pytest.mark.parametrize(
@@ -763,55 +798,93 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "expected_error"),
+    [
+        (
+            {
+                "message_media": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "message_id": "00000000-0000-0000-0000-000000000011",
+                    }
+                ]
+            },
+            "references messages outside the archive",
+        ),
+        (
+            {
+                "conversations": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000020",
+                        "character_id": "00000000-0000-0000-0000-000000000021",
+                    }
+                ]
+            },
+            "references ai_characters outside the archive",
+        ),
+    ],
+)
 async def test_import_rejects_external_internal_foreign_key_before_data_mutation(
     mock_db,
     monkeypatch,
     tmp_path,
+    payload,
+    expected_error,
 ):
     archive_path = tmp_path / "external-media-reference.tar.gz"
-    _write_restore_archive(
-        archive_path,
-        {
-            "message_media": [
-                {
-                    "id": str(uuid.uuid4()),
-                    "message_id": str(uuid.uuid4()),
-                }
-            ]
-        },
-    )
+    _write_restore_archive(archive_path, payload)
     wipe_and_import = AsyncMock()
     monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
 
     result = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
 
     assert result["status"] == "error"
-    assert "references messages outside the archive" in result["error"]
+    assert expected_error in result["error"]
     mock_db.execute.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     wipe_and_import.assert_not_awaited()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "expected_error"),
+    [
+        (
+            {
+                "message_media": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "message_id": "00000000-0000-0000-0000-000000000011",
+                    }
+                ]
+            },
+            "references messages outside the archive",
+        ),
+        (
+            {
+                "conversations": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000020",
+                        "character_id": "00000000-0000-0000-0000-000000000021",
+                    }
+                ]
+            },
+            "references ai_characters outside the archive",
+        ),
+    ],
+)
 async def test_restore_rejects_external_internal_foreign_key_before_data_mutation(
     mock_db,
     monkeypatch,
     tmp_path,
+    payload,
+    expected_error,
 ):
     backup_dir = tmp_path / "backups" / str(USER_ID)
     backup_dir.mkdir(parents=True)
     filename = "external-media-reference.tar.gz"
-    _write_restore_archive(
-        backup_dir / filename,
-        {
-            "message_media": [
-                {
-                    "id": str(uuid.uuid4()),
-                    "message_id": str(uuid.uuid4()),
-                }
-            ]
-        },
-    )
+    _write_restore_archive(backup_dir / filename, payload)
     user = SimpleNamespace(status="suspended")
     user_result = MagicMock()
     user_result.scalar_one_or_none.return_value = user
@@ -828,7 +901,7 @@ async def test_restore_rejects_external_internal_foreign_key_before_data_mutatio
     result = await restore_from_backup(mock_db, USER_ID, filename)
 
     assert result["status"] == "error"
-    assert "references messages outside the archive" in result["error"]
+    assert expected_error in result["error"]
     assert user.status == "suspended"
     mock_db.execute.assert_awaited_once()
     mock_db.commit.assert_not_awaited()
