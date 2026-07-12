@@ -99,6 +99,11 @@ export function MessageList({
     undefined;
   const t = useTranslations("chat");
   const tc = useTranslations("common");
+  const retryMessages = useCallback(() => {
+    void loadMessages(conversationId).catch(() => {
+      // loadMessages stores the failure in messageLoadError rendered below.
+    });
+  }, [conversationId, loadMessages]);
 
   const [selectAnchorId, setSelectAnchorId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<
@@ -395,7 +400,7 @@ export function MessageList({
       return (
         <MessageLoadErrorBanner
           error={messageLoadError}
-          onRetry={() => void loadMessages(conversationId)}
+          onRetry={retryMessages}
           t={t}
           centered
         />
@@ -576,7 +581,7 @@ export function MessageList({
         {messageLoadError && (
           <MessageLoadErrorBanner
             error={messageLoadError}
-            onRetry={() => void loadMessages(conversationId)}
+            onRetry={retryMessages}
             t={t}
           />
         )}

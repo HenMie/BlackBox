@@ -133,7 +133,9 @@ vi.mock("@/hooks/use-memory-health", () => ({
 }));
 
 vi.mock("@/components/app-layout", () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  AppLayout: ({ children, mobileShowChat }: { children: React.ReactNode; mobileShowChat: boolean }) => (
+    <div data-testid="app-layout" data-mobile-show-chat={String(mobileShowChat)}>{children}</div>
+  ),
 }));
 
 vi.mock("@/components/contact-list", () => ({
@@ -202,6 +204,7 @@ describe("Home page archive onboarding", () => {
     chatStoreState.currentConversationId = null;
     chatStoreState.setMemoryVisibility.mockReset();
     chatStoreState.selectConversation.mockReset();
+    chatStoreState.selectConversation.mockResolvedValue("applied");
   });
 
   it("shows continuation-first onboarding for existing users and resumes the latest conversation", async () => {
@@ -215,6 +218,7 @@ describe("Home page archive onboarding", () => {
     await user.click(screen.getByRole("button", { name: "contacts.resumeConversationAction" }));
 
     expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
+    expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-show-chat", "true");
   });
 
   it("shows a concrete resume failure when the latest conversation cannot be opened", async () => {
@@ -229,6 +233,21 @@ describe("Home page archive onboarding", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("resume denied");
     });
     expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
+    expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-show-chat", "false");
+  });
+
+  it("does not enter mobile chat when resuming is superseded", async () => {
+    const user = userEvent.setup();
+    chatStoreState.selectConversation.mockResolvedValueOnce("superseded");
+
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: "contacts.resumeConversationAction" }));
+
+    await waitFor(() => {
+      expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
+    });
+    expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-show-chat", "false");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("names the desktop character settings region", async () => {

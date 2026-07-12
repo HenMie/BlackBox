@@ -215,6 +215,7 @@ describe("MessageList", () => {
     mockHasOlderMessages = false;
     mockLoadingOlder = false;
     mockLoadMessages.mockReset();
+    mockLoadMessages.mockResolvedValue("applied");
     mockLoadOlderMessages.mockReset();
     mockDeleteMessage.mockReset();
     mockDeleteMessagesFrom.mockReset();
@@ -257,6 +258,20 @@ describe("MessageList", () => {
     await user.click(retry);
 
     expect(mockLoadMessages).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("consumes retry rejection after the store exposes the load failure", async () => {
+    const user = userEvent.setup();
+    mockMessageLoadError = "conversation unavailable";
+    mockLoadMessages.mockRejectedValueOnce(new Error("retry unavailable"));
+
+    render(<MessageList conversationId="conv-1" />);
+    await user.click(screen.getByRole("button", { name: "retryLoadMessages" }));
+
+    await waitFor(() => {
+      expect(mockLoadMessages).toHaveBeenCalledWith("conv-1");
+    });
+    expect(screen.getByRole("alert", { name: "messageLoadFailed" })).toBeInTheDocument();
   });
 
   it("does not mislabel an empty provider failure as a conversation load failure", () => {

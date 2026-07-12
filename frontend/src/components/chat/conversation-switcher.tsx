@@ -195,11 +195,12 @@ export function ConversationSwitcher({
     setErrorState(null);
     setSwitchingConversationFor({ characterId: requestCharacterId, conversationId: requestConversationId });
     try {
-      await selectConversation(requestConversationId);
+      const result = await selectConversation(requestConversationId);
       if (
         !isCurrentCharacterRequest(requestCharacterId)
         || switchRequestSeqRef.current !== requestSeq
       ) return;
+      if (result !== "applied") return;
 
       setSwitchTargetState(null);
     } catch (error) {
@@ -251,11 +252,12 @@ export function ConversationSwitcher({
         || createRequestSeqRef.current !== requestSeq
       ) return;
 
-      await selectConversation(conv.id);
+      const result = await selectConversation(conv.id);
       if (
         !isCurrentCharacterRequest(requestCharacterId)
         || createRequestSeqRef.current !== requestSeq
       ) return;
+      if (result !== "applied") return;
 
       setOpen(false);
       setProfileSelectCharacterId(null);

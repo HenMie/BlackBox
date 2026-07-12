@@ -379,8 +379,9 @@ export function ConversationManagementCard({
     setSwitchError(null);
     setSwitchingConversation(true);
     try {
-      await selectConversation(requestNavigateId);
+      const result = await selectConversation(requestNavigateId);
       if (!isCurrentSwitchRequest()) return;
+      if (result !== "applied") return;
 
       router.push("/");
       setNavigateId(null);

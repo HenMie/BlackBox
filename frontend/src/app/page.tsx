@@ -228,7 +228,8 @@ export default function Home() {
     setResumeConversationError("");
     setResumingLatestConversation(true);
     try {
-      await selectConversation(latestConversation.id);
+      const result = await selectConversation(latestConversation.id);
+      if (result !== "applied") return;
       setMobileShowChat(true);
     } catch (error) {
       setResumeConversationError(resolveHomeConversationErrorMessage(error, tc("selectConversationFailed")));

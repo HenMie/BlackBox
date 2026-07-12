@@ -232,7 +232,8 @@ export function ContactList({
       setConversationError(null);
       setSelectingConversationId(convId);
       try {
-        await selectConversation(convId);
+        const result = await selectConversation(convId);
+        if (result !== "applied") return;
         onSelectConversation?.(convId);
       } catch (error) {
         const fallback = t("selectConversationFailed");
@@ -274,8 +275,9 @@ export function ContactList({
           ...prev,
           [requestCharacterId]: false,
         }));
-        await selectConversation(conv.id);
+        const result = await selectConversation(conv.id);
         if (createRequestSeqRef.current !== requestSeq) return;
+        if (result !== "applied") return;
 
         onSelectConversation?.(conv.id);
         setCreatingForCharId(null);

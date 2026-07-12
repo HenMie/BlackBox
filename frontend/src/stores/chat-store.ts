@@ -30,6 +30,7 @@ export interface Conversation {
 }
 
 export type ConversationLoadResult = "applied" | "superseded";
+export type MessageLoadResult = ConversationLoadResult;
 
 export interface MediaAttachment {
   id: string;
@@ -288,8 +289,8 @@ interface ChatState {
     statusFilter?: "active" | "archived" | "all",
   ) => Promise<Conversation[]>;
   createConversation: (characterId: string, title: string | undefined, userProfileId: string) => Promise<Conversation>;
-  selectConversation: (id: string) => Promise<void>;
-  loadMessages: (conversationId: string) => Promise<void>;
+  selectConversation: (id: string) => Promise<MessageLoadResult>;
+  loadMessages: (conversationId: string) => Promise<MessageLoadResult>;
   sendMessage: (payload: SendMessagePayload) => Promise<void>;
   regenerateMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
@@ -463,7 +464,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messageLoadError: null,
       olderMessagesError: null,
     }));
-    await get().loadMessages(id);
+    return get().loadMessages(id);
   },
 
   loadMessages: async (conversationId) => {
@@ -483,7 +484,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${INITIAL_MESSAGES_LIMIT}`,
       );
-      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
+      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return "superseded";
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => ({
         messages: data.messages,
@@ -500,11 +501,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ).catch((error) => {
         reportBranchPreloadFailure("loadMessages", error);
       });
+      return "applied";
     } catch (error) {
-      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
+      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return "superseded";
       set({
         messageLoadError: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES),
       });
+      throw error;
     } finally {
       if (activeMessageSetReplacementSeq === replacementSeq) {
         activeMessageSetReplacementSeq = null;

@@ -1040,7 +1040,7 @@ describe("useChatStore", () => {
     mockedApi.mockResolvedValueOnce(pageResponse);
 
     useChatStore.setState({ currentConversationId: "conv-1" });
-    await useChatStore.getState().loadMessages("conv-1");
+    await expect(useChatStore.getState().loadMessages("conv-1")).resolves.toBe("applied");
 
     expect(mockedApi).toHaveBeenCalledWith(
       "/v1/conversations/conv-1/messages?limit=10",
@@ -1075,7 +1075,7 @@ describe("useChatStore", () => {
         createMessage("msg-conv-2", "conv-2", "Current conversation message"),
       ]),
     );
-    await secondLoad;
+    await expect(secondLoad).resolves.toBe("applied");
 
     expect(useChatStore.getState().messages).toEqual([
       expect.objectContaining({ id: "msg-conv-2", conversation_id: "conv-2" }),
@@ -1086,7 +1086,7 @@ describe("useChatStore", () => {
         createMessage("msg-conv-1", "conv-1", "Stale conversation message"),
       ]),
     );
-    await firstLoad;
+    await expect(firstLoad).resolves.toBe("superseded");
 
     const state = useChatStore.getState();
     expect(state.currentConversationId).toBe("conv-2");
@@ -1167,9 +1167,10 @@ describe("useChatStore", () => {
         },
       ],
     });
-    mockedApi.mockRejectedValueOnce(new Error("conversation unavailable"));
+    const failure = new Error("conversation unavailable");
+    mockedApi.mockRejectedValueOnce(failure);
 
-    await useChatStore.getState().loadMessages("conv-1");
+    await expect(useChatStore.getState().loadMessages("conv-1")).rejects.toBe(failure);
 
     const state = useChatStore.getState();
     expect(state.messages).toHaveLength(1);
@@ -1177,6 +1178,74 @@ describe("useChatStore", () => {
     expect(state.messageLoadError).toBe("conversation unavailable");
     expect(state.error).toBeNull();
     expect(state.loading).toBe(false);
+  });
+
+  it("loadMessages resolves a superseded failure without exposing it", async () => {
+    const stalePage = createDeferred<ReturnType<typeof createMessagePage>>();
+    const currentPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((url: string) => {
+      if (url.includes("/conv-stale/")) return stalePage.promise;
+      if (url.includes("/conv-current/")) return currentPage.promise;
+      throw new Error(`unexpected url: ${url}`);
+    });
+    useChatStore.setState({ currentConversationId: "conv-stale" });
+
+    const staleLoad = useChatStore.getState().loadMessages("conv-stale");
+    useChatStore.setState({ currentConversationId: "conv-current" });
+    const currentLoad = useChatStore.getState().loadMessages("conv-current");
+
+    currentPage.resolve(createMessagePage([
+      createMessage("msg-current", "conv-current", "Current message"),
+    ]));
+    await expect(currentLoad).resolves.toBe("applied");
+    stalePage.reject(new Error("stale conversation unavailable"));
+    await expect(staleLoad).resolves.toBe("superseded");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "msg-current", conversation_id: "conv-current" }),
+    ]);
+    expect(state.messageLoadError).toBeNull();
+    expect(state.loading).toBe(false);
+  });
+
+  it("selectConversation returns the message load result and rejects current failures", async () => {
+    mockedApi.mockResolvedValueOnce(createMessagePage([]));
+
+    await expect(useChatStore.getState().selectConversation("conv-success")).resolves.toBe("applied");
+    expect(useChatStore.getState().currentConversationId).toBe("conv-success");
+
+    const failure = new Error("selected conversation unavailable");
+    mockedApi.mockRejectedValueOnce(failure);
+
+    await expect(useChatStore.getState().selectConversation("conv-failure")).rejects.toBe(failure);
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-failure");
+    expect(state.messageLoadError).toBe("selected conversation unavailable");
+  });
+
+  it("selectConversation reports an older selection as superseded", async () => {
+    const firstPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    const secondPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi
+      .mockReturnValueOnce(firstPage.promise)
+      .mockReturnValueOnce(secondPage.promise);
+
+    const firstSelection = useChatStore.getState().selectConversation("conv-first");
+    const secondSelection = useChatStore.getState().selectConversation("conv-second");
+
+    secondPage.resolve(createMessagePage([
+      createMessage("msg-second", "conv-second", "Second conversation"),
+    ]));
+    await expect(secondSelection).resolves.toBe("applied");
+    firstPage.resolve(createMessagePage([
+      createMessage("msg-first", "conv-first", "First conversation"),
+    ]));
+    await expect(firstSelection).resolves.toBe("superseded");
+
+    expect(useChatStore.getState().messages).toEqual([
+      expect.objectContaining({ id: "msg-second", conversation_id: "conv-second" }),
+    ]);
   });
 
   it("loadOlderMessages prepends messages and updates cursor", async () => {
@@ -1333,6 +1402,32 @@ describe("useChatStore", () => {
     expect(state.olderCursor).toBe("fresh-cursor");
     expect(state.loadingOlder).toBe(false);
     expect(state.olderMessagesError).toBeNull();
+  });
+
+  it("switchBranch rejects when the current conversation refresh fails", async () => {
+    const failure = new Error("branch refresh unavailable");
+    mockedApi
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(failure);
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("branch-message", "conv-1", "Branch")],
+    });
+
+    await expect(
+      useChatStore.getState().switchBranch("conv-1", "branch-message"),
+    ).rejects.toBe(failure);
+
+    expect(mockedApi).toHaveBeenNthCalledWith(
+      1,
+      "/v1/conversations/conv-1/branches/switch",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(mockedApi).toHaveBeenNthCalledWith(
+      2,
+      "/v1/conversations/conv-1/messages?limit=10",
+    );
+    expect(useChatStore.getState().messageLoadError).toBe("branch refresh unavailable");
   });
 
   it("loadMessages blocks another older-page request while replacement is pending", async () => {

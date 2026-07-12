@@ -118,7 +118,7 @@ describe("ConversationSwitcher", () => {
       { id: "profile-2", username: "Personal", avatar_url: null },
     ];
     mockApi.mockResolvedValue([...mockConversations]);
-    mockSelectConversation.mockResolvedValue(undefined);
+    mockSelectConversation.mockResolvedValue("applied");
     mockCreateConversation.mockResolvedValue({ id: "conv-new" });
   });
 
@@ -234,8 +234,25 @@ describe("ConversationSwitcher", () => {
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-2");
   });
 
+  it("keeps the confirm dialog open when the switch is superseded", async () => {
+    mockSelectConversation.mockResolvedValueOnce("superseded");
+    renderSwitcher();
+
+    const user = await openSwitcher();
+    await user.click(await screen.findByRole("button", { name: /Personal.*Alice/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    const switchButton = within(dialog).getByRole("button", { name: "switchAction" });
+    await user.click(switchButton);
+
+    await waitFor(() => {
+      expect(switchButton).not.toBeDisabled();
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("locks the switch confirmation while switching conversations", async () => {
-    const switchRequest = createDeferred<void>();
+    const switchRequest = createDeferred<"applied" | "superseded">();
     mockSelectConversation.mockReturnValueOnce(switchRequest.promise);
     renderSwitcher();
 
@@ -256,7 +273,7 @@ describe("ConversationSwitcher", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 
-    switchRequest.resolve(undefined);
+    switchRequest.resolve("applied");
 
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -296,6 +313,21 @@ describe("ConversationSwitcher", () => {
       expect(alert).toHaveAccessibleDescription("create refused");
       expect(alert).toHaveTextContent("create refused");
     });
+    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+  });
+
+  it("keeps the selector open when a newly created conversation selection is superseded", async () => {
+    mockSelectConversation.mockResolvedValueOnce("superseded");
+    renderSwitcher();
+
+    const user = await openSwitcher();
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    });
+    expect(screen.getByRole("dialog", { name: "openSwitcher" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
   });
 

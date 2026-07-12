@@ -170,6 +170,8 @@ vi.mock("@/stores/chat-store", () => ({
 describe("ContactList", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSelectConversation.mockReset();
+    mockSelectConversation.mockResolvedValue("applied");
     mockLoadConversations = vi.fn().mockResolvedValue("applied");
     mockProfiles = [];
     mockCurrentConversationId = null;
@@ -199,7 +201,7 @@ describe("ContactList", () => {
   it("calls onSelectConversation when a conversation sub-item is clicked", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
-    mockSelectConversation.mockResolvedValue(undefined);
+    mockSelectConversation.mockResolvedValue("applied");
 
     await renderContactList({ onSelectConversation: onSelect });
 
@@ -208,6 +210,21 @@ describe("ContactList", () => {
 
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
     expect(onSelect).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("does not announce a superseded conversation selection as opened", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    mockSelectConversation.mockResolvedValueOnce("superseded");
+
+    await renderContactList({ onSelectConversation: onSelect });
+    await user.click(screen.getByTestId("conversation-item-conv-1"));
+
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert", { name: "selectConversationFailed" })).not.toBeInTheDocument();
   });
 
   it("shows the concrete load failure when conversations cannot be loaded", async () => {
@@ -323,9 +340,10 @@ describe("ContactList", () => {
 
   it("shows the concrete select failure when opening a conversation fails", async () => {
     const user = userEvent.setup();
+    const onSelect = vi.fn();
     mockSelectConversation.mockRejectedValueOnce(new Error("Conversation disappeared"));
 
-    await renderContactList();
+    await renderContactList({ onSelectConversation: onSelect });
     await user.click(screen.getByTestId("conversation-item-conv-1"));
 
     await waitFor(() => {
@@ -333,6 +351,7 @@ describe("ContactList", () => {
       expect(alert).toHaveAccessibleDescription("Conversation disappeared");
       expect(alert).toHaveTextContent("Conversation disappeared");
     });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("keeps the character row focused on the AI name only", async () => {
@@ -403,7 +422,7 @@ describe("ContactList", () => {
       { id: "profile-2", username: "Archive", avatar_url: null },
     ];
     mockCreateConversation.mockResolvedValue({ id: "conv-new" });
-    mockSelectConversation.mockResolvedValue(undefined);
+    mockSelectConversation.mockResolvedValue("applied");
 
     await renderContactList();
 
@@ -463,6 +482,27 @@ describe("ContactList", () => {
     expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
   });
 
+  it("keeps the profile selector open when a new conversation selection is superseded", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockResolvedValueOnce({ id: "conv-new" });
+    mockSelectConversation.mockResolvedValueOnce("superseded");
+
+    await renderContactList({ onSelectConversation: onSelect });
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "selectConversationFailed" })).not.toBeInTheDocument();
+  });
+
   it("marks conversation creation busy and blocks duplicate submissions", async () => {
     const user = userEvent.setup();
     const createRequest = createDeferred<{ id: string }>();
@@ -470,7 +510,7 @@ describe("ContactList", () => {
       { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
     ];
     mockCreateConversation.mockReturnValueOnce(createRequest.promise);
-    mockSelectConversation.mockResolvedValue(undefined);
+    mockSelectConversation.mockResolvedValue("applied");
 
     await renderContactList();
 
@@ -499,7 +539,7 @@ describe("ContactList", () => {
       { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
     ];
     mockCreateConversation.mockReturnValueOnce(createRequest.promise);
-    mockSelectConversation.mockResolvedValue(undefined);
+    mockSelectConversation.mockResolvedValue("applied");
 
     await renderContactList();
 

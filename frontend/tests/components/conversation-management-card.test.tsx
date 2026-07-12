@@ -154,7 +154,7 @@ describe("ConversationManagementCard", () => {
         is_default: true,
       },
     ];
-    selectConversationMock.mockResolvedValue(undefined);
+    selectConversationMock.mockResolvedValue("applied");
     setupDefaultApi();
   });
 
@@ -715,9 +715,27 @@ describe("ConversationManagementCard", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it("does not navigate when selecting a conversation is superseded", async () => {
+    const user = userEvent.setup();
+    selectConversationMock.mockResolvedValueOnce("superseded");
+
+    renderCard();
+    await user.click(await screen.findByRole("button", { name: "switchTitle: Thread One" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const switchButton = within(dialog).getByRole("button", { name: "switchAction" });
+    await user.click(switchButton);
+
+    await waitFor(() => {
+      expect(switchButton).not.toBeDisabled();
+    });
+    expect(routerPushMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("closes stale switch confirmations and ignores delayed switches after character changes", async () => {
     const user = userEvent.setup();
-    const switchRequest = createDeferred<void>();
+    const switchRequest = createDeferred<"applied" | "superseded">();
     selectConversationMock.mockReturnValueOnce(switchRequest.promise);
     apiMock.mockImplementation((path: string) => {
       if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
@@ -765,7 +783,7 @@ describe("ConversationManagementCard", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
 
-    switchRequest.resolve(undefined);
+    switchRequest.resolve("applied");
 
     await waitFor(() => {
       expect(screen.getByText("Bob thread")).toBeInTheDocument();
