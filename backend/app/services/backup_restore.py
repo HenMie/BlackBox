@@ -1217,6 +1217,25 @@ def _validate_restore_message_role(row: dict) -> None:
         raise ValueError("Restore messages.role must be 'user' or 'assistant'")
 
 
+def _validate_restore_message_parent_chains(
+    message_parents: dict[uuid.UUID, uuid.UUID | None],
+) -> None:
+    resolved: set[uuid.UUID] = set()
+    for start_id in message_parents:
+        if start_id in resolved:
+            continue
+        path: set[uuid.UUID] = set()
+        current_id: uuid.UUID | None = start_id
+        while current_id is not None and current_id not in resolved:
+            if current_id in path:
+                raise ValueError(
+                    f"Restore message parent graph contains a cycle at {current_id}"
+                )
+            path.add(current_id)
+            current_id = message_parents[current_id]
+        resolved.update(path)
+
+
 def _validate_message_import_graph(backup_data: dict) -> None:
     conversation_ids: set[uuid.UUID] = set()
     for row in _restore_table_rows(backup_data, "conversations"):
@@ -1238,6 +1257,7 @@ def _validate_message_import_graph(backup_data: dict) -> None:
             )
         message_conversations[message_id] = conversation_id
 
+    message_parents: dict[uuid.UUID, uuid.UUID | None] = {}
     active_branch_slots: set[tuple[uuid.UUID, uuid.UUID | None]] = set()
     for row in message_rows:
         parent_value = row.get("parent_id")
@@ -1254,6 +1274,7 @@ def _validate_message_import_graph(backup_data: dict) -> None:
                 raise ValueError(
                     f"Restore message {message_id} references a parent from another conversation"
                 )
+        message_parents[message_id] = parent_id
 
         is_active = _restore_message_boolean(row, "is_active", True)
         is_deleted = _restore_message_boolean(row, "is_deleted", False)
@@ -1265,6 +1286,8 @@ def _validate_message_import_graph(backup_data: dict) -> None:
                     f"Restore conversation {slot[0]} has multiple active messages for {branch}"
                 )
             active_branch_slots.add(slot)
+
+    _validate_restore_message_parent_chains(message_parents)
 
     for row in message_rows:
         _validate_restore_message_role(row)

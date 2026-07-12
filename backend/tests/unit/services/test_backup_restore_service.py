@@ -214,6 +214,28 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
     )
 
 
+def test_validate_message_import_graph_accepts_long_forward_parent_chain():
+    conversation_id = uuid.uuid4()
+    message_ids = [uuid.uuid4() for _ in range(2048)]
+    messages = []
+    for index, message_id in enumerate(message_ids):
+        row = {
+            "id": str(message_id),
+            "conversation_id": str(conversation_id),
+            "role": "user" if index % 2 == 0 else "assistant",
+        }
+        if index > 0:
+            row["parent_id"] = str(message_ids[index - 1])
+        messages.append(row)
+
+    _validate_message_import_graph(
+        {
+            "conversations": [{"id": str(conversation_id)}],
+            "messages": list(reversed(messages)),
+        }
+    )
+
+
 @pytest.mark.parametrize(
     ("payload", "error"),
     [
@@ -288,6 +310,110 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
                 ],
             },
             "Duplicate restore message id",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                        "role": "user",
+                    }
+                ],
+            },
+            "parent graph contains a cycle",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                        "role": "user",
+                        "is_active": False,
+                    }
+                ],
+            },
+            "parent graph contains a cycle",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                        "role": "user",
+                        "is_deleted": True,
+                    }
+                ],
+            },
+            "parent graph contains a cycle",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000011",
+                        "role": "user",
+                        "is_active": False,
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000011",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                        "role": "assistant",
+                        "is_deleted": True,
+                    },
+                ],
+            },
+            "parent graph contains a cycle",
+        ),
+        (
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000012",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000010",
+                        "role": "user",
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000010",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000011",
+                        "role": "assistant",
+                        "is_active": False,
+                    },
+                    {
+                        "id": "00000000-0000-0000-0000-000000000011",
+                        "conversation_id": "00000000-0000-0000-0000-000000000001",
+                        "parent_id": "00000000-0000-0000-0000-000000000012",
+                        "role": "user",
+                        "is_deleted": True,
+                    },
+                ],
+            },
+            "parent graph contains a cycle",
         ),
         (
             {
@@ -405,12 +531,30 @@ def test_validate_message_import_graph_rejects_invalid_roles(role_fields):
 
 
 @pytest.mark.asyncio
-async def test_import_rejects_invalid_message_role_before_user_or_data_mutation(
+@pytest.mark.parametrize(
+    ("message_fields", "expected_error"),
+    [
+        (
+            {"role": "system"},
+            "messages.role must be 'user' or 'assistant'",
+        ),
+        (
+            {
+                "role": "user",
+                "parent_id": "00000000-0000-0000-0000-000000000010",
+            },
+            "parent graph contains a cycle",
+        ),
+    ],
+)
+async def test_import_rejects_invalid_message_graph_before_user_or_data_mutation(
     mock_db,
     monkeypatch,
     tmp_path,
+    message_fields,
+    expected_error,
 ):
-    archive_path = tmp_path / "invalid-message-role.tar.gz"
+    archive_path = tmp_path / "invalid-message-graph.tar.gz"
     _write_restore_archive(
         archive_path,
         {
@@ -421,7 +565,7 @@ async def test_import_rejects_invalid_message_role_before_user_or_data_mutation(
                 {
                     "id": "00000000-0000-0000-0000-000000000010",
                     "conversation_id": "00000000-0000-0000-0000-000000000001",
-                    "role": "system",
+                    **message_fields,
                 }
             ],
         },
@@ -432,21 +576,39 @@ async def test_import_rejects_invalid_message_role_before_user_or_data_mutation(
     result = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
 
     assert result["status"] == "error"
-    assert "messages.role must be 'user' or 'assistant'" in result["error"]
+    assert expected_error in result["error"]
     mock_db.execute.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
     wipe_and_import.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_restore_rejects_invalid_message_role_without_changing_user_status(
+@pytest.mark.parametrize(
+    ("message_fields", "expected_error"),
+    [
+        (
+            {"role": "system"},
+            "messages.role must be 'user' or 'assistant'",
+        ),
+        (
+            {
+                "role": "user",
+                "parent_id": "00000000-0000-0000-0000-000000000010",
+            },
+            "parent graph contains a cycle",
+        ),
+    ],
+)
+async def test_restore_rejects_invalid_message_graph_without_changing_user_status(
     mock_db,
     monkeypatch,
     tmp_path,
+    message_fields,
+    expected_error,
 ):
     backup_dir = tmp_path / "backups" / str(USER_ID)
     backup_dir.mkdir(parents=True)
-    filename = "invalid-message-role.tar.gz"
+    filename = "invalid-message-graph.tar.gz"
     _write_restore_archive(
         backup_dir / filename,
         {
@@ -457,7 +619,7 @@ async def test_restore_rejects_invalid_message_role_without_changing_user_status
                 {
                     "id": "00000000-0000-0000-0000-000000000010",
                     "conversation_id": "00000000-0000-0000-0000-000000000001",
-                    "role": "system",
+                    **message_fields,
                 }
             ],
         },
@@ -478,7 +640,7 @@ async def test_restore_rejects_invalid_message_role_without_changing_user_status
     result = await restore_from_backup(mock_db, USER_ID, filename)
 
     assert result["status"] == "error"
-    assert "messages.role must be 'user' or 'assistant'" in result["error"]
+    assert expected_error in result["error"]
     assert user.status == "suspended"
     mock_db.commit.assert_not_awaited()
     preflight.assert_not_awaited()

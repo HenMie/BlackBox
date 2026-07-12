@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -396,6 +396,32 @@ fn validate_restore_message_role(
     }
 }
 
+fn validate_restore_message_parent_chains(
+    message_parents: &HashMap<Uuid, Option<Uuid>>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    let mut resolved = HashSet::new();
+    for start_id in message_parents.keys().copied() {
+        if resolved.contains(&start_id) {
+            continue;
+        }
+        let mut path = HashSet::new();
+        let mut current_id = Some(start_id);
+        while let Some(message_id) = current_id {
+            if resolved.contains(&message_id) {
+                break;
+            }
+            if !path.insert(message_id) {
+                return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                    "message parent graph contains a cycle at {message_id}"
+                )));
+            }
+            current_id = message_parents[&message_id];
+        }
+        resolved.extend(path);
+    }
+    Ok(())
+}
+
 fn validate_restore_message_graph(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
@@ -419,6 +445,7 @@ fn validate_restore_message_graph(
 
     let message_rows = import_table_rows(data_json, "messages")?;
     let mut message_conversations = BTreeMap::new();
+    let mut message_parents = HashMap::new();
     let mut active_branch_slots = BTreeSet::new();
     for row in message_rows.into_iter().flatten() {
         let row = row.as_object().ok_or_else(|| {
@@ -467,6 +494,7 @@ fn validate_restore_message_graph(
                 Some(parent_id)
             }
         };
+        message_parents.insert(message_id, parent_id);
 
         let is_active = restore_message_boolean(row, "is_active", true)?;
         let is_deleted = restore_message_boolean(row, "is_deleted", false)?;
@@ -482,6 +510,8 @@ fn validate_restore_message_graph(
             }
         }
     }
+
+    validate_restore_message_parent_chains(&message_parents)?;
 
     for row in message_rows.into_iter().flatten() {
         let row = row.as_object().ok_or_else(|| {
@@ -1969,6 +1999,39 @@ mod tests {
     }
 
     #[test]
+    fn plan_restore_import_accepts_long_forward_parent_chain() {
+        let path = temp_archive_path("import-plan-long-message-chain.tar.gz");
+        let conversation_id = Uuid::new_v4();
+        let message_ids = (0..2048).map(|_| Uuid::new_v4()).collect::<Vec<_>>();
+        let mut messages = message_ids
+            .iter()
+            .enumerate()
+            .map(|(index, message_id)| {
+                let mut message = json!({
+                    "id": message_id.to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "role": if index % 2 == 0 { "user" } else { "assistant" }
+                });
+                if index > 0 {
+                    message["parent_id"] = json!(message_ids[index - 1].to_string());
+                }
+                message
+            })
+            .collect::<Vec<_>>();
+        messages.reverse();
+        let data = json!({
+            "conversations": [{"id": conversation_id.to_string()}],
+            "messages": messages
+        });
+        write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+        plan_restore_import_from_archive(&path)
+            .expect("long forward parent chain should be accepted without recursion");
+
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
     fn plan_restore_import_rejects_invalid_message_graphs() {
         let first_conversation = Uuid::new_v4();
         let second_conversation = Uuid::new_v4();
@@ -2040,6 +2103,97 @@ mod tests {
                     ]
                 }),
                 "duplicate message id",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": root.to_string(),
+                        "conversation_id": first_conversation.to_string(),
+                        "parent_id": root.to_string(),
+                        "role": "user"
+                    }]
+                }),
+                "parent graph contains a cycle",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": root.to_string(),
+                        "conversation_id": first_conversation.to_string(),
+                        "parent_id": root.to_string(),
+                        "role": "user",
+                        "is_active": false
+                    }]
+                }),
+                "parent graph contains a cycle",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [{
+                        "id": root.to_string(),
+                        "conversation_id": first_conversation.to_string(),
+                        "parent_id": root.to_string(),
+                        "role": "user",
+                        "is_deleted": true
+                    }]
+                }),
+                "parent graph contains a cycle",
+            ),
+            (
+                json!({
+                    "conversations": [{"id": first_conversation.to_string()}],
+                    "messages": [
+                        {
+                            "id": root.to_string(),
+                            "conversation_id": first_conversation.to_string(),
+                            "parent_id": child.to_string(),
+                            "role": "user",
+                            "is_active": false
+                        },
+                        {
+                            "id": child.to_string(),
+                            "conversation_id": first_conversation.to_string(),
+                            "parent_id": root.to_string(),
+                            "role": "assistant",
+                            "is_deleted": true
+                        }
+                    ]
+                }),
+                "parent graph contains a cycle",
+            ),
+            (
+                {
+                    let third = Uuid::new_v4();
+                    json!({
+                        "conversations": [{"id": first_conversation.to_string()}],
+                        "messages": [
+                            {
+                                "id": third.to_string(),
+                                "conversation_id": first_conversation.to_string(),
+                                "parent_id": root.to_string(),
+                                "role": "user"
+                            },
+                            {
+                                "id": root.to_string(),
+                                "conversation_id": first_conversation.to_string(),
+                                "parent_id": child.to_string(),
+                                "role": "assistant",
+                                "is_active": false
+                            },
+                            {
+                                "id": child.to_string(),
+                                "conversation_id": first_conversation.to_string(),
+                                "parent_id": third.to_string(),
+                                "role": "user",
+                                "is_deleted": true
+                            }
+                        ]
+                    })
+                },
+                "parent graph contains a cycle",
             ),
             (
                 json!({
