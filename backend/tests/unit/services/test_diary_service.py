@@ -45,7 +45,7 @@ class TestGenerateDiaryContent:
         mock_block.id = uuid.uuid4()
         mock_block.role = "system"
         mock_block.title = "Diary Prompt"
-        mock_block.content = "Write diary for {{system.date}}"
+        mock_block.content = "Write diary for {{system.date}}: {{chat.recent_messages(count=4)}}"
 
         # Mock LLM adapter
         mock_adapter = AsyncMock()
@@ -53,6 +53,7 @@ class TestGenerateDiaryContent:
         mock_resp.content = "Today was a beautiful day..."
         mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
+        mock_recent_messages = AsyncMock(return_value="Recent chat")
 
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
@@ -65,8 +66,12 @@ class TestGenerateDiaryContent:
                     "user": {"username": "TestUser"},
                     "api": {"model": "mock", "provider": "mock"},
                     "memory": {"structured_hits": "User went to school."},
-                    "chat": {"recent_messages": "", "recent_summary": "", "current_input": ""},
+                    "chat": {"recent_messages": "Recent chat", "recent_summary": "Recent chat", "current_input": ""},
                 },
+            ),
+            patch(
+                "app.services.diary.load_recent_effective_active_messages_text",
+                mock_recent_messages,
             ),
             patch("app.services.diary.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.diary.ModelPolicy") as mock_policy,
@@ -82,7 +87,9 @@ class TestGenerateDiaryContent:
         assert len(messages) == 2
         assert messages[0].role == "system"
         assert "2026-02-09" in messages[0].content
+        assert "Recent chat" in messages[0].content
         assert messages[1].role == "user"
+        mock_recent_messages.assert_awaited_once_with(mock_db, USER_ID, CHAR_ID, 4)
 
     @pytest.mark.asyncio
     async def test_uses_default_prompt_without_template(self, mock_db):

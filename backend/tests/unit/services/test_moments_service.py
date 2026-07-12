@@ -167,19 +167,23 @@ class TestGenerateMomentContent:
         mock_block.id = uuid.uuid4()
         mock_block.role = "system"
         mock_block.title = "Moment Prompt"
-        mock_block.content = "Moment for {{user.username}}"
+        mock_block.content = "Moment for {{user.username}}: {{chat.recent_messages(count=3)}}"
 
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Today is nice."
         mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
+        mock_recent_messages = AsyncMock(return_value="Recent chat")
 
         with (
             patch("app.services.moments.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
             patch("app.services.moments.load_bound_template_blocks", new_callable=AsyncMock, return_value=[mock_block]),
             patch("app.services.moments.load_template_config", new_callable=AsyncMock, return_value={}),
-            patch("app.services.moments._load_recent_messages_text", new_callable=AsyncMock, return_value=""),
+            patch(
+                "app.services.moments.load_recent_effective_active_messages_text",
+                mock_recent_messages,
+            ),
             patch(
                 "app.services.moments.build_variable_context",
                 new_callable=AsyncMock,
@@ -188,7 +192,7 @@ class TestGenerateMomentContent:
                     "user": {"username": "Alice"},
                     "api": {"model": "mock", "provider": "mock"},
                     "memory": {"structured_hits": "Some memory"},
-                    "chat": {"recent_messages": "", "recent_summary": "", "current_input": ""},
+                    "chat": {"recent_messages": "Recent chat", "recent_summary": "Recent chat", "current_input": ""},
                 },
             ),
             patch("app.services.moments.ModelPolicy") as mock_policy,
@@ -197,7 +201,8 @@ class TestGenerateMomentContent:
             await generate_moment_content(mock_db, USER_ID, CHAR_ID)
 
         messages = mock_adapter.generate.call_args[0][0]
-        assert messages[0].content == "Moment for Alice"
+        assert messages[0].content == "Moment for Alice: Recent chat"
+        mock_recent_messages.assert_awaited_once_with(mock_db, USER_ID, CHAR_ID, 3)
 
 
 # ---------------------------------------------------------------------------

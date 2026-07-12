@@ -32,6 +32,7 @@ from app.services.prompt import (
     rendered_blocks_to_text,
 )
 from app.services.prompt_variables import build_variable_context
+from app.services.recent_message_context import load_recent_effective_active_messages_text
 from app.services.rag.embedding import embed_texts
 from app.services.rag.trigger import load_memory_context
 from app.services.token_usage_runtime import safe_record_usage
@@ -133,36 +134,6 @@ async def _diary_exists(
     return result.scalar_one_or_none() is not None
 
 
-async def _load_recent_messages_text(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    count: int,
-) -> str:
-    """Load the most recent messages across conversations for a character."""
-    conv_result = await db.execute(
-        select(Conversation.id).where(
-            Conversation.user_id == user_id,
-            Conversation.character_id == character_id,
-        )
-    )
-    conv_ids = [row[0] for row in conv_result.all()]
-    if not conv_ids:
-        return ""
-
-    msg_result = await db.execute(
-        select(Message).where(
-            Message.conversation_id.in_(conv_ids),
-            Message.is_active == True,  # noqa: E712
-            Message.is_deleted == False,  # noqa: E712
-        ).order_by(Message.created_at.desc()).limit(count)
-    )
-    messages = list(reversed(msg_result.scalars().all()))
-    if not messages:
-        return ""
-    return "\n".join(f"[{m.role}] {m.content or ''}" for m in messages)
-
-
 async def _load_user_timezone(db: AsyncSession, user_id: uuid.UUID) -> str:
     result = await db.execute(select(User.timezone).where(User.id == user_id))
     return result.scalar_one_or_none() or "UTC"
@@ -204,7 +175,7 @@ async def generate_diary_content(
         )
         recent_text = ""
         if needs_recent_context:
-            recent_text = await _load_recent_messages_text(
+            recent_text = await load_recent_effective_active_messages_text(
                 db, user_id, character_id, recent_msg_count,
             )
 
