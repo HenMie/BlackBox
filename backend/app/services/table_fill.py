@@ -8,7 +8,7 @@ import re
 from typing import Any
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,10 @@ from app.schemas.table_fill import (
 )
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
-from app.services.message_branch import effective_active_message_ids_query
+from app.services.message_branch import (
+    effective_active_message_ids_query,
+    effective_character_message_ids_query,
+)
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     apply_candidate_memory_table_fill_embeddings,
@@ -1831,13 +1834,16 @@ def _merge_chat_summary_metadata(typed_fields: dict, metadata: dict) -> dict:
     return merged
 
 
-async def _build_chat_summary_metadata(
+async def _build_chat_summary_source_context(
     db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
     source_message_ids: list[str] | None,
-) -> dict:
-    """Build metadata for chat_summaries rows from source messages."""
+    conversation_id: uuid.UUID | None = None,
+) -> tuple[list[str], dict]:
+    """Normalize effective source IDs and derive chat-summary metadata."""
     if not source_message_ids:
-        return {}
+        return [], {}
 
     parsed_ids: list[uuid.UUID] = []
     for mid in source_message_ids:
@@ -1847,40 +1853,55 @@ async def _build_chat_summary_metadata(
             continue
 
     if not parsed_ids:
-        return {}
+        return [], {}
 
+    effective_message_ids = effective_character_message_ids_query(user_id, character_id)
+    source_filters = [Message.id.in_(parsed_ids)]
+    if conversation_id is not None:
+        source_filters.append(Message.conversation_id == conversation_id)
     msg_result = await db.execute(
         select(Message)
-        .where(
-            Message.id.in_(parsed_ids),
-            Message.is_deleted == False,  # noqa: E712
+        .join(
+            effective_message_ids,
+            (Message.id == effective_message_ids.c.id)
+            & (Message.conversation_id == effective_message_ids.c.conversation_id),
         )
-        .order_by(Message.created_at)
+        .where(*source_filters)
+        .order_by(Message.created_at, Message.id)
     )
     messages = list(msg_result.scalars().all())
     if not messages:
-        return {}
+        return [], {}
 
-    conversation_id = messages[0].conversation_id
-    same_conversation_messages = [m for m in messages if m.conversation_id == conversation_id]
-    if not same_conversation_messages:
-        return {}
+    resolved_conversation_id = conversation_id or messages[0].conversation_id
+    same_conversation_messages = [
+        message
+        for message in messages
+        if message.conversation_id == resolved_conversation_id
+    ]
+    if len(same_conversation_messages) != len(messages):
+        raise ValueError("source_message_ids must belong to one effective conversation")
 
     first_msg = same_conversation_messages[0]
     last_msg = same_conversation_messages[-1]
 
+    conversation_message_ids = effective_active_message_ids_query(resolved_conversation_id)
     first_pos_result = await db.execute(
-        select(func.count(Message.id)).where(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
-            Message.created_at <= first_msg.created_at,
+        select(func.count(Message.id))
+        .join(conversation_message_ids, Message.id == conversation_message_ids.c.id)
+        .where(
+            Message.conversation_id == resolved_conversation_id,
+            tuple_(Message.created_at, Message.id)
+            <= tuple_(first_msg.created_at, first_msg.id),
         )
     )
     last_pos_result = await db.execute(
-        select(func.count(Message.id)).where(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
-            Message.created_at <= last_msg.created_at,
+        select(func.count(Message.id))
+        .join(conversation_message_ids, Message.id == conversation_message_ids.c.id)
+        .where(
+            Message.conversation_id == resolved_conversation_id,
+            tuple_(Message.created_at, Message.id)
+            <= tuple_(last_msg.created_at, last_msg.id),
         )
     )
 
@@ -1889,14 +1910,18 @@ async def _build_chat_summary_metadata(
     turn_start = (first_pos + 1) // 2 if first_pos > 0 else None
     turn_end = (last_pos + 1) // 2 if last_pos > 0 else None
 
-    return {
-        "conversation_id": conversation_id,
+    metadata = {
+        "conversation_id": resolved_conversation_id,
         "message_id_start": first_msg.id,
         "message_id_end": last_msg.id,
         "turn_start": turn_start,
         "turn_end": turn_end,
         "source_date": last_msg.created_at,
     }
+    normalized_source_message_ids = [
+        str(message.id) for message in same_conversation_messages
+    ]
+    return normalized_source_message_ids, metadata
 
 
 async def apply_fill_instructions(
@@ -1905,6 +1930,7 @@ async def apply_fill_instructions(
     character_id: uuid.UUID,
     instructions: list[TableFillInstruction],
     source_message_ids: list[str] | None = None,
+    conversation_id: uuid.UUID | None = None,
 ) -> TableFillApplyResult:
     """Execute fill instructions one by one, collecting results.
 
@@ -1913,7 +1939,18 @@ async def apply_fill_instructions(
     subsequent instructions can still proceed.
     """
     results: list[InstructionResult] = []
-    chat_summary_metadata = await _build_chat_summary_metadata(db, source_message_ids)
+    normalized_source_message_ids, chat_summary_metadata = (
+        await _build_chat_summary_source_context(
+            db,
+            user_id,
+            character_id,
+            source_message_ids,
+            conversation_id,
+        )
+    )
+    effective_source_message_ids = (
+        normalized_source_message_ids if source_message_ids is not None else None
+    )
 
     if rust_candidate_write_enabled() and _candidate_table_fill_apply_can_use_rust(
         instructions,
@@ -1923,7 +1960,7 @@ async def apply_fill_instructions(
             user_id=user_id,
             character_id=character_id,
             instructions=instructions,
-            source_message_ids=source_message_ids,
+            source_message_ids=effective_source_message_ids,
             chat_summary_metadata=chat_summary_metadata,
         )
 
@@ -1944,13 +1981,13 @@ async def apply_fill_instructions(
                 record = await create_record(
                     db, model_cls, user_id, character_id,
                     content, table_name, typed_fields=typed_fields,
-                    source_message_ids=source_message_ids,
+                    source_message_ids=effective_source_message_ids,
                 )
                 await _write_audit_log(
                     db, user_id, character_id, table_name, record.id,
                     source="ai_table_fill",
                     change_patch={"op": "insert", "data": data},
-                    source_message_ids=source_message_ids,
+                    source_message_ids=effective_source_message_ids,
                 )
                 results.append(InstructionResult(
                     index=i, success=True, record_id=record.id,
@@ -1975,13 +2012,19 @@ async def apply_fill_instructions(
                 if existing and existing.content:
                     content = {**existing.content, **content}
                 # Merge source_message_ids (union semantics)
-                if source_message_ids and existing and hasattr(existing, 'source_message_ids'):
+                if (
+                    effective_source_message_ids
+                    and existing
+                    and hasattr(existing, 'source_message_ids')
+                ):
                     prev_ids = existing.source_message_ids or []
-                    merged = list(dict.fromkeys(prev_ids + source_message_ids))
+                    merged = list(dict.fromkeys(prev_ids + effective_source_message_ids))
                     existing.source_message_ids = merged
                 record = await user_update_record(
                     db, model_cls, inst.record_id, user_id,
                     content, table_name, typed_fields=typed_fields,
+                    audit_source="ai_table_fill",
+                    source_message_ids=effective_source_message_ids,
                 )
                 if not record:
                     results.append(InstructionResult(
@@ -2008,7 +2051,7 @@ async def apply_fill_instructions(
                     db, user_id, character_id, table_name, inst.record_id,
                     source="ai_table_fill",
                     change_patch={"op": "delete"},
-                    source_message_ids=source_message_ids,
+                    source_message_ids=effective_source_message_ids,
                 )
                 results.append(InstructionResult(
                     index=i, success=True, record_id=inst.record_id,
@@ -2164,6 +2207,7 @@ async def auto_fill_if_due(
         apply_result = await apply_fill_instructions(
             db, user_id, character_id, result.instructions,
             source_message_ids=source_message_ids,
+            conversation_id=conversation_id,
         )
         # Update config.updated_at to mark this trigger
         config.updated_at = datetime.now(timezone.utc)

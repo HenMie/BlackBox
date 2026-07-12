@@ -124,6 +124,33 @@ pub(crate) fn table_fill_conversation_messages_since_query() -> String {
     )
 }
 
+pub(crate) fn table_fill_chat_summary_source_messages_query() -> String {
+    format!(
+        "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
+         SELECT messages.id, messages.conversation_id, messages.created_at \
+         FROM messages \
+         JOIN effective_active_messages active \
+           ON messages.id = active.id \
+          AND messages.conversation_id = active.conversation_id \
+         JOIN conversations ON messages.conversation_id = conversations.id \
+         WHERE messages.id = ANY($3) \
+           AND conversations.character_id = $4 \
+         ORDER BY messages.created_at, messages.id"
+    )
+}
+
+pub(crate) fn table_fill_chat_summary_position_query() -> String {
+    format!(
+        "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
+         SELECT COUNT(*)::bigint \
+         FROM messages \
+         JOIN effective_active_messages active \
+           ON messages.id = active.id \
+          AND messages.conversation_id = active.conversation_id \
+         WHERE (messages.created_at, messages.id) <= ($3, $4)"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +269,37 @@ mod tests {
         assert!(!since_query[..cte_end].contains("messages.created_at"));
         assert!(since_query[cte_end..].contains("messages.created_at > $3"));
         assert!(!table_fill_conversation_message_count_query().contains("messages.created_at"));
+    }
+
+    #[test]
+    fn table_fill_chat_summary_context_uses_one_effective_conversation_chain() {
+        let source_query = table_fill_chat_summary_source_messages_query();
+        let position_query = table_fill_chat_summary_position_query();
+
+        for query in [&source_query, &position_query] {
+            assert!(query.contains("WITH RECURSIVE effective_active_messages"));
+            assert!(query.contains("root.conversation_id = $1"));
+            assert!(query.contains("conversations.user_id = $2"));
+            assert!(!query.contains("conversations.status"));
+            assert!(query.contains("root.parent_id IS NULL"));
+            assert!(query.contains("root.is_active = TRUE"));
+            assert!(query.contains("root.is_deleted = FALSE"));
+            assert!(query.contains("child.parent_id = parent.id"));
+            assert!(query.contains("child.conversation_id = parent.conversation_id"));
+            assert!(query.contains("child.is_active = TRUE"));
+            assert!(query.contains("child.is_deleted = FALSE"));
+            assert!(query.contains("messages.id = active.id"));
+            assert!(query.contains("messages.conversation_id = active.conversation_id"));
+            assert!(!query.contains("LIMIT"));
+        }
+
+        assert!(source_query.contains("messages.id = ANY($3)"));
+        assert!(source_query.contains("conversations.character_id = $4"));
+        assert!(source_query.contains("ORDER BY messages.created_at, messages.id"));
+        assert!(position_query.contains("(messages.created_at, messages.id) <= ($3, $4)"));
+        let cte_end = position_query
+            .find("SELECT COUNT")
+            .expect("position count should follow recursive CTE");
+        assert!(!position_query[..cte_end].contains("messages.created_at"));
     }
 }

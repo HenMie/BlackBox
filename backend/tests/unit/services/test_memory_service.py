@@ -177,6 +177,43 @@ class TestUserUpdateRecord:
         assert audit_kwargs[1].get("source", audit_kwargs[0][4] if len(audit_kwargs[0]) > 4 else None) == "user_manual" or "user_manual" in str(audit.call_args)
 
     @pytest.mark.asyncio
+    async def test_update_accepts_explicit_audit_provenance(self, mock_db):
+        record = MagicMock()
+        record.content = {"old": "stuff"}
+        record.version = 2
+        record.character_id = CHAR_ID
+        record.user_id = USER_ID
+        record_id = uuid.uuid4()
+        source_message_ids = [str(uuid.uuid4())]
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=record),
+        ))
+
+        with (
+            patch("app.services.memory._write_audit_log", new_callable=AsyncMock) as audit,
+            patch(
+                "app.services.memory._embed_record_text",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+        ):
+            result = await user_update_record(
+                mock_db,
+                MemoryTask,
+                record_id,
+                USER_ID,
+                {"new": "stuff"},
+                "tasks",
+                audit_source="ai_table_fill",
+                source_message_ids=source_message_ids,
+            )
+
+        assert result is record
+        audit.assert_awaited_once()
+        assert audit.await_args.kwargs["source"] == "ai_table_fill"
+        assert audit.await_args.kwargs["source_message_ids"] == source_message_ids
+
+    @pytest.mark.asyncio
     async def test_update_nonexistent_record_returns_none(self, mock_db):
         """Updating a record that does not exist returns None."""
         mock_db.execute = AsyncMock(return_value=MagicMock(

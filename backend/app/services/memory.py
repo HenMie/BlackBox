@@ -262,6 +262,9 @@ async def user_update_record(
     content: dict,
     table_name: str,
     typed_fields: dict | None = None,
+    *,
+    audit_source: str = "user_manual",
+    source_message_ids: list[str] | None = None,
 ):
     """用户手动编辑：直接写入, version+1"""
     record = await get_record(db, model_cls, record_id, user_id)
@@ -286,8 +289,9 @@ async def user_update_record(
 
     await _write_audit_log(
         db, user_id, record.character_id, table_name, record_id,
-        source="user_manual",
+        source=audit_source,
         change_patch={"old": old_content, "new": content},
+        source_message_ids=source_message_ids,
     )
 
     return record

@@ -51,6 +51,7 @@ use crate::cleanup_plan::{
 use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
 use crate::effective_active_message_queries::{
     memory_rebuild_conversation_messages_query, memory_rebuild_flat_messages_query,
+    table_fill_chat_summary_position_query, table_fill_chat_summary_source_messages_query,
     table_fill_conversation_message_count_query, table_fill_conversation_messages_query,
     table_fill_conversation_messages_since_query,
 };
@@ -1534,10 +1535,17 @@ struct CandidateMemoryRecordRow {
 pub struct CandidateMemoryWritebackDueAutoFillRuntimeInput {
     prompt: String,
     parser_context: MemoryTableFillResponseParserContext,
+    source_message_ids: Vec<Uuid>,
     chat_summary_metadata: JsonMap<String, Value>,
     temperature: f64,
     window: u64,
     step: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct CandidateChatSummarySourceContext {
+    source_message_ids: Vec<Uuid>,
+    metadata: JsonMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3827,63 +3835,51 @@ impl SqlxCandidateWriteRepository {
         Ok((memory_data, row_id_map, column_maps))
     }
 
-    async fn build_candidate_chat_summary_metadata(
+    async fn build_candidate_chat_summary_source_context(
         &self,
+        user_id: Uuid,
+        character_id: Uuid,
+        conversation_id: Uuid,
         source_message_ids: &[Uuid],
-    ) -> Result<JsonMap<String, Value>, CandidateWriteError> {
+    ) -> Result<CandidateChatSummarySourceContext, CandidateWriteError> {
         if source_message_ids.is_empty() {
-            return Ok(JsonMap::new());
+            return Ok(CandidateChatSummarySourceContext::default());
         }
 
-        let rows = sqlx::query(
-            "SELECT id, conversation_id, created_at
-             FROM messages
-             WHERE id = ANY($1)
-               AND is_deleted = FALSE
-             ORDER BY created_at",
-        )
-        .bind(source_message_ids)
-        .fetch_all(&self.pool)
-        .await?;
+        let source_query = table_fill_chat_summary_source_messages_query();
+        let rows = sqlx::query(&source_query)
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(source_message_ids)
+            .bind(character_id)
+            .fetch_all(&self.pool)
+            .await?;
         if rows.is_empty() {
-            return Ok(JsonMap::new());
+            return Ok(CandidateChatSummarySourceContext::default());
         }
 
-        let conversation_id: Uuid = rows[0].get("conversation_id");
-        let same_conversation = rows
-            .iter()
-            .filter(|row| row.get::<Uuid, _>("conversation_id") == conversation_id)
-            .collect::<Vec<_>>();
-        let (Some(first_msg), Some(last_msg)) =
-            (same_conversation.first(), same_conversation.last())
-        else {
-            return Ok(JsonMap::new());
-        };
+        let first_msg = rows.first().expect("non-empty source rows");
+        let last_msg = rows.last().expect("non-empty source rows");
 
         let first_created_at: DateTime<Utc> = first_msg.get("created_at");
         let last_created_at: DateTime<Utc> = last_msg.get("created_at");
-        let first_pos: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*)::bigint
-             FROM messages
-             WHERE conversation_id = $1
-               AND is_deleted = FALSE
-               AND created_at <= $2",
-        )
-        .bind(conversation_id)
-        .bind(first_created_at)
-        .fetch_one(&self.pool)
-        .await?;
-        let last_pos: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*)::bigint
-             FROM messages
-             WHERE conversation_id = $1
-               AND is_deleted = FALSE
-               AND created_at <= $2",
-        )
-        .bind(conversation_id)
-        .bind(last_created_at)
-        .fetch_one(&self.pool)
-        .await?;
+        let first_message_id: Uuid = first_msg.get("id");
+        let last_message_id: Uuid = last_msg.get("id");
+        let position_query = table_fill_chat_summary_position_query();
+        let first_pos: i64 = sqlx::query_scalar(&position_query)
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(first_created_at)
+            .bind(first_message_id)
+            .fetch_one(&self.pool)
+            .await?;
+        let last_pos: i64 = sqlx::query_scalar(&position_query)
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(last_created_at)
+            .bind(last_message_id)
+            .fetch_one(&self.pool)
+            .await?;
 
         let mut metadata = JsonMap::new();
         metadata.insert(
@@ -3892,11 +3888,11 @@ impl SqlxCandidateWriteRepository {
         );
         metadata.insert(
             "message_id_start".to_string(),
-            Value::String(first_msg.get::<Uuid, _>("id").to_string()),
+            Value::String(first_message_id.to_string()),
         );
         metadata.insert(
             "message_id_end".to_string(),
-            Value::String(last_msg.get::<Uuid, _>("id").to_string()),
+            Value::String(last_message_id.to_string()),
         );
         if first_pos > 0 {
             metadata.insert("turn_start".to_string(), json!((first_pos + 1) / 2));
@@ -3908,7 +3904,10 @@ impl SqlxCandidateWriteRepository {
             "source_date".to_string(),
             Value::String(last_created_at.to_rfc3339()),
         );
-        Ok(metadata)
+        Ok(CandidateChatSummarySourceContext {
+            source_message_ids: rows.iter().map(|row| row.get("id")).collect(),
+            metadata,
+        })
     }
 
     async fn load_export_archive_data(
@@ -4231,6 +4230,8 @@ impl SqlxCandidateWriteRepository {
         user_id: Uuid,
         character_id: Uuid,
         messages: &[WritebackMessageInput],
+        conversation_id: Option<Uuid>,
+        source_message_ids: &[Uuid],
     ) -> Result<CandidateMemoryWritebackDueAutoFillRuntimeInput, CandidateWriteError> {
         let row = sqlx::query(
             "SELECT scheme_id, table_scheme_id, context_depth, update_frequency
@@ -4301,6 +4302,23 @@ impl SqlxCandidateWriteRepository {
             table_scheme_tables.as_ref(),
             &user_context,
         );
+        let source_context = match conversation_id {
+            Some(conversation_id) => {
+                self.build_candidate_chat_summary_source_context(
+                    user_id,
+                    character_id,
+                    conversation_id,
+                    source_message_ids,
+                )
+                .await?
+            }
+            None if source_message_ids.is_empty() => CandidateChatSummarySourceContext::default(),
+            None => {
+                return Err(CandidateWriteError::InvalidInput(
+                    "table-fill source messages must belong to one conversation".to_string(),
+                ));
+            }
+        };
 
         Ok(CandidateMemoryWritebackDueAutoFillRuntimeInput {
             prompt: render_candidate_table_fill_text_prompt(&prompt_messages),
@@ -4310,14 +4328,8 @@ impl SqlxCandidateWriteRepository {
                 row_id_map,
                 column_maps,
             ),
-            chat_summary_metadata: self
-                .build_candidate_chat_summary_metadata(
-                    &messages
-                        .iter()
-                        .map(|message| message.id)
-                        .collect::<Vec<_>>(),
-                )
-                .await?,
+            source_message_ids: source_context.source_message_ids,
+            chat_summary_metadata: source_context.metadata,
             temperature,
             window,
             step,
@@ -5812,6 +5824,14 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             table_scheme_tables.as_ref(),
             &user_context,
         );
+        let source_context = self
+            .build_candidate_chat_summary_source_context(
+                request.user_id,
+                request.character_id,
+                request.conversation_id,
+                &request.message_ids,
+            )
+            .await?;
 
         Ok(CandidateMemoryWritebackDueAutoFillRuntimeInput {
             prompt: render_candidate_table_fill_text_prompt(&prompt_messages),
@@ -5821,9 +5841,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                 row_id_map,
                 column_maps,
             ),
-            chat_summary_metadata: self
-                .build_candidate_chat_summary_metadata(&request.message_ids)
-                .await?,
+            source_message_ids: source_context.source_message_ids,
+            chat_summary_metadata: source_context.metadata,
             temperature,
             window: u64::try_from((context_depth * 2).max(2)).unwrap_or(2),
             step: u64::try_from((row.get::<i32, _>("update_frequency") * 2).max(2)).unwrap_or(2),
@@ -8485,7 +8504,7 @@ where
                             user_id: command.user_id,
                             character_id: command.character_id,
                             conversation_id: command.conversation_id,
-                            message_ids: command.message_ids.clone(),
+                            message_ids: runtime_input.source_message_ids,
                             progress_message_id: message_id,
                             execute_status: execute_result.status.clone(),
                             chunks_stored: execute_result.chunks_stored,
@@ -10269,6 +10288,8 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                 task.user_id,
                 task.character_id,
                 &all_message_inputs,
+                None,
+                &[],
             )
             .await?;
         let batches = build_memory_table_fill_batch_ranges(
@@ -10317,6 +10338,8 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                     task.user_id,
                     task.character_id,
                     &batch_inputs,
+                    conversation_id,
+                    &source_message_ids,
                 )
                 .await?;
             let generated = self
@@ -10334,7 +10357,7 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                 character_id: task.character_id,
                 content: generated.content,
                 context: batch_runtime_input.parser_context,
-                source_message_ids,
+                source_message_ids: batch_runtime_input.source_message_ids,
                 chat_summary_metadata: batch_runtime_input.chat_summary_metadata,
             })?;
             instructions_count += parsed.apply_request.instructions.len() as u64;
@@ -18205,10 +18228,12 @@ mod tests {
             &self,
             command: MemoryTableFillCreateRecordCommand,
         ) -> Result<Uuid, MemoryTableFillApplyRuntimeError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("table_fill_create:{}", command.table));
+            let mut records = self.records.lock().unwrap();
+            records.push(format!("table_fill_create:{}", command.table));
+            records.push(format!(
+                "table_fill_source_ids:{:?}",
+                command.source_message_ids
+            ));
             Ok(Uuid::from_u128(0xA11CE))
         }
 
@@ -22058,15 +22083,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn memory_rebuild_batch_source_context_requires_one_conversation() {
+        let first_conversation_id = Uuid::new_v4();
+        let second_conversation_id = Uuid::new_v4();
+        let first_message_id = Uuid::new_v4();
+        let second_message_id = Uuid::new_v4();
+        let input = |id| WritebackMessageInput {
+            id,
+            role: "user".to_string(),
+            content: Some("context".to_string()),
+            created_at: None,
+        };
+
+        assert_eq!(
+            memory_rebuild_batch_source_context(&[
+                (first_conversation_id, input(first_message_id)),
+                (first_conversation_id, input(second_message_id)),
+            ]),
+            (
+                Some(first_conversation_id),
+                vec![first_message_id, second_message_id]
+            )
+        );
+        assert_eq!(
+            memory_rebuild_batch_source_context(&[
+                (first_conversation_id, input(first_message_id)),
+                (second_conversation_id, input(second_message_id)),
+            ]),
+            (None, vec![])
+        );
+    }
+
     #[tokio::test]
     async fn close_memory_writeback_finalize_progress_closes_due_auto_fill_in_rust() {
         let repo = StubRepository::default();
+        let normalized_source_message_id = Uuid::new_v4();
         repo.memory_writeback_due_auto_fill_runtime_input
             .lock()
             .unwrap()
             .replace(CandidateMemoryWritebackDueAutoFillRuntimeInput {
                 prompt: "fill table from recent messages".to_string(),
                 parser_context: MemoryTableFillResponseParserContext::default(),
+                source_message_ids: vec![normalized_source_message_id],
                 chat_summary_metadata: JsonMap::new(),
                 temperature: 0.4,
                 window: 6,
@@ -22201,6 +22260,10 @@ mod tests {
         assert!(records.contains(&"due_auto_fill_runtime_input".to_string()));
         assert!(records.contains(&"auto_fill_config_updated".to_string()));
         assert!(records.contains(&"table_fill_create:characters".to_string()));
+        assert!(records.contains(&format!(
+            "table_fill_source_ids:{:?}",
+            vec![normalized_source_message_id]
+        )));
     }
 
     #[tokio::test]

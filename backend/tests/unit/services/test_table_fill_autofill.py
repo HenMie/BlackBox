@@ -161,6 +161,7 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     ])
 
     captured_typed_fields: dict = {}
+    captured_source_message_ids: list[str] | None = None
 
     async def _fake_create_record(
         db,
@@ -173,7 +174,9 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
         typed_fields=None,
         source_message_ids=None,
     ):
+        nonlocal captured_source_message_ids
         captured_typed_fields.update(typed_fields or {})
+        captured_source_message_ids = source_message_ids
         record = MagicMock()
         record.id = uuid.uuid4()
         return record
@@ -210,7 +213,120 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     assert captured_typed_fields["turn_start"] == 2
     assert captured_typed_fields["turn_end"] == 2
     assert captured_typed_fields["source_date"] == msg_end.created_at
+    assert captured_source_message_ids == [str(msg_start.id), str(msg_end.id)]
+    source_query, first_position_query, last_position_query = [
+        call.args[0] for call in mock_db.execute.await_args_list
+    ]
+    source_sql = str(source_query.compile(dialect=postgresql.dialect()))
+    assert "WITH RECURSIVE effective_active_messages" in source_sql
+    assert "conversations.user_id" in source_sql
+    assert "conversations.character_id" in source_sql
+    assert "conversations.status" not in source_sql
+    assert "messages.id = effective_active_messages.id" in source_sql
+    assert "messages.conversation_id = effective_active_messages.conversation_id" in source_sql
+    assert "ORDER BY messages.created_at, messages.id" in source_sql
+    assert "LIMIT" not in source_sql
+    for position_query in (first_position_query, last_position_query):
+        position_sql = str(position_query.compile(dialect=postgresql.dialect()))
+        assert "WITH RECURSIVE effective_active_messages" in position_sql
+        assert "messages_1.parent_id = effective_active_messages.id" in position_sql
+        cte_sql, count_sql = position_sql.split("SELECT count(messages.id)", maxsplit=1)
+        assert "messages.created_at" not in cte_sql
+        assert "(messages.created_at, messages.id) <=" in count_sql
     rust_apply.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_chat_summary_source_context_rejects_mixed_effective_conversations(mock_db):
+    first = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        created_at=datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc),
+    )
+    second = make_message(
+        id=uuid.uuid4(),
+        conversation_id=uuid.uuid4(),
+        created_at=datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc),
+    )
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result([first, second]))
+
+    with pytest.raises(
+        ValueError,
+        match="source_message_ids must belong to one effective conversation",
+    ):
+        await table_fill_module._build_chat_summary_source_context(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            [str(first.id), str(second.id)],
+        )
+
+    assert mock_db.execute.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_chat_summary_source_context_drops_ineffective_sources(mock_db):
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result([]))
+
+    source_ids, metadata = await table_fill_module._build_chat_summary_source_context(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        [str(uuid.uuid4())],
+        CONV_ID,
+    )
+
+    assert source_ids == []
+    assert metadata == {}
+    assert mock_db.execute.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_apply_fill_update_forwards_effective_audit_provenance(monkeypatch, mock_db):
+    source_message_id = uuid.uuid4()
+    record_id = uuid.uuid4()
+    existing = MagicMock()
+    existing.content = {"title": "Old"}
+    existing.source_message_ids = [str(uuid.uuid4())]
+    updated = MagicMock()
+    updated.id = record_id
+    normalize_context = AsyncMock(
+        return_value=([str(source_message_id)], {})
+    )
+    update_record = AsyncMock(return_value=updated)
+
+    monkeypatch.setattr(
+        table_fill_module,
+        "_build_chat_summary_source_context",
+        normalize_context,
+    )
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
+    monkeypatch.setattr(table_fill_module, "get_model_class", lambda *_args: object)
+    monkeypatch.setattr(table_fill_module, "get_record", AsyncMock(return_value=existing))
+    monkeypatch.setattr(table_fill_module, "user_update_record", update_record)
+
+    result = await table_fill_module.apply_fill_instructions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        [
+            TableFillInstruction(
+                op="update",
+                table="tasks",
+                record_id=record_id,
+                data={"content": {"title": "New"}},
+            )
+        ],
+        source_message_ids=[str(source_message_id)],
+        conversation_id=CONV_ID,
+    )
+
+    assert result.results[0].success is True
+    assert existing.source_message_ids[-1] == str(source_message_id)
+    assert update_record.await_args.kwargs["audit_source"] == "ai_table_fill"
+    assert update_record.await_args.kwargs["source_message_ids"] == [
+        str(source_message_id)
+    ]
 
 
 @pytest.mark.asyncio

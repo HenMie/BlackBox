@@ -616,7 +616,9 @@ def audit_table_fill_service(content: str) -> dict[str, bool]:
         "table_fill_auto_fill_gate_stays_python_owned": _has_all(
             normalized,
             "async def auto_fill_if_due(",
-            "msg_count = await _count_messages_since(db, conversation_id, config.updated_at)",
+            "async def _count_messages_since(",
+            "effective_message_ids = effective_active_message_ids_query(conversation_id)",
+            "msg_count = await _count_messages_since( db, user_id, conversation_id, config.updated_at, )",
             "result = await generate_fill_instructions(",
             "apply_result = await apply_fill_instructions(",
             "config.updated_at = datetime.now(timezone.utc)",
