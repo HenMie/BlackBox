@@ -10,7 +10,7 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use pgvector::Vector;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
@@ -670,6 +670,28 @@ fn message_send_insert_user_query() -> &'static str {
      VALUES ($1, $2, $3, 'user', $4, TRUE, FALSE, $5) \
      RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
        is_active, is_deleted, thinking, metadata"
+}
+
+fn message_send_conversation_lock_query() -> &'static str {
+    "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE"
+}
+
+fn message_send_parent_lock_query() -> &'static str {
+    "SELECT id FROM messages \
+     WHERE id = $1 AND conversation_id = $2 AND is_deleted = FALSE \
+     FOR UPDATE"
+}
+
+fn message_send_sibling_lock_query() -> &'static str {
+    "SELECT id FROM messages \
+     WHERE conversation_id = $1 AND parent_id = $2 \
+     ORDER BY id FOR UPDATE"
+}
+
+fn message_send_deactivate_siblings_query() -> &'static str {
+    "UPDATE messages SET is_active = FALSE \
+     WHERE conversation_id = $1 AND parent_id = $2 \
+       AND id != $3 AND is_active = TRUE"
 }
 
 fn message_media_insert_query() -> &'static str {
@@ -1585,14 +1607,6 @@ fn push_branch_parent_filter(builder: &mut QueryBuilder<'_, Postgres>, parent_id
     }
 }
 
-fn push_sibling_parent_filter(builder: &mut QueryBuilder<'_, Postgres>, parent_id: Option<Uuid>) {
-    if let Some(parent_id) = parent_id {
-        builder.push(" AND parent_id = ").push_bind(parent_id);
-    } else {
-        builder.push(" AND parent_id IS NULL");
-    }
-}
-
 pub async fn list_conversations(
     Query(query): Query<ConversationsQuery>,
     State(state): State<AppState>,
@@ -2022,29 +2036,6 @@ async fn enrich_message(pool: &PgPool, row: MessageRow) -> Result<MessageRespons
     Ok(response_from_message_row(row, media))
 }
 
-async fn deactivate_sibling_messages(
-    pool: &PgPool,
-    parent_id: Option<Uuid>,
-    conversation_id: Uuid,
-    keep_active_id: Uuid,
-) -> Result<(), ApiError> {
-    let mut builder: QueryBuilder<'_, Postgres> =
-        QueryBuilder::new("UPDATE messages SET is_active = FALSE WHERE conversation_id = ");
-    builder.push_bind(conversation_id);
-    push_sibling_parent_filter(&mut builder, parent_id);
-    builder
-        .push(" AND id != ")
-        .push_bind(keep_active_id)
-        .push(" AND is_active = TRUE");
-
-    builder
-        .build()
-        .execute(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to deactivate sibling messages"))?;
-    Ok(())
-}
-
 fn map_branch_switch_preflight_error(err: ConversationBranchSwitchPreflightError) -> ApiError {
     match err {
         ConversationBranchSwitchPreflightError::NotFound => {
@@ -2204,7 +2195,7 @@ async fn resolve_sticker_attachment(
 }
 
 async fn attach_message_media(
-    pool: &PgPool,
+    tx: &mut Transaction<'_, Postgres>,
     message_id: Uuid,
     media_asset_ids: impl IntoIterator<Item = Uuid>,
 ) -> Result<(), ApiError> {
@@ -2216,7 +2207,7 @@ async fn attach_message_media(
             .bind(message_id)
             .bind(media_asset_id)
             .bind(display_order)
-            .execute(pool)
+            .execute(&mut **tx)
             .await
             .map_err(|_| ApiError::internal("Failed to attach message media"))?;
     }
@@ -2224,7 +2215,7 @@ async fn attach_message_media(
 }
 
 async fn insert_user_message_for_send(
-    pool: &PgPool,
+    tx: &mut Transaction<'_, Postgres>,
     conversation_id: Uuid,
     body: &MessageCreateRequest,
     sticker: Option<&StickerAttachment>,
@@ -2236,7 +2227,7 @@ async fn insert_user_message_for_send(
         .bind(body.parent_id)
         .bind(&body.content)
         .bind(&metadata)
-        .fetch_one(pool)
+        .fetch_one(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("Failed to create message"))?;
     let user_message = message_row_from_pg(row);
@@ -2246,10 +2237,16 @@ async fn insert_user_message_for_send(
         .into_iter()
         .chain(body.media_asset_ids.iter().copied())
         .collect::<Vec<_>>();
-    attach_message_media(pool, user_message.id, media_asset_ids).await?;
+    attach_message_media(tx, user_message.id, media_asset_ids).await?;
 
-    if body.parent_id.is_some() {
-        deactivate_sibling_messages(pool, body.parent_id, conversation_id, user_message.id).await?;
+    if let Some(parent_id) = body.parent_id {
+        sqlx::query(message_send_deactivate_siblings_query())
+            .bind(conversation_id)
+            .bind(parent_id)
+            .bind(user_message.id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to deactivate sibling messages"))?;
     }
 
     Ok(user_message)
@@ -4205,8 +4202,48 @@ pub async fn send_message(
 
     let context = load_conversation_stream_context(pool, conversation_id, user.id).await?;
     let sticker = resolve_sticker_attachment(pool, body.sticker_id, user.id).await?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start message send transaction"))?;
+    let conversation_locked = sqlx::query_scalar::<_, Uuid>(message_send_conversation_lock_query())
+        .bind(conversation_id)
+        .bind(user.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to lock conversation for message send"))?
+        .is_some();
+    if !conversation_locked {
+        return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    if let Some(parent_id) = body.parent_id {
+        let parent_locked = sqlx::query_scalar::<_, Uuid>(message_send_parent_lock_query())
+            .bind(parent_id)
+            .bind(conversation_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to lock parent message for message send"))?
+            .is_some();
+        if !parent_locked {
+            return Err(ApiError::bad_request(
+                "parent_id not found in this conversation",
+            ));
+        }
+
+        sqlx::query(message_send_sibling_lock_query())
+            .bind(conversation_id)
+            .bind(parent_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to lock sibling messages for message send"))?;
+    }
+
     let user_message =
-        insert_user_message_for_send(pool, conversation_id, &body, sticker.as_ref()).await?;
+        insert_user_message_for_send(&mut tx, conversation_id, &body, sticker.as_ref()).await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to commit message send"))?;
 
     materialize_chat_sse_response(&state, pool, user.id, context, user_message, None).await
 }
@@ -4612,22 +4649,23 @@ mod tests {
         memory_characters_vector_recall_base_query, memory_events_vector_recall_base_query,
         memory_health_stale_insert_query, memory_mental_state_recall_query,
         memory_tasks_vector_recall_base_query, memory_world_anchor_recall_query,
-        message_branches_base_query, message_page_base_query, message_turn_counts_for_chunk_query,
+        message_branches_base_query, message_page_base_query, message_send_conversation_lock_query,
+        message_send_deactivate_siblings_query, message_send_parent_lock_query,
+        message_send_sibling_lock_query, message_turn_counts_for_chunk_query,
         next_chat_summary_for_chunk_query, normalized_import_format, nullable_string_value,
         nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
         parse_lobehub_import, parse_sillytavern_import, parse_source_message_ids,
         plan_chat_import_merge, previous_chat_summary_for_chunk_query, push_branch_parent_filter,
-        push_chat_vector_recall_query, push_sibling_parent_filter,
-        push_structured_vector_recall_query, recent_chat_summaries_recall_query,
-        regenerate_group_update_query, response_from_conversation_row, response_from_media_row,
-        response_from_message_row, soft_delete_message_query,
-        source_messages_for_chunk_context_query, structured_recall_candidate_counts,
-        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
-        switch_branch_deactivate_query, switch_branch_sibling_lock_query,
-        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
-        table_memory_remove_deleted_source_ids_query, update_conversation,
-        update_conversation_returning_select_suffix, update_message_content_query,
-        validate_message_edit_content,
+        push_chat_vector_recall_query, push_structured_vector_recall_query,
+        recent_chat_summaries_recall_query, regenerate_group_update_query,
+        response_from_conversation_row, response_from_media_row, response_from_message_row,
+        soft_delete_message_query, source_messages_for_chunk_context_query,
+        structured_recall_candidate_counts, structured_recall_table_visible,
+        structured_recall_visibility_query, switch_branch, switch_branch_deactivate_query,
+        switch_branch_sibling_lock_query, table_memory_cleanup_tables,
+        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
+        update_conversation, update_conversation_returning_select_suffix,
+        update_message_content_query, validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -4649,6 +4687,26 @@ mod tests {
         DateTime::parse_from_rfc3339(value)
             .expect("timestamp should parse")
             .with_timezone(&Utc)
+    }
+
+    #[test]
+    fn message_send_queries_lock_the_branch_before_mutation() {
+        let conversation_lock = message_send_conversation_lock_query();
+        assert!(conversation_lock.contains("id = $1 AND user_id = $2"));
+        assert!(conversation_lock.ends_with("FOR UPDATE"));
+
+        let parent_lock = message_send_parent_lock_query();
+        assert!(parent_lock.contains("id = $1 AND conversation_id = $2"));
+        assert!(parent_lock.contains("is_deleted = FALSE"));
+        assert!(parent_lock.ends_with("FOR UPDATE"));
+
+        let sibling_lock = message_send_sibling_lock_query();
+        assert!(sibling_lock.contains("conversation_id = $1 AND parent_id = $2"));
+        assert!(sibling_lock.contains("ORDER BY id FOR UPDATE"));
+
+        let deactivate = message_send_deactivate_siblings_query();
+        assert!(deactivate.contains("conversation_id = $1 AND parent_id = $2"));
+        assert!(deactivate.contains("id != $3 AND is_active = TRUE"));
     }
 
     #[test]
@@ -5504,34 +5562,6 @@ mod tests {
         assert!(!swipe.is_active);
         assert_eq!(plan.existing_parent_updates, vec![(e2, Some(active.id))]);
         assert!(plan.existing_regen_sibling_parent_updates.is_empty());
-    }
-
-    #[test]
-    fn branch_switch_sibling_deactivation_matches_python_parent_filter() {
-        let conversation_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse");
-        let keep_active_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse");
-        let parent_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse");
-
-        let mut root_builder: QueryBuilder<'_, Postgres> =
-            QueryBuilder::new("UPDATE messages SET is_active = FALSE WHERE conversation_id = ");
-        root_builder.push_bind(conversation_id);
-        push_sibling_parent_filter(&mut root_builder, None);
-        root_builder.push(" AND id != ").push_bind(keep_active_id);
-        let root_sql = root_builder.sql();
-        assert!(root_sql.contains("parent_id IS NULL"));
-        assert!(root_sql.contains("id !="));
-
-        let mut child_builder: QueryBuilder<'_, Postgres> =
-            QueryBuilder::new("UPDATE messages SET is_active = FALSE WHERE conversation_id = ");
-        child_builder.push_bind(conversation_id);
-        push_sibling_parent_filter(&mut child_builder, Some(parent_id));
-        child_builder.push(" AND id != ").push_bind(keep_active_id);
-        let child_sql = child_builder.sql();
-        assert!(child_sql.contains("parent_id ="));
-        assert!(child_sql.contains("id !="));
     }
 
     #[test]

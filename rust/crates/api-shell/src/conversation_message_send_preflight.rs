@@ -111,7 +111,7 @@ fn materialize_conversation_message_send_preflight_response(
         send_allowed: true,
         non_mutating: true,
         permission_gate_sql: CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL,
-        send_contract: "Rust public send_message owns owned-conversation gating via preflight, empty-send rejection, _validate_parent-compatible parent validation, media/sticker lookup, Message construction, db insert/commit/refresh, MessageMedia attachment, sibling deactivation, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains.",
+        send_contract: "Rust public send_message owns owned-conversation gating via preflight, empty-send rejection, _validate_parent-compatible parent validation, media/sticker lookup, transaction-time ownership and parent revalidation, conversation-to-parent-to-ordered-siblings row locking, single-transaction Message construction, MessageMedia attachment, and sibling deactivation, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains; this describes the implementation boundary and does not claim live PostgreSQL concurrency or failure-injection evidence.",
         stop_line: CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE,
     })
 }

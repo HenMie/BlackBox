@@ -527,8 +527,8 @@ pub fn character_conversation_contracts() -> CharacterConversationContracts {
                 "Rust preflight is non-mutating validation shared by the Rust public send handler and Python compatibility/reference path: it validates owned conversation, non-empty content/sticker/media boundary, optional parent message, user-owned media assets, and user-owned sticker gate; the preflight itself must not insert Message rows, attach MessageMedia rows, commit or refresh, deactivate siblings, call materialize_chat_sse_response, emit SSE, or widen broad /api; it does not retire Python."
                     .to_string(),
             gateway_surface: "POST/OPTIONS /api/v1/conversations/{conversation_id}/messages is gateway-routed to Rust through the conversation messages regex; GET/OPTIONS on the same path remains the Rust message-history read handler; non-GET/POST/OPTIONS falls back to DEFAULT_API_UPSTREAM; Python send_message is compatibility/reference only; no mounted rollback target remains.".to_string(),
-            send_contract: "Rust public send_message owns owned-conversation gating via preflight, empty-send rejection, _validate_parent-compatible parent validation, media/sticker lookup, Message construction, db insert/commit/refresh, MessageMedia attachment, sibling deactivation, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains.".to_string(),
-            stop_line: "Conversation message-send boundary now proves gateway-routed Rust POST ownership for owned conversation, non-empty content/sticker/media validation, parent/media/sticker validation, Message row persistence, MessageMedia attachment, sibling deactivation, SSE response materialization, token usage event emission, and writeback enqueue where applicable; this is not table_fill/all runtime ownership, not storage/artifact handoff, not schedulers/workers ownership, not broad /api cutover, and not Python retirement.".to_string(),
+            send_contract: "Rust public send_message owns owned-conversation gating via preflight, empty-send rejection, _validate_parent-compatible parent validation, media/sticker lookup, transaction-time ownership and parent revalidation, conversation-to-parent-to-ordered-siblings row locking, single-transaction Message construction, MessageMedia attachment, and sibling deactivation, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains; this describes the implementation boundary and does not claim live PostgreSQL concurrency or failure-injection evidence.".to_string(),
+            stop_line: "Conversation message-send boundary records gateway-routed Rust POST implementation ownership for owned conversation, non-empty content/sticker/media validation, parent/media/sticker validation, transaction-time ownership and parent revalidation, ordered branch locking, single-transaction Message row persistence, MessageMedia attachment, and sibling deactivation, SSE response materialization, token usage event emission, and writeback enqueue where applicable; static query checks do not constitute live PostgreSQL concurrency or failure-injection evidence; this is not table_fill/all runtime ownership, not storage/artifact handoff, not schedulers/workers ownership, not broad /api cutover, and not Python retirement.".to_string(),
         },
         conversation_chat_import_boundary: ConversationChatImportBoundaryContract {
             route: "POST /api/v1/conversations/{conversation_id}/import".to_string(),
@@ -1331,6 +1331,17 @@ mod tests {
                 .contains("materialize_chat_sse_response")
         );
         assert!(boundary.send_contract.contains("MessageMedia attachment"));
+        assert!(
+            boundary
+                .send_contract
+                .contains("conversation-to-parent-to-ordered-siblings row locking")
+        );
+        assert!(boundary.send_contract.contains("single-transaction"));
+        assert!(
+            boundary.send_contract.contains(
+                "does not claim live PostgreSQL concurrency or failure-injection evidence"
+            )
+        );
         assert!(boundary.send_contract.contains("SSE emission"));
         assert!(boundary.send_contract.contains("SSE emission"));
         assert!(
