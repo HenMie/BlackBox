@@ -14,6 +14,7 @@ from app.models.vector import ChatMemoryVector
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
 from app.services.rag.compressor import run_compression
+from app.services.rag.writeback_source import load_effective_writeback_messages
 from app.services.rust_candidate_write import (
     execute_candidate_memory_writeback,
     plan_candidate_memory_table_fill_finalize,
@@ -298,18 +299,13 @@ async def memory_writeback_task(
                     {"reason": "rebuild_in_progress"},
                 )
                 return {"status": "skipped_rebuild_in_progress"}
-            # Load the specified messages (skip soft-deleted ones to prevent
-            # creating memory records for messages deleted before writeback runs)
-            stmt = (
-                select(Message)
-                .where(
-                    Message.id.in_([uuid.UUID(mid) for mid in message_ids]),
-                    Message.is_deleted == False,  # noqa: E712
-                )
-                .order_by(Message.created_at)
+            messages = await load_effective_writeback_messages(
+                db,
+                user_id=uid,
+                character_id=cid,
+                conversation_id=conv_id,
+                message_ids=[uuid.UUID(mid) for mid in message_ids],
             )
-            result = await db.execute(stmt)
-            messages = list(result.scalars().all())
 
             if not messages:
                 await _finish_progress(
@@ -320,8 +316,7 @@ async def memory_writeback_task(
                 )
                 return {"status": "no_messages"}
 
-            if not progress_msg_id:
-                progress_msg_id = str(messages[-1].id)
+            progress_msg_id = str(messages[-1].id)
 
             active_profile_id = await _resolve_profile_id(db, conv_id, profile_id)
             speaker_labels = await _build_speaker_labels(db, uid, cid, active_profile_id)
@@ -330,6 +325,7 @@ async def memory_writeback_task(
         # Candidate-write mode returns early after Rust execute materialization.
         await _set_progress(user_id, progress_msg_id, "chunking", "running")
         chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
+        effective_source_message_ids = [str(message.id) for message in messages]
         chunk_count = len(chunks)
 
         if chunk_count == 0:
@@ -434,7 +430,7 @@ async def memory_writeback_task(
             from app.services.table_fill import auto_fill_if_due
             fill_result = await auto_fill_if_due(
                 db, uid, cid, conv_id,
-                source_message_ids=message_ids,
+                source_message_ids=effective_source_message_ids,
             )
             auto_fill_status = "completed" if fill_result else "skipped"
         except Exception as e:

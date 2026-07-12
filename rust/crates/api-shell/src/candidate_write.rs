@@ -51,9 +51,9 @@ use crate::cleanup_plan::{
 use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
 use crate::effective_active_message_queries::{
     memory_rebuild_conversation_messages_query, memory_rebuild_flat_messages_query,
-    table_fill_chat_summary_position_query, table_fill_chat_summary_source_messages_query,
-    table_fill_conversation_message_count_query, table_fill_conversation_messages_query,
-    table_fill_conversation_messages_since_query,
+    memory_writeback_source_messages_query, table_fill_chat_summary_position_query,
+    table_fill_chat_summary_source_messages_query, table_fill_conversation_message_count_query,
+    table_fill_conversation_messages_query, table_fill_conversation_messages_since_query,
 };
 use crate::error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupExecuteTask,
@@ -5647,16 +5647,13 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             });
         }
 
-        let rows = sqlx::query(
-            "SELECT id, role, content, created_at
-             FROM messages
-             WHERE id = ANY($1)
-               AND is_deleted = FALSE
-             ORDER BY created_at",
-        )
-        .bind(&request.message_ids)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = sqlx::query(&memory_writeback_source_messages_query())
+            .bind(request.conversation_id)
+            .bind(request.user_id)
+            .bind(&request.message_ids)
+            .bind(request.character_id)
+            .fetch_all(&self.pool)
+            .await?;
 
         let messages = rows
             .into_iter()

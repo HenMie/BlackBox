@@ -22,6 +22,7 @@ from app.services.embedding import validate_and_lock_embedding_dim
 from app.services.rag.compressor import run_compression
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
+from app.services.rag.writeback_source import load_effective_writeback_messages
 from app.services.rag.writeback import (
     _build_speaker_labels,
     _is_rebuild_in_progress,
@@ -364,21 +365,6 @@ async def _record_token_usage_ledger(
     )
 
 
-async def _load_candidate_messages(
-    db: AsyncSession,
-    message_ids: list[uuid.UUID],
-) -> list[Message]:
-    result = await db.execute(
-        select(Message)
-        .where(
-            Message.id.in_(message_ids),
-            Message.is_deleted == False,  # noqa: E712
-        )
-        .order_by(Message.created_at)
-    )
-    return list(result.scalars().all())
-
-
 @dataclass
 class _PreparedMemoryWritebackContext:
     progress_message_id: uuid.UUID | None
@@ -408,7 +394,13 @@ async def _prepare_memory_writeback_context(
             skip_reason="rebuild_in_progress",
         )
 
-    messages = await _load_candidate_messages(db, message_ids)
+    messages = await load_effective_writeback_messages(
+        db,
+        user_id=user_id,
+        character_id=character_id,
+        conversation_id=conversation_id,
+        message_ids=message_ids,
+    )
     profile_id = await _resolve_profile_id(db, conversation_id, user_profile_id)
     speaker_labels = await _build_speaker_labels(db, user_id, character_id, profile_id)
     return _PreparedMemoryWritebackContext(

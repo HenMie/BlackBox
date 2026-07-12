@@ -802,6 +802,74 @@ async def test_internal_candidate_memory_writeback_execute_short_circuits_on_reb
 
 
 @pytest.mark.asyncio
+async def test_prepare_memory_writeback_context_scopes_effective_message_load(mock_db):
+    from app.routers import internal_candidate_write as candidate_write_module
+
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    effective_message_id = uuid.uuid4()
+    inactive_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    message = MagicMock(id=effective_message_id)
+    load_messages = AsyncMock(return_value=[message])
+    chunk = MagicMock()
+
+    with (
+        patch.object(
+            candidate_write_module,
+            "_is_rebuild_in_progress",
+            new=AsyncMock(return_value=False),
+        ),
+        patch.object(
+            candidate_write_module,
+            "load_effective_writeback_messages",
+            new=load_messages,
+        ),
+        patch.object(
+            candidate_write_module,
+            "_resolve_profile_id",
+            new=AsyncMock(return_value=profile_id),
+        ),
+        patch.object(
+            candidate_write_module,
+            "_build_speaker_labels",
+            new=AsyncMock(return_value={"user": "小林"}),
+        ),
+        patch.object(
+            candidate_write_module,
+            "chunk_by_turns",
+            return_value=[chunk],
+        ) as chunk_messages,
+    ):
+        prepared = await candidate_write_module._prepare_memory_writeback_context(
+            mock_db,
+            user_id=user_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            message_ids=[effective_message_id, inactive_message_id],
+            user_profile_id=None,
+            max_chunk_chars=2000,
+        )
+
+    load_messages.assert_awaited_once_with(
+        mock_db,
+        user_id=user_id,
+        character_id=character_id,
+        conversation_id=conversation_id,
+        message_ids=[effective_message_id, inactive_message_id],
+    )
+    chunk_messages.assert_called_once_with(
+        [message],
+        max_chunk_chars=2000,
+        speaker_labels={"user": "小林"},
+    )
+    assert prepared.progress_message_id == effective_message_id
+    assert prepared.messages == [message]
+    assert prepared.chunks == [chunk]
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_memory_writeback_execute_returns_no_messages(
     client,
 ):

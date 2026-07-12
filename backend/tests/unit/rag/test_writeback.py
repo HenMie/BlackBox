@@ -4,6 +4,7 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from tests.conftest import CONV_ID, USER_ID, CHAR_ID, make_message
 
@@ -26,6 +27,108 @@ class _Chunk:
 
     def metadata_json(self) -> str:
         return "{}"
+
+
+@pytest.mark.asyncio
+async def test_load_effective_writeback_messages_scopes_owned_active_branch():
+    from app.services.rag.writeback_source import load_effective_writeback_messages
+
+    source_message_id = uuid.uuid4()
+    message = make_message(id=source_message_id, conversation_id=CONV_ID)
+    db = AsyncMock()
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [message]
+    db.execute.return_value = result
+
+    loaded = await load_effective_writeback_messages(
+        db,
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        message_ids=[source_message_id],
+    )
+
+    assert loaded == [message]
+    statement = db.execute.await_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "messages_1.is_active = true" in sql
+    assert "messages_1.is_deleted = false" in sql
+    assert "JOIN effective_active_messages ON messages.id = effective_active_messages.id" in sql
+    assert "JOIN conversations ON messages.conversation_id = conversations.id" in sql
+    assert "conversations.id =" in sql
+    assert "conversations.user_id =" in sql
+    assert "conversations.character_id =" in sql
+    assert "messages.role IN" in sql
+    assert "conversations.status" not in sql
+    assert "ORDER BY messages.created_at, messages.id" in sql
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_uses_only_effective_sources_for_chunks_and_auto_fill(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    effective_message_id = uuid.uuid4()
+    inactive_message_id = uuid.uuid4()
+    effective_message = make_message(
+        id=effective_message_id,
+        role="user",
+        conversation_id=CONV_ID,
+    )
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    load_messages = AsyncMock(return_value=[effective_message])
+    chunk_by_turns = MagicMock(
+        return_value=[_Chunk("hello", [str(effective_message_id)])]
+    )
+    auto_fill = AsyncMock(return_value=None)
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", AsyncMock(return_value=False))
+    monkeypatch.setattr(writeback_module, "load_effective_writeback_messages", load_messages)
+    monkeypatch.setattr(writeback_module, "_resolve_profile_id", AsyncMock(return_value=None))
+    monkeypatch.setattr(writeback_module, "_build_speaker_labels", AsyncMock(return_value={}))
+    set_progress = AsyncMock()
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "chunk_by_turns", chunk_by_turns)
+    monkeypatch.setattr(writeback_module, "embed_texts", AsyncMock(return_value=[[0.1, 0.2]]))
+    monkeypatch.setattr(writeback_module, "run_compression", AsyncMock(return_value={"ok": True}))
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[str(effective_message_id), str(inactive_message_id)],
+    )
+
+    assert result["status"] == "ok"
+    load_messages.assert_awaited_once_with(
+        db,
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        message_ids=[effective_message_id, inactive_message_id],
+    )
+    chunk_by_turns.assert_called_once_with([effective_message], speaker_labels={})
+    auto_fill.assert_awaited_once_with(
+        db,
+        USER_ID,
+        CHAR_ID,
+        CONV_ID,
+        source_message_ids=[str(effective_message_id)],
+    )
+    assert db.add.call_args.args[0].source_message_ids == [str(effective_message_id)]
+    assert set_progress.await_count > 0
+    assert all(
+        call.args[1] == str(effective_message_id)
+        for call in set_progress.await_args_list
+    )
 
 
 @pytest.fixture(autouse=True)

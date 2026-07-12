@@ -139,6 +139,22 @@ pub(crate) fn table_fill_chat_summary_source_messages_query() -> String {
     )
 }
 
+pub(crate) fn memory_writeback_source_messages_query() -> String {
+    format!(
+        "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
+         SELECT messages.id, messages.role, messages.content, messages.created_at \
+         FROM messages \
+         JOIN effective_active_messages active \
+           ON messages.id = active.id \
+          AND messages.conversation_id = active.conversation_id \
+         JOIN conversations ON messages.conversation_id = conversations.id \
+         WHERE messages.id = ANY($3) \
+           AND conversations.character_id = $4 \
+           AND messages.role IN ('user', 'assistant') \
+         ORDER BY messages.created_at, messages.id"
+    )
+}
+
 pub(crate) fn table_fill_chat_summary_position_query() -> String {
     format!(
         "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
@@ -239,6 +255,32 @@ mod tests {
         assert!(query.contains("messages.conversation_id = active.conversation_id"));
         assert!(query.contains("ORDER BY messages.created_at DESC"));
         assert!(query.contains("LIMIT $3"));
+    }
+
+    #[test]
+    fn memory_writeback_sources_use_one_owned_effective_conversation_chain() {
+        let query = memory_writeback_source_messages_query();
+
+        assert!(query.contains("WITH RECURSIVE effective_active_messages"));
+        assert!(query.contains("root.conversation_id = $1"));
+        assert!(query.contains("conversations.user_id = $2"));
+        assert!(query.contains("conversations.character_id = $4"));
+        assert!(!query.contains("conversations.status"));
+        assert!(query.contains("root.parent_id IS NULL"));
+        assert!(query.contains("root.is_active = TRUE"));
+        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("child.parent_id = parent.id"));
+        assert!(query.contains("child.conversation_id = parent.conversation_id"));
+        assert!(query.contains("child.is_active = TRUE"));
+        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(query.contains("JOIN effective_active_messages active"));
+        assert!(query.contains("messages.id = active.id"));
+        assert!(query.contains("messages.conversation_id = active.conversation_id"));
+        assert!(query.contains("messages.id = ANY($3)"));
+        assert!(query.contains("messages.role IN ('user', 'assistant')"));
+        assert!(query.contains("ORDER BY messages.created_at, messages.id"));
+        assert!(!query.contains("LIMIT"));
+        assert!(!query.contains('\\'));
     }
 
     #[test]
