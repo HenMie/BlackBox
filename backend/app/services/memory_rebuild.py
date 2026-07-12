@@ -17,6 +17,7 @@ from app.models.token_usage import AsyncJob
 from app.models.user_profile import UserProfile
 from app.models.vector import ChatMemoryVector
 from app.services.memory import clear_character_vectors, delete_all_character_memory
+from app.services.message_branch import effective_active_character_message_ids_query
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.compressor import run_compression
 from app.services.rag.embedding import embed_texts
@@ -43,21 +44,25 @@ async def _load_all_messages(
 ) -> list[tuple[uuid.UUID, list[Message]]]:
     """Load all active messages for a character, grouped by conversation.
 
-    Only includes messages from active conversations where the message
-    is on the active branch (is_active=True) and not soft-deleted.
+    Only includes the effective active chain from active conversations.
     Returns list of (conversation_id, messages) ordered by conversation
     creation time, messages ordered by created_at within each group.
     """
+    effective_active_message_ids = effective_active_character_message_ids_query(
+        user_id,
+        character_id,
+    )
     stmt = (
         select(Message)
-        .join(Conversation, Message.conversation_id == Conversation.id)
-        .where(
-            Conversation.user_id == user_id,
-            Conversation.character_id == character_id,
-            Conversation.status == "active",
-            Message.is_active == True,  # noqa: E712
-            Message.is_deleted == False,  # noqa: E712
+        .join(
+            effective_active_message_ids,
+            (Message.id == effective_active_message_ids.c.id)
+            & (
+                Message.conversation_id
+                == effective_active_message_ids.c.conversation_id
+            ),
         )
+        .join(Conversation, Message.conversation_id == Conversation.id)
         .order_by(Conversation.created_at, Message.created_at)
     )
     result = await db.execute(stmt)
@@ -681,16 +686,12 @@ async def get_rebuild_estimate(
         )
     )
 
+    effective_active_message_ids = effective_active_character_message_ids_query(
+        user_id,
+        character_id,
+    )
     msg_count_result = await db.execute(
-        select(func.count(Message.id))
-        .join(Conversation, Message.conversation_id == Conversation.id)
-        .where(
-            Conversation.user_id == user_id,
-            Conversation.character_id == character_id,
-            Conversation.status == "active",
-            Message.is_active == True,  # noqa: E712
-            Message.is_deleted == False,  # noqa: E712
-        )
+        select(func.count(effective_active_message_ids.c.id))
     )
 
     # Load AutoFillConfig for batch calculation

@@ -8,6 +8,7 @@ use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::effective_active_message_queries::memory_rebuild_message_count_query;
 use crate::{MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,20 +216,12 @@ impl MemoryRebuildLookupPort for SqlxMemoryRebuildLookupService {
         .fetch_one(&self.pool)
         .await?;
 
-        let message_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(messages.id)
-             FROM messages
-             JOIN conversations ON messages.conversation_id = conversations.id
-             WHERE conversations.user_id = $1
-               AND conversations.character_id = $2
-               AND conversations.status = 'active'
-               AND messages.is_active = TRUE
-               AND messages.is_deleted = FALSE",
-        )
-        .bind(request.user_id)
-        .bind(request.character_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let message_count_query = memory_rebuild_message_count_query();
+        let message_count = sqlx::query_scalar::<_, i64>(&message_count_query)
+            .bind(request.user_id)
+            .bind(request.character_id)
+            .fetch_one(&self.pool)
+            .await?;
 
         let config = sqlx::query(
             "SELECT context_depth, update_frequency

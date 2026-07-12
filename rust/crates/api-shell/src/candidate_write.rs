@@ -49,6 +49,9 @@ use crate::cleanup_plan::{
     quarantine_cleanup_candidate_plan, restore_quarantined_cleanup_candidates,
 };
 use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
+use crate::effective_active_message_queries::{
+    memory_rebuild_conversation_messages_query, memory_rebuild_flat_messages_query,
+};
 use crate::error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupExecuteTask,
     ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError, ErrorLogCleanupResultPlan,
@@ -4165,25 +4168,12 @@ impl SqlxCandidateWriteRepository {
         character_id: Uuid,
         start_from: u64,
     ) -> Result<Vec<(Uuid, Vec<WritebackMessageInput>)>, CandidateWriteError> {
-        let rows = sqlx::query(
-            "SELECT messages.id,
-                    messages.conversation_id,
-                    messages.role,
-                    messages.content,
-                    messages.created_at
-             FROM messages
-             JOIN conversations ON messages.conversation_id = conversations.id
-             WHERE conversations.user_id = $1
-               AND conversations.character_id = $2
-               AND conversations.status = 'active'
-               AND messages.is_active = TRUE
-               AND messages.is_deleted = FALSE
-             ORDER BY conversations.created_at, messages.created_at",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let query = memory_rebuild_conversation_messages_query();
+        let rows = sqlx::query(&query)
+            .bind(user_id)
+            .bind(character_id)
+            .fetch_all(&self.pool)
+            .await?;
 
         let start_idx = usize::try_from(start_from).unwrap_or(usize::MAX);
         let mut grouped: Vec<(Uuid, Vec<WritebackMessageInput>)> = Vec::new();
@@ -4215,25 +4205,12 @@ impl SqlxCandidateWriteRepository {
         character_id: Uuid,
         start_from: u64,
     ) -> Result<Vec<(Uuid, WritebackMessageInput)>, CandidateWriteError> {
-        let rows = sqlx::query(
-            "SELECT messages.id,
-                    messages.conversation_id,
-                    messages.role,
-                    messages.content,
-                    messages.created_at
-             FROM messages
-             JOIN conversations ON messages.conversation_id = conversations.id
-             WHERE conversations.user_id = $1
-               AND conversations.character_id = $2
-               AND conversations.status = 'active'
-               AND messages.is_active = TRUE
-               AND messages.is_deleted = FALSE
-             ORDER BY messages.created_at, messages.id",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let query = memory_rebuild_flat_messages_query();
+        let rows = sqlx::query(&query)
+            .bind(user_id)
+            .bind(character_id)
+            .fetch_all(&self.pool)
+            .await?;
 
         let start_idx = usize::try_from(start_from).unwrap_or(usize::MAX);
         Ok(rows

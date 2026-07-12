@@ -57,6 +57,7 @@ pub mod conversation_message_regenerate_preflight;
 pub mod conversation_message_send_preflight;
 pub mod conversation_read_contracts;
 pub mod conversation_update_preflight;
+mod effective_active_message_queries;
 pub mod error_log_cleanup_handoff_evidence;
 pub mod error_log_cleanup_plan;
 pub mod error_report_contracts;

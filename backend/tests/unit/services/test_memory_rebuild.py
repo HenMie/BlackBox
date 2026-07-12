@@ -4,8 +4,10 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.constants import JobStatus
+from app.services.message_branch import effective_active_character_message_ids_query
 from app.services.memory_rebuild import (
     get_rebuild_estimate,
     _build_table_fill_batches,
@@ -24,6 +26,31 @@ from tests.conftest import USER_ID, CHAR_ID
 # ---------------------------------------------------------------------------
 # get_rebuild_estimate
 # ---------------------------------------------------------------------------
+
+
+def test_effective_active_character_message_ids_query_scopes_recursive_chain():
+    query = effective_active_character_message_ids_query(USER_ID, CHAR_ID)
+    sql = str(
+        query.select().compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert f"conversations.user_id = '{USER_ID}'" in sql
+    assert f"conversations.character_id = '{CHAR_ID}'" in sql
+    assert "conversations.status = 'active'" in sql
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert (
+        "messages_1.conversation_id = effective_active_messages.conversation_id"
+        in sql
+    )
+    assert "messages_1.is_active = true" in sql
+    assert "messages_1.is_deleted = false" in sql
 
 
 class TestGetRebuildEstimate:
@@ -49,6 +76,11 @@ class TestGetRebuildEstimate:
         assert result["update_frequency"] == 1
         assert result["table_fill_batches"] == 21
         assert mock_db.execute.await_count == 3
+        message_count_query = mock_db.execute.await_args_list[1].args[0]
+        message_count_sql = str(
+            message_count_query.compile(dialect=postgresql.dialect())
+        )
+        assert "count(effective_active_messages.id)" in message_count_sql
 
 
 class TestMemoryRebuildTaskMissingJob:
@@ -267,6 +299,14 @@ class TestLoadAllMessages:
         result = await _load_all_messages(mock_db, USER_ID, CHAR_ID)
 
         assert result == []
+        query = mock_db.execute.await_args.args[0]
+        sql = str(query.compile(dialect=postgresql.dialect()))
+        assert "messages.id = effective_active_messages.id" in sql
+        assert (
+            "messages.conversation_id = effective_active_messages.conversation_id"
+            in sql
+        )
+        assert "ORDER BY conversations.created_at, messages.created_at" in sql
 
     @pytest.mark.asyncio
     async def test_groups_by_conversation(self, mock_db):

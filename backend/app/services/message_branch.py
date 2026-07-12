@@ -41,6 +41,44 @@ def effective_active_message_ids_query(conversation_id: uuid.UUID) -> CTE:
     )
 
 
+def effective_active_character_message_ids_query(
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> CTE:
+    active_message_ids = (
+        select(
+            Message.id.label("id"),
+            Message.conversation_id.label("conversation_id"),
+        )
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.user_id == user_id,
+            Conversation.character_id == character_id,
+            Conversation.status == "active",
+            Message.parent_id.is_(None),
+            Message.is_active == True,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .cte("effective_active_messages", recursive=True)
+    )
+    child = aliased(Message)
+    return active_message_ids.union_all(
+        select(
+            child.id.label("id"),
+            child.conversation_id.label("conversation_id"),
+        )
+        .join(
+            active_message_ids,
+            (child.parent_id == active_message_ids.c.id)
+            & (child.conversation_id == active_message_ids.c.conversation_id),
+        )
+        .where(
+            child.is_active == True,  # noqa: E712
+            child.is_deleted == False,  # noqa: E712
+        )
+    )
+
+
 async def create_active_assistant_message(
     db: AsyncSession,
     *,
