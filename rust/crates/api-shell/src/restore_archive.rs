@@ -385,6 +385,17 @@ fn restore_message_boolean(
     }
 }
 
+fn validate_restore_message_role(
+    row: &serde_json::Map<String, Value>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    match row.get("role").and_then(Value::as_str) {
+        Some("user" | "assistant") => Ok(()),
+        _ => Err(RestoreArchiveInspectionError::InvalidMessageGraph(
+            "messages.role must be 'user' or 'assistant'".to_string(),
+        )),
+    }
+}
+
 fn validate_restore_message_graph(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
@@ -470,6 +481,15 @@ fn validate_restore_message_graph(
                 )));
             }
         }
+    }
+
+    for row in message_rows.into_iter().flatten() {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidMessageGraph(
+                "messages rows must be JSON objects".to_string(),
+            )
+        })?;
+        validate_restore_message_role(row)?;
     }
 
     Ok(())
@@ -1743,10 +1763,15 @@ mod tests {
             "user_profiles": [{"id": Uuid::new_v4().to_string()}],
             "conversations": [{"id": conversation_id.to_string()}],
             "messages": [
-                {"id": Uuid::new_v4().to_string(), "conversation_id": conversation_id.to_string()},
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
+                    "role": "user"
+                },
+                {
+                    "id": Uuid::new_v4().to_string(),
+                    "conversation_id": conversation_id.to_string(),
+                    "role": "assistant",
                     "is_active": false
                 }
             ],
@@ -1868,7 +1893,8 @@ mod tests {
             "conversations": [{"id": conversation_id.to_string()}],
             "messages": [{
                 "id": Uuid::new_v4().to_string(),
-                "conversation_id": conversation_id.to_string()
+                "conversation_id": conversation_id.to_string(),
+                "role": "user"
             }],
         });
         write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
@@ -1897,33 +1923,39 @@ mod tests {
             "messages": [
                 {
                     "id": root.to_string(),
-                    "conversation_id": conversation_id.to_string()
+                    "conversation_id": conversation_id.to_string(),
+                    "role": "user"
                 },
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
+                    "role": "user",
                     "is_active": false
                 },
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
+                    "role": "user",
                     "is_deleted": true
                 },
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
-                    "parent_id": root.to_string()
+                    "parent_id": root.to_string(),
+                    "role": "assistant"
                 },
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
                     "parent_id": root.to_string(),
+                    "role": "assistant",
                     "is_active": false
                 },
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
                     "parent_id": root.to_string(),
+                    "role": "assistant",
                     "is_deleted": true
                 }
             ]
@@ -2084,6 +2116,55 @@ mod tests {
     }
 
     #[test]
+    fn plan_restore_import_rejects_invalid_message_roles() {
+        let conversation_id = Uuid::new_v4();
+        let cases = [
+            json!({}),
+            json!({"role": null}),
+            json!({"role": 1}),
+            json!({"role": ""}),
+            json!({"role": "system"}),
+            json!({"role": "tool"}),
+            json!({"role": "system", "is_active": false}),
+            json!({"role": "tool", "is_deleted": true}),
+            json!({"role": "User"}),
+            json!({"role": " user"}),
+        ];
+
+        for (index, extra) in cases.into_iter().enumerate() {
+            let path = temp_archive_path(&format!("invalid-message-role-{index}.tar.gz"));
+            let mut message = json!({
+                "id": Uuid::new_v4().to_string(),
+                "conversation_id": conversation_id.to_string()
+            });
+            message
+                .as_object_mut()
+                .expect("message should be an object")
+                .extend(
+                    extra
+                        .as_object()
+                        .expect("extra should be an object")
+                        .clone(),
+                );
+            let data = json!({
+                "conversations": [{"id": conversation_id.to_string()}],
+                "messages": [message]
+            });
+            write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+            let error = plan_restore_import_from_archive(&path)
+                .expect_err("invalid message role should fail before restore execution");
+
+            assert!(
+                error
+                    .to_string()
+                    .contains("messages.role must be 'user' or 'assistant'")
+            );
+            let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+        }
+    }
+
+    #[test]
     fn plan_restore_import_from_archive_rejects_non_array_import_table() {
         let path = temp_archive_path("import-plan-bad-table.tar.gz");
         write_archive(
@@ -2188,7 +2269,8 @@ mod tests {
                         "conversations": [{"id": conversation_id.to_string()}],
                         "messages": [{
                             "id": Uuid::new_v4().to_string(),
-                            "conversation_id": conversation_id.to_string()
+                            "conversation_id": conversation_id.to_string(),
+                            "role": "user"
                         }],
                     }))
                     .expect("json bytes"),
@@ -2258,7 +2340,8 @@ mod tests {
                     "conversations": [{"id": conversation_id.to_string()}],
                     "messages": [{
                         "id": Uuid::new_v4().to_string(),
-                        "conversation_id": conversation_id.to_string()
+                        "conversation_id": conversation_id.to_string(),
+                        "role": "user"
                     }],
                 }))
                 .expect("json bytes"),
@@ -2568,7 +2651,8 @@ mod tests {
                         "conversations": [{"id": conversation_id.to_string()}],
                         "messages": [{
                             "id": Uuid::new_v4().to_string(),
-                            "conversation_id": conversation_id.to_string()
+                            "conversation_id": conversation_id.to_string(),
+                            "role": "user"
                         }],
                     }))
                     .expect("json bytes"),

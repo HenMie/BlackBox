@@ -167,39 +167,46 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
                     "id": str(root),
                     "conversation_id": str(first_conversation),
                     "parent_id": None,
+                    "role": "user",
                 },
                 {
                     "id": str(child),
                     "conversation_id": str(first_conversation),
                     "parent_id": str(root),
+                    "role": "assistant",
                 },
                 {
                     "id": str(uuid.uuid4()),
                     "conversation_id": str(first_conversation),
                     "parent_id": str(root),
+                    "role": "assistant",
                     "is_active": False,
                 },
                 {
                     "id": str(uuid.uuid4()),
                     "conversation_id": str(first_conversation),
                     "parent_id": str(root),
+                    "role": "assistant",
                     "is_deleted": True,
                 },
                 {
                     "id": str(uuid.uuid4()),
                     "conversation_id": str(second_conversation),
                     "parent_id": None,
+                    "role": "user",
                 },
                 {
                     "id": str(uuid.uuid4()),
                     "conversation_id": str(second_conversation),
                     "parent_id": None,
+                    "role": "user",
                     "is_active": False,
                 },
                 {
                     "id": str(uuid.uuid4()),
                     "conversation_id": str(second_conversation),
                     "parent_id": None,
+                    "role": "user",
                     "is_deleted": True,
                 },
             ],
@@ -359,6 +366,123 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
 def test_validate_message_import_graph_rejects_invalid_graphs(payload, error):
     with pytest.raises(ValueError, match=error):
         _validate_message_import_graph(payload)
+
+
+@pytest.mark.parametrize(
+    "role_fields",
+    [
+        pytest.param({}, id="missing"),
+        pytest.param({"role": None}, id="null"),
+        {"role": 1},
+        {"role": ""},
+        {"role": "system"},
+        {"role": "tool"},
+        {"role": "system", "is_active": False},
+        {"role": "tool", "is_deleted": True},
+        {"role": "User"},
+        {"role": " user"},
+    ],
+)
+def test_validate_message_import_graph_rejects_invalid_roles(role_fields):
+    message = {
+        "id": "00000000-0000-0000-0000-000000000010",
+        "conversation_id": "00000000-0000-0000-0000-000000000001",
+        **role_fields,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Restore messages.role must be 'user' or 'assistant'",
+    ):
+        _validate_message_import_graph(
+            {
+                "conversations": [
+                    {"id": "00000000-0000-0000-0000-000000000001"}
+                ],
+                "messages": [message],
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_invalid_message_role_before_user_or_data_mutation(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    archive_path = tmp_path / "invalid-message-role.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "conversations": [
+                {"id": "00000000-0000-0000-0000-000000000001"}
+            ],
+            "messages": [
+                {
+                    "id": "00000000-0000-0000-0000-000000000010",
+                    "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    "role": "system",
+                }
+            ],
+        },
+    )
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await import_user_data(mock_db, USER_ID, str(archive_path), mode="replace")
+
+    assert result["status"] == "error"
+    assert "messages.role must be 'user' or 'assistant'" in result["error"]
+    mock_db.execute.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_invalid_message_role_without_changing_user_status(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    backup_dir = tmp_path / "backups" / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "invalid-message-role.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "conversations": [
+                {"id": "00000000-0000-0000-0000-000000000001"}
+            ],
+            "messages": [
+                {
+                    "id": "00000000-0000-0000-0000-000000000010",
+                    "conversation_id": "00000000-0000-0000-0000-000000000001",
+                    "role": "system",
+                }
+            ],
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one_or_none.return_value = user
+    mock_db.execute = AsyncMock(return_value=user_result)
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_restore_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert result["status"] == "error"
+    assert "messages.role must be 'user' or 'assistant'" in result["error"]
+    assert user.status == "suspended"
+    mock_db.commit.assert_not_awaited()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
 
 
 @pytest.mark.asyncio

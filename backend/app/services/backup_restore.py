@@ -1211,6 +1211,12 @@ def _restore_message_boolean(row: dict, field_name: str, default: bool) -> bool:
     return value
 
 
+def _validate_restore_message_role(row: dict) -> None:
+    role = row.get("role")
+    if not isinstance(role, str) or role not in {"user", "assistant"}:
+        raise ValueError("Restore messages.role must be 'user' or 'assistant'")
+
+
 def _validate_message_import_graph(backup_data: dict) -> None:
     conversation_ids: set[uuid.UUID] = set()
     for row in _restore_table_rows(backup_data, "conversations"):
@@ -1259,6 +1265,9 @@ def _validate_message_import_graph(backup_data: dict) -> None:
                     f"Restore conversation {slot[0]} has multiple active messages for {branch}"
                 )
             active_branch_slots.add(slot)
+
+    for row in message_rows:
+        _validate_restore_message_role(row)
 
 
 async def _wipe_and_import(
