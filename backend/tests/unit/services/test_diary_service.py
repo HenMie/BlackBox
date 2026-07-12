@@ -1,20 +1,91 @@
 """Unit tests for app.services.diary -- generate_diary_content, vectorize_diary."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.services.diary import (
+    _has_interactions,
     diary_cron_task,
     diary_generation_task,
     generate_diary_content,
+    generate_diary_for_user_character,
     vectorize_diary,
     _DEFAULT_DIARY_PROMPT,
 )
 
 from tests.conftest import USER_ID, CHAR_ID
+
+
+@pytest.mark.asyncio
+async def test_has_interactions_queries_effective_branches_with_local_day_bounds(mock_db):
+    scalar_result = MagicMock()
+    scalar_result.scalar.return_value = True
+    mock_db.execute = AsyncMock(return_value=scalar_result)
+
+    result = await _has_interactions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        date(2026, 2, 9),
+        "Asia/Shanghai",
+    )
+
+    assert result is True
+    query = mock_db.execute.await_args.args[0]
+    compiled = query.compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert "WITH RECURSIVE effective_active_messages" in sql
+    assert "conversations.user_id = %(user_id_1)s::UUID" in sql
+    assert "conversations.character_id = %(character_id_1)s::UUID" in sql
+    assert "conversations.status" not in sql
+    assert "messages.parent_id IS NULL" in sql
+    assert "messages.is_active = true" in sql
+    assert "messages.is_deleted = false" in sql
+    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert (
+        "messages_1.conversation_id = effective_active_messages.conversation_id"
+        in sql
+    )
+    assert "messages.id = effective_active_messages.id" in sql
+    assert "messages.conversation_id = effective_active_messages.conversation_id" in sql
+    assert "SELECT EXISTS" in sql
+    cte_sql, interaction_sql = sql.split("SELECT EXISTS", maxsplit=1)
+    assert "messages.created_at" not in cte_sql
+    assert "messages.created_at" in interaction_sql
+    assert "messages.conversation_id IN" not in sql
+    assert compiled.params["created_at_1"] == datetime(
+        2026, 2, 8, 16, 0, tzinfo=timezone.utc
+    )
+    assert compiled.params["created_at_2"] == datetime(
+        2026, 2, 9, 16, 0, tzinfo=timezone.utc
+    )
+
+
+@pytest.mark.asyncio
+async def test_diary_generation_stops_without_effective_interactions(mock_db):
+    with (
+        patch("app.services.diary._diary_exists", new_callable=AsyncMock, return_value=False),
+        patch("app.services.diary._has_interactions", new_callable=AsyncMock, return_value=False),
+        patch("app.services.diary.generate_diary_content", new_callable=AsyncMock) as generate,
+        patch("app.services.diary.vectorize_diary", new_callable=AsyncMock) as vectorize,
+    ):
+        result = await generate_diary_for_user_character(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            date(2026, 2, 9),
+            user_timezone="Asia/Shanghai",
+        )
+
+    assert result == {"status": "skipped", "reason": "no_interactions"}
+    generate.assert_not_awaited()
+    vectorize.assert_not_awaited()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
 use crate::app::AppState;
+use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
 
 const DIARY_GENERATION_MAX_TOKENS: u32 = 2048;
 const DIARY_GENERATION_TEMPERATURE: f64 = 0.8;
@@ -183,15 +184,19 @@ fn diary_exists_query() -> &'static str {
      WHERE user_id = $1 AND character_id = $2 AND entry_date = $3 LIMIT 1"
 }
 
-fn diary_interactions_query() -> &'static str {
-    "SELECT COUNT(messages.id)::BIGINT AS count \
-     FROM messages \
-     WHERE messages.conversation_id IN ( \
-       SELECT id FROM conversations WHERE user_id = $1 AND character_id = $2 \
-     ) \
-       AND messages.created_at >= (($3::date)::timestamp AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')) \
-       AND messages.created_at < ((($3::date + INTERVAL '1 day')::timestamp) AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')) \
-       AND messages.is_deleted = FALSE"
+fn diary_interactions_query() -> String {
+    let effective_messages_cte = all_owned_conversation_effective_messages_cte();
+    format!(
+        "{effective_messages_cte}\
+         SELECT EXISTS ( \
+           SELECT 1 FROM messages \
+           JOIN effective_active_messages active \
+             ON messages.id = active.id \
+            AND messages.conversation_id = active.conversation_id \
+           WHERE messages.created_at >= (($3::date)::timestamp AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')) \
+             AND messages.created_at < ((($3::date + INTERVAL '1 day')::timestamp) AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')) \
+         ) AS has_interactions"
+    )
 }
 
 fn recent_memory_context_query() -> &'static str {
@@ -425,7 +430,8 @@ async fn has_diary_interactions(
     target_date: NaiveDate,
     user_timezone: &str,
 ) -> Result<bool, ApiError> {
-    let row = sqlx::query(diary_interactions_query())
+    let query = diary_interactions_query();
+    let row = sqlx::query(&query)
         .bind(user_id)
         .bind(character_id)
         .bind(target_date)
@@ -433,8 +439,7 @@ async fn has_diary_interactions(
         .fetch_one(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to load diary interaction context"))?;
-    let count: i64 = row.get("count");
-    Ok(count > 0)
+    Ok(row.get("has_interactions"))
 }
 
 async fn load_recent_memory_context(
@@ -850,7 +855,21 @@ mod tests {
         assert!(query.contains("$3::date"));
         assert!(query.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
         assert!(query.contains("INTERVAL '1 day'"));
-        assert!(query.contains("messages.is_deleted = FALSE"));
+        assert!(query.contains("root.is_active = TRUE"));
+        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("child.is_active = TRUE"));
+        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(!query.contains("conversations.status"));
+        assert!(query.contains("SELECT EXISTS"));
+        assert!(query.contains("JOIN effective_active_messages active"));
+        assert!(query.contains("messages.id = active.id"));
+        assert!(query.contains("messages.conversation_id = active.conversation_id"));
+        assert!(!query.contains("messages.conversation_id IN"));
+        let cte_end = query
+            .find("SELECT EXISTS")
+            .expect("interaction query should follow the recursive CTE");
+        assert!(!query[..cte_end].contains("messages.created_at"));
+        assert!(query[cte_end..].contains("messages.created_at"));
     }
 
     #[tokio::test]
@@ -920,7 +939,8 @@ mod tests {
 
         assert!(joined.contains("FROM ai_characters"));
         assert!(joined.contains("FROM messages"));
-        assert!(joined.contains("messages.is_deleted = FALSE"));
+        assert!(joined.contains("root.is_deleted = FALSE"));
+        assert!(joined.contains("child.is_deleted = FALSE"));
         assert!(joined.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
         assert!(joined.contains("FROM chat_memory_vectors"));
         assert!(joined.contains("INSERT INTO ai_diary_entries"));

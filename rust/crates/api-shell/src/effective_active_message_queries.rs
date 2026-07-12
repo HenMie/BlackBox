@@ -1,10 +1,22 @@
-const CHARACTER_EFFECTIVE_ACTIVE_MESSAGES_CTE: &str = "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
+#[derive(Clone, Copy)]
+enum ConversationScope {
+    ActiveOnly,
+    AllOwned,
+}
+
+fn character_effective_active_messages_cte(scope: ConversationScope) -> String {
+    let conversation_status_filter = match scope {
+        ConversationScope::ActiveOnly => "AND conversations.status = 'active' ",
+        ConversationScope::AllOwned => "",
+    };
+    format!(
+        "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
        SELECT root.id, root.conversation_id \
        FROM messages root \
        JOIN conversations ON root.conversation_id = conversations.id \
        WHERE conversations.user_id = $1 \
          AND conversations.character_id = $2 \
-         AND conversations.status = 'active' \
+         {conversation_status_filter}\
          AND root.parent_id IS NULL \
          AND root.is_active = TRUE AND root.is_deleted = FALSE \
        UNION ALL \
@@ -14,11 +26,22 @@ const CHARACTER_EFFECTIVE_ACTIVE_MESSAGES_CTE: &str = "WITH RECURSIVE effective_
          ON child.parent_id = parent.id \
         AND child.conversation_id = parent.conversation_id \
        WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
-     ) ";
+     ) "
+    )
+}
+
+fn active_conversation_effective_messages_cte() -> String {
+    character_effective_active_messages_cte(ConversationScope::ActiveOnly)
+}
+
+pub(crate) fn all_owned_conversation_effective_messages_cte() -> String {
+    character_effective_active_messages_cte(ConversationScope::AllOwned)
+}
 
 pub(crate) fn memory_rebuild_conversation_messages_query() -> String {
+    let effective_messages_cte = active_conversation_effective_messages_cte();
     format!(
-        "{CHARACTER_EFFECTIVE_ACTIVE_MESSAGES_CTE}\
+        "{effective_messages_cte}\
          SELECT messages.id, messages.conversation_id, messages.role, \
                 messages.content, messages.created_at \
          FROM messages \
@@ -31,8 +54,9 @@ pub(crate) fn memory_rebuild_conversation_messages_query() -> String {
 }
 
 pub(crate) fn memory_rebuild_flat_messages_query() -> String {
+    let effective_messages_cte = active_conversation_effective_messages_cte();
     format!(
-        "{CHARACTER_EFFECTIVE_ACTIVE_MESSAGES_CTE}\
+        "{effective_messages_cte}\
          SELECT messages.id, messages.conversation_id, messages.role, \
                 messages.content, messages.created_at \
          FROM messages \
@@ -44,8 +68,9 @@ pub(crate) fn memory_rebuild_flat_messages_query() -> String {
 }
 
 pub(crate) fn memory_rebuild_message_count_query() -> String {
+    let effective_messages_cte = active_conversation_effective_messages_cte();
     format!(
-        "{CHARACTER_EFFECTIVE_ACTIVE_MESSAGES_CTE}\
+        "{effective_messages_cte}\
          SELECT COUNT(id) FROM effective_active_messages"
     )
 }
@@ -98,5 +123,22 @@ mod tests {
             memory_rebuild_message_count_query()
                 .contains("SELECT COUNT(id) FROM effective_active_messages")
         );
+    }
+
+    #[test]
+    fn all_owned_conversation_cte_is_status_neutral() {
+        let query = all_owned_conversation_effective_messages_cte();
+
+        assert!(query.contains("WITH RECURSIVE effective_active_messages"));
+        assert!(query.contains("conversations.user_id = $1"));
+        assert!(query.contains("conversations.character_id = $2"));
+        assert!(!query.contains("conversations.status"));
+        assert!(query.contains("root.parent_id IS NULL"));
+        assert!(query.contains("root.is_active = TRUE"));
+        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("child.parent_id = parent.id"));
+        assert!(query.contains("child.conversation_id = parent.conversation_id"));
+        assert!(query.contains("child.is_active = TRUE"));
+        assert!(query.contains("child.is_deleted = FALSE"));
     }
 }

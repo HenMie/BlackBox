@@ -11,18 +11,19 @@ import zoneinfo
 from datetime import date, datetime, timedelta, timezone
 
 from pydantic import ValidationError
-from sqlalchemy import select, func as sa_func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import async_session
 from app.config import get_settings
 from app.models.ai_character import AICharacter
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Message
 from app.models.social import AIDiaryEntry
 from app.models.user import User
 from app.models.vector import ChatMemoryVector
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
+from app.services.message_branch import effective_character_message_ids_query
 from app.services.prompt import (
     assemble_prompt,
     collect_template_params,
@@ -100,21 +101,25 @@ async def _has_interactions(
     """Check if the user had any conversations with the character on target_date."""
     tz = _safe_timezone(user_timezone)
     day_start, day_end = _local_day_bounds(target_date, tz)
-    result = await db.execute(
-        select(sa_func.count(Message.id)).where(
-            Message.conversation_id.in_(
-                select(Conversation.id).where(
-                    Conversation.user_id == user_id,
-                    Conversation.character_id == character_id,
-                )
-            ),
+    effective_message_ids = effective_character_message_ids_query(
+        user_id,
+        character_id,
+    )
+    matching_message = (
+        select(Message.id)
+        .join(
+            effective_message_ids,
+            (Message.id == effective_message_ids.c.id)
+            & (Message.conversation_id == effective_message_ids.c.conversation_id),
+        )
+        .where(
             Message.created_at >= day_start,
             Message.created_at < day_end,
-            Message.is_deleted == False,  # noqa: E712
         )
+        .exists()
     )
-    count = result.scalar() or 0
-    return count > 0
+    result = await db.execute(select(matching_message))
+    return bool(result.scalar())
 
 
 async def _diary_exists(
