@@ -979,6 +979,10 @@ _RESTORE_INTERNAL_FOREIGN_KEYS = (
     ("ai_moment_interactions", "moment_id", "ai_moments"),
 )
 
+_RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS = (
+    ("memory_chat_summaries", "conversation_id", "conversations"),
+)
+
 
 def _parse_value(column, value):
     if value is None:
@@ -1340,21 +1344,27 @@ def _validate_restore_internal_foreign_keys(backup_data: dict) -> None:
             table_ids[table_name] = _restore_table_ids(backup_data, table_name)
         return table_ids[table_name]
 
+    def validate_rules(rules, *, optional: bool) -> None:
+        for child_table, field_name, parent_table in rules:
+            child_rows = _restore_table_rows(backup_data, child_table)
+            if not child_rows:
+                continue
+            ids_for(child_table)
+            parent_ids = ids_for(parent_table)
+            for row in child_rows:
+                row_id = _required_restore_uuid(row, child_table, "id")
+                if optional and row.get(field_name) is None:
+                    continue
+                reference_id = _required_restore_uuid(row, child_table, field_name)
+                if reference_id not in parent_ids:
+                    raise ValueError(
+                        f"Restore {child_table} {row_id} references {parent_table} "
+                        "outside the archive"
+                    )
+
     ids_for("ai_characters")
-    for child_table, field_name, parent_table in _RESTORE_INTERNAL_FOREIGN_KEYS:
-        child_rows = _restore_table_rows(backup_data, child_table)
-        if not child_rows:
-            continue
-        ids_for(child_table)
-        parent_ids = ids_for(parent_table)
-        for row in child_rows:
-            row_id = _required_restore_uuid(row, child_table, "id")
-            reference_id = _required_restore_uuid(row, child_table, field_name)
-            if reference_id not in parent_ids:
-                raise ValueError(
-                    f"Restore {child_table} {row_id} references {parent_table} "
-                    "outside the archive"
-                )
+    validate_rules(_RESTORE_INTERNAL_FOREIGN_KEYS, optional=False)
+    validate_rules(_RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS, optional=True)
 
 
 def _validate_restore_import_graph(backup_data: dict) -> None:

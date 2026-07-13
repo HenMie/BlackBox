@@ -90,6 +90,9 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("ai_moment_interactions", "moment_id", "ai_moments"),
 ];
 
+const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] =
+    &[("memory_chat_summaries", "conversation_id", "conversations")];
+
 const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
 pub const RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE: &str = concat!(
     "Rust restore upload rollback-discoverability planning is a non-mutating leaf proof only: ",
@@ -605,29 +608,41 @@ fn restore_table_ids(
 fn validate_restore_internal_foreign_keys(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
-    restore_table_ids(data_json, "ai_characters")?;
-    for &(child_table, field_name, parent_table) in RESTORE_INTERNAL_FOREIGN_KEYS {
-        let Some(child_rows) = import_table_rows(data_json, child_table)? else {
-            continue;
-        };
-        restore_table_ids(data_json, child_table)?;
-        let parent_ids = restore_table_ids(data_json, parent_table)?;
-        for row in child_rows {
-            let row = row.as_object().ok_or_else(|| {
-                RestoreArchiveInspectionError::InvalidImportGraph(format!(
-                    "{child_table} rows must be JSON objects"
-                ))
-            })?;
-            let row_id = required_import_graph_uuid(row, child_table, "id")?;
-            let reference_id = required_import_graph_uuid(row, child_table, field_name)?;
-            if !parent_ids.contains(&reference_id) {
-                return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
-                    "{child_table} {row_id} references {parent_table} outside the archive"
-                )));
+    fn validate_rules(
+        data_json: &serde_json::Map<String, Value>,
+        rules: &[(&str, &str, &str)],
+        optional: bool,
+    ) -> Result<(), RestoreArchiveInspectionError> {
+        for &(child_table, field_name, parent_table) in rules {
+            let Some(child_rows) = import_table_rows(data_json, child_table)? else {
+                continue;
+            };
+            restore_table_ids(data_json, child_table)?;
+            let parent_ids = restore_table_ids(data_json, parent_table)?;
+            for row in child_rows {
+                let row = row.as_object().ok_or_else(|| {
+                    RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                        "{child_table} rows must be JSON objects"
+                    ))
+                })?;
+                let row_id = required_import_graph_uuid(row, child_table, "id")?;
+                if optional && row.get(field_name).is_none_or(Value::is_null) {
+                    continue;
+                }
+                let reference_id = required_import_graph_uuid(row, child_table, field_name)?;
+                if !parent_ids.contains(&reference_id) {
+                    return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                        "{child_table} {row_id} references {parent_table} outside the archive"
+                    )));
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
+
+    restore_table_ids(data_json, "ai_characters")?;
+    validate_rules(data_json, RESTORE_INTERNAL_FOREIGN_KEYS, false)?;
+    validate_rules(data_json, RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS, true)
 }
 
 fn json_value_is_python_truthy(value: &Value) -> bool {
@@ -2243,6 +2258,14 @@ mod tests {
             }],
             "memory_chat_summaries": [{
                 "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "conversation_id": conversation_id.to_string()
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "conversation_id": null
+            }, {
+                "id": Uuid::new_v4().to_string(),
                 "character_id": character_id.to_string()
             }],
             "memory_events": [{
@@ -2355,6 +2378,17 @@ mod tests {
                     }]
                 }),
                 "ai_characters",
+            ),
+            (
+                json!({
+                    "ai_characters": [{"id": character_id.to_string()}],
+                    "memory_chat_summaries": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": character_id.to_string(),
+                        "conversation_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "conversations",
             ),
             (
                 json!({
@@ -2501,6 +2535,41 @@ mod tests {
                 err.to_string()
                     .contains("references ai_characters outside the archive"),
                 "unexpected {child_table} error: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_invalid_optional_conversation_ids() {
+        let character_id = Uuid::new_v4();
+        let conversation_ids = [
+            json!(""),
+            json!("not-a-uuid"),
+            json!(Uuid::nil().to_string()),
+            json!(42),
+            json!(true),
+            json!([]),
+            json!({}),
+        ];
+        for conversation_id in conversation_ids {
+            let data = json!({
+                "ai_characters": [{"id": character_id.to_string()}],
+                "memory_chat_summaries": [{
+                    "id": Uuid::new_v4().to_string(),
+                    "character_id": character_id.to_string(),
+                    "conversation_id": conversation_id
+                }]
+            });
+
+            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+                .expect_err("invalid optional conversation id should be rejected");
+            assert!(matches!(
+                err,
+                RestoreArchiveInspectionError::InvalidImportGraph(_)
+            ));
+            assert!(
+                err.to_string()
+                    .contains("memory_chat_summaries.conversation_id must be a UUID")
             );
         }
     }

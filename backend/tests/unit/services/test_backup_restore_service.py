@@ -277,6 +277,8 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "memory_character",
             "memory_task",
             "chat_summary",
+            "chat_summary_null_conversation",
+            "chat_summary_missing_conversation",
             "memory_event",
             "generic_memory",
             "visibility_config",
@@ -338,7 +340,20 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
                 {"id": ids["memory_task"], "character_id": ids["character"]}
             ],
             "memory_chat_summaries": [
-                {"id": ids["chat_summary"], "character_id": ids["character"]}
+                {
+                    "id": ids["chat_summary"],
+                    "character_id": ids["character"],
+                    "conversation_id": ids["conversation"],
+                },
+                {
+                    "id": ids["chat_summary_null_conversation"],
+                    "character_id": ids["character"],
+                    "conversation_id": None,
+                },
+                {
+                    "id": ids["chat_summary_missing_conversation"],
+                    "character_id": ids["character"],
+                },
             ],
             "memory_events": [
                 {"id": ids["memory_event"], "character_id": ids["character"]}
@@ -403,6 +418,7 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         ("memory_generic", "character_id", "ai_characters"),
         ("memory_visibility_config", "character_id", "ai_characters"),
         ("memory_audit_log", "character_id", "ai_characters"),
+        ("memory_chat_summaries", "conversation_id", "conversations"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),
@@ -458,9 +474,44 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
                 ],
             }
         )
+    elif child_table == "memory_chat_summaries" and field_name == "conversation_id":
+        character_id = str(uuid.uuid4())
+        child_row["character_id"] = character_id
+        payload["ai_characters"] = [{"id": character_id}]
 
     with pytest.raises(ValueError, match=f"references {parent_table} outside the archive"):
         _validate_restore_import_graph(payload)
+
+
+@pytest.mark.parametrize(
+    "conversation_id",
+    [
+        "",
+        "not-a-uuid",
+        "00000000-0000-0000-0000-000000000000",
+        42,
+        True,
+        [],
+        {},
+    ],
+)
+def test_validate_restore_import_graph_rejects_invalid_optional_conversation_id(
+    conversation_id,
+):
+    character_id = str(uuid.uuid4())
+    with pytest.raises(ValueError, match="memory_chat_summaries.conversation_id must be a UUID"):
+        _validate_restore_import_graph(
+            {
+                "ai_characters": [{"id": character_id}],
+                "memory_chat_summaries": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "character_id": character_id,
+                        "conversation_id": conversation_id,
+                    }
+                ],
+            }
+        )
 
 
 @pytest.mark.parametrize(
@@ -930,6 +981,21 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
             },
             "references ai_characters outside the archive",
         ),
+        (
+            {
+                "ai_characters": [
+                    {"id": "00000000-0000-0000-0000-000000000040"}
+                ],
+                "memory_chat_summaries": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000041",
+                        "character_id": "00000000-0000-0000-0000-000000000040",
+                        "conversation_id": "00000000-0000-0000-0000-000000000042",
+                    }
+                ],
+            },
+            "references conversations outside the archive",
+        ),
     ],
 )
 async def test_import_rejects_external_internal_foreign_key_before_data_mutation(
@@ -989,6 +1055,21 @@ async def test_import_rejects_external_internal_foreign_key_before_data_mutation
                 ]
             },
             "references ai_characters outside the archive",
+        ),
+        (
+            {
+                "ai_characters": [
+                    {"id": "00000000-0000-0000-0000-000000000040"}
+                ],
+                "memory_chat_summaries": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000041",
+                        "character_id": "00000000-0000-0000-0000-000000000040",
+                        "conversation_id": "00000000-0000-0000-0000-000000000042",
+                    }
+                ],
+            },
+            "references conversations outside the archive",
         ),
     ],
 )
