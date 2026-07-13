@@ -675,6 +675,7 @@ pub use memory_table_fill_auto_config_preflight::{
     MemoryTableFillAutoConfigPreflightError, MemoryTableFillAutoConfigUpsertPreflightRequest,
     MemoryTableFillAutoConfigUpsertPreflightResponse,
     preflight_memory_table_fill_auto_config_upsert,
+    validate_memory_table_fill_auto_config_ownership,
 };
 pub use memory_table_fill_batch_plan::{
     MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE, MemoryTableFillBatchPlan,

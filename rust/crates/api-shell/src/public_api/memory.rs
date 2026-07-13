@@ -37,6 +37,9 @@ use crate::memory_table_fill_apply_runtime::{
     MemoryTableFillApplyRuntimeRequest, MemoryTableFillInstructionResult,
     apply_memory_table_fill_instructions,
 };
+use crate::memory_table_fill_auto_config_preflight::{
+    MemoryTableFillAutoConfigPreflightError, validate_memory_table_fill_auto_config_ownership,
+};
 use crate::memory_table_fill_embedding_runtime::{
     MemoryTableFillEmbeddingCandidate, MemoryTableFillEmbeddingGateway,
     MemoryTableFillEmbeddingGatewayRequest, MemoryTableFillEmbeddingGatewayResponse,
@@ -2625,6 +2628,27 @@ fn validate_auto_fill_config_upsert(body: &AutoFillConfigUpsertRequest) -> Resul
         validate_table_auto_fill_config(table_name, config)?;
     }
     Ok(())
+}
+
+fn map_auto_fill_config_ownership_error(
+    error: MemoryTableFillAutoConfigPreflightError,
+) -> ApiError {
+    match error {
+        MemoryTableFillAutoConfigPreflightError::CharacterNotFound
+        | MemoryTableFillAutoConfigPreflightError::SchemeNotFound
+        | MemoryTableFillAutoConfigPreflightError::TableSchemeNotFound => {
+            ApiError::not_found(error.public_message())
+        }
+        MemoryTableFillAutoConfigPreflightError::InvalidContextDepth
+        | MemoryTableFillAutoConfigPreflightError::InvalidUpdateFrequency
+        | MemoryTableFillAutoConfigPreflightError::InvalidTableConfigs
+        | MemoryTableFillAutoConfigPreflightError::InvalidTableConfigValue(_) => {
+            ApiError::unprocessable(error.public_message())
+        }
+        MemoryTableFillAutoConfigPreflightError::Database(_) => {
+            ApiError::internal(error.public_message())
+        }
+    }
 }
 
 fn normalize_auto_fill_table_configs(
@@ -5426,7 +5450,15 @@ pub async fn upsert_auto_fill_config(
     let table_configs =
         table_configs_to_json(normalize_auto_fill_table_configs(body.table_configs));
     let pool = db_pool(&state)?;
-    ensure_character_owned(pool, path.character_id, user.id).await?;
+    validate_memory_table_fill_auto_config_ownership(
+        pool,
+        user.id,
+        path.character_id,
+        body.scheme_id,
+        body.table_scheme_id,
+    )
+    .await
+    .map_err(map_auto_fill_config_ownership_error)?;
 
     sqlx::query(auto_fill_config_upsert_query())
         .bind(Uuid::new_v4())
@@ -5482,10 +5514,11 @@ mod tests {
         insert_table_fill_scheme_block_query, insert_table_fill_scheme_query,
         insert_table_scheme_query, list_memory_records, list_table_fill_schemes,
         list_table_schemes, list_vectors, list_vectors_base_query, list_vectors_page,
-        memory_audit_insert_query, memory_audit_log_list_base_query,
-        memory_health_clear_audit_insert_query, memory_health_completed_rebuild_job_query,
-        memory_health_latest_events_query, memory_rebuild_job_clears_stale_table_fill,
-        memory_record_insert_sql, memory_record_select_sql, memory_visibility_config_insert_query,
+        map_auto_fill_config_ownership_error, memory_audit_insert_query,
+        memory_audit_log_list_base_query, memory_health_clear_audit_insert_query,
+        memory_health_completed_rebuild_job_query, memory_health_latest_events_query,
+        memory_rebuild_job_clears_stale_table_fill, memory_record_insert_sql,
+        memory_record_select_sql, memory_visibility_config_insert_query,
         memory_visibility_config_list_query, memory_visibility_config_update_query,
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
@@ -6351,6 +6384,28 @@ mod tests {
         assert!(upsert_query.contains("table_configs = EXCLUDED.table_configs"));
         assert!(upsert_query.contains("updated_at = NOW()"));
         assert!(!upsert_query.contains("auto_fill_if_due"));
+    }
+
+    #[test]
+    fn auto_fill_config_public_handler_maps_ownership_failures_before_upsert() {
+        for (error, expected_message) in [
+            (
+                crate::MemoryTableFillAutoConfigPreflightError::CharacterNotFound,
+                "Ai Character not found",
+            ),
+            (
+                crate::MemoryTableFillAutoConfigPreflightError::SchemeNotFound,
+                "Scheme not found",
+            ),
+            (
+                crate::MemoryTableFillAutoConfigPreflightError::TableSchemeNotFound,
+                "Table scheme not found",
+            ),
+        ] {
+            let mapped = map_auto_fill_config_ownership_error(error);
+            assert_eq!(mapped.status, StatusCode::NOT_FOUND);
+            assert_eq!(mapped.detail, expected_message);
+        }
     }
 
     #[tokio::test]

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from sqlalchemy.dialects import postgresql
 
+from app.exceptions import NotFoundError
 from app.schemas.table_fill import TableFillInstruction
 from app.services import table_fill as table_fill_module
 from tests.conftest import CHAR_ID, CONV_ID, USER_ID, make_message
@@ -101,6 +102,126 @@ def test_normalize_chat_summaries_config_forces_enabled():
     assert normalized["chat_summaries"]["enabled"] is True
     assert normalized["chat_summaries"]["context_depth"] == 5
     assert normalized["tasks"]["enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_accepts_unset_scheme_references(mock_db):
+    config = MagicMock()
+    mock_db.execute = AsyncMock(
+        side_effect=[MagicMock(), _make_scalar_one_or_none_result(config)]
+    )
+
+    result = await table_fill_module.upsert_auto_fill_config(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        scheme_id=None,
+        table_scheme_id=None,
+    )
+
+    assert result is config
+    assert mock_db.execute.await_count == 2
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_accepts_owned_scheme_references(mock_db):
+    scheme_id = uuid.uuid4()
+    table_scheme_id = uuid.uuid4()
+    config = MagicMock()
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(MagicMock()),
+            _make_scalar_one_or_none_result(MagicMock()),
+            MagicMock(),
+            _make_scalar_one_or_none_result(config),
+        ]
+    )
+
+    result = await table_fill_module.upsert_auto_fill_config(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        scheme_id=scheme_id,
+        table_scheme_id=table_scheme_id,
+    )
+
+    assert result is config
+    assert mock_db.execute.await_count == 4
+    fill_scheme_query = mock_db.execute.await_args_list[0].args[0].compile(
+        dialect=postgresql.dialect()
+    )
+    table_scheme_query = mock_db.execute.await_args_list[1].args[0].compile(
+        dialect=postgresql.dialect()
+    )
+    fill_scheme_sql = str(fill_scheme_query)
+    table_scheme_sql = str(table_scheme_query)
+    assert "table_fill_schemes.id" in fill_scheme_sql
+    assert "table_fill_schemes.user_id" in fill_scheme_sql
+    assert "table_schemes.id" in table_scheme_sql
+    assert "table_schemes.user_id" in table_scheme_sql
+    assert scheme_id in fill_scheme_query.params.values()
+    assert USER_ID in fill_scheme_query.params.values()
+    assert table_scheme_id in table_scheme_query.params.values()
+    assert USER_ID in table_scheme_query.params.values()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_rejects_unowned_fill_scheme_before_write(mock_db):
+    mock_db.execute = AsyncMock(return_value=_make_scalar_one_or_none_result(None))
+
+    with pytest.raises(NotFoundError, match="Scheme not found"):
+        await table_fill_module.upsert_auto_fill_config(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            scheme_id=uuid.uuid4(),
+            table_scheme_id=uuid.uuid4(),
+        )
+
+    assert mock_db.execute.await_count == 1
+    query_sql = str(
+        mock_db.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    )
+    assert "table_fill_schemes.id" in query_sql
+    assert "table_fill_schemes.user_id" in query_sql
+    assert "INSERT INTO auto_fill_configs" not in query_sql
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_rejects_unowned_table_scheme_before_write(mock_db):
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(MagicMock()),
+            _make_scalar_one_or_none_result(None),
+        ]
+    )
+
+    with pytest.raises(NotFoundError, match="Table scheme not found"):
+        await table_fill_module.upsert_auto_fill_config(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            scheme_id=uuid.uuid4(),
+            table_scheme_id=uuid.uuid4(),
+        )
+
+    assert mock_db.execute.await_count == 2
+    query_sql = str(
+        mock_db.execute.await_args_list[1].args[0].compile(
+            dialect=postgresql.dialect()
+        )
+    )
+    assert "table_schemes.id" in query_sql
+    assert "table_schemes.user_id" in query_sql
+    assert all(
+        "INSERT INTO auto_fill_configs"
+        not in str(call.args[0].compile(dialect=postgresql.dialect()))
+        for call in mock_db.execute.await_args_list
+    )
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.exceptions import NotFoundError
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID, CHAR_ID
 
@@ -1347,6 +1348,68 @@ async def test_upsert_auto_fill_config_preflights_rust_boundary_when_candidate_w
         update_frequency=2,
         table_configs=table_configs,
     )
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_maps_candidate_scheme_not_found_before_service(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=MagicMock())
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.preflight_candidate_memory_table_fill_auto_config_upsert",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "Scheme not found",
+                    status_code=404,
+                    body={"error": "Scheme not found"},
+                )
+            ),
+        ),
+        patch(
+            "app.routers.memory.upsert_auto_fill_config",
+            new_callable=AsyncMock,
+        ) as mock_upsert,
+    ):
+        resp = await client.put(
+            f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}",
+            json={"scheme_id": str(uuid.uuid4())},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Scheme not found"
+    mock_upsert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upsert_auto_fill_config_maps_authoritative_scheme_not_found(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=MagicMock())
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.memory.upsert_auto_fill_config",
+            new=AsyncMock(side_effect=NotFoundError("Scheme not found")),
+        ) as mock_upsert,
+    ):
+        resp = await client.put(
+            f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}",
+            json={"scheme_id": str(uuid.uuid4())},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Scheme not found"
+    mock_upsert.assert_awaited_once()
 
 
 @pytest.mark.asyncio

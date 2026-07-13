@@ -12,6 +12,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.exceptions import NotFoundError
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message
 from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
@@ -2103,6 +2104,13 @@ async def upsert_auto_fill_config(
     update_frequency: int = 1,
     table_configs: dict | None = None,
 ) -> AutoFillConfig:
+    if scheme_id is not None:
+        scheme = await get_table_fill_scheme(db, user_id, scheme_id)
+        if scheme is None:
+            raise NotFoundError("Scheme not found")
+    if table_scheme_id is not None:
+        await get_table_scheme_record(db, user_id, table_scheme_id)
+
     values = {
         "enabled": enabled,
         "scheme_id": scheme_id,

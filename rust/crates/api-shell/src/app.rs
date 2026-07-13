@@ -2217,10 +2217,16 @@ async fn memory_vector_clear_boundary_preflight(
 }
 
 async fn memory_table_fill_auto_config_upsert_boundary_preflight(
+    State(state): State<AppState>,
     Json(request): Json<MemoryTableFillAutoConfigUpsertPreflightRequest>,
 ) -> Result<Json<MemoryTableFillAutoConfigUpsertPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
 {
-    preflight_memory_table_fill_auto_config_upsert(&request)
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| internal_error("database pool is not configured"))?;
+    preflight_memory_table_fill_auto_config_upsert(pool, &request)
+        .await
         .map(Json)
         .map_err(map_memory_table_fill_auto_config_preflight_error)
 }
@@ -3857,8 +3863,20 @@ fn map_character_update_preflight_error(
 fn map_memory_table_fill_auto_config_preflight_error(
     err: MemoryTableFillAutoConfigPreflightError,
 ) -> (StatusCode, Json<ErrorPayload>) {
+    let status = match err {
+        MemoryTableFillAutoConfigPreflightError::CharacterNotFound
+        | MemoryTableFillAutoConfigPreflightError::SchemeNotFound
+        | MemoryTableFillAutoConfigPreflightError::TableSchemeNotFound => StatusCode::NOT_FOUND,
+        MemoryTableFillAutoConfigPreflightError::InvalidContextDepth
+        | MemoryTableFillAutoConfigPreflightError::InvalidUpdateFrequency
+        | MemoryTableFillAutoConfigPreflightError::InvalidTableConfigs
+        | MemoryTableFillAutoConfigPreflightError::InvalidTableConfigValue(_) => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        MemoryTableFillAutoConfigPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
     (
-        StatusCode::UNPROCESSABLE_ENTITY,
+        status,
         Json(ErrorPayload {
             error: err.public_message().to_string(),
         }),
@@ -9561,8 +9579,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_serves_internal_memory_table_fill_auto_config_upsert_preflight_without_db_pool()
-    {
+    async fn router_rejects_internal_memory_table_fill_auto_config_upsert_preflight_without_db_pool()
+     {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -9586,22 +9604,39 @@ mod tests {
             .await
             .expect("response");
 
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let json: Value = serde_json::from_slice(
             &to_bytes(response.into_body(), usize::MAX)
                 .await
                 .expect("body bytes"),
         )
         .expect("json");
-        assert_eq!(json["upsert_allowed"], serde_json::json!(true));
-        assert_eq!(json["non_mutating"], serde_json::json!(true));
-        assert_eq!(json["table_config_count"], serde_json::json!(1));
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop_line string")
-                .contains("does not insert or update auto_fill_configs")
+        assert_eq!(
+            json,
+            serde_json::json!({"error": "database pool is not configured"})
         );
+    }
+
+    #[test]
+    fn auto_fill_config_preflight_not_found_errors_map_to_http_not_found() {
+        for (error, expected_message) in [
+            (
+                crate::MemoryTableFillAutoConfigPreflightError::CharacterNotFound,
+                "Ai Character not found",
+            ),
+            (
+                crate::MemoryTableFillAutoConfigPreflightError::SchemeNotFound,
+                "Scheme not found",
+            ),
+            (
+                crate::MemoryTableFillAutoConfigPreflightError::TableSchemeNotFound,
+                "Table scheme not found",
+            ),
+        ] {
+            let (status, payload) = super::map_memory_table_fill_auto_config_preflight_error(error);
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(payload.0.error, expected_message);
+        }
     }
 
     #[tokio::test]
