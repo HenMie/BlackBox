@@ -3126,15 +3126,23 @@ async fn load_table_fill_bound_profile_id(
     let Some(conversation_id) = conversation_id else {
         return Ok(None);
     };
-    sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT user_profile_id FROM conversations WHERE id = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(conversation_id)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map(|value| value.flatten())
-    .map_err(|_| ApiError::internal("Failed to load conversation profile"))
+    let profile_id = sqlx::query_scalar::<_, Option<Uuid>>(table_fill_bound_profile_query())
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load conversation profile"))?;
+    require_owned_table_fill_conversation(profile_id)
+}
+
+fn table_fill_bound_profile_query() -> &'static str {
+    "SELECT user_profile_id FROM conversations WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
+fn require_owned_table_fill_conversation(
+    profile_id: Option<Option<Uuid>>,
+) -> Result<Option<Uuid>, ApiError> {
+    profile_id.ok_or_else(|| ApiError::not_found("Conversation not found"))
 }
 
 async fn load_table_fill_conversation_messages(
@@ -5523,11 +5531,12 @@ mod tests {
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
         parse_writeback_status_payload, push_memory_record_scope, reorder_table_fill_scheme_blocks,
-        request_object, response_from_auto_fill_config_row, response_from_memory_audit_log_row,
-        response_from_memory_health_events, response_from_memory_record_row,
-        response_from_memory_visibility_config_row, response_from_table_fill_scheme_row,
-        response_from_table_scheme_row, response_from_vector_row, search_memory_records,
-        system_table_schemes_query, table_configs_from_json, table_configs_to_json,
+        request_object, require_owned_table_fill_conversation, response_from_auto_fill_config_row,
+        response_from_memory_audit_log_row, response_from_memory_health_events,
+        response_from_memory_record_row, response_from_memory_visibility_config_row,
+        response_from_table_fill_scheme_row, response_from_table_scheme_row,
+        response_from_vector_row, search_memory_records, system_table_schemes_query,
+        table_configs_from_json, table_configs_to_json, table_fill_bound_profile_query,
         table_fill_scheme_block_by_id_query, table_fill_scheme_block_delete_query,
         table_fill_scheme_block_ownership_query, table_fill_scheme_by_id_query,
         table_fill_scheme_delete_query, table_fill_scheme_ownership_query,
@@ -6712,6 +6721,31 @@ mod tests {
         assert_eq!(
             table_fill_scheme_block_delete_query(),
             "DELETE FROM table_fill_scheme_blocks WHERE id = $1"
+        );
+    }
+
+    #[test]
+    fn table_fill_conversation_preflight_requires_owned_conversation() {
+        let profile_id = Uuid::new_v4();
+
+        assert_eq!(
+            require_owned_table_fill_conversation(Some(None))
+                .expect("owned conversation may have no bound profile"),
+            None
+        );
+        assert_eq!(
+            require_owned_table_fill_conversation(Some(Some(profile_id)))
+                .expect("owned conversation profile should be returned"),
+            Some(profile_id)
+        );
+
+        let err = require_owned_table_fill_conversation(None)
+            .expect_err("missing or foreign conversation should be hidden");
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Conversation not found");
+        assert_eq!(
+            table_fill_bound_profile_query(),
+            "SELECT user_profile_id FROM conversations WHERE id = $1 AND user_id = $2 LIMIT 1"
         );
     }
 
