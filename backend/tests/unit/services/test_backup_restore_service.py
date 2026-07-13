@@ -272,7 +272,15 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "auto_fill_config",
             "festival_preference",
             "diary_entry",
+            "world_anchor",
+            "mental_state",
+            "memory_character",
+            "memory_task",
+            "chat_summary",
+            "memory_event",
             "generic_memory",
+            "visibility_config",
+            "audit_log",
         )
     }
 
@@ -317,8 +325,32 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "ai_diary_entries": [
                 {"id": ids["diary_entry"], "character_id": ids["character"]}
             ],
+            "memory_world_anchor": [
+                {"id": ids["world_anchor"], "character_id": ids["character"]}
+            ],
+            "memory_mental_state": [
+                {"id": ids["mental_state"], "character_id": ids["character"]}
+            ],
+            "memory_characters": [
+                {"id": ids["memory_character"], "character_id": ids["character"]}
+            ],
+            "memory_tasks": [
+                {"id": ids["memory_task"], "character_id": ids["character"]}
+            ],
+            "memory_chat_summaries": [
+                {"id": ids["chat_summary"], "character_id": ids["character"]}
+            ],
+            "memory_events": [
+                {"id": ids["memory_event"], "character_id": ids["character"]}
+            ],
             "memory_generic": [
                 {"id": ids["generic_memory"], "character_id": ids["character"]}
+            ],
+            "memory_visibility_config": [
+                {"id": ids["visibility_config"], "character_id": ids["character"]}
+            ],
+            "memory_audit_log": [
+                {"id": ids["audit_log"], "character_id": ids["character"]}
             ],
             "message_media": [
                 {
@@ -362,7 +394,15 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         ("auto_fill_configs", "character_id", "ai_characters"),
         ("calendar_festival_preferences", "character_id", "ai_characters"),
         ("ai_diary_entries", "character_id", "ai_characters"),
+        ("memory_world_anchor", "character_id", "ai_characters"),
+        ("memory_mental_state", "character_id", "ai_characters"),
+        ("memory_characters", "character_id", "ai_characters"),
+        ("memory_tasks", "character_id", "ai_characters"),
+        ("memory_chat_summaries", "character_id", "ai_characters"),
+        ("memory_events", "character_id", "ai_characters"),
         ("memory_generic", "character_id", "ai_characters"),
+        ("memory_visibility_config", "character_id", "ai_characters"),
+        ("memory_audit_log", "character_id", "ai_characters"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),

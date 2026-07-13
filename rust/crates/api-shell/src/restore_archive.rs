@@ -66,7 +66,15 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
         "ai_characters",
     ),
     ("ai_diary_entries", "character_id", "ai_characters"),
+    ("memory_world_anchor", "character_id", "ai_characters"),
+    ("memory_mental_state", "character_id", "ai_characters"),
+    ("memory_characters", "character_id", "ai_characters"),
+    ("memory_tasks", "character_id", "ai_characters"),
+    ("memory_chat_summaries", "character_id", "ai_characters"),
+    ("memory_events", "character_id", "ai_characters"),
     ("memory_generic", "character_id", "ai_characters"),
+    ("memory_visibility_config", "character_id", "ai_characters"),
+    ("memory_audit_log", "character_id", "ai_characters"),
     ("message_media", "message_id", "messages"),
     ("message_media", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
@@ -2217,7 +2225,39 @@ mod tests {
                 "id": Uuid::new_v4().to_string(),
                 "character_id": character_id.to_string()
             }],
+            "memory_world_anchor": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_mental_state": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_characters": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_tasks": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_chat_summaries": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_events": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
             "memory_generic": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_visibility_config": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
+            "memory_audit_log": [{
                 "id": Uuid::new_v4().to_string(),
                 "character_id": character_id.to_string()
             }],
@@ -2429,6 +2469,38 @@ mod tests {
                 err.to_string()
                     .contains(&format!("references {parent_table} outside the archive")),
                 "unexpected error: {err}"
+            );
+        }
+
+        for child_table in [
+            "memory_world_anchor",
+            "memory_mental_state",
+            "memory_characters",
+            "memory_tasks",
+            "memory_chat_summaries",
+            "memory_events",
+            "memory_visibility_config",
+            "memory_audit_log",
+        ] {
+            let mut data = serde_json::Map::new();
+            data.insert(
+                child_table.to_string(),
+                json!([{
+                    "id": Uuid::new_v4().to_string(),
+                    "character_id": Uuid::new_v4().to_string()
+                }]),
+            );
+
+            let err = plan_restore_import_from_data_json(&data)
+                .expect_err("external memory character should be rejected");
+            assert!(
+                matches!(err, RestoreArchiveInspectionError::InvalidImportGraph(_)),
+                "unexpected {child_table} error: {err}"
+            );
+            assert!(
+                err.to_string()
+                    .contains("references ai_characters outside the archive"),
+                "unexpected {child_table} error: {err}"
             );
         }
     }
