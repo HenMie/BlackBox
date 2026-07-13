@@ -90,8 +90,11 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("ai_moment_interactions", "moment_id", "ai_moments"),
 ];
 
-const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] =
-    &[("memory_chat_summaries", "conversation_id", "conversations")];
+const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
+    ("memory_chat_summaries", "conversation_id", "conversations"),
+    ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
+    ("auto_fill_configs", "table_scheme_id", "table_schemes"),
+];
 
 const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
 pub const RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE: &str = concat!(
@@ -2208,6 +2211,7 @@ mod tests {
         let pack_id = Uuid::new_v4();
         let template_id = Uuid::new_v4();
         let scheme_id = Uuid::new_v4();
+        let table_scheme_id = Uuid::new_v4();
         let moment_id = Uuid::new_v4();
         let data = json!({
             "ai_characters": [{"id": character_id.to_string()}],
@@ -2224,11 +2228,22 @@ mod tests {
             "sticker_packs": [{"id": pack_id.to_string()}],
             "prompt_templates": [{"id": template_id.to_string()}],
             "table_fill_schemes": [{"id": scheme_id.to_string()}],
+            "table_schemes": [{"id": table_scheme_id.to_string()}],
             "ai_moments": [{
                 "id": moment_id.to_string(),
                 "character_id": character_id.to_string()
             }],
             "auto_fill_configs": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "scheme_id": scheme_id.to_string(),
+                "table_scheme_id": table_scheme_id.to_string()
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "scheme_id": null,
+                "table_scheme_id": null
+            }, {
                 "id": Uuid::new_v4().to_string(),
                 "character_id": character_id.to_string()
             }],
@@ -2392,6 +2407,28 @@ mod tests {
             ),
             (
                 json!({
+                    "ai_characters": [{"id": character_id.to_string()}],
+                    "auto_fill_configs": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": character_id.to_string(),
+                        "scheme_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "table_fill_schemes",
+            ),
+            (
+                json!({
+                    "ai_characters": [{"id": character_id.to_string()}],
+                    "auto_fill_configs": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": character_id.to_string(),
+                        "table_scheme_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "table_schemes",
+            ),
+            (
+                json!({
                     "message_media": [{
                         "id": Uuid::new_v4().to_string(),
                         "message_id": Uuid::new_v4().to_string()
@@ -2540,9 +2577,9 @@ mod tests {
     }
 
     #[test]
-    fn plan_restore_import_rejects_invalid_optional_conversation_ids() {
+    fn plan_restore_import_rejects_invalid_optional_internal_foreign_keys() {
         let character_id = Uuid::new_v4();
-        let conversation_ids = [
+        let invalid_values = [
             json!(""),
             json!("not-a-uuid"),
             json!(Uuid::nil().to_string()),
@@ -2551,26 +2588,42 @@ mod tests {
             json!([]),
             json!({}),
         ];
-        for conversation_id in conversation_ids {
-            let data = json!({
-                "ai_characters": [{"id": character_id.to_string()}],
-                "memory_chat_summaries": [{
+        let optional_fields = [
+            ("memory_chat_summaries", "conversation_id"),
+            ("auto_fill_configs", "scheme_id"),
+            ("auto_fill_configs", "table_scheme_id"),
+        ];
+        for (child_table, field_name) in optional_fields {
+            for invalid_value in &invalid_values {
+                let mut child_row = json!({
                     "id": Uuid::new_v4().to_string(),
-                    "character_id": character_id.to_string(),
-                    "conversation_id": conversation_id
-                }]
-            });
+                    "character_id": character_id.to_string()
+                });
+                child_row
+                    .as_object_mut()
+                    .expect("child row object")
+                    .insert(field_name.to_owned(), invalid_value.clone());
+                let mut data = serde_json::Map::new();
+                data.insert(
+                    "ai_characters".to_owned(),
+                    json!([{"id": character_id.to_string()}]),
+                );
+                data.insert(
+                    child_table.to_owned(),
+                    serde_json::Value::Array(vec![child_row]),
+                );
 
-            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
-                .expect_err("invalid optional conversation id should be rejected");
-            assert!(matches!(
-                err,
-                RestoreArchiveInspectionError::InvalidImportGraph(_)
-            ));
-            assert!(
-                err.to_string()
-                    .contains("memory_chat_summaries.conversation_id must be a UUID")
-            );
+                let err = plan_restore_import_from_data_json(&data)
+                    .expect_err("invalid optional internal foreign key should be rejected");
+                assert!(matches!(
+                    err,
+                    RestoreArchiveInspectionError::InvalidImportGraph(_)
+                ));
+                assert!(
+                    err.to_string()
+                        .contains(&format!("{child_table}.{field_name} must be a UUID"))
+                );
+            }
         }
     }
 

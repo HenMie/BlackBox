@@ -268,8 +268,11 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "pack",
             "template",
             "scheme",
+            "table_scheme",
             "moment",
             "auto_fill_config",
+            "auto_fill_config_null_refs",
+            "auto_fill_config_missing_refs",
             "festival_preference",
             "diary_entry",
             "world_anchor",
@@ -309,6 +312,7 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "sticker_packs": [{"id": ids["pack"]}],
             "prompt_templates": [{"id": ids["template"]}],
             "table_fill_schemes": [{"id": ids["scheme"]}],
+            "table_schemes": [{"id": ids["table_scheme"]}],
             "ai_moments": [
                 {"id": ids["moment"], "character_id": ids["character"]}
             ],
@@ -316,7 +320,19 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
                 {
                     "id": ids["auto_fill_config"],
                     "character_id": ids["character"],
-                }
+                    "scheme_id": ids["scheme"],
+                    "table_scheme_id": ids["table_scheme"],
+                },
+                {
+                    "id": ids["auto_fill_config_null_refs"],
+                    "character_id": ids["character"],
+                    "scheme_id": None,
+                    "table_scheme_id": None,
+                },
+                {
+                    "id": ids["auto_fill_config_missing_refs"],
+                    "character_id": ids["character"],
+                },
             ],
             "calendar_festival_preferences": [
                 {
@@ -419,6 +435,8 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         ("memory_visibility_config", "character_id", "ai_characters"),
         ("memory_audit_log", "character_id", "ai_characters"),
         ("memory_chat_summaries", "conversation_id", "conversations"),
+        ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
+        ("auto_fill_configs", "table_scheme_id", "table_schemes"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),
@@ -478,13 +496,25 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
         character_id = str(uuid.uuid4())
         child_row["character_id"] = character_id
         payload["ai_characters"] = [{"id": character_id}]
+    elif child_table == "auto_fill_configs" and field_name != "character_id":
+        character_id = str(uuid.uuid4())
+        child_row["character_id"] = character_id
+        payload["ai_characters"] = [{"id": character_id}]
 
     with pytest.raises(ValueError, match=f"references {parent_table} outside the archive"):
         _validate_restore_import_graph(payload)
 
 
 @pytest.mark.parametrize(
-    "conversation_id",
+    ("child_table", "field_name"),
+    [
+        ("memory_chat_summaries", "conversation_id"),
+        ("auto_fill_configs", "scheme_id"),
+        ("auto_fill_configs", "table_scheme_id"),
+    ],
+)
+@pytest.mark.parametrize(
+    "invalid_value",
     [
         "",
         "not-a-uuid",
@@ -495,19 +525,21 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
         {},
     ],
 )
-def test_validate_restore_import_graph_rejects_invalid_optional_conversation_id(
-    conversation_id,
+def test_validate_restore_import_graph_rejects_invalid_optional_internal_foreign_key(
+    child_table,
+    field_name,
+    invalid_value,
 ):
     character_id = str(uuid.uuid4())
-    with pytest.raises(ValueError, match="memory_chat_summaries.conversation_id must be a UUID"):
+    with pytest.raises(ValueError, match=f"{child_table}.{field_name} must be a UUID"):
         _validate_restore_import_graph(
             {
                 "ai_characters": [{"id": character_id}],
-                "memory_chat_summaries": [
+                child_table: [
                     {
                         "id": str(uuid.uuid4()),
                         "character_id": character_id,
-                        "conversation_id": conversation_id,
+                        field_name: invalid_value,
                     }
                 ],
             }
@@ -996,6 +1028,36 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
             },
             "references conversations outside the archive",
         ),
+        (
+            {
+                "ai_characters": [
+                    {"id": "00000000-0000-0000-0000-000000000050"}
+                ],
+                "auto_fill_configs": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000051",
+                        "character_id": "00000000-0000-0000-0000-000000000050",
+                        "scheme_id": "00000000-0000-0000-0000-000000000052",
+                    }
+                ],
+            },
+            "references table_fill_schemes outside the archive",
+        ),
+        (
+            {
+                "ai_characters": [
+                    {"id": "00000000-0000-0000-0000-000000000060"}
+                ],
+                "auto_fill_configs": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000061",
+                        "character_id": "00000000-0000-0000-0000-000000000060",
+                        "table_scheme_id": "00000000-0000-0000-0000-000000000062",
+                    }
+                ],
+            },
+            "references table_schemes outside the archive",
+        ),
     ],
 )
 async def test_import_rejects_external_internal_foreign_key_before_data_mutation(
@@ -1070,6 +1132,36 @@ async def test_import_rejects_external_internal_foreign_key_before_data_mutation
                 ],
             },
             "references conversations outside the archive",
+        ),
+        (
+            {
+                "ai_characters": [
+                    {"id": "00000000-0000-0000-0000-000000000050"}
+                ],
+                "auto_fill_configs": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000051",
+                        "character_id": "00000000-0000-0000-0000-000000000050",
+                        "scheme_id": "00000000-0000-0000-0000-000000000052",
+                    }
+                ],
+            },
+            "references table_fill_schemes outside the archive",
+        ),
+        (
+            {
+                "ai_characters": [
+                    {"id": "00000000-0000-0000-0000-000000000060"}
+                ],
+                "auto_fill_configs": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000061",
+                        "character_id": "00000000-0000-0000-0000-000000000060",
+                        "table_scheme_id": "00000000-0000-0000-0000-000000000062",
+                    }
+                ],
+            },
+            "references table_schemes outside the archive",
         ),
     ],
 )
