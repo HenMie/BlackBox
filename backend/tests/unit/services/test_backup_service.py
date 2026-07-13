@@ -16,6 +16,7 @@ from sqlalchemy.sql import Select
 
 from app.config import get_settings
 from app.models.conversation import MessageMedia
+from app.models.memory import MemoryGeneric
 from app.models.token_usage import AsyncJob
 from app.services.backup import (
     BACKUP_RETENTION_DAYS,
@@ -205,6 +206,11 @@ class TestBackupConfig:
     def test_import_order_uses_current_model_table_names(self):
         for model, table_name in _IMPORT_ORDER:
             assert table_name == model.__tablename__
+
+    def test_custom_memory_is_exported_and_restored(self):
+        assert MemoryGeneric in _USER_TABLES
+        assert MemoryGeneric in _DIRECT_USER_ID_TABLES
+        assert (MemoryGeneric, "memory_generic") in _IMPORT_ORDER
 
 
 # ---------------------------------------------------------------------------
@@ -521,6 +527,8 @@ class TestDeleteUserData:
 
         # Should have called execute many times (once per delete statement)
         assert mock_db.execute.await_count > 10
+        statements = [str(call.args[0]) for call in mock_db.execute.await_args_list]
+        assert any("DELETE FROM memory_generic" in statement for statement in statements)
         mock_db.flush.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -1848,7 +1856,6 @@ class TestImportUserData:
         payload = {
             "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
             "ai_characters": [
-                {"id": "00000000-0000-0000-0000-000000000010"},
                 {"id": "00000000-0000-0000-0000-000000000010"},
                 {"id": "00000000-0000-0000-0000-000000000011"},
             ],

@@ -11,6 +11,7 @@ import pytest
 
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message
+from app.models.memory import MemoryGeneric
 from app.models.user_profile import UserProfile
 from app.services.backup_restore import (
     RebuildQueueResult,
@@ -83,6 +84,24 @@ def test_normalize_import_rows_binds_direct_rows_to_authenticated_user():
 
     assert normalized[0]["user_id"] == str(USER_ID)
     assert rows[0]["user_id"] == str(foreign_user_id)
+
+    generic_rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": str(foreign_user_id),
+            "character_id": str(uuid.uuid4()),
+            "table_name": "preferences",
+        }
+    ]
+    normalized_generic = _normalize_import_rows(
+        MemoryGeneric,
+        generic_rows,
+        None,
+        USER_ID,
+    )
+
+    assert normalized_generic[0]["user_id"] == str(USER_ID)
+    assert generic_rows[0]["user_id"] == str(foreign_user_id)
 
 
 def test_normalize_import_rows_applies_message_defaults_without_mutating_source():
@@ -253,6 +272,7 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "auto_fill_config",
             "festival_preference",
             "diary_entry",
+            "generic_memory",
         )
     }
 
@@ -297,6 +317,9 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "ai_diary_entries": [
                 {"id": ids["diary_entry"], "character_id": ids["character"]}
             ],
+            "memory_generic": [
+                {"id": ids["generic_memory"], "character_id": ids["character"]}
+            ],
             "message_media": [
                 {
                     "id": str(uuid.uuid4()),
@@ -339,6 +362,7 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         ("auto_fill_configs", "character_id", "ai_characters"),
         ("calendar_festival_preferences", "character_id", "ai_characters"),
         ("ai_diary_entries", "character_id", "ai_characters"),
+        ("memory_generic", "character_id", "ai_characters"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),

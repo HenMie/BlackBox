@@ -4778,6 +4778,7 @@ fn export_table_names() -> &'static [&'static str] {
         "memory_tasks",
         "memory_chat_summaries",
         "memory_events",
+        "memory_generic",
         "memory_visibility_config",
         "memory_audit_log",
         "ai_diary_entries",
@@ -4834,6 +4835,7 @@ fn restore_import_table_names() -> &'static [&'static str] {
         "memory_tasks",
         "memory_chat_summaries",
         "memory_events",
+        "memory_generic",
         "memory_visibility_config",
         "memory_audit_log",
         "ai_diary_entries",
@@ -4854,6 +4856,7 @@ fn restore_delete_user_id_table_names(keep_user_profiles: bool) -> Vec<&'static 
         "memory_audit_log",
         "memory_visibility_config",
         "memory_events",
+        "memory_generic",
         "memory_chat_summaries",
         "memory_tasks",
         "memory_characters",
@@ -20751,6 +20754,7 @@ mod tests {
             "memory_mental_state",
             "memory_visibility_config",
             "memory_audit_log",
+            "memory_generic",
             "calendar_festival_preferences",
         ] {
             assert!(
@@ -20781,6 +20785,7 @@ mod tests {
             "memory_visibility_config",
             "user_profiles",
             "token_usage_daily",
+            "memory_generic",
         ] {
             assert!(
                 table_names.contains(&expected),
@@ -20799,6 +20804,7 @@ mod tests {
     fn restore_delete_user_id_table_names_respect_profile_retention_flag() {
         let with_profiles = restore_delete_user_id_table_names(true);
         assert!(with_profiles.contains(&"ai_characters"));
+        assert!(with_profiles.contains(&"memory_generic"));
         assert!(!with_profiles.contains(&"user_profiles"));
 
         let without_profiles = restore_delete_user_id_table_names(false);
@@ -20831,13 +20837,22 @@ mod tests {
             "conversation_id": conversation_id,
             "role": "user"
         })];
+        let mut generic_memory = vec![json!({
+            "id": Uuid::new_v4(),
+            "user_id": foreign_user_id,
+            "character_id": Uuid::new_v4(),
+            "table_name": "preferences"
+        })];
 
         normalize_restore_import_rows("user_profiles", &mut profiles, None, user_id)
             .expect("direct rows should normalize");
         normalize_restore_import_rows("messages", &mut messages, None, user_id)
             .expect("indirect rows should normalize without owner injection");
+        normalize_restore_import_rows("memory_generic", &mut generic_memory, None, user_id)
+            .expect("custom memory rows should normalize tenant ownership");
 
         assert_eq!(profiles[0]["user_id"], user_id.to_string());
+        assert_eq!(generic_memory[0]["user_id"], user_id.to_string());
         assert!(messages[0].get("user_id").is_none());
         assert_eq!(messages[0]["conversation_id"], conversation_id.to_string());
         assert_eq!(messages[0]["is_active"], true);

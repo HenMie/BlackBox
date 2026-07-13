@@ -45,6 +45,7 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
     "memory_tasks",
     "memory_chat_summaries",
     "memory_events",
+    "memory_generic",
     "memory_visibility_config",
     "memory_audit_log",
     "ai_diary_entries",
@@ -65,6 +66,7 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
         "ai_characters",
     ),
     ("ai_diary_entries", "character_id", "ai_characters"),
+    ("memory_generic", "character_id", "ai_characters"),
     ("message_media", "message_id", "messages"),
     ("message_media", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
@@ -2215,6 +2217,10 @@ mod tests {
                 "id": Uuid::new_v4().to_string(),
                 "character_id": character_id.to_string()
             }],
+            "memory_generic": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string()
+            }],
             "message_media": [{
                 "id": Uuid::new_v4().to_string(),
                 "message_id": message_id.to_string(),
@@ -2295,6 +2301,15 @@ mod tests {
             (
                 json!({
                     "ai_diary_entries": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "character_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "ai_characters",
+            ),
+            (
+                json!({
+                    "memory_generic": [{
                         "id": Uuid::new_v4().to_string(),
                         "character_id": Uuid::new_v4().to_string()
                     }]
@@ -2758,6 +2773,7 @@ mod tests {
     #[test]
     fn restore_import_table_names_use_current_python_schema_table_names() {
         assert!(RESTORE_IMPORT_TABLES.contains(&"memory_audit_log"));
+        assert!(RESTORE_IMPORT_TABLES.contains(&"memory_generic"));
         assert!(
             !RESTORE_IMPORT_TABLES.contains(&"memory_audit_logs"),
             "restore import table list should not include stale memory audit table name"
