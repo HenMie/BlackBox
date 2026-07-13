@@ -983,6 +983,7 @@ _RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS = (
     ("memory_chat_summaries", "conversation_id", "conversations"),
     ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
     ("auto_fill_configs", "table_scheme_id", "table_schemes"),
+    ("token_usage_ledger", "conversation_id", "conversations"),
 )
 
 

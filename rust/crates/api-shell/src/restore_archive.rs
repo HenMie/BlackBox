@@ -94,6 +94,7 @@ const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("memory_chat_summaries", "conversation_id", "conversations"),
     ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
     ("auto_fill_configs", "table_scheme_id", "table_schemes"),
+    ("token_usage_ledger", "conversation_id", "conversations"),
 ];
 
 const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
@@ -2299,6 +2300,15 @@ mod tests {
                 "id": Uuid::new_v4().to_string(),
                 "character_id": character_id.to_string()
             }],
+            "token_usage_ledger": [{
+                "id": Uuid::new_v4().to_string(),
+                "conversation_id": conversation_id.to_string()
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "conversation_id": null
+            }, {
+                "id": Uuid::new_v4().to_string()
+            }],
             "message_media": [{
                 "id": Uuid::new_v4().to_string(),
                 "message_id": message_id.to_string(),
@@ -2426,6 +2436,15 @@ mod tests {
                     }]
                 }),
                 "table_schemes",
+            ),
+            (
+                json!({
+                    "token_usage_ledger": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "conversation_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "conversations",
             ),
             (
                 json!({
@@ -2592,6 +2611,7 @@ mod tests {
             ("memory_chat_summaries", "conversation_id"),
             ("auto_fill_configs", "scheme_id"),
             ("auto_fill_configs", "table_scheme_id"),
+            ("token_usage_ledger", "conversation_id"),
         ];
         for (child_table, field_name) in optional_fields {
             for invalid_value in &invalid_values {

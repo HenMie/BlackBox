@@ -286,6 +286,9 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "generic_memory",
             "visibility_config",
             "audit_log",
+            "token_usage",
+            "token_usage_null_conversation",
+            "token_usage_missing_conversation",
         )
     }
 
@@ -383,6 +386,17 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "memory_audit_log": [
                 {"id": ids["audit_log"], "character_id": ids["character"]}
             ],
+            "token_usage_ledger": [
+                {
+                    "id": ids["token_usage"],
+                    "conversation_id": ids["conversation"],
+                },
+                {
+                    "id": ids["token_usage_null_conversation"],
+                    "conversation_id": None,
+                },
+                {"id": ids["token_usage_missing_conversation"]},
+            ],
             "message_media": [
                 {
                     "id": str(uuid.uuid4()),
@@ -437,6 +451,7 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         ("memory_chat_summaries", "conversation_id", "conversations"),
         ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
         ("auto_fill_configs", "table_scheme_id", "table_schemes"),
+        ("token_usage_ledger", "conversation_id", "conversations"),
         ("message_media", "message_id", "messages"),
         ("message_media", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),
@@ -511,6 +526,7 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
         ("memory_chat_summaries", "conversation_id"),
         ("auto_fill_configs", "scheme_id"),
         ("auto_fill_configs", "table_scheme_id"),
+        ("token_usage_ledger", "conversation_id"),
     ],
 )
 @pytest.mark.parametrize(
@@ -1058,6 +1074,17 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
             },
             "references table_schemes outside the archive",
         ),
+        (
+            {
+                "token_usage_ledger": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000070",
+                        "conversation_id": "00000000-0000-0000-0000-000000000071",
+                    }
+                ]
+            },
+            "references conversations outside the archive",
+        ),
     ],
 )
 async def test_import_rejects_external_internal_foreign_key_before_data_mutation(
@@ -1162,6 +1189,17 @@ async def test_import_rejects_external_internal_foreign_key_before_data_mutation
                 ],
             },
             "references table_schemes outside the archive",
+        ),
+        (
+            {
+                "token_usage_ledger": [
+                    {
+                        "id": "00000000-0000-0000-0000-000000000070",
+                        "conversation_id": "00000000-0000-0000-0000-000000000071",
+                    }
+                ]
+            },
+            "references conversations outside the archive",
         ),
     ],
 )
