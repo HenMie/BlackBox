@@ -4022,8 +4022,20 @@ impl SqlxCandidateWriteRepository {
                 &import_plan.model_preset_ids,
             )
             .await?;
+            ensure_restore_user_profile_references_accessible(
+                &self.pool,
+                user_id,
+                &import_plan.retained_user_profile_ids,
+            )
+            .await?;
 
             let mut tx = self.pool.begin().await?;
+            ensure_restore_user_profile_references_locked(
+                &mut tx,
+                user_id,
+                &import_plan.retained_user_profile_ids,
+            )
+            .await?;
             let user_row = sqlx::query(
                 "UPDATE users
                  SET status = 'restoring',
@@ -5068,35 +5080,87 @@ async fn ensure_restore_model_preset_references_accessible(
     Ok(())
 }
 
-async fn load_restore_default_profile_id(
+const RESTORE_ACCESSIBLE_USER_PROFILES_SQL: &str = "SELECT id FROM user_profiles \
+     WHERE id = ANY($1::uuid[]) AND user_id = $2";
+
+async fn ensure_restore_user_profile_references_accessible(
+    pool: &PgPool,
+    user_id: Uuid,
+    profile_ids: &BTreeSet<Uuid>,
+) -> Result<(), CandidateWriteError> {
+    if profile_ids.is_empty() {
+        return Ok(());
+    }
+    let expected_ids = profile_ids.iter().copied().collect::<Vec<_>>();
+    let accessible_ids = sqlx::query_scalar::<_, Uuid>(RESTORE_ACCESSIBLE_USER_PROFILES_SQL)
+        .bind(&expected_ids)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await?;
+    if accessible_ids.len() != expected_ids.len() {
+        return Err(CandidateWriteError::InvalidInput(
+            "Restore archive references unavailable user profiles".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+const RESTORE_LOCKED_USER_PROFILES_SQL: &str = "SELECT id FROM user_profiles \
+     WHERE id = ANY($1::uuid[]) AND user_id = $2 FOR UPDATE";
+
+async fn ensure_restore_user_profile_references_locked(
     tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
-) -> Result<Option<Uuid>, CandidateWriteError> {
-    let row = sqlx::query(
-        "SELECT id
+    profile_ids: &BTreeSet<Uuid>,
+) -> Result<(), CandidateWriteError> {
+    if profile_ids.is_empty() {
+        return Ok(());
+    }
+    let expected_ids = profile_ids.iter().copied().collect::<Vec<_>>();
+    let accessible_ids = sqlx::query_scalar::<_, Uuid>(RESTORE_LOCKED_USER_PROFILES_SQL)
+        .bind(&expected_ids)
+        .bind(user_id)
+        .fetch_all(tx.as_mut())
+        .await?;
+    if accessible_ids.len() != expected_ids.len() {
+        return Err(CandidateWriteError::InvalidInput(
+            "Restore archive references unavailable user profiles".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+const RESTORE_DEFAULT_PROFILE_SQL: &str = "SELECT id
          FROM user_profiles
          WHERE user_id = $1
            AND is_default = TRUE
          ORDER BY created_at
-         LIMIT 1",
-    )
-    .bind(user_id)
-    .fetch_optional(tx.as_mut())
-    .await?;
+         LIMIT 1
+         FOR UPDATE";
+
+const RESTORE_FALLBACK_PROFILE_SQL: &str = "SELECT id
+         FROM user_profiles
+         WHERE user_id = $1
+         ORDER BY created_at
+         LIMIT 1
+         FOR UPDATE";
+
+async fn load_restore_default_profile_id(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+) -> Result<Option<Uuid>, CandidateWriteError> {
+    let row = sqlx::query(RESTORE_DEFAULT_PROFILE_SQL)
+        .bind(user_id)
+        .fetch_optional(tx.as_mut())
+        .await?;
     if let Some(row) = row {
         return Ok(Some(row.get("id")));
     }
 
-    let row = sqlx::query(
-        "SELECT id
-         FROM user_profiles
-         WHERE user_id = $1
-         ORDER BY created_at
-         LIMIT 1",
-    )
-    .bind(user_id)
-    .fetch_optional(tx.as_mut())
-    .await?;
+    let row = sqlx::query(RESTORE_FALLBACK_PROFILE_SQL)
+        .bind(user_id)
+        .fetch_optional(tx.as_mut())
+        .await?;
     Ok(row.map(|row| row.get("id")))
 }
 
@@ -6439,8 +6503,20 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                 &import_plan.model_preset_ids,
             )
             .await?;
+            ensure_restore_user_profile_references_accessible(
+                &self.pool,
+                request.user_id,
+                &import_plan.retained_user_profile_ids,
+            )
+            .await?;
 
             let mut tx = self.pool.begin().await?;
+            ensure_restore_user_profile_references_locked(
+                &mut tx,
+                request.user_id,
+                &import_plan.retained_user_profile_ids,
+            )
+            .await?;
             let user_row = sqlx::query(
                 "UPDATE users
                  SET status = 'restoring',
@@ -20879,6 +20955,75 @@ mod tests {
             .expect("an empty reference set must not query the database");
 
         let err = ensure_restore_model_preset_references_accessible(
+            &pool,
+            user_id,
+            &BTreeSet::from([Uuid::new_v4()]),
+        )
+        .await
+        .expect_err("a non-empty reference set must execute the access-scoped query");
+        assert!(matches!(err, CandidateWriteError::Database(_)));
+    }
+
+    #[test]
+    fn restore_user_profile_access_query_enforces_owner_scope() {
+        let normalized = RESTORE_ACCESSIBLE_USER_PROFILES_SQL
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert_eq!(
+            normalized,
+            "SELECT id FROM user_profiles WHERE id = ANY($1::uuid[]) AND user_id = $2"
+        );
+    }
+
+    #[test]
+    fn restore_user_profile_lock_query_enforces_owner_scope_and_update_lock() {
+        let normalized = RESTORE_LOCKED_USER_PROFILES_SQL
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert_eq!(
+            normalized,
+            "SELECT id FROM user_profiles WHERE id = ANY($1::uuid[]) AND user_id = $2 FOR UPDATE"
+        );
+    }
+
+    #[test]
+    fn restore_default_profile_queries_lock_selected_rows() {
+        let default_query = RESTORE_DEFAULT_PROFILE_SQL
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let fallback_query = RESTORE_FALLBACK_PROFILE_SQL
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert_eq!(
+            default_query,
+            "SELECT id FROM user_profiles WHERE user_id = $1 AND is_default = TRUE ORDER BY created_at LIMIT 1 FOR UPDATE"
+        );
+        assert_eq!(
+            fallback_query,
+            "SELECT id FROM user_profiles WHERE user_id = $1 ORDER BY created_at LIMIT 1 FOR UPDATE"
+        );
+    }
+
+    #[tokio::test]
+    async fn restore_user_profile_access_skips_empty_and_queries_non_empty_sets() {
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
+            .expect("lazy postgres pool should be constructible");
+        let user_id = Uuid::new_v4();
+
+        ensure_restore_user_profile_references_accessible(&pool, user_id, &BTreeSet::new())
+            .await
+            .expect("an empty reference set must not query the database");
+
+        let err = ensure_restore_user_profile_references_accessible(
             &pool,
             user_id,
             &BTreeSet::from([Uuid::new_v4()]),

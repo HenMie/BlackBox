@@ -1992,6 +1992,7 @@ class TestImportUserData:
         }
         preflight.assert_awaited_once_with(user_id=USER_ID, filename=tar_path.name)
         assert wipe_and_import.await_args.kwargs == {
+            "retained_user_profile_ids": frozenset(),
             "candidate_import_filename": tar_path.name,
             "candidate_import_upload_file_entries": ["uploads/images/photo.png"],
         }

@@ -161,6 +161,8 @@ pub struct RestoreImportPlan {
     pub normalization: RestoreImportNormalizationPlan,
     #[serde(skip)]
     pub(crate) model_preset_ids: BTreeSet<Uuid>,
+    #[serde(skip)]
+    pub(crate) retained_user_profile_ids: BTreeSet<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -715,6 +717,43 @@ fn restore_model_preset_reference_ids(
     Ok(preset_ids)
 }
 
+fn restore_retained_user_profile_reference_ids(
+    data_json: &serde_json::Map<String, Value>,
+) -> Result<BTreeSet<Uuid>, RestoreArchiveInspectionError> {
+    let archived_profile_ids = restore_table_ids(data_json, "user_profiles")?;
+    let mut referenced_profile_ids = BTreeSet::new();
+    for row in import_table_rows(data_json, "conversations")?
+        .into_iter()
+        .flatten()
+    {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(
+                "conversations rows must be JSON objects".to_string(),
+            )
+        })?;
+        if !row
+            .get("user_profile_id")
+            .is_some_and(json_value_is_python_truthy)
+        {
+            continue;
+        }
+        let profile_id = required_import_graph_uuid(row, "conversations", "user_profile_id")?;
+        if !archived_profile_ids.is_empty() && !archived_profile_ids.contains(&profile_id) {
+            let conversation_id = required_import_graph_uuid(row, "conversations", "id")?;
+            return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                "conversations {conversation_id} references user_profiles outside the archive"
+            )));
+        }
+        referenced_profile_ids.insert(profile_id);
+    }
+
+    if archived_profile_ids.is_empty() {
+        Ok(referenced_profile_ids)
+    } else {
+        Ok(BTreeSet::new())
+    }
+}
+
 fn json_value_is_python_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -933,6 +972,7 @@ pub(crate) fn plan_restore_import_from_data_json(
     validate_restore_message_graph(data_json)?;
     validate_restore_internal_foreign_keys(data_json)?;
     let model_preset_ids = restore_model_preset_reference_ids(data_json)?;
+    let retained_user_profile_ids = restore_retained_user_profile_reference_ids(data_json)?;
     let mut table_rows = Vec::new();
     for table_name in RESTORE_IMPORT_TABLES {
         let Some(rows) = import_table_rows(data_json, table_name)? else {
@@ -968,6 +1008,7 @@ pub(crate) fn plan_restore_import_from_data_json(
         keep_existing_user_profiles: !has_user_profiles,
         normalization: plan_restore_import_normalization(data_json)?,
         model_preset_ids,
+        retained_user_profile_ids,
     })
 }
 
@@ -1694,7 +1735,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use flate2::{Compression, write::GzEncoder};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tar::{Builder, EntryType, Header};
     use uuid::Uuid;
 
@@ -2039,6 +2080,7 @@ mod tests {
                     ..empty_normalization_plan()
                 },
                 model_preset_ids: BTreeSet::new(),
+                retained_user_profile_ids: BTreeSet::new(),
             }
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
@@ -2150,6 +2192,134 @@ mod tests {
             assert!(
                 err.to_string()
                     .contains("user_model_profiles.config must be a JSON object or null"),
+                "unexpected error: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_restore_import_collects_retained_user_profile_references() {
+        let character_id = Uuid::new_v4();
+        let profile_id = Uuid::new_v4();
+        let mut conversations = vec![
+            json!({
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "user_profile_id": profile_id.to_string()
+            }),
+            json!({
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "user_profile_id": profile_id.to_string()
+            }),
+        ];
+        for falsey_value in [
+            Value::Null,
+            json!(""),
+            json!(false),
+            json!(0),
+            json!(0.0),
+            json!([]),
+            json!({}),
+        ] {
+            conversations.push(json!({
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "user_profile_id": falsey_value
+            }));
+        }
+        conversations.push(json!({
+            "id": Uuid::new_v4().to_string(),
+            "character_id": character_id.to_string()
+        }));
+        let data = json!({
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": conversations
+        });
+
+        let plan = plan_restore_import_from_data_json(data.as_object().expect("object"))
+            .expect("retained profile references should parse");
+
+        assert_eq!(plan.retained_user_profile_ids, BTreeSet::from([profile_id]));
+        assert!(
+            serde_json::to_value(&plan)
+                .expect("plan should serialize")
+                .get("retained_user_profile_ids")
+                .is_none(),
+            "internal authorization references must not change the public preflight contract"
+        );
+    }
+
+    #[test]
+    fn plan_restore_import_accepts_archive_closed_user_profile_references() {
+        let character_id = Uuid::new_v4();
+        let profile_id = Uuid::new_v4();
+        let data = json!({
+            "user_profiles": [{"id": profile_id.to_string()}],
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "user_profile_id": profile_id.to_string()
+            }]
+        });
+
+        let plan = plan_restore_import_from_data_json(data.as_object().expect("object"))
+            .expect("archive-closed profile references should parse");
+
+        assert!(plan.retained_user_profile_ids.is_empty());
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_user_profile_references_outside_archive() {
+        let character_id = Uuid::new_v4();
+        let data = json!({
+            "user_profiles": [{"id": Uuid::new_v4().to_string()}],
+            "ai_characters": [{"id": character_id.to_string()}],
+            "conversations": [{
+                "id": Uuid::new_v4().to_string(),
+                "character_id": character_id.to_string(),
+                "user_profile_id": Uuid::new_v4().to_string()
+            }]
+        });
+
+        let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+            .expect_err("external profile references must fail");
+
+        assert!(
+            err.to_string()
+                .contains("references user_profiles outside the archive"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_invalid_user_profile_references() {
+        let invalid_values = [
+            json!("not-a-uuid"),
+            json!(Uuid::nil().to_string()),
+            json!(true),
+            json!(1),
+            json!(0.5),
+            json!(["profile"]),
+            json!({"id": "profile"}),
+        ];
+
+        for invalid_value in invalid_values {
+            let character_id = Uuid::new_v4();
+            let data = json!({
+                "ai_characters": [{"id": character_id.to_string()}],
+                "conversations": [{
+                    "id": Uuid::new_v4().to_string(),
+                    "character_id": character_id.to_string(),
+                    "user_profile_id": invalid_value
+                }]
+            });
+            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+                .expect_err("invalid profile references must fail");
+            assert!(
+                err.to_string()
+                    .contains("conversations.user_profile_id must be a UUID"),
                 "unexpected error: {err}"
             );
         }

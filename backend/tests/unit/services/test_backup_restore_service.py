@@ -19,8 +19,10 @@ from app.services.backup_restore import (
     _candidate_restore_upload_stage_or_false,
     _candidate_restore_same_effects_python_rollback_visibility_matches_packet,
     _candidate_restore_same_effects_python_rollback_visibility_packet,
+    _load_default_profile_id,
     _normalize_import_rows,
     _validate_accessible_restore_model_preset_references,
+    _validate_accessible_restore_user_profile_references,
     _validate_message_import_graph,
     _validate_restore_import_graph,
     _wipe_and_import,
@@ -169,6 +171,42 @@ def test_normalize_import_rows_applies_model_specific_rules_after_tenant_binding
     ]
     assert normalized_conversations[0]["user_id"] == str(USER_ID)
     assert normalized_conversations[0]["user_profile_id"] == str(default_profile_id)
+
+
+@pytest.mark.asyncio
+async def test_load_default_profile_id_locks_selected_default_profile(mock_db):
+    profile_id = uuid.uuid4()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = profile_id
+    mock_db.execute = AsyncMock(return_value=result)
+
+    selected_id = await _load_default_profile_id(mock_db, USER_ID)
+
+    assert selected_id == profile_id
+    statement = mock_db.execute.await_args.args[0]
+    assert statement._for_update_arg is not None
+    assert statement._for_update_arg.read is False
+    assert statement._for_update_arg.key_share is False
+
+
+@pytest.mark.asyncio
+async def test_load_default_profile_id_locks_fallback_profile(mock_db):
+    profile_id = uuid.uuid4()
+    default_result = MagicMock()
+    default_result.scalar_one_or_none.return_value = None
+    fallback_result = MagicMock()
+    fallback_result.scalar_one_or_none.return_value = profile_id
+    mock_db.execute = AsyncMock(side_effect=[default_result, fallback_result])
+
+    selected_id = await _load_default_profile_id(mock_db, USER_ID)
+
+    assert selected_id == profile_id
+    statements = [call.args[0] for call in mock_db.execute.await_args_list]
+    assert len(statements) == 2
+    assert all(statement._for_update_arg is not None for statement in statements)
+    fallback_statement = statements[1]
+    assert list(fallback_statement._order_by_clause)
+    assert fallback_statement._limit_clause is not None
 
 
 def test_validate_message_import_graph_accepts_closed_multi_conversation_graph():
@@ -497,7 +535,122 @@ def test_validate_restore_import_graph_collects_unique_model_preset_references()
         }
     )
 
-    assert references == {first_preset_id, second_preset_id}
+    assert references.model_preset_ids == frozenset(
+        {first_preset_id, second_preset_id}
+    )
+    assert references.retained_user_profile_ids == frozenset()
+
+
+def test_validate_restore_import_graph_accepts_archive_closed_user_profile_references():
+    character_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+
+    references = _validate_restore_import_graph(
+        {
+            "user_profiles": [{"id": str(profile_id)}],
+            "ai_characters": [{"id": str(character_id)}],
+            "conversations": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "character_id": str(character_id),
+                    "user_profile_id": str(profile_id),
+                }
+            ],
+        }
+    )
+
+    assert references.retained_user_profile_ids == frozenset()
+
+
+def test_validate_restore_import_graph_collects_retained_user_profile_references():
+    character_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    conversations = [
+        {
+            "id": str(uuid.uuid4()),
+            "character_id": str(character_id),
+            "user_profile_id": str(profile_id),
+        },
+        {
+            "id": str(uuid.uuid4()),
+            "character_id": str(character_id),
+            "user_profile_id": str(profile_id),
+        },
+    ]
+    for falsey_value in (None, "", False, 0, 0.0, [], {}):
+        conversations.append(
+            {
+                "id": str(uuid.uuid4()),
+                "character_id": str(character_id),
+                "user_profile_id": falsey_value,
+            }
+        )
+    conversations.append(
+        {"id": str(uuid.uuid4()), "character_id": str(character_id)}
+    )
+
+    references = _validate_restore_import_graph(
+        {
+            "ai_characters": [{"id": str(character_id)}],
+            "conversations": conversations,
+        }
+    )
+
+    assert references.retained_user_profile_ids == frozenset({profile_id})
+
+
+@pytest.mark.parametrize(
+    "profile_value",
+    [
+        "not-a-uuid",
+        "00000000-0000-0000-0000-000000000000",
+        True,
+        1,
+        0.5,
+        ["profile"],
+        {"id": "profile"},
+    ],
+)
+def test_validate_restore_import_graph_rejects_invalid_user_profile_references(
+    profile_value,
+):
+    character_id = uuid.uuid4()
+
+    with pytest.raises(ValueError, match="conversations.user_profile_id must be a UUID"):
+        _validate_restore_import_graph(
+            {
+                "ai_characters": [{"id": str(character_id)}],
+                "conversations": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "character_id": str(character_id),
+                        "user_profile_id": profile_value,
+                    }
+                ],
+            }
+        )
+
+
+def test_validate_restore_import_graph_rejects_user_profile_outside_archive():
+    character_id = uuid.uuid4()
+
+    with pytest.raises(
+        ValueError,
+        match="references user_profiles outside the archive",
+    ):
+        _validate_restore_import_graph(
+            {
+                "user_profiles": [{"id": str(uuid.uuid4())}],
+                "ai_characters": [{"id": str(character_id)}],
+                "conversations": [
+                    {
+                        "id": str(uuid.uuid4()),
+                        "character_id": str(character_id),
+                        "user_profile_id": str(uuid.uuid4()),
+                    }
+                ],
+            }
+        )
 
 
 @pytest.mark.parametrize(
@@ -601,6 +754,90 @@ async def test_validate_accessible_restore_model_preset_references_skips_empty_s
 
 
 @pytest.mark.asyncio
+async def test_validate_accessible_restore_user_profile_references_accepts_exact_set(
+    mock_db,
+):
+    profile_ids = {uuid.uuid4(), uuid.uuid4()}
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = list(profile_ids)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    await _validate_accessible_restore_user_profile_references(
+        mock_db, USER_ID, profile_ids, lock_for_update=False
+    )
+
+    mock_db.execute.assert_awaited_once()
+    statement = mock_db.execute.await_args.args[0]
+    selected_columns = list(statement.selected_columns)
+    assert len(selected_columns) == 1
+    assert selected_columns[0].table.name == "user_profiles"
+    assert selected_columns[0].key == "id"
+    where_clause = str(statement.whereclause)
+    assert "user_profiles.id IN" in where_clause
+    assert " AND user_profiles.user_id =" in where_clause
+    assert statement._for_update_arg is None
+
+    params = statement.compile().params
+    assert USER_ID in params.values()
+    profile_param_values = [
+        value for value in params.values() if isinstance(value, (list, set, tuple))
+    ]
+    assert len(profile_param_values) == 1
+    assert set(profile_param_values[0]) == profile_ids
+
+
+@pytest.mark.asyncio
+async def test_validate_accessible_restore_user_profile_references_rejects_partial_set(
+    mock_db,
+):
+    profile_ids = {uuid.uuid4(), uuid.uuid4()}
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [next(iter(profile_ids))]
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.raises(
+        ValueError,
+        match="Restore archive references unavailable user profiles",
+    ):
+        await _validate_accessible_restore_user_profile_references(
+            mock_db, USER_ID, profile_ids, lock_for_update=False
+        )
+
+
+@pytest.mark.asyncio
+async def test_validate_accessible_restore_user_profile_references_skips_empty_set(
+    mock_db,
+):
+    await _validate_accessible_restore_user_profile_references(
+        mock_db, USER_ID, set(), lock_for_update=False
+    )
+
+    mock_db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_validate_accessible_restore_user_profile_references_locks_rows_for_update(
+    mock_db,
+):
+    profile_ids = {uuid.uuid4(), uuid.uuid4()}
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = list(profile_ids)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    await _validate_accessible_restore_user_profile_references(
+        mock_db,
+        USER_ID,
+        profile_ids,
+        lock_for_update=True,
+    )
+
+    statement = mock_db.execute.await_args.args[0]
+    assert statement._for_update_arg is not None
+    assert statement._for_update_arg.read is False
+    assert statement._for_update_arg.key_share is False
+
+
+@pytest.mark.asyncio
 async def test_restore_rejects_unavailable_model_preset_before_status_or_wipe(
     mock_db,
     monkeypatch,
@@ -689,6 +926,107 @@ async def test_import_rejects_unavailable_model_preset_before_status_or_wipe(
     assert result == {
         "status": "error",
         "error": "Restore archive references unavailable model presets",
+    }
+    assert user.status == "suspended"
+    assert mock_db.execute.await_count == 2
+    mock_db.commit.assert_not_awaited()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_unavailable_user_profile_before_status_or_wipe(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    character_id = uuid.uuid4()
+    backup_dir = tmp_path / "backups" / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "unavailable-profile.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "ai_characters": [{"id": str(character_id)}],
+            "conversations": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "character_id": str(character_id),
+                    "user_profile_id": str(uuid.uuid4()),
+                }
+            ],
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one_or_none.return_value = user
+    profile_result = MagicMock()
+    profile_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(side_effect=[user_result, profile_result])
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_restore_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert result == {
+        "status": "error",
+        "error": "Restore archive references unavailable user profiles",
+    }
+    assert user.status == "suspended"
+    assert mock_db.execute.await_count == 2
+    mock_db.commit.assert_not_awaited()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_unavailable_user_profile_before_status_or_wipe(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    character_id = uuid.uuid4()
+    archive_path = tmp_path / "unavailable-profile.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "ai_characters": [{"id": str(character_id)}],
+            "conversations": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "character_id": str(character_id),
+                    "user_profile_id": str(uuid.uuid4()),
+                }
+            ],
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one.return_value = user
+    profile_result = MagicMock()
+    profile_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(side_effect=[user_result, profile_result])
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_import_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await import_user_data(
+        mock_db, USER_ID, str(archive_path), mode="replace"
+    )
+
+    assert result == {
+        "status": "error",
+        "error": "Restore archive references unavailable user profiles",
     }
     assert user.status == "suspended"
     assert mock_db.execute.await_count == 2
@@ -1628,6 +1966,7 @@ async def test_wipe_and_import_rebinds_rows_before_persistence(monkeypatch, tmp_
             ]
         },
         lambda: tarfile.open(archive_path, "r:gz"),
+        retained_user_profile_ids=frozenset(),
     )
 
     import_table_data.assert_awaited_once_with(
@@ -1641,6 +1980,53 @@ async def test_wipe_and_import_rebinds_rows_before_persistence(monkeypatch, tmp_
             }
         ],
     )
+
+
+@pytest.mark.asyncio
+async def test_wipe_and_import_locks_retained_profiles_before_deleting_rows(
+    monkeypatch,
+    tmp_path,
+):
+    archive_path = tmp_path / "retained-profile-lock.tar.gz"
+    _write_restore_archive(archive_path, {"user": {"username": "Imported"}})
+    profile_ids = frozenset({uuid.uuid4(), uuid.uuid4()})
+    events: list[str] = []
+
+    async def validate_profiles(*args, **kwargs):
+        events.append("lock_profiles")
+        assert args == (ANY, USER_ID, profile_ids)
+        assert kwargs == {"lock_for_update": True}
+
+    async def delete_user_data(*args, **kwargs):
+        events.append("delete_rows")
+
+    monkeypatch.setattr(
+        "app.services.backup_restore._validate_accessible_restore_user_profile_references",
+        validate_profiles,
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore._delete_user_data",
+        delete_user_data,
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore._load_default_profile_id",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore._extract_upload_files",
+        MagicMock(),
+    )
+
+    db = MagicMock()
+    await _wipe_and_import(
+        db,
+        USER_ID,
+        {"user": {"username": "Imported"}},
+        lambda: tarfile.open(archive_path, "r:gz"),
+        retained_user_profile_ids=profile_ids,
+    )
+
+    assert events == ["lock_profiles", "delete_rows"]
 
 
 @pytest.mark.asyncio
@@ -1954,6 +2340,7 @@ async def test_restore_from_backup_candidate_write_uses_rust_archive_preflight_s
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
     assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset(),
         "candidate_restore_filename": filename,
         "candidate_restore_upload_file_entries": [],
     }
@@ -2014,7 +2401,9 @@ async def test_restore_from_backup_candidate_write_falls_back_when_rust_prefligh
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
-    assert wipe_and_import.await_args.kwargs == {}
+    assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset()
+    }
     assert "Rust restore archive preflight failed; falling back to Python restore archive handling" in caplog.text
     assert user.status == "active"
 
@@ -2464,6 +2853,7 @@ async def test_wipe_and_import_candidate_import_uses_rust_upload_stage_when_uplo
         USER_ID,
         {"user": {"username": "Recovered"}},
         lambda: tarfile.open(archive_path, "r:gz"),
+        retained_user_profile_ids=frozenset(),
         candidate_import_filename=archive_path.name,
         candidate_import_upload_file_entries=upload_entries,
     )
@@ -2524,7 +2914,9 @@ async def test_restore_from_backup_candidate_write_warns_when_rust_preflight_dri
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
-    assert wipe_and_import.await_args.kwargs == {}
+    assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset()
+    }
     assert user.status == "active"
     assert "Rust restore archive preflight drifted from Python restore import plan" in caplog.text
 
@@ -2576,7 +2968,9 @@ async def test_import_user_data_candidate_write_warns_when_rust_archive_prefligh
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=archive_path.name)
     wipe_and_import.assert_awaited_once()
-    assert wipe_and_import.await_args.kwargs == {}
+    assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset()
+    }
     enqueue.assert_awaited_once_with(
         mock_db,
         USER_ID,
@@ -2630,7 +3024,9 @@ async def test_restore_from_backup_candidate_write_falls_back_when_rust_archive_
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=filename)
     wipe_and_import.assert_awaited_once()
-    assert wipe_and_import.await_args.kwargs == {}
+    assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset()
+    }
     enqueue.assert_awaited_once_with(
         mock_db,
         USER_ID,
@@ -2700,6 +3096,7 @@ async def test_import_user_data_candidate_write_uses_rust_archive_preflight_shap
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=archive_path.name)
     wipe_and_import.assert_awaited_once()
     assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset(),
         "candidate_import_filename": archive_path.name,
         "candidate_import_upload_file_entries": [],
     }
@@ -2756,7 +3153,9 @@ async def test_import_user_data_candidate_write_falls_back_when_rust_archive_pre
     }
     preflight.assert_awaited_once_with(user_id=USER_ID, filename=archive_path.name)
     wipe_and_import.assert_awaited_once()
-    assert wipe_and_import.await_args.kwargs == {}
+    assert wipe_and_import.await_args.kwargs == {
+        "retained_user_profile_ids": frozenset()
+    }
     enqueue.assert_awaited_once_with(
         mock_db,
         USER_ID,

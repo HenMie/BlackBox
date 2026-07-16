@@ -72,6 +72,12 @@ class RebuildQueueResult:
     warnings: list[str]
 
 
+@dataclass(frozen=True, slots=True)
+class _RestoreReferenceIds:
+    model_preset_ids: frozenset[uuid.UUID]
+    retained_user_profile_ids: frozenset[uuid.UUID]
+
+
 def _validate_backup_restore_rebuild_queue_result(
     payload: object,
     *,
@@ -1184,7 +1190,7 @@ async def _load_default_profile_id(
         select(UserProfile.id).where(
             UserProfile.user_id == user_id,
             UserProfile.is_default == True,  # noqa: E712
-        )
+        ).with_for_update()
     )
     default_profile_id = default_result.scalar_one_or_none()
     if default_profile_id is not None:
@@ -1194,6 +1200,7 @@ async def _load_default_profile_id(
         .where(UserProfile.user_id == user_id)
         .order_by(UserProfile.created_at.asc())
         .limit(1)
+        .with_for_update()
     )
     return fallback_result.scalar_one_or_none()
 
@@ -1408,16 +1415,49 @@ def _restore_model_preset_reference_ids(backup_data: dict) -> set[uuid.UUID]:
     return preset_ids
 
 
-def _validate_restore_import_graph(backup_data: dict) -> set[uuid.UUID]:
+def _restore_retained_user_profile_reference_ids(
+    backup_data: dict,
+) -> set[uuid.UUID]:
+    archived_profile_ids = _restore_table_ids(backup_data, "user_profiles")
+    referenced_profile_ids: set[uuid.UUID] = set()
+    for row in _restore_table_rows(backup_data, "conversations"):
+        if not _python_truthy_import_value(row.get("user_profile_id")):
+            continue
+        profile_id = _required_restore_uuid(
+            row,
+            "conversations",
+            "user_profile_id",
+        )
+        if archived_profile_ids and profile_id not in archived_profile_ids:
+            conversation_id = _required_restore_uuid(row, "conversations", "id")
+            raise ValueError(
+                f"Restore conversations {conversation_id} references user_profiles "
+                "outside the archive"
+            )
+        referenced_profile_ids.add(profile_id)
+
+    if archived_profile_ids:
+        return set()
+    return referenced_profile_ids
+
+
+def _validate_restore_import_graph(backup_data: dict) -> _RestoreReferenceIds:
     _validate_message_import_graph(backup_data)
     _validate_restore_internal_foreign_keys(backup_data)
-    return _restore_model_preset_reference_ids(backup_data)
+    return _RestoreReferenceIds(
+        model_preset_ids=frozenset(
+            _restore_model_preset_reference_ids(backup_data)
+        ),
+        retained_user_profile_ids=frozenset(
+            _restore_retained_user_profile_reference_ids(backup_data)
+        ),
+    )
 
 
 async def _validate_accessible_restore_model_preset_references(
     db: AsyncSession,
     user_id: uuid.UUID,
-    preset_ids: set[uuid.UUID],
+    preset_ids: set[uuid.UUID] | frozenset[uuid.UUID],
 ) -> None:
     if not preset_ids:
         return
@@ -1432,17 +1472,45 @@ async def _validate_accessible_restore_model_preset_references(
         raise ValueError("Restore archive references unavailable model presets")
 
 
+async def _validate_accessible_restore_user_profile_references(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    profile_ids: set[uuid.UUID] | frozenset[uuid.UUID],
+    *,
+    lock_for_update: bool,
+) -> None:
+    if not profile_ids:
+        return
+    statement = select(UserProfile.id).where(
+        UserProfile.id.in_(profile_ids),
+        UserProfile.user_id == user_id,
+    )
+    if lock_for_update:
+        statement = statement.with_for_update()
+    result = await db.execute(statement)
+    accessible_ids = set(result.scalars().all())
+    if accessible_ids != profile_ids:
+        raise ValueError("Restore archive references unavailable user profiles")
+
+
 async def _wipe_and_import(
     db: AsyncSession,
     user_id: uuid.UUID,
     backup_data: dict,
     tar_opener,
     *,
+    retained_user_profile_ids: frozenset[uuid.UUID],
     candidate_restore_filename: str | None = None,
     candidate_restore_upload_file_entries: list[str] | None = None,
     candidate_import_filename: str | None = None,
     candidate_import_upload_file_entries: list[str] | None = None,
 ):
+    await _validate_accessible_restore_user_profile_references(
+        db,
+        user_id,
+        retained_user_profile_ids,
+        lock_for_update=True,
+    )
     has_user_profiles = bool(backup_data.get("user_profiles"))
     await _delete_user_data(db, user_id, keep_user_profiles=not has_user_profiles)
 
@@ -1572,9 +1640,15 @@ async def restore_from_backup(
                 data_file.close()
             upload_file_entries = _archive_upload_file_entries(tar)
 
-        model_preset_ids = _validate_restore_import_graph(backup_data)
+        reference_ids = _validate_restore_import_graph(backup_data)
         await _validate_accessible_restore_model_preset_references(
-            db, user_id, model_preset_ids
+            db, user_id, reference_ids.model_preset_ids
+        )
+        await _validate_accessible_restore_user_profile_references(
+            db,
+            user_id,
+            reference_ids.retained_user_profile_ids,
+            lock_for_update=False,
         )
 
         matched_rust_preflight = await _candidate_restore_archive_preflight_matches_python_plan_or_none(
@@ -1598,11 +1672,18 @@ async def restore_from_backup(
                 user_id,
                 backup_data,
                 tar_opener,
+                retained_user_profile_ids=reference_ids.retained_user_profile_ids,
                 candidate_restore_filename=filename,
                 candidate_restore_upload_file_entries=upload_file_entries,
             )
         else:
-            await _wipe_and_import(db, user_id, backup_data, tar_opener)
+            await _wipe_and_import(
+                db,
+                user_id,
+                backup_data,
+                tar_opener,
+                retained_user_profile_ids=reference_ids.retained_user_profile_ids,
+            )
         _apply_user_metadata(user, backup_data.get("user"))
         rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))
         user.status = "active"
@@ -1648,13 +1729,19 @@ async def import_user_data(
         if mode != "replace":
             return {"status": "error", "error": f"Unsupported import mode: {mode}"}
 
-        model_preset_ids = _validate_restore_import_graph(import_data)
+        reference_ids = _validate_restore_import_graph(import_data)
 
         user_result = await db.execute(select(User).where(User.id == user_id))
         user = user_result.scalar_one()
         original_user_status = user.status
         await _validate_accessible_restore_model_preset_references(
-            db, user_id, model_preset_ids
+            db, user_id, reference_ids.model_preset_ids
+        )
+        await _validate_accessible_restore_user_profile_references(
+            db,
+            user_id,
+            reference_ids.retained_user_profile_ids,
+            lock_for_update=False,
         )
 
         import_archive_path = Path(archive_path)
@@ -1688,11 +1775,18 @@ async def import_user_data(
                     user_id,
                     import_data,
                     tar_opener,
+                    retained_user_profile_ids=reference_ids.retained_user_profile_ids,
                     candidate_import_filename=import_filename,
                     candidate_import_upload_file_entries=upload_file_entries,
                 )
             else:
-                await _wipe_and_import(db, user_id, import_data, tar_opener)
+                await _wipe_and_import(
+                    db,
+                    user_id,
+                    import_data,
+                    tar_opener,
+                    retained_user_profile_ids=reference_ids.retained_user_profile_ids,
+                )
             _apply_user_metadata(user, import_data.get("user"))
             rebuild_result = await enqueue_vector_rebuilds(
                 db,
