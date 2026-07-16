@@ -886,6 +886,7 @@ pub struct CandidateWriteConfig {
     pub cors_origins: Vec<String>,
     pub max_upload_size_mb: u32,
     pub runtime_mode: RuntimeMode,
+    pub internal_service_token: String,
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
     pub memory_rebuild_queue_name: String,
@@ -2399,6 +2400,7 @@ impl CandidateWriteConfig {
             cors_origins: config.cors_origins.clone(),
             max_upload_size_mb: config.max_upload_size_mb,
             runtime_mode,
+            internal_service_token: config.internal_service_token.clone(),
             task_queue_name: config.task_queue_name.clone(),
             memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
             memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
@@ -14827,6 +14829,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -14886,6 +14889,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -15475,6 +15479,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -15496,6 +15501,10 @@ mod tests {
         let _env_lock = ENV_LOCK.lock().expect("env lock should not be poisoned");
         let _guard = with_test_env(&[
             ("RUST_RUNTIME_MODE", "shadow"),
+            (
+                "BLACKBOX_INTERNAL_SERVICE_TOKEN",
+                "test-only-internal-service-token-1234567890",
+            ),
             (
                 "DATABASE_URL",
                 "postgresql+asyncpg://user:pass@postgres:5432/app",
@@ -16490,6 +16499,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgres://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -16559,6 +16569,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgres://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -16583,6 +16594,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgres://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -16656,6 +16668,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgres://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),
@@ -17627,6 +17640,7 @@ mod tests {
         let api_config =
             crate::config::ApiShellConfig::from_config_parts(crate::config::ApiShellConfigParts {
                 runtime_mode: Some("candidate_write"),
+                internal_service_token: Some("test-only-internal-service-token-1234567890"),
                 database_url: Some("postgres://user:pass@postgres:5432/app"),
                 redis_url: Some("redis://redis:6379/4"),
                 storage_path: Some("/app/backend/storage"),

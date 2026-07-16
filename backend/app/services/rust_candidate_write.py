@@ -13,6 +13,9 @@ if TYPE_CHECKING:
     from app.services.llm.base import UsageInfo
 
 _REQUEST_TIMEOUT_SECONDS = 15
+BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER = "X-BlackBox-Internal-Token"
+_MIN_INTERNAL_SERVICE_TOKEN_LENGTH = 32
+_CANDIDATE_WRITE_PATH = "/_internal/candidate-write"
 _CHAT_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/message-start",
     "/_internal/candidate-write/chat-finalize",
@@ -230,6 +233,27 @@ def _candidate_write_url(path: str) -> str:
     return f"{_candidate_write_base_url_for_path(path)}{path}"
 
 
+def _internal_service_token() -> str:
+    raw = get_settings().BLACKBOX_INTERNAL_SERVICE_TOKEN
+    if raw is None or not raw.strip():
+        raise CandidateWriteClientError(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN is required for Rust control-plane requests",
+        )
+    if raw != raw.strip():
+        raise CandidateWriteClientError(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN must not include surrounding whitespace",
+        )
+    if not raw.isascii():
+        raise CandidateWriteClientError(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN must contain only ASCII characters",
+        )
+    if len(raw) < _MIN_INTERNAL_SERVICE_TOKEN_LENGTH:
+        raise CandidateWriteClientError(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN must contain at least 32 characters",
+        )
+    return raw
+
+
 async def _request_api_shell(
     method: str,
     path: str,
@@ -240,12 +264,24 @@ async def _request_api_shell(
     url = _candidate_write_url(path)
     request_kwargs: dict[str, Any] = {}
     if headers:
+        if any(
+            name.lower() == BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER.lower()
+            for name in headers
+        ):
+            raise CandidateWriteClientError(
+                f"{BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER} is managed by the internal client",
+            )
         request_kwargs["headers"] = dict(headers)
+    client_kwargs: dict[str, Any] = {
+        "timeout": _REQUEST_TIMEOUT_SECONDS,
+        "follow_redirects": False,
+    }
+    if path == _CANDIDATE_WRITE_PATH or path.startswith(f"{_CANDIDATE_WRITE_PATH}/"):
+        client_kwargs["headers"] = {
+            BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER: _internal_service_token(),
+        }
     try:
-        async with httpx.AsyncClient(
-            timeout=_REQUEST_TIMEOUT_SECONDS,
-            follow_redirects=False,
-        ) as client:
+        async with httpx.AsyncClient(**client_kwargs) as client:
             if method == "GET":
                 response = await client.get(url, **request_kwargs)
             else:

@@ -41,6 +41,7 @@ pub const DEFAULT_BCRYPT_COST_RAW: &str = "12";
 pub const DEFAULT_BCRYPT_COST: u32 = 12;
 pub const DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED_RAW: &str = "false";
 pub const DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED: bool = false;
+pub const MIN_INTERNAL_SERVICE_TOKEN_LENGTH: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeOwnershipMode {
@@ -83,6 +84,7 @@ impl RuntimeOwnershipMode {
 pub struct ApiShellConfig {
     pub bind_addr: String,
     pub ownership_mode: RuntimeOwnershipMode,
+    pub internal_service_token: String,
     pub auth: ApiShellAuthConfig,
     pub database_url: String,
     pub redis_url: String,
@@ -126,6 +128,7 @@ pub struct ApiShellProviderConfig {
 pub struct ApiShellConfigParts<'a> {
     pub bind_addr: Option<&'a str>,
     pub runtime_mode: Option<&'a str>,
+    pub internal_service_token: Option<&'a str>,
     pub database_url: Option<&'a str>,
     pub redis_url: Option<&'a str>,
     pub storage_path: Option<&'a str>,
@@ -170,6 +173,8 @@ impl ApiShellConfig {
     pub fn from_config_parts(parts: ApiShellConfigParts<'_>) -> Result<Self, ConfigError> {
         let bind_addr = parse_bind_addr(parts.bind_addr)?;
         let ownership_mode = parse_runtime_ownership_mode(parts.runtime_mode)?;
+        let internal_service_token =
+            parse_internal_service_token(parts.internal_service_token, ownership_mode)?;
         let database_url =
             normalize_database_url(parts.database_url.unwrap_or(DEFAULT_DATABASE_URL))?;
         let redis_url =
@@ -297,6 +302,7 @@ impl ApiShellConfig {
         Ok(Self {
             bind_addr,
             ownership_mode,
+            internal_service_token,
             auth: ApiShellAuthConfig {
                 secret_key,
                 jwt_algorithm,
@@ -340,6 +346,7 @@ impl ApiShellConfig {
     ) -> Result<Self, ConfigError> {
         let bind_addr = std::env::var("RUST_API_BIND_ADDR").ok();
         let runtime_mode = std::env::var("RUST_RUNTIME_MODE").ok();
+        let internal_service_token = std::env::var("BLACKBOX_INTERNAL_SERVICE_TOKEN").ok();
         let database_url = std::env::var("DATABASE_URL").ok();
         let redis_url = std::env::var("REDIS_URL").ok();
         let storage_path = std::env::var("STORAGE_PATH").ok();
@@ -376,6 +383,7 @@ impl ApiShellConfig {
             runtime_mode: runtime_mode_override
                 .map(RuntimeOwnershipMode::as_env_value)
                 .or(runtime_mode.as_deref()),
+            internal_service_token: internal_service_token.as_deref(),
             database_url: database_url.as_deref(),
             redis_url: redis_url.as_deref(),
             storage_path: storage_path.as_deref(),
@@ -406,6 +414,46 @@ impl ApiShellConfig {
             openai_compat_litellm_enabled: openai_compat_litellm_enabled.as_deref(),
         })
     }
+}
+
+fn parse_internal_service_token(
+    raw: Option<&str>,
+    ownership_mode: RuntimeOwnershipMode,
+) -> Result<String, ConfigError> {
+    let Some(value) = raw else {
+        if matches!(ownership_mode, RuntimeOwnershipMode::CandidateWrite) {
+            return Err(ConfigError::MissingSetting(
+                "BLACKBOX_INTERNAL_SERVICE_TOKEN",
+            ));
+        }
+        return Ok(String::new());
+    };
+
+    if value.is_empty() {
+        if matches!(ownership_mode, RuntimeOwnershipMode::CandidateWrite) {
+            return Err(ConfigError::Invalid(
+                "BLACKBOX_INTERNAL_SERVICE_TOKEN must not be empty",
+            ));
+        }
+        return Ok(String::new());
+    }
+    if value != value.trim() {
+        return Err(ConfigError::Invalid(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN must not include surrounding whitespace",
+        ));
+    }
+    if !value.is_ascii() {
+        return Err(ConfigError::Invalid(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN must contain only ASCII characters",
+        ));
+    }
+    if value.len() < MIN_INTERNAL_SERVICE_TOKEN_LENGTH {
+        return Err(ConfigError::Invalid(
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN must contain at least 32 characters",
+        ));
+    }
+
+    Ok(value.to_string())
 }
 
 fn required_non_empty<'a>(name: &'static str, value: &'a str) -> Result<&'a str, ConfigError> {
@@ -683,8 +731,12 @@ mod tests {
 
     #[test]
     fn accepts_candidate_write_mode() {
-        let config =
-            ApiShellConfig::from_parts(None, Some("candidate_write")).expect("config should load");
+        let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("candidate_write"),
+            internal_service_token: Some("test-only-internal-service-token-1234567890"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect("config should load");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
     }
 
@@ -908,6 +960,10 @@ mod tests {
         let _env_lock = ENV_LOCK.lock().expect("env lock should not be poisoned");
         let _guard = with_test_env(&[
             ("RUST_RUNTIME_MODE", "candidate_write"),
+            (
+                "BLACKBOX_INTERNAL_SERVICE_TOKEN",
+                "test-only-internal-service-token-1234567890",
+            ),
             ("RUST_API_BIND_ADDR", "0.0.0.0:9000"),
             (
                 "DATABASE_URL",
@@ -953,6 +1009,10 @@ mod tests {
 
         assert_eq!(config.bind_addr, "0.0.0.0:9000");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
+        assert_eq!(
+            config.internal_service_token,
+            "test-only-internal-service-token-1234567890"
+        );
         assert_eq!(
             config.database_url,
             "postgres://user:pass@postgres:5432/app"
@@ -1003,6 +1063,7 @@ mod tests {
         let _guard = with_cleared_test_env(&[
             "RUST_API_BIND_ADDR",
             "RUST_RUNTIME_MODE",
+            "BLACKBOX_INTERNAL_SERVICE_TOKEN",
             "DATABASE_URL",
             "REDIS_URL",
             "STORAGE_PATH",
@@ -1095,6 +1156,66 @@ mod tests {
                 ..ApiShellConfigParts::default()
             })
             .is_err()
+        );
+    }
+
+    #[test]
+    fn non_candidate_modes_accept_explicit_empty_internal_service_token() {
+        for runtime_mode in ["disabled", "shadow", "read_only_parity"] {
+            let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+                runtime_mode: Some(runtime_mode),
+                internal_service_token: Some(""),
+                ..ApiShellConfigParts::default()
+            })
+            .expect("non-candidate modes should allow an unset service token");
+
+            assert!(config.internal_service_token.is_empty());
+        }
+
+        let whitespace = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("shadow"),
+            internal_service_token: Some(" "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("whitespace-only tokens must remain invalid");
+        assert_eq!(
+            whitespace.to_string(),
+            "invalid configuration: BLACKBOX_INTERNAL_SERVICE_TOKEN must not include surrounding whitespace"
+        );
+    }
+
+    #[test]
+    fn candidate_write_mode_requires_strong_internal_service_token() {
+        let missing = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("candidate_write"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("candidate-write mode must require internal service auth");
+        assert_eq!(
+            missing.to_string(),
+            "missing required setting: BLACKBOX_INTERNAL_SERVICE_TOKEN"
+        );
+
+        let blank = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("candidate_write"),
+            internal_service_token: Some(""),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("candidate-write mode must reject an empty service token");
+        assert_eq!(
+            blank.to_string(),
+            "invalid configuration: BLACKBOX_INTERNAL_SERVICE_TOKEN must not be empty"
+        );
+
+        let short = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            runtime_mode: Some("candidate_write"),
+            internal_service_token: Some("too-short"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("short internal service token must be rejected");
+        assert_eq!(
+            short.to_string(),
+            "invalid configuration: BLACKBOX_INTERNAL_SERVICE_TOKEN must contain at least 32 characters"
         );
     }
 }

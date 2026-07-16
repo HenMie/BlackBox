@@ -605,17 +605,17 @@ work:
     describe them as approved, still marking sign-off as pending, still
     marking approver review as pending, and does not convert Phase A artifacts
     into approved cutover proof.
-11. Python candidate-write client now consumes the same domain-scoped switch
-   envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
-   `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
-   while `BACKUP_READ_API_UPSTREAM` now scopes backup public-read shadow
-   compare lookups plus the narrow public backup-read GET family separately and
-   `RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for the
-   remaining non-switch-scaffold internal control-plane lookups. The Python app
-   no longer mounts `internal_candidate_write.router`; the router file remains
-   compatibility/reference code only, and any rollback now requires a reviewed
-   Python remount or approved internal candidate-write service rather than a
-   broad `/api` flip or implicit Python app fallback.
+11. Python candidate-write client consumes domain-scoped service upstreams
+   (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
+   `MEMORY_WRITEBACK_API_UPSTREAM`) only for private service-to-service calls.
+   Every candidate-write call carries `BLACKBOX_INTERNAL_SERVICE_TOKEN`, and
+   Rust rejects the entire `/_internal/candidate-write/*` family when that
+   credential is missing or invalid. The public gateway independently returns
+   404 for that prefix and has no proxy exceptions. `BACKUP_READ_API_UPSTREAM`
+   continues to scope the separately reviewed backup read routes, while
+   `RUST_CANDIDATE_WRITE_BASE_URL` remains the private generic fallback. The
+   Python app no longer mounts `internal_candidate_write.router`; the router
+   file remains compatibility/reference code only.
 12. The shared runtime ownership truth-source still records that backup
    public-read shadow compare remains a Rust **internal control-plane only**
    surface, while the shipped gateway now also routes the narrow public
@@ -2522,9 +2522,10 @@ work:
   chunk-planning entrypoint.
 - Current ownership is still hybrid:
   - chat calls Rust for memory writeback enqueue
-  - internal `/_internal/candidate-write/*` ingress is expected to land on Rust
-    through the gateway upstream defaults; the Python FastAPI app no longer
-    mounts `internal_candidate_write.router`
+  - public `/_internal/candidate-write/*` ingress is rejected by the gateway;
+    private Python-to-Rust calls use the configured service upstream and the
+    required `BLACKBOX_INTERNAL_SERVICE_TOKEN`; the Python FastAPI app no
+    longer mounts `internal_candidate_write.router`
   - Rust enqueue now writes to a dedicated memory-writeback queue instead of
     the default Python TaskIQ queue
   - Rust memory-writeback worker now owns dequeue + unified execute for the

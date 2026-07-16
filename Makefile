@@ -101,7 +101,7 @@ dev-rust-api: ## Start Rust API lane
 	@set -a; \
 	. ./.env.dev; \
 	set +a; \
-	RUST_API_BIND_ADDR="0.0.0.0:$${RUST_API_PORT:-8080}" \
+	RUST_API_BIND_ADDR="127.0.0.1:$${RUST_API_PORT:-8080}" \
 	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell --bin blackbox-api-shell
 
 dev-rust-memory-writeback-worker: ## Start Rust memory writeback worker

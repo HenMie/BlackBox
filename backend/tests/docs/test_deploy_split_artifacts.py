@@ -1,6 +1,7 @@
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+MAKEFILE = REPO_ROOT / "Makefile"
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
 RUST_DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint-rust.sh"
@@ -41,6 +42,14 @@ TOKEN_USAGE_ROLLBACK_DRILL = (
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def test_local_rust_api_does_not_expose_known_development_token_to_the_lan():
+    content = _read(MAKEFILE)
+    target = content.split("dev-rust-api:", 1)[1].split("\ndev-rust-", 1)[0]
+
+    assert 'RUST_API_BIND_ADDR="127.0.0.1:$${RUST_API_PORT:-8080}"' in target
+    assert 'RUST_API_BIND_ADDR="0.0.0.0:' not in target
 
 
 def test_compose_defines_split_runtime_services_and_healthchecks():
@@ -393,37 +402,40 @@ def test_entrypoint_exposes_role_specific_launch_paths():
     assert "${AUTH_API_UPSTREAM}" in content
 
 
-def test_gateway_config_exposes_narrow_candidate_write_switches():
+def test_gateway_config_blocks_candidate_write_control_plane():
     content = _read(NGINX_CONF)
 
     assert "env DEFAULT_API_UPSTREAM;" in content
-    assert "env CHAT_API_UPSTREAM;" in content
     assert "env TOKEN_USAGE_API_UPSTREAM;" in content
-    assert "env MEMORY_WRITEBACK_API_UPSTREAM;" in content
+    assert "env CHAT_API_UPSTREAM;" not in content
+    assert "env MEMORY_WRITEBACK_API_UPSTREAM;" not in content
     assert "env AUTH_API_UPSTREAM;" in content
     assert "location ^~ /api/v1/auth/ {" in content
     assert "proxy_pass http://${AUTH_API_UPSTREAM};" in content
     assert "location /api/ {" in content
     assert "proxy_pass http://${DEFAULT_API_UPSTREAM};" in content
-    assert "location = /_internal/candidate-write/message-start {" in content
-    assert "proxy_pass http://${CHAT_API_UPSTREAM};" in content
+    assert "location ^~ /_internal/candidate-write/ {" in content
+    assert "return 404;" in content
+    assert "location = /_internal/candidate-write/" not in content
     assert "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};" in content
-    assert "proxy_pass http://${MEMORY_WRITEBACK_API_UPSTREAM};" in content
+    assert "proxy_pass http://${CHAT_API_UPSTREAM};" not in content
+    assert "proxy_pass http://${MEMORY_WRITEBACK_API_UPSTREAM};" not in content
 
 
-def test_candidate_write_client_uses_same_domain_scoped_switch_envs_as_gateway():
+def test_candidate_write_client_switches_are_private_and_authenticated():
     content = _read(BACKEND_RUST_README)
     deploy_review = _read(DEPLOY_REVIEW)
     normalized_content = " ".join(content.split())
     normalized_deploy_review = " ".join(deploy_review.split())
 
-    assert "Python candidate-write client now consumes the same domain-scoped" in content
+    assert "Python candidate-write client consumes domain-scoped service upstreams" in content
     assert (
-        "switch envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and "
+        "(`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and "
         "`MEMORY_WRITEBACK_API_UPSTREAM`)" in normalized_content
     )
+    assert "Every candidate-write call carries `BLACKBOX_INTERNAL_SERVICE_TOKEN`" in content
     assert "BACKUP_READ_API_UPSTREAM" in deploy_review
-    assert "route-owner switch surface for the approved narrow candidate lanes is therefore executable end-to-end" in normalized_deploy_review
+    assert "public `/_internal/candidate-write/*` traffic is fixed to a 404 response" in normalized_deploy_review
 
 
 def test_backup_public_read_shadow_switch_stays_separate_from_narrow_candidate_write_switches():
@@ -431,10 +443,10 @@ def test_backup_public_read_shadow_switch_stays_separate_from_narrow_candidate_w
     normalized_content = " ".join(content.split())
 
     assert "BACKUP_READ_API_UPSTREAM" in content
-    assert "backup public-read shadow compare lookups plus the narrow public backup-read GET family separately" in normalized_content
+    assert "the separately reviewed backup read routes" in normalized_content
     assert (
-        "RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for the remaining "
-        "non-switch-scaffold internal control-plane lookups" in normalized_content
+        "RUST_CANDIDATE_WRITE_BASE_URL` remains the private generic fallback"
+        in normalized_content
     )
 
 

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     OPENAI_COMPAT_LITELLM_ENABLED: bool = False
     RUST_RUNTIME_MODE: str = "shadow"
+    BLACKBOX_INTERNAL_SERVICE_TOKEN: str | None = None
     RUST_CANDIDATE_WRITE_BASE_URL: str | None = None
     CHAT_API_UPSTREAM: str | None = None
     TOKEN_USAGE_API_UPSTREAM: str | None = None

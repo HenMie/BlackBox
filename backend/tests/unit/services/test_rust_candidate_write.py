@@ -6,8 +6,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from app.config import get_settings
 from app.services.rust_candidate_write import (
+    BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER,
     CandidateWriteClientError,
+    _get_api_shell,
+    _post_api_shell,
     _candidate_write_base_url_for_path,
     apply_candidate_character_memory_toggle_patch,
     apply_candidate_memory_table_fill_embeddings,
@@ -135,8 +139,20 @@ ADMIN_CANDIDATE_WRITE_PATHS = (
 )
 
 
+@pytest.fixture(autouse=True)
+def configured_internal_service_token(monkeypatch):
+    monkeypatch.setenv(
+        "BLACKBOX_INTERNAL_SERVICE_TOKEN",
+        "test-only-internal-service-token-1234567890",
+    )
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 def _settings(**overrides):
     defaults = dict(
+        BLACKBOX_INTERNAL_SERVICE_TOKEN="test-only-internal-service-token-1234567890",
         RUST_CANDIDATE_WRITE_BASE_URL="http://rust-api:8080",
         CHAT_API_UPSTREAM=None,
         TOKEN_USAGE_API_UPSTREAM=None,
@@ -145,6 +161,125 @@ def _settings(**overrides):
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
+
+
+@pytest.mark.asyncio
+async def test_candidate_write_client_requires_internal_service_token():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BLACKBOX_INTERNAL_SERVICE_TOKEN=None),
+    ), patch("app.services.rust_candidate_write.httpx.AsyncClient") as async_client:
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="BLACKBOX_INTERNAL_SERVICE_TOKEN is required",
+        ):
+            await cancel_candidate_message_stream(
+                assistant_message_id=uuid.uuid4(),
+                conversation_id=uuid.uuid4(),
+                parent_message_id=uuid.uuid4(),
+                partial_content="",
+                thinking=None,
+                restore_message_id=None,
+            )
+
+    async_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("token", "error"),
+    (
+        (" test-only-internal-service-token-1234567890 ", "surrounding whitespace"),
+        (
+            "test-only-internal-service-token-\N{LATIN SMALL LETTER E WITH ACUTE}-1234567890",
+            "only ASCII",
+        ),
+        ("too-short", "at least 32 characters"),
+    ),
+)
+async def test_candidate_write_client_rejects_malformed_internal_service_token(
+    token: str,
+    error: str,
+):
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BLACKBOX_INTERNAL_SERVICE_TOKEN=token),
+    ), patch("app.services.rust_candidate_write.httpx.AsyncClient") as async_client:
+        with pytest.raises(CandidateWriteClientError, match=error):
+            await cancel_candidate_message_stream(
+                assistant_message_id=uuid.uuid4(),
+                conversation_id=uuid.uuid4(),
+                parent_message_id=uuid.uuid4(),
+                partial_content="",
+                thinking=None,
+                restore_message_id=None,
+            )
+
+    async_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_candidate_write_client_configures_internal_service_auth_header():
+    token = "test-only-internal-service-token-1234567890"
+    assistant_message_id = uuid.uuid4()
+    client = _successful_async_client(
+        {"assistant_message_id": str(assistant_message_id), "outcome": "soft_deleted"}
+    )
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BLACKBOX_INTERNAL_SERVICE_TOKEN=token),
+    ), patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ) as async_client:
+        await cancel_candidate_message_stream(
+            assistant_message_id=assistant_message_id,
+            conversation_id=uuid.uuid4(),
+            parent_message_id=uuid.uuid4(),
+            partial_content="",
+            thinking=None,
+            restore_message_id=None,
+        )
+
+    async_client.assert_called_once_with(
+        timeout=15.0,
+        follow_redirects=False,
+        headers={BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER: token},
+    )
+
+
+@pytest.mark.asyncio
+async def test_non_candidate_control_plane_call_does_not_receive_service_token():
+    client = _successful_async_client({"backups": []})
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(),
+    ), patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ) as async_client:
+        await _get_api_shell("/_internal/backup/list/lookup")
+
+    async_client.assert_called_once_with(timeout=15.0, follow_redirects=False)
+
+
+@pytest.mark.asyncio
+async def test_candidate_write_client_rejects_internal_token_header_override():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(),
+    ), patch("app.services.rust_candidate_write.httpx.AsyncClient") as async_client:
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="X-BlackBox-Internal-Token is managed by the internal client",
+        ):
+            await _post_api_shell(
+                "/_internal/candidate-write/message-start",
+                {},
+                headers={"x-blackbox-internal-token": "caller-controlled"},
+            )
+
+    async_client.assert_not_called()
 
 
 def _cleanup_safety_payload(**overrides: object) -> dict[str, object]:
@@ -259,6 +394,7 @@ def _successful_async_client(payload: dict[str, object]) -> AsyncMock:
     response.json.return_value = payload
 
     client = AsyncMock()
+    client.get = AsyncMock(return_value=response)
     client.post = AsyncMock(return_value=response)
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)

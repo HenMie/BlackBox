@@ -10,9 +10,7 @@ GATEWAY_DEFAULTS = {
     "FRONTEND_UPSTREAM": "blackbox-frontend:3001",
     "DEFAULT_API_UPSTREAM": "blackbox-api:8000",
     "RUST_API_UPSTREAM": "blackbox-rust-api:8080",
-    "CHAT_API_UPSTREAM": "blackbox-rust-api:8080",
     "TOKEN_USAGE_API_UPSTREAM": "blackbox-rust-api:8080",
-    "MEMORY_WRITEBACK_API_UPSTREAM": "blackbox-rust-api:8080",
     "BACKUP_READ_API_UPSTREAM": "blackbox-rust-backup-shadow:48080",
     "AUTH_API_UPSTREAM": "blackbox-rust-api:8080",
 }
@@ -101,7 +99,10 @@ class GatewayRuntimeContractTests(unittest.TestCase):
                 )
 
         job_pattern = re.compile(
-            r"location ~ \^/api/v1/data/jobs/\[0-9A-Fa-f-\]\+\$ \{(?P<body>.*?)\n\s*\}",
+            r'location ~ "\^/api/v1/data/jobs/\[0-9A-Fa-f\]\{8\}-'
+            r'\[0-9A-Fa-f\]\{4\}-\[0-9A-Fa-f\]\{4\}-'
+            r'\[0-9A-Fa-f\]\{4\}-\[0-9A-Fa-f\]\{12\}\$" '
+            r"\{(?P<body>.*?)\n\s*\}",
             re.DOTALL,
         )
         job_match = job_pattern.search(self.rendered_gateway_conf)
@@ -131,19 +132,15 @@ class GatewayRuntimeContractTests(unittest.TestCase):
             match.group("body"),
         )
 
-    def test_gateway_rendered_config_keeps_other_candidate_lanes_on_primary_rust_upstream(
-        self,
-    ) -> None:
+    def test_gateway_rendered_config_blocks_candidate_write_control_plane(self) -> None:
         pattern = re.compile(
-            r"location = /_internal/candidate-write/token-usage \{(?P<body>.*?)\n\s*\}",
+            r"location \^~ /_internal/candidate-write/ \{(?P<body>.*?)\n\s*\}",
             re.DOTALL,
         )
         match = pattern.search(self.rendered_gateway_conf)
-        self.assertIsNotNone(match, "missing rendered token-usage location")
-        self.assertIn(
-            "proxy_pass http://blackbox-rust-api:8080;",
-            match.group("body"),
-        )
+        self.assertIsNotNone(match, "missing rendered candidate-write deny block")
+        self.assertIn("return 404;", match.group("body"))
+        self.assertNotIn("proxy_pass", match.group("body"))
 
 
 if __name__ == "__main__":

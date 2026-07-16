@@ -3,8 +3,10 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Request, State},
     http::StatusCode,
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use blackbox_auth::TokenKind;
@@ -15,6 +17,14 @@ use blackbox_runtime_kernel::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+
+pub const BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER: &str = "x-blackbox-internal-token";
+const CANDIDATE_WRITE_PATH: &str = "/_internal/candidate-write";
+const CANDIDATE_WRITE_PATH_PREFIX: &str = "/_internal/candidate-write/";
+#[cfg(test)]
+const TEST_INTERNAL_SERVICE_TOKEN: &str = "test-only-internal-service-token-1234567890";
 
 use crate::candidate_write::{
     CANDIDATE_CLEANUP_BACKUP_ARTIFACT_EVIDENCE_ROUTE,
@@ -292,6 +302,7 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub ownership_mode: RuntimeMode,
+    pub internal_service_token: String,
     pub candidate_write: Option<Arc<dyn CandidateWritePort>>,
     pub memory_rebuild_lookup: Option<Arc<dyn MemoryRebuildLookupPort>>,
     pub backup_job_status_lookup: Option<Arc<dyn AsyncJobBackupStatusLookupPort>>,
@@ -483,6 +494,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
 
 pub fn build_router(state: AppState) -> Router {
     let _gate = OwnershipGate::new(state.ownership_mode);
+    let internal_auth_state = state.clone();
 
     let cors = {
         use axum::http::{HeaderValue, Method, header};
@@ -1147,6 +1159,56 @@ pub fn build_router(state: AppState) -> Router {
         .route("/_internal/runtime-state", get(runtime_state_endpoint))
         .with_state(state)
         .layer(cors)
+        .layer(middleware::from_fn_with_state(
+            internal_auth_state,
+            require_candidate_write_service_auth,
+        ))
+}
+
+async fn require_candidate_write_service_auth(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let path = request.uri().path();
+    if path != CANDIDATE_WRITE_PATH && !path.starts_with(CANDIDATE_WRITE_PATH_PREFIX) {
+        return next.run(request).await;
+    }
+
+    if state.internal_service_token.is_empty() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorPayload {
+                error: "internal service authentication is not configured".to_string(),
+            }),
+        )
+            .into_response();
+    }
+
+    let authorized = request
+        .headers()
+        .get(BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|provided| {
+            internal_service_token_matches(provided, &state.internal_service_token)
+        });
+    if !authorized {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorPayload {
+                error: "unauthorized internal service request".to_string(),
+            }),
+        )
+            .into_response();
+    }
+
+    next.run(request).await
+}
+
+fn internal_service_token_matches(provided: &str, expected: &str) -> bool {
+    let provided_digest = Sha256::digest(provided.as_bytes());
+    let expected_digest = Sha256::digest(expected.as_bytes());
+    provided_digest[..].ct_eq(&expected_digest[..]).into()
 }
 
 fn build_optional_redis_client(
@@ -1419,6 +1481,7 @@ pub fn build_app_state_from_config(
 
     Ok(AppState {
         ownership_mode: config.runtime_mode,
+        internal_service_token: config.internal_service_token.clone(),
         candidate_write,
         memory_rebuild_lookup: Some(memory_rebuild_lookup),
         backup_job_status_lookup: Some(backup_job_status_lookup),
@@ -3981,6 +4044,7 @@ impl AppState {
         let default_job_queue_names = crate::default_runtime_job_queue_metric_names();
         Self {
             ownership_mode,
+            internal_service_token: TEST_INTERNAL_SERVICE_TOKEN.to_string(),
             candidate_write: None,
             memory_rebuild_lookup: None,
             backup_job_status_lookup: None,
@@ -4249,6 +4313,13 @@ mod tests {
 
     #[derive(Default)]
     struct StubBackupListLookupPort;
+
+    fn authenticated_request_builder() -> axum::http::request::Builder {
+        axum::http::Request::<()>::builder().header(
+            super::BLACKBOX_INTERNAL_SERVICE_TOKEN_HEADER,
+            super::TEST_INTERNAL_SERVICE_TOKEN,
+        )
+    }
 
     fn state_with_storage_path(storage_path: &str) -> AppState {
         let mut state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
@@ -6723,6 +6794,7 @@ mod tests {
     async fn runtime_metrics_endpoint_uses_api_shell_runtime_queue_config() {
         let api_config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
             runtime_mode: Some("candidate_write"),
+            internal_service_token: Some(super::TEST_INTERNAL_SERVICE_TOKEN),
             database_url: Some("postgresql+asyncpg://user:pass@postgres:5432/app"),
             redis_url: Some("redis://redis:6379/4"),
             storage_path: Some("/app/backend/storage"),
@@ -11337,7 +11409,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/backup/start")
                     .header("content-type", "application/json")
@@ -11373,7 +11445,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/backup/start")
                     .header("content-type", "application/json")
@@ -11407,7 +11479,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/export/start")
                     .header("content-type", "application/json")
@@ -11446,7 +11518,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/start")
                     .header("content-type", "application/json")
@@ -11481,7 +11553,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/start")
                     .header("content-type", "application/json")
@@ -11635,7 +11707,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/archive-preflight")
                     .header("content-type", "application/json")
@@ -11703,7 +11775,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/upload-stage")
                     .header("content-type", "application/json")
@@ -11755,7 +11827,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/import-archive-preflight")
                     .header("content-type", "application/json")
@@ -11813,7 +11885,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/import-upload-stage")
                     .header("content-type", "application/json")
@@ -11884,7 +11956,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/upload-stage")
                     .header("content-type", "application/json")
@@ -11940,7 +12012,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/upload-stage")
                     .header("content-type", "application/json")
@@ -11988,7 +12060,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/closeout-plan")
                     .header("content-type", "application/json")
@@ -12054,7 +12126,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE)
                     .header("content-type", "application/json")
@@ -12164,7 +12236,7 @@ mod tests {
         let restore_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE)
                     .header("content-type", "application/json")
@@ -12206,7 +12278,7 @@ mod tests {
 
         let generated_response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE)
                     .header("content-type", "application/json")
@@ -12268,7 +12340,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE)
                     .header("content-type", "application/json")
@@ -12329,7 +12401,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE)
                     .header("content-type", "application/json")
@@ -12453,7 +12525,7 @@ mod tests {
         let restore_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE)
                     .header("content-type", "application/json")
@@ -12485,7 +12557,7 @@ mod tests {
 
         let generated_response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE)
                     .header("content-type", "application/json")
@@ -12570,7 +12642,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
                     .header("content-type", "application/json")
@@ -12701,7 +12773,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
                     .header("content-type", "application/json")
@@ -12837,7 +12909,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
                     .header("content-type", "application/json")
@@ -12968,7 +13040,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
                     .header("content-type", "application/json")
@@ -13065,7 +13137,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
                     .header("content-type", "application/json")
@@ -13123,7 +13195,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/archive-preflight")
                     .header("content-type", "application/json")
@@ -13172,7 +13244,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/archive-preflight")
                     .header("content-type", "application/json")
@@ -13225,7 +13297,7 @@ mod tests {
             });
             let response = app
                 .oneshot(
-                    axum::http::Request::builder()
+                    authenticated_request_builder()
                         .method(Method::POST)
                         .uri("/_internal/candidate-write/restore/archive-preflight")
                         .header("content-type", "application/json")
@@ -15550,7 +15622,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-rebuild-runtime/start")
                     .header("content-type", "application/json")
@@ -15591,7 +15663,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-rebuild-runtime/cancel")
                     .header("content-type", "application/json")
@@ -15624,7 +15696,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-rebuild-runtime/start-gate")
                     .header("content-type", "application/json")
@@ -15680,7 +15752,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue")
                     .header("content-type", "application/json")
@@ -15715,6 +15787,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn candidate_write_route_rejects_missing_internal_service_token() {
+        let app = build_router({
+            let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::<()>::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/message-start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "conversation_id": "00000000-0000-0000-0000-000000000001",
+                            "parent_id": null,
+                            "regen_group_id": null
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn candidate_write_route_rejects_wrong_internal_service_token() {
+        let app = build_router({
+            let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::<()>::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/message-start")
+                    .header("content-type", "application/json")
+                    .header("x-blackbox-internal-token", "wrong-token")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "conversation_id": "00000000-0000-0000-0000-000000000001",
+                            "parent_id": null,
+                            "regen_group_id": null
+                        })
+                        .to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn candidate_write_message_start_requires_configured_service() {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
         let body = serde_json::json!({
@@ -15724,7 +15855,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/message-start")
                     .header("content-type", "application/json")
@@ -15752,7 +15883,7 @@ mod tests {
         let start_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/message-start")
                     .header("content-type", "application/json")
@@ -15782,7 +15913,7 @@ mod tests {
         let finalize_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/chat-finalize")
                     .header("content-type", "application/json")
@@ -15813,7 +15944,7 @@ mod tests {
         let content_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/message-content")
                     .header("content-type", "application/json")
@@ -15851,7 +15982,7 @@ mod tests {
         let cancel_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/message-cancel")
                     .header("content-type", "application/json")
@@ -15893,7 +16024,7 @@ mod tests {
         let prepare_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback-prepare")
                     .header("content-type", "application/json")
@@ -15924,7 +16055,7 @@ mod tests {
         let embed_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback-embed")
                     .header("content-type", "application/json")
@@ -15958,7 +16089,7 @@ mod tests {
         let text_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/text-generate")
                     .header("content-type", "application/json")
@@ -15998,7 +16129,7 @@ mod tests {
         let store_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback-store")
                     .header("content-type", "application/json")
@@ -16029,7 +16160,7 @@ mod tests {
         let progress_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback-progress")
                     .header("content-type", "application/json")
@@ -16058,7 +16189,7 @@ mod tests {
         let compression_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback-compress")
                     .header("content-type", "application/json")
@@ -16097,7 +16228,7 @@ mod tests {
         let execute_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback-execute")
                     .header("content-type", "application/json")
@@ -16147,7 +16278,7 @@ mod tests {
         let due_auto_fill_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-writeback/due-auto-fill-foundation")
                     .header("content-type", "application/json")
@@ -16220,7 +16351,7 @@ mod tests {
         let table_fill_parse_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-table-fill-parse")
                     .header("content-type", "application/json")
@@ -16271,7 +16402,7 @@ mod tests {
         let table_fill_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-table-fill-apply")
                     .header("content-type", "application/json")
@@ -16323,7 +16454,7 @@ mod tests {
         let table_fill_embedding_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-table-fill-embedding")
                     .header("content-type", "application/json")
@@ -16358,7 +16489,7 @@ mod tests {
         let table_fill_batch_plan_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-table-fill-batch-plan")
                     .header("content-type", "application/json")
@@ -16399,7 +16530,7 @@ mod tests {
         .expect("table-fill finalize plan body should serialize");
         let table_fill_finalize_plan_response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-table-fill-finalize-plan")
                     .header("content-type", "application/json")
@@ -16462,7 +16593,7 @@ mod tests {
         let memory_table_fill_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate")
                     .header("content-type", "application/json")
@@ -16546,7 +16677,7 @@ mod tests {
         });
         let scheduler_response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/scheduler/handoff/evaluate")
                     .header("content-type", "application/json")
@@ -16627,7 +16758,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/worker/handoff/evaluate")
                     .header("content-type", "application/json")
@@ -16721,7 +16852,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/restore/handoff/evaluate")
                     .header("content-type", "application/json")
@@ -16808,7 +16939,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/error-log-cleanup/handoff/evaluate")
                     .header("content-type", "application/json")
@@ -16894,7 +17025,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE)
                     .header("content-type", "application/json")
@@ -17031,7 +17162,7 @@ mod tests {
         });
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE)
                     .header("content-type", "application/json")
@@ -17066,7 +17197,7 @@ mod tests {
         let body = cleanup_partial_artifact_write_observation_request("backup_artifact");
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -17126,7 +17257,7 @@ mod tests {
         body.rust_discover_or_serve_evidence_ref = " ".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -17159,7 +17290,7 @@ mod tests {
         let body = cleanup_partial_artifact_write_matrix_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -17249,7 +17380,7 @@ mod tests {
         };
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -17288,7 +17419,7 @@ mod tests {
         };
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -17321,7 +17452,7 @@ mod tests {
         let body = backup_artifact_cleanup_evidence_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_BACKUP_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17384,7 +17515,7 @@ mod tests {
         body.backup.filename = "2026-06-08.zip".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_BACKUP_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17417,7 +17548,7 @@ mod tests {
         let body = export_artifact_cleanup_evidence_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17484,7 +17615,7 @@ mod tests {
         body.export.export_file_exists = false;
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17517,7 +17648,7 @@ mod tests {
         let body = restore_artifact_cleanup_evidence_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17596,7 +17727,7 @@ mod tests {
         body.archive_filename = "restore-2026-06-08.zip".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17629,7 +17760,7 @@ mod tests {
         let body = upload_media_generated_image_cleanup_evidence_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17701,7 +17832,7 @@ mod tests {
             .rust_discover_or_serve_evidence_ready = false;
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -17731,7 +17862,7 @@ mod tests {
         let body = cleanup_partial_artifact_evidence_matrix_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -17803,7 +17934,7 @@ mod tests {
         let body = cleanup_partial_artifact_evidence_matrix_materialize_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -17878,7 +18009,7 @@ mod tests {
             .rust_discover_or_serve_evidence_ready = false;
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -17909,7 +18040,7 @@ mod tests {
         body.backup_artifact.cleanup_handoff_ready = true;
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -17945,7 +18076,7 @@ mod tests {
             .old_owner_stop_writing_evidence_ref = "Python media owner stopped writing".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -17978,7 +18109,7 @@ mod tests {
         let body = cleanup_write_stop_observation_request("restore_artifact");
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -18041,7 +18172,7 @@ mod tests {
         body.rust_write_evidence_ref = " ".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -18074,7 +18205,7 @@ mod tests {
         let body = cleanup_old_cleanup_disablement_observation_request("export_artifact");
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -18136,7 +18267,7 @@ mod tests {
         body.old_cleanup_disabled_evidence_ref = " ".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -18170,7 +18301,7 @@ mod tests {
             cleanup_rollback_discoverability_observation_request("upload_media_generated_image");
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -18238,7 +18369,7 @@ mod tests {
         body.python_rollback_list_evidence_ref = " ".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -18271,7 +18402,7 @@ mod tests {
         let body = cleanup_prerequisite_packet_request("backup_artifact");
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE)
                     .header("content-type", "application/json")
@@ -18347,7 +18478,7 @@ mod tests {
         let body = cleanup_prerequisite_packet_materialize_request("backup_artifact");
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -18419,7 +18550,7 @@ mod tests {
             .old_cleanup_disabled_evidence_ref = " ".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -18452,7 +18583,7 @@ mod tests {
         body.old_cleanup_disablement.observation.artifact_class = "export_artifact".to_string();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE)
                     .header("content-type", "application/json")
@@ -18484,7 +18615,7 @@ mod tests {
         let body = cleanup_prerequisite_matrix_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -18577,7 +18708,7 @@ mod tests {
         let body = cleanup_prerequisite_matrix_materialize_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -18670,7 +18801,7 @@ mod tests {
         let body = cleanup_handoff_current_summary_request();
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_HANDOFF_CURRENT_SUMMARY_ROUTE)
                     .header("content-type", "application/json")
@@ -18759,7 +18890,7 @@ mod tests {
         body.prerequisite_matrix.external_storage_signoff_ready = true;
         let response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_HANDOFF_CURRENT_SUMMARY_ROUTE)
                     .header("content-type", "application/json")
@@ -18821,7 +18952,7 @@ mod tests {
         let response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri("/_internal/candidate-write/scheduler/handoff/evaluate")
                     .header("content-type", "application/json")
@@ -18888,7 +19019,7 @@ mod tests {
         let cleanup_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE)
                     .header("content-type", "application/json")
@@ -18914,7 +19045,7 @@ mod tests {
         let backup_artifact_evidence_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_BACKUP_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -18948,7 +19079,7 @@ mod tests {
         let export_artifact_evidence_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -18982,7 +19113,7 @@ mod tests {
         let restore_artifact_evidence_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -19016,7 +19147,7 @@ mod tests {
         let upload_media_generated_image_evidence_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE)
                     .header("content-type", "application/json")
@@ -19055,7 +19186,7 @@ mod tests {
         let partial_artifact_evidence_matrix_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -19092,7 +19223,7 @@ mod tests {
         let partial_artifact_evidence_matrix_materialize_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -19131,7 +19262,7 @@ mod tests {
         let partial_write_matrix_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -19162,7 +19293,7 @@ mod tests {
         let partial_write_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -19195,7 +19326,7 @@ mod tests {
         let write_stop_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -19226,7 +19357,7 @@ mod tests {
         let old_cleanup_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -19259,7 +19390,7 @@ mod tests {
         let rollback_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE)
                     .header("content-type", "application/json")
@@ -19294,7 +19425,7 @@ mod tests {
         let packet_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE)
                     .header("content-type", "application/json")
@@ -19325,7 +19456,7 @@ mod tests {
         let packet_materialize_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -19358,7 +19489,7 @@ mod tests {
         let matrix_materialize_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
@@ -19389,7 +19520,7 @@ mod tests {
         let matrix_response = app
             .clone()
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE)
                     .header("content-type", "application/json")
@@ -19416,7 +19547,7 @@ mod tests {
         );
         let current_summary_response = app
             .oneshot(
-                axum::http::Request::builder()
+                authenticated_request_builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_HANDOFF_CURRENT_SUMMARY_ROUTE)
                     .header("content-type", "application/json")

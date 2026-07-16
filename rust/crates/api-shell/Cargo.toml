@@ -15,6 +15,7 @@ redis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+subtle.workspace = true
 sqlx.workspace = true
 pgvector.workspace = true
 reqwest.workspace = true

@@ -92,9 +92,9 @@ any live shadow enablement beyond the current reviewed evidence set.
     `rust-backup-worker`, and `all`
 - `nginx.conf:5-280`
   - env-driven upstream selection now exists for `DEFAULT_API_UPSTREAM`,
-    `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`,
-    `MEMORY_WRITEBACK_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, and
-    `AUTH_API_UPSTREAM`
+    `TOKEN_USAGE_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, and
+    `AUTH_API_UPSTREAM`; the gateway does not consume the private chat or
+    memory-writeback candidate upstreams
   - the default public `/api/` upstream now defaults to Rust through
     `DEFAULT_API_UPSTREAM`; this is public ingress only and does not prove
     restore/import runtime closeout, storage/artifact handoff,
@@ -105,19 +105,17 @@ any live shadow enablement beyond the current reviewed evidence set.
     Rust API in `docker-entrypoint.sh`) with no mounted Python auth rollback
     target, while the backup public-read GET family (`/api/v1/data/backups`,
     `GET /api/v1/data/exports`, and `GET /api/v1/data/jobs/{job_id}`) routes
-    via more specific backup-read locations to `BACKUP_READ_API_UPSTREAM`, and
-    current narrow candidate-write internals can still be routed independently
+    via more specific backup-read locations to `BACKUP_READ_API_UPSTREAM`
+  - public `/_internal/candidate-write/*` traffic is fixed to a 404 response;
+    no exact proxy exception can bypass that prefix block
   - gateway fallback for auth now requires `AUTH_API_UPSTREAM` to point at a
     reviewed auth service; there is no mounted Python auth router fallback in
     `backend/app/main.py`
-- Python candidate-write client now consumes the same domain-scoped switch
-  envs for chat/token-usage/memory-writeback candidate lanes, while backup
-  public-read shadow compare lookups can now be steered separately through
-  `BACKUP_READ_API_UPSTREAM`, and the shipped backup public-read GET family can
-  use that same upstream;
-  the current route-owner switch surface for the approved narrow candidate
-  lanes is therefore executable end-to-end instead of being a gateway-only
-  scaffold
+- Python candidate-write client consumes domain-scoped service upstreams for
+  private chat/token-usage/memory-writeback calls and always authenticates with
+  `BLACKBOX_INTERNAL_SERVICE_TOKEN`. Rust validates that credential before any
+  candidate-write handler runs. Backup public-read shadow compare lookups remain
+  separately steerable through `BACKUP_READ_API_UPSTREAM`.
 - `docker-compose.yml:38-335`
   - compose now defines separate runtime services for API / worker /
     scheduler / frontend / gateway / Rust API / Rust memory-writeback worker /
@@ -232,11 +230,11 @@ That coupling is too wide for a safe first write-owner handoff.
   worker/scheduler
 - [x] worker runtime can be deployed independently from API/frontend
 - [x] scheduler runtime can be deployed independently from API/worker
-- [x] edge/router config supports explicit route owner
-  selection for the current Python vs Rust candidate-write lanes
+- [x] edge/router config denies the private candidate-write control plane while
+  service-to-service clients retain explicit owner selection
 - [x] shadow/mirror config exists for Rust read-only or shadow lanes
-- [x] rollback switch can remove Rust candidate lanes from traffic
-  without rebuilding the whole stack
+- [x] the private client upstream switch can remove Rust candidate lanes from
+  service traffic without rebuilding the whole stack
 - [x] health checks are per-unit, not single-container aggregate only
 - [x] ownership artifact names storage/artifact owner explicitly
 - [x] runtime units now have independent build targets and release tags
