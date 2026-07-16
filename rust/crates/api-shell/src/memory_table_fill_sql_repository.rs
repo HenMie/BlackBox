@@ -97,7 +97,8 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                 Ok(id)
             }
             MemoryTableKind::ChatSummaries => {
-                sqlx::query(chat_summary_insert_sql())
+                let conversation_id = strict_optional_conversation_id(&command.typed_fields)?;
+                let row = sqlx::query(chat_summary_insert_sql())
                     .bind(id)
                     .bind(command.user_id)
                     .bind(command.character_id)
@@ -108,16 +109,20 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     )?)
                     .bind(optional_datetime(&command.typed_fields, "source_date"))
                     .bind(Value::Object(command.content))
-                    .bind(optional_uuid(&command.typed_fields, "conversation_id"))
+                    .bind(conversation_id)
                     .bind(optional_uuid(&command.typed_fields, "message_id_start"))
                     .bind(optional_uuid(&command.typed_fields, "message_id_end"))
                     .bind(optional_i32(&command.typed_fields, "turn_start"))
                     .bind(optional_i32(&command.typed_fields, "turn_end"))
                     .bind(source_message_ids_json(&command.source_message_ids))
-                    .execute(&self.pool)
+                    .fetch_optional(&self.pool)
                     .await
                     .map_err(sql_error)?;
-                Ok(id)
+                row.map(|row| row.get("id")).ok_or_else(|| {
+                    invalid_input(
+                        "conversation_id must reference an owned conversation for this character",
+                    )
+                })
             }
             MemoryTableKind::Events => {
                 sqlx::query(event_insert_sql())
@@ -241,6 +246,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .await
             }
             MemoryTableKind::ChatSummaries => {
+                let conversation_id = strict_optional_conversation_id(&command.typed_fields)?;
                 sqlx::query(chat_summary_update_sql())
                     .bind(command.record_id)
                     .bind(command.user_id)
@@ -250,7 +256,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "source_date"))
                     .bind(optional_datetime(&command.typed_fields, "source_date"))
                     .bind(field_present(&command.typed_fields, "conversation_id"))
-                    .bind(optional_uuid(&command.typed_fields, "conversation_id"))
+                    .bind(conversation_id)
                     .bind(field_present(&command.typed_fields, "message_id_start"))
                     .bind(optional_uuid(&command.typed_fields, "message_id_start"))
                     .bind(field_present(&command.typed_fields, "message_id_end"))
@@ -260,6 +266,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "turn_end"))
                     .bind(optional_i32(&command.typed_fields, "turn_end"))
                     .bind(source_message_ids_json(&command.source_message_ids))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -416,6 +423,20 @@ fn optional_uuid(fields: &Map<String, Value>, key: &str) -> Option<Uuid> {
         .and_then(|value| Uuid::parse_str(value).ok())
 }
 
+fn strict_optional_conversation_id(
+    fields: &Map<String, Value>,
+) -> Result<Option<Uuid>, MemoryTableFillApplyRuntimeError> {
+    match fields.get("conversation_id") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Uuid::parse_str(value).map(Some).map_err(|_| {
+            invalid_input("conversation_id must be a UUID string or null when provided")
+        }),
+        Some(_) => Err(invalid_input(
+            "conversation_id must be a UUID string or null when provided",
+        )),
+    }
+}
+
 fn optional_datetime(fields: &Map<String, Value>, key: &str) -> Option<DateTime<Utc>> {
     fields
         .get(key)
@@ -546,9 +567,16 @@ fn task_insert_sql() -> &'static str {
 }
 
 fn chat_summary_insert_sql() -> &'static str {
-    "INSERT INTO memory_chat_summaries \
+    "WITH conversation_scope AS ( \
+       SELECT id FROM conversations \
+       WHERE id = $7 AND user_id = $2 AND character_id = $3 \
+       FOR UPDATE \
+     ) \
+     INSERT INTO memory_chat_summaries \
      (id, user_id, character_id, summary, source_date, content, conversation_id, message_id_start, message_id_end, turn_start, turn_end, version, source_message_ids) \
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)"
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12 \
+     WHERE $7 IS NULL OR EXISTS (SELECT 1 FROM conversation_scope) \
+     RETURNING id"
 }
 
 fn event_insert_sql() -> &'static str {
@@ -627,7 +655,12 @@ fn task_update_sql() -> &'static str {
 }
 
 fn chat_summary_update_sql() -> &'static str {
-    "UPDATE memory_chat_summaries SET \
+    "WITH conversation_scope AS ( \
+       SELECT id FROM conversations \
+       WHERE id = $9 AND user_id = $2 AND character_id = $19 \
+       FOR UPDATE \
+     ) \
+     UPDATE memory_chat_summaries SET \
        content = $3, \
        summary = CASE WHEN $4 THEN $5 ELSE summary END, \
        source_date = CASE WHEN $6 THEN $7 ELSE source_date END, \
@@ -638,7 +671,8 @@ fn chat_summary_update_sql() -> &'static str {
        turn_end = CASE WHEN $16 THEN $17 ELSE turn_end END, \
        source_message_ids = $18, \
        version = version + 1 \
-     WHERE id = $1 AND user_id = $2"
+     WHERE id = $1 AND user_id = $2 AND character_id = $19 \
+       AND (NOT $8 OR $9 IS NULL OR EXISTS (SELECT 1 FROM conversation_scope))"
 }
 
 fn event_update_sql() -> &'static str {
@@ -694,8 +728,8 @@ mod tests {
         MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, MemoryTableKind, audit_insert_sql,
         builtin_delete_sql, character_update_sql, chat_summary_insert_sql, chat_summary_update_sql,
         event_insert_sql, generic_delete_sql, generic_insert_sql, optional_datetime, optional_i32,
-        optional_uuid, required_string, source_message_ids_json, table_kind, task_insert_sql,
-        task_update_sql,
+        optional_uuid, required_string, source_message_ids_json, strict_optional_conversation_id,
+        table_kind, task_insert_sql, task_update_sql,
     };
     use serde_json::{Map, Value, json};
     use uuid::Uuid;
@@ -730,6 +764,30 @@ mod tests {
     }
 
     #[test]
+    fn chat_summary_mutations_scope_conversation_to_owner_and_character() {
+        let insert_sql = chat_summary_insert_sql()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let update_sql = chat_summary_update_sql()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        for sql in [&insert_sql, &update_sql] {
+            assert!(sql.contains("FROM conversations"));
+            assert!(sql.contains("user_id = $2"));
+            assert!(sql.contains("FOR UPDATE"));
+            assert!(sql.contains("IS NULL OR EXISTS"));
+        }
+        assert!(insert_sql.contains("id = $7 AND user_id = $2 AND character_id = $3"));
+        assert!(insert_sql.contains("RETURNING id"));
+        assert!(update_sql.contains("id = $9 AND user_id = $2 AND character_id = $19"));
+        assert!(update_sql.contains("WHERE id = $1 AND user_id = $2 AND character_id = $19"));
+        assert!(update_sql.contains("NOT $8 OR $9 IS NULL OR EXISTS"));
+    }
+
+    #[test]
     fn typed_value_parsers_match_table_fill_contract_inputs() {
         let fields = object(json!({
             "title": "Call Alice",
@@ -749,6 +807,27 @@ mod tests {
         );
         assert!(optional_datetime(&fields, "source_date").is_some());
         assert!(required_string(&fields, "missing", "tasks").is_err());
+    }
+
+    #[test]
+    fn conversation_id_parser_preserves_absent_null_and_rejects_invalid_non_null_values() {
+        assert_eq!(strict_optional_conversation_id(&Map::new()).unwrap(), None);
+        assert_eq!(
+            strict_optional_conversation_id(&object(json!({ "conversation_id": null }))).unwrap(),
+            None
+        );
+        assert_eq!(
+            strict_optional_conversation_id(&object(json!({
+                "conversation_id": "00000000-0000-0000-0000-000000000001"
+            })))
+            .unwrap(),
+            Some(Uuid::from_u128(1))
+        );
+        assert!(
+            strict_optional_conversation_id(&object(json!({ "conversation_id": "not-a-uuid" })))
+                .is_err()
+        );
+        assert!(strict_optional_conversation_id(&object(json!({ "conversation_id": 1 }))).is_err());
     }
 
     #[test]

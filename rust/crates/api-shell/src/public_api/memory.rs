@@ -1197,9 +1197,15 @@ fn memory_record_insert_sql(table: MemoryRecordTable) -> &'static str {
              VALUES ($1, $2, $3, $4, $5, $6, 1)"
         }
         MemoryRecordTableKind::ChatSummaries => {
-            "INSERT INTO memory_chat_summaries \
+            "WITH conversation_scope AS ( \
+               SELECT id FROM conversations \
+               WHERE id = $7 AND user_id = $2 AND character_id = $3 \
+               FOR UPDATE \
+             ) \
+             INSERT INTO memory_chat_summaries \
              (id, user_id, character_id, content, summary, source_date, conversation_id, turn_start, turn_end, version) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)"
+             SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, 1 \
+             WHERE $7 IS NULL OR EXISTS (SELECT 1 FROM conversation_scope)"
         }
         MemoryRecordTableKind::Events => {
             "INSERT INTO memory_events \
@@ -3617,7 +3623,7 @@ async fn insert_memory_record(
     patch: &MemoryRecordTypedPatch,
 ) -> Result<Uuid, ApiError> {
     let record_id = Uuid::new_v4();
-    match table.kind {
+    let result = match table.kind {
         MemoryRecordTableKind::WorldAnchor => {
             let recent_life_track = match &patch.recent_life_track {
                 FieldPatch::Present(value) => value.clone(),
@@ -3761,7 +3767,36 @@ async fn insert_memory_record(
         }
     }
     .map_err(|_| ApiError::internal("Failed to create memory record"))?;
+    if table.kind == MemoryRecordTableKind::ChatSummaries && result.rows_affected() != 1 {
+        return Err(chat_summary_conversation_not_found());
+    }
     Ok(record_id)
+}
+
+fn chat_summary_conversation_not_found() -> ApiError {
+    ApiError::not_found("Conversation not found")
+}
+
+fn push_chat_summary_conversation_scope(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    table: MemoryRecordTable,
+    patch: &MemoryRecordTypedPatch,
+    user_id: Uuid,
+) {
+    if table.kind != MemoryRecordTableKind::ChatSummaries {
+        return;
+    }
+    let FieldPatch::Present(Some(conversation_id)) = &patch.conversation_id else {
+        return;
+    };
+    builder
+        .push(" AND memory_chat_summaries.character_id = ( ")
+        .push("SELECT scoped_conversation.character_id FROM conversations AS scoped_conversation ")
+        .push("WHERE scoped_conversation.id = ")
+        .push_bind(*conversation_id)
+        .push(" AND scoped_conversation.user_id = ")
+        .push_bind(user_id)
+        .push(" FOR UPDATE)");
 }
 
 async fn update_memory_record_row(
@@ -3801,6 +3836,7 @@ async fn update_memory_record_row(
     if let Some(version) = expected_version {
         builder.push(" AND version = ").push_bind(version);
     }
+    push_chat_summary_conversation_scope(&mut builder, table, patch, user_id);
     builder
         .build()
         .execute(executor)
@@ -4458,7 +4494,7 @@ pub async fn update_memory_record(
         .begin()
         .await
         .map_err(|_| ApiError::internal("Failed to update memory record"))?;
-    update_memory_record_row(
+    let changed = update_memory_record_row(
         &mut *tx,
         table,
         path.id,
@@ -4468,6 +4504,17 @@ pub async fn update_memory_record(
         None,
     )
     .await?;
+    if changed == 0 {
+        return Err(
+            if table.kind == MemoryRecordTableKind::ChatSummaries
+                && matches!(&patch.conversation_id, FieldPatch::Present(Some(_)))
+            {
+                chat_summary_conversation_not_found()
+            } else {
+                ApiError::not_found("Record not found")
+            },
+        );
+    }
     write_memory_record_audit(
         &mut *tx,
         user.id,
@@ -5506,23 +5553,23 @@ mod tests {
         FieldPatch, MemoryAuditLogQuery, MemoryAuditLogRow, MemoryHealthEventRow,
         MemoryHealthRebuildJobRow, MemoryRecordCharacterPath, MemoryRecordListQuery,
         MemoryRecordPath, MemoryRecordRow, MemoryRecordSearchQuery, MemoryRecordTable,
-        MemoryRecordTableKind, MemorySupportCharacterPath, MemoryVisibilityConfigPath,
-        MemoryVisibilityConfigRow, MemoryVisibilityConfigTablePath, TableAutoFillConfig,
-        TableFillSchemeBlockCreateRequest, TableFillSchemeBlockPath,
+        MemoryRecordTableKind, MemoryRecordTypedPatch, MemorySupportCharacterPath,
+        MemoryVisibilityConfigPath, MemoryVisibilityConfigRow, MemoryVisibilityConfigTablePath,
+        TableAutoFillConfig, TableFillSchemeBlockCreateRequest, TableFillSchemeBlockPath,
         TableFillSchemeBlockUpdateRequest, TableFillSchemeCreateRequest, TableFillSchemePath,
         TableFillSchemeRow, TableFillSchemeUpdateRequest, TableSchemeRow, VectorDetailPath,
         VectorListQuery, VectorPageQuery, VectorRow, VisibilityConfigUpdateRequest,
-        auto_fill_config_query, auto_fill_config_upsert_query, build_vector_preview, clear_vectors,
-        create_memory_record, create_table_fill_scheme, create_table_fill_scheme_block,
-        default_auto_fill_context_depth, default_auto_fill_update_frequency,
-        default_table_scheme_tables, delete_memory_record, delete_table_fill_scheme,
-        delete_table_fill_scheme_block, delete_table_scheme_query, demote_table_scheme_query,
-        duplicate_table_fill_scheme, get_audit_log, get_auto_fill_config, get_memory_health,
-        get_vector_detail, get_visibility_config, insert_default_table_scheme_query,
-        insert_table_fill_scheme_block_query, insert_table_fill_scheme_query,
-        insert_table_scheme_query, list_memory_records, list_table_fill_schemes,
-        list_table_schemes, list_vectors, list_vectors_base_query, list_vectors_page,
-        map_auto_fill_config_ownership_error, memory_audit_insert_query,
+        auto_fill_config_query, auto_fill_config_upsert_query, build_vector_preview,
+        chat_summary_conversation_not_found, clear_vectors, create_memory_record,
+        create_table_fill_scheme, create_table_fill_scheme_block, default_auto_fill_context_depth,
+        default_auto_fill_update_frequency, default_table_scheme_tables, delete_memory_record,
+        delete_table_fill_scheme, delete_table_fill_scheme_block, delete_table_scheme_query,
+        demote_table_scheme_query, duplicate_table_fill_scheme, get_audit_log,
+        get_auto_fill_config, get_memory_health, get_vector_detail, get_visibility_config,
+        insert_default_table_scheme_query, insert_table_fill_scheme_block_query,
+        insert_table_fill_scheme_query, insert_table_scheme_query, list_memory_records,
+        list_table_fill_schemes, list_table_schemes, list_vectors, list_vectors_base_query,
+        list_vectors_page, map_auto_fill_config_ownership_error, memory_audit_insert_query,
         memory_audit_log_list_base_query, memory_health_clear_audit_insert_query,
         memory_health_completed_rebuild_job_query, memory_health_latest_events_query,
         memory_rebuild_job_clears_stale_table_fill, memory_record_insert_sql,
@@ -5530,8 +5577,9 @@ mod tests {
         memory_visibility_config_list_query, memory_visibility_config_update_query,
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
-        parse_writeback_status_payload, push_memory_record_scope, reorder_table_fill_scheme_blocks,
-        request_object, require_owned_table_fill_conversation, response_from_auto_fill_config_row,
+        parse_writeback_status_payload, push_chat_summary_conversation_scope,
+        push_memory_record_scope, reorder_table_fill_scheme_blocks, request_object,
+        require_owned_table_fill_conversation, response_from_auto_fill_config_row,
         response_from_memory_audit_log_row, response_from_memory_health_events,
         response_from_memory_record_row, response_from_memory_visibility_config_row,
         response_from_table_fill_scheme_row, response_from_table_scheme_row,
@@ -5980,7 +6028,6 @@ mod tests {
             "mental_state",
             "characters",
             "tasks",
-            "chat_summaries",
             "events",
         ] {
             let table = MemoryRecordTable::from_route_name(table_name).expect("builtin table");
@@ -5991,11 +6038,73 @@ mod tests {
             assert!(insert_sql.contains(", 1)"));
         }
 
+        let chat_summaries =
+            MemoryRecordTable::from_route_name("chat_summaries").expect("chat summaries table");
+        let chat_insert_sql = memory_record_insert_sql(chat_summaries);
+        assert!(chat_insert_sql.contains("INSERT INTO memory_chat_summaries"));
+        assert!(chat_insert_sql.contains("SELECT $1, $2, $3"));
+        assert!(chat_insert_sql.contains("$9, 1"));
+
         let generic =
             MemoryRecordTable::from_route_name("custom_notes").expect("generic memory table");
         let generic_insert_sql = memory_record_insert_sql(generic);
         assert!(generic_insert_sql.contains("INSERT INTO memory_generic"));
         assert!(!generic_insert_sql.contains("version"));
+    }
+
+    #[test]
+    fn chat_summary_insert_and_update_queries_enforce_conversation_owner_and_character() {
+        let table =
+            MemoryRecordTable::from_route_name("chat_summaries").expect("chat summaries table");
+        let insert_sql = memory_record_insert_sql(table)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(insert_sql.contains("FROM conversations"));
+        assert!(insert_sql.contains("id = $7 AND user_id = $2 AND character_id = $3"));
+        assert!(insert_sql.contains("FOR UPDATE"));
+        assert!(insert_sql.contains("$7 IS NULL OR EXISTS"));
+
+        let conversation_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let patch = MemoryRecordTypedPatch {
+            conversation_id: FieldPatch::Present(Some(conversation_id)),
+            ..MemoryRecordTypedPatch::default()
+        };
+        let mut builder = QueryBuilder::new(
+            "UPDATE memory_chat_summaries SET conversation_id = NULL WHERE id = NULL",
+        );
+        push_chat_summary_conversation_scope(&mut builder, table, &patch, user_id);
+        let update_sql = builder.sql();
+
+        assert!(update_sql.contains("memory_chat_summaries.character_id ="));
+        assert!(update_sql.contains("FROM conversations AS scoped_conversation"));
+        assert!(update_sql.contains("scoped_conversation.id ="));
+        assert!(update_sql.contains("scoped_conversation.user_id ="));
+        assert!(update_sql.contains("FOR UPDATE"));
+
+        let mut null_builder = QueryBuilder::new("UPDATE memory_chat_summaries SET content = NULL");
+        let null_patch = MemoryRecordTypedPatch {
+            conversation_id: FieldPatch::Present(None),
+            ..MemoryRecordTypedPatch::default()
+        };
+        push_chat_summary_conversation_scope(&mut null_builder, table, &null_patch, user_id);
+        assert!(!null_builder.sql().contains("scoped_conversation"));
+
+        let mut absent_builder =
+            QueryBuilder::new("UPDATE memory_chat_summaries SET content = NULL");
+        push_chat_summary_conversation_scope(
+            &mut absent_builder,
+            table,
+            &MemoryRecordTypedPatch::default(),
+            user_id,
+        );
+        assert!(!absent_builder.sql().contains("scoped_conversation"));
+
+        let error = chat_summary_conversation_not_found();
+        assert_eq!(error.status, StatusCode::NOT_FOUND);
+        assert_eq!(error.detail, "Conversation not found");
     }
 
     #[test]
