@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
+from app.exceptions import ValidationError
 from app.services.llm.base import LLMMessage
 
 
@@ -266,7 +267,29 @@ async def _load_bound_scheme(
             PromptScheme.scope == scope,
         )
     )
-    return scheme_result.scalar_one_or_none()
+    scheme = scheme_result.scalar_one_or_none()
+    if not scheme:
+        raise ValidationError(f"Invalid {scope} prompt scheme")
+    return scheme
+
+
+async def _load_owned_template(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    template_id: uuid.UUID,
+    scope: str,
+) -> PromptTemplate:
+    result = await db.execute(
+        select(PromptTemplate).where(
+            PromptTemplate.id == template_id,
+            PromptTemplate.user_id == user_id,
+            PromptTemplate.scope == scope,
+        )
+    )
+    template = result.scalar_one_or_none()
+    if not template:
+        raise ValidationError(f"Invalid {scope} prompt template")
+    return template
 
 
 async def load_bound_template_blocks(
@@ -278,7 +301,10 @@ async def load_bound_template_blocks(
     """Load blocks from the template bound to a character via FK for a given scope."""
     scheme = await _load_bound_scheme(db, user_id, character_id, scope)
     if scheme and scheme.template_id:
-        return await _load_blocks(db, scheme.template_id)
+        template = await _load_owned_template(
+            db, user_id, scheme.template_id, scope
+        )
+        return await _load_blocks(db, template.id)
 
     fk_attr = _SCOPE_FK_MAP.get(scope)
     if character_id and fk_attr:
@@ -290,7 +316,10 @@ async def load_bound_template_blocks(
         )
         bound_template_id = char_result.scalar_one_or_none()
         if bound_template_id:
-            return await _load_blocks(db, bound_template_id)
+            template = await _load_owned_template(
+                db, user_id, bound_template_id, scope
+            )
+            return await _load_blocks(db, template.id)
 
     return []
 
@@ -386,15 +415,14 @@ async def load_template_config(
     """
     scheme = await _load_bound_scheme(db, user_id, character_id, scope)
     if scheme:
-        preset_id = scheme.model_preset_id
-        # Fall back to linked template's model_preset_id when scheme's is null
-        if not preset_id and scheme.template_id:
-            tmpl_result = await db.execute(
-                select(PromptTemplate.model_preset_id).where(
-                    PromptTemplate.id == scheme.template_id
-                )
+        template = None
+        if scheme.template_id:
+            template = await _load_owned_template(
+                db, user_id, scheme.template_id, scope
             )
-            preset_id = tmpl_result.scalar_one_or_none()
+        preset_id = scheme.model_preset_id
+        if not preset_id and template:
+            preset_id = template.model_preset_id
 
         return {
             "model_preset_id": preset_id,
@@ -421,12 +449,7 @@ async def load_template_config(
     if not bound_template_id:
         return {}
 
-    tmpl_result = await db.execute(
-        select(PromptTemplate).where(PromptTemplate.id == bound_template_id)
-    )
-    tmpl = tmpl_result.scalar_one_or_none()
-    if not tmpl:
-        return {}
+    tmpl = await _load_owned_template(db, user_id, bound_template_id, scope)
 
     return {
         "model_preset_id": tmpl.model_preset_id,

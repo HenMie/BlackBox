@@ -1,7 +1,7 @@
 """Unit tests for app.services.prompt -- variable resolver and assembler."""
 
 import uuid
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -18,7 +18,10 @@ from app.services.prompt import (
     rendered_blocks_to_messages,
     rendered_blocks_to_text,
     _parse_params,
+    load_bound_template_blocks,
+    load_template_config,
 )
+from app.exceptions import ValidationError
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +206,221 @@ def _make_block(
     block.role = role
     block.title = title
     return block
+
+
+def _scalar_result(value) -> MagicMock:
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = value
+    return result
+
+
+def _scheme_with_template(template_id: uuid.UUID) -> MagicMock:
+    scheme = MagicMock()
+    scheme.template_id = template_id
+    scheme.model_preset_id = None
+    return scheme
+
+
+def _template_record(
+    template_id: uuid.UUID,
+    *,
+    model_preset_id: uuid.UUID | None = None,
+) -> MagicMock:
+    template = MagicMock()
+    template.id = template_id
+    template.model_preset_id = model_preset_id
+    return template
+
+
+def _scalars_result(values: list) -> MagicMock:
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = values
+    return result
+
+
+def _assert_owned_template_query(db: MagicMock, call_index: int) -> None:
+    statement = str(db.execute.await_args_list[call_index].args[0])
+    assert "prompt_templates.user_id" in statement
+    assert "prompt_templates.scope" in statement
+
+
+class TestBoundTemplateOwnership:
+    @pytest.mark.asyncio
+    async def test_blocks_reject_external_direct_template_binding(self):
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(None),
+                _scalar_result(uuid.uuid4()),
+                _scalar_result(None),
+            ]
+        )
+
+        with pytest.raises(ValidationError, match="Invalid chat prompt template"):
+            await load_bound_template_blocks(
+                db,
+                user_id=uuid.uuid4(),
+                character_id=uuid.uuid4(),
+            )
+        _assert_owned_template_query(db, 2)
+
+    @pytest.mark.asyncio
+    async def test_blocks_reject_external_scheme_binding(self):
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(uuid.uuid4()),
+                _scalar_result(None),
+                _scalar_result(None),
+            ]
+        )
+
+        with pytest.raises(ValidationError, match="Invalid chat prompt scheme"):
+            await load_bound_template_blocks(
+                db,
+                user_id=uuid.uuid4(),
+                character_id=uuid.uuid4(),
+            )
+
+    @pytest.mark.asyncio
+    async def test_blocks_reject_external_template_linked_by_owned_scheme(self):
+        template_id = uuid.uuid4()
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(uuid.uuid4()),
+                _scalar_result(_scheme_with_template(template_id)),
+                _scalar_result(None),
+            ]
+        )
+
+        with pytest.raises(ValidationError, match="Invalid chat prompt template"):
+            await load_bound_template_blocks(
+                db,
+                user_id=uuid.uuid4(),
+                character_id=uuid.uuid4(),
+            )
+        _assert_owned_template_query(db, 2)
+
+    @pytest.mark.asyncio
+    async def test_blocks_load_owned_direct_template(self):
+        template_id = uuid.uuid4()
+        template = _template_record(template_id)
+        block = _make_block()
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(None),
+                _scalar_result(template_id),
+                _scalar_result(template),
+                _scalars_result([block]),
+            ]
+        )
+
+        result = await load_bound_template_blocks(
+            db,
+            user_id=uuid.uuid4(),
+            character_id=uuid.uuid4(),
+        )
+
+        assert result == [block]
+        _assert_owned_template_query(db, 2)
+
+    @pytest.mark.asyncio
+    async def test_config_rejects_external_direct_template_binding(self):
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(None),
+                _scalar_result(uuid.uuid4()),
+                _scalar_result(None),
+            ]
+        )
+
+        with pytest.raises(ValidationError, match="Invalid chat prompt template"):
+            await load_template_config(
+                db,
+                user_id=uuid.uuid4(),
+                character_id=uuid.uuid4(),
+            )
+        _assert_owned_template_query(db, 2)
+
+    @pytest.mark.asyncio
+    async def test_config_rejects_external_scheme_binding(self):
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(uuid.uuid4()),
+                _scalar_result(None),
+                _scalar_result(None),
+            ]
+        )
+
+        with pytest.raises(ValidationError, match="Invalid chat prompt scheme"):
+            await load_template_config(
+                db,
+                user_id=uuid.uuid4(),
+                character_id=uuid.uuid4(),
+            )
+
+    @pytest.mark.asyncio
+    async def test_config_rejects_external_template_linked_by_owned_scheme(self):
+        template_id = uuid.uuid4()
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(uuid.uuid4()),
+                _scalar_result(_scheme_with_template(template_id)),
+                _scalar_result(None),
+            ]
+        )
+
+        with pytest.raises(ValidationError, match="Invalid chat prompt template"):
+            await load_template_config(
+                db,
+                user_id=uuid.uuid4(),
+                character_id=uuid.uuid4(),
+            )
+        _assert_owned_template_query(db, 2)
+
+    @pytest.mark.asyncio
+    async def test_config_loads_owned_template_linked_by_owned_scheme(self):
+        template_id = uuid.uuid4()
+        preset_id = uuid.uuid4()
+        scheme = _scheme_with_template(template_id)
+        scheme.id = uuid.uuid4()
+        scheme.temperature = 0.7
+        scheme.top_p = 0.9
+        scheme.max_tokens = 2048
+        scheme.reasoning_effort = "medium"
+        scheme.enable_thinking = True
+        template = _template_record(template_id, model_preset_id=preset_id)
+        db = MagicMock()
+        db.execute = AsyncMock(
+            side_effect=[
+                _scalar_result(scheme.id),
+                _scalar_result(scheme),
+                _scalar_result(template),
+            ]
+        )
+
+        result = await load_template_config(
+            db,
+            user_id=uuid.uuid4(),
+            character_id=uuid.uuid4(),
+        )
+
+        assert result == {
+            "model_preset_id": preset_id,
+            "temperature": 0.7,
+            "top_p": 0.9,
+            "max_tokens": 2048,
+            "reasoning_effort": "medium",
+            "enable_thinking": True,
+            "template_id": template_id,
+            "scheme_id": scheme.id,
+        }
+        _assert_owned_template_query(db, 2)
 
 
 # ---------------------------------------------------------------------------
