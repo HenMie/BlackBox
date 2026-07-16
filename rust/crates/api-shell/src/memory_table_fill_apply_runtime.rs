@@ -9,7 +9,7 @@ use crate::memory_table_fill_apply_plan::{
     build_memory_table_fill_apply_step_plan, merge_memory_table_fill_source_message_ids,
 };
 
-pub const MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE: &str = "Memory table-fill apply runtime is Phase D replacement foundation only: it executes Rust-side per-instruction service semantics through a repository trait, including insert/update/delete result shaping, Python-compatible failure result shaping, source-message union, audit commands, and rollback-on-error hooks, but it does not register an Axum route, execute SQLx queries, enqueue Redis/TaskIQ work, replace Python apply_fill_instructions/auto_fill_if_due in production, migrate table_fill/all memory rebuild runtime ownership, or retire Python.";
+pub const MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE: &str = "Memory table-fill apply runtime executes Rust-side per-instruction service semantics through a repository trait, including insert/update/delete result shaping, Python-compatible failure result shaping, source-message union, and mandatory atomic mutation-plus-audit repository commands, but it does not make embedding side effects part of the record-and-audit transaction, enqueue Redis/TaskIQ work, migrate table_fill/all memory rebuild runtime ownership, or retire Python.";
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum MemoryTableFillApplyRuntimeError {
@@ -69,11 +69,7 @@ pub struct MemoryTableFillDeleteRecordCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MemoryTableFillAuditCommand {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub table: String,
-    pub record_id: Uuid,
+pub struct MemoryTableFillAuditContext {
     pub source: String,
     pub change_patch: Value,
     pub source_message_ids: Vec<Uuid>,
@@ -98,9 +94,10 @@ pub struct MemoryTableFillApplyRuntimeResponse {
 
 #[async_trait]
 pub trait MemoryTableFillMutationRepository: Send + Sync {
-    async fn create_record(
+    async fn create_record_and_audit(
         &self,
         command: MemoryTableFillCreateRecordCommand,
+        audit: MemoryTableFillAuditContext,
     ) -> Result<Uuid, MemoryTableFillApplyRuntimeError>;
 
     async fn get_record(
@@ -111,28 +108,17 @@ pub trait MemoryTableFillMutationRepository: Send + Sync {
         record_id: Uuid,
     ) -> Result<Option<MemoryTableFillExistingRecord>, MemoryTableFillApplyRuntimeError>;
 
-    async fn update_record(
+    async fn update_record_and_audit(
         &self,
         command: MemoryTableFillUpdateRecordCommand,
+        audit: MemoryTableFillAuditContext,
     ) -> Result<bool, MemoryTableFillApplyRuntimeError>;
 
-    async fn delete_record(
+    async fn delete_record_and_audit(
         &self,
         command: MemoryTableFillDeleteRecordCommand,
+        audit: MemoryTableFillAuditContext,
     ) -> Result<bool, MemoryTableFillApplyRuntimeError>;
-
-    async fn write_audit_log(
-        &self,
-        command: MemoryTableFillAuditCommand,
-    ) -> Result<(), MemoryTableFillApplyRuntimeError>;
-
-    async fn rollback_instruction(
-        &self,
-        _index: usize,
-        _error: &MemoryTableFillApplyRuntimeError,
-    ) -> Result<(), MemoryTableFillApplyRuntimeError> {
-        Ok(())
-    }
 }
 
 pub async fn apply_memory_table_fill_instructions<R>(
@@ -179,7 +165,6 @@ where
         match result {
             Ok(instruction_result) => results.push(instruction_result),
             Err(error) => {
-                let _ = repository.rollback_instruction(index, &error).await;
                 results.push(MemoryTableFillInstructionResult {
                     index,
                     success: false,
@@ -211,26 +196,21 @@ where
     let content = value_object_or_empty(&step.content);
     let typed_fields = materialize_insert_typed_fields(&step.table, &step.typed_fields);
     let record_id = repository
-        .create_record(MemoryTableFillCreateRecordCommand {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            table: step.table.clone(),
-            content,
-            typed_fields: typed_fields.clone(),
-            source_message_ids: request.source_message_ids.clone(),
-        })
-        .await?;
-
-    repository
-        .write_audit_log(MemoryTableFillAuditCommand {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            table: step.table.clone(),
-            record_id,
-            source: "ai_table_fill".to_string(),
-            change_patch: step.audit_change_patch.clone(),
-            source_message_ids: request.source_message_ids.clone(),
-        })
+        .create_record_and_audit(
+            MemoryTableFillCreateRecordCommand {
+                user_id: request.user_id,
+                character_id: request.character_id,
+                table: step.table.clone(),
+                content,
+                typed_fields: typed_fields.clone(),
+                source_message_ids: request.source_message_ids.clone(),
+            },
+            MemoryTableFillAuditContext {
+                source: "ai_table_fill".to_string(),
+                change_patch: step.audit_change_patch.clone(),
+                source_message_ids: request.source_message_ids.clone(),
+            },
+        )
         .await?;
 
     Ok(MemoryTableFillInstructionResult {
@@ -293,15 +273,25 @@ where
     }
 
     let updated = repository
-        .update_record(MemoryTableFillUpdateRecordCommand {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            table: step.table.clone(),
-            record_id,
-            content: merged_content.clone(),
-            typed_fields: step.typed_fields.clone(),
-            source_message_ids: merged_source_message_ids,
-        })
+        .update_record_and_audit(
+            MemoryTableFillUpdateRecordCommand {
+                user_id: request.user_id,
+                character_id: request.character_id,
+                table: step.table.clone(),
+                record_id,
+                content: merged_content.clone(),
+                typed_fields: step.typed_fields.clone(),
+                source_message_ids: merged_source_message_ids,
+            },
+            MemoryTableFillAuditContext {
+                source: "user_manual".to_string(),
+                change_patch: json!({
+                    "old": Value::Object(existing.content),
+                    "new": Value::Object(merged_content),
+                }),
+                source_message_ids: Vec::new(),
+            },
+        )
         .await?;
 
     if !updated {
@@ -313,21 +303,6 @@ where
             typed_fields: Map::new(),
         });
     }
-
-    repository
-        .write_audit_log(MemoryTableFillAuditCommand {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            table: step.table.clone(),
-            record_id,
-            source: "user_manual".to_string(),
-            change_patch: json!({
-                "old": Value::Object(existing.content),
-                "new": Value::Object(merged_content),
-            }),
-            source_message_ids: Vec::new(),
-        })
-        .await?;
 
     Ok(MemoryTableFillInstructionResult {
         index,
@@ -358,12 +333,19 @@ where
     };
 
     let deleted = repository
-        .delete_record(MemoryTableFillDeleteRecordCommand {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            table: step.table.clone(),
-            record_id,
-        })
+        .delete_record_and_audit(
+            MemoryTableFillDeleteRecordCommand {
+                user_id: request.user_id,
+                character_id: request.character_id,
+                table: step.table.clone(),
+                record_id,
+            },
+            MemoryTableFillAuditContext {
+                source: "ai_table_fill".to_string(),
+                change_patch: step.audit_change_patch.clone(),
+                source_message_ids: request.source_message_ids.clone(),
+            },
+        )
         .await?;
 
     if !deleted {
@@ -375,18 +357,6 @@ where
             typed_fields: Map::new(),
         });
     }
-
-    repository
-        .write_audit_log(MemoryTableFillAuditCommand {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            table: step.table.clone(),
-            record_id,
-            source: "ai_table_fill".to_string(),
-            change_patch: step.audit_change_patch.clone(),
-            source_message_ids: request.source_message_ids.clone(),
-        })
-        .await?;
 
     Ok(MemoryTableFillInstructionResult {
         index,
@@ -413,7 +383,7 @@ fn materialize_insert_typed_fields(table: &str, fields: &Map<String, Value>) -> 
 mod tests {
     use super::{
         MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE, MemoryTableFillApplyRuntimeError,
-        MemoryTableFillApplyRuntimeRequest, MemoryTableFillAuditCommand,
+        MemoryTableFillApplyRuntimeRequest, MemoryTableFillAuditContext,
         MemoryTableFillCreateRecordCommand, MemoryTableFillDeleteRecordCommand,
         MemoryTableFillExistingRecord, MemoryTableFillMutationRepository,
         MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
@@ -438,7 +408,7 @@ mod tests {
     struct FakeMemoryTableFillRepository {
         records: Arc<Mutex<HashMap<(String, Uuid), StoredRecord>>>,
         audit_sources: Arc<Mutex<Vec<String>>>,
-        rollbacks: Arc<Mutex<Vec<String>>>,
+        fail_audit: Arc<Mutex<bool>>,
     }
 
     impl FakeMemoryTableFillRepository {
@@ -482,9 +452,10 @@ mod tests {
 
     #[async_trait]
     impl MemoryTableFillMutationRepository for FakeMemoryTableFillRepository {
-        async fn create_record(
+        async fn create_record_and_audit(
             &self,
             command: MemoryTableFillCreateRecordCommand,
+            audit: MemoryTableFillAuditContext,
         ) -> Result<Uuid, MemoryTableFillApplyRuntimeError> {
             if command.table == "fail_create" {
                 return Err(MemoryTableFillApplyRuntimeError::Repository(
@@ -492,6 +463,11 @@ mod tests {
                 ));
             }
             let id = Uuid::new_v4();
+            if *self.fail_audit.lock().unwrap() {
+                return Err(MemoryTableFillApplyRuntimeError::Repository(
+                    "audit failed".to_string(),
+                ));
+            }
             self.insert_existing(
                 command.user_id,
                 command.character_id,
@@ -501,6 +477,7 @@ mod tests {
                 command.typed_fields,
                 command.source_message_ids,
             );
+            self.audit_sources.lock().unwrap().push(audit.source);
             Ok(id)
         }
 
@@ -522,9 +499,10 @@ mod tests {
                 }))
         }
 
-        async fn update_record(
+        async fn update_record_and_audit(
             &self,
             command: MemoryTableFillUpdateRecordCommand,
+            audit: MemoryTableFillAuditContext,
         ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
             let mut records = self.records.lock().unwrap();
             let Some(record) = records.get_mut(&(command.table, command.record_id)) else {
@@ -533,44 +511,41 @@ mod tests {
             if record.user_id != command.user_id || record.character_id != command.character_id {
                 return Ok(false);
             }
+            if *self.fail_audit.lock().unwrap() {
+                return Err(MemoryTableFillApplyRuntimeError::Repository(
+                    "audit failed".to_string(),
+                ));
+            }
             record.content = command.content;
             for (key, value) in command.typed_fields {
                 record.typed_fields.insert(key, value);
             }
             record.source_message_ids = command.source_message_ids;
+            self.audit_sources.lock().unwrap().push(audit.source);
             Ok(true)
         }
 
-        async fn delete_record(
+        async fn delete_record_and_audit(
             &self,
             command: MemoryTableFillDeleteRecordCommand,
+            audit: MemoryTableFillAuditContext,
         ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
             let mut records = self.records.lock().unwrap();
             let key = (command.table, command.record_id);
             let belongs_to_character = records.get(&key).is_some_and(|record| {
                 record.user_id == command.user_id && record.character_id == command.character_id
             });
-            Ok(belongs_to_character && records.remove(&key).is_some())
-        }
-
-        async fn write_audit_log(
-            &self,
-            command: MemoryTableFillAuditCommand,
-        ) -> Result<(), MemoryTableFillApplyRuntimeError> {
-            self.audit_sources.lock().unwrap().push(command.source);
-            Ok(())
-        }
-
-        async fn rollback_instruction(
-            &self,
-            index: usize,
-            error: &MemoryTableFillApplyRuntimeError,
-        ) -> Result<(), MemoryTableFillApplyRuntimeError> {
-            self.rollbacks
-                .lock()
-                .unwrap()
-                .push(format!("{index}:{error}"));
-            Ok(())
+            if !belongs_to_character {
+                return Ok(false);
+            }
+            if *self.fail_audit.lock().unwrap() {
+                return Err(MemoryTableFillApplyRuntimeError::Repository(
+                    "audit failed".to_string(),
+                ));
+            }
+            let deleted = records.remove(&key).is_some();
+            self.audit_sources.lock().unwrap().push(audit.source);
+            Ok(deleted)
         }
     }
 
@@ -806,7 +781,93 @@ mod tests {
         );
         assert!(response.results[2].success);
         assert_eq!(response.results[2].typed_fields["status"], json!("pending"));
-        assert_eq!(repository.rollbacks.lock().unwrap().len(), 1);
+        assert_eq!(repository.records.lock().unwrap().len(), 1);
+        assert_eq!(
+            *repository.audit_sources.lock().unwrap(),
+            vec!["ai_table_fill".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn audit_failure_leaves_create_update_and_delete_mutations_uncommitted() {
+        let repository = FakeMemoryTableFillRepository::default();
+        let user_id = uuid(30);
+        let character_id = uuid(31);
+        let task_id = uuid(32);
+        let event_id = uuid(33);
+        repository.insert_existing(
+            user_id,
+            character_id,
+            "tasks",
+            task_id,
+            object(json!({"title": "original task"})),
+            object(json!({"title": "original task", "status": "pending"})),
+            vec![],
+        );
+        repository.insert_existing(
+            user_id,
+            character_id,
+            "events",
+            event_id,
+            object(json!({"title": "original event"})),
+            object(json!({"title": "original event"})),
+            vec![],
+        );
+        *repository.fail_audit.lock().unwrap() = true;
+
+        let response = apply_memory_table_fill_instructions(
+            &repository,
+            &MemoryTableFillApplyRuntimeRequest {
+                user_id,
+                character_id,
+                instructions: vec![
+                    MemoryTableFillInstructionPlan {
+                        op: "insert".to_string(),
+                        table: "custom_notes".to_string(),
+                        record_id: None,
+                        data: object(json!({"content": {"note": "must roll back"}})),
+                    },
+                    MemoryTableFillInstructionPlan {
+                        op: "update".to_string(),
+                        table: "tasks".to_string(),
+                        record_id: Some(task_id),
+                        data: object(json!({"content": {"title": "must roll back"}})),
+                    },
+                    MemoryTableFillInstructionPlan {
+                        op: "delete".to_string(),
+                        table: "events".to_string(),
+                        record_id: Some(event_id),
+                        data: Map::new(),
+                    },
+                ],
+                source_message_ids: vec![],
+                chat_summary_metadata: Map::new(),
+            },
+        )
+        .await;
+
+        assert_eq!(response.results.len(), 3);
+        assert!(response.results.iter().all(|result| !result.success));
+        assert!(response.results.iter().all(|result| {
+            result
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("audit failed"))
+        }));
+        assert_eq!(repository.records.lock().unwrap().len(), 2);
+        assert_eq!(
+            repository
+                .stored(user_id, character_id, "tasks", task_id)
+                .expect("task update should be uncommitted")
+                .content["title"],
+            json!("original task")
+        );
+        assert!(
+            repository
+                .stored(user_id, character_id, "events", event_id)
+                .is_some()
+        );
+        assert!(repository.audit_sources.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -852,20 +913,15 @@ mod tests {
     }
 
     #[test]
-    fn stop_line_keeps_apply_runtime_foundation_non_claims_explicit() {
+    fn stop_line_keeps_apply_runtime_atomicity_and_non_claims_explicit() {
         assert!(
             MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE
-                .contains("Phase D replacement foundation only")
+                .contains("mandatory atomic mutation-plus-audit repository commands")
         );
         assert!(MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE.contains("repository trait"));
-        assert!(
-            MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE.contains("does not register an Axum route")
-        );
-        assert!(MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE.contains("execute SQLx queries"));
-        assert!(
-            MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE
-                .contains("replace Python apply_fill_instructions/auto_fill_if_due")
-        );
+        assert!(MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE.contains(
+            "does not make embedding side effects part of the record-and-audit transaction"
+        ));
         assert!(
             MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE
                 .contains("migrate table_fill/all memory rebuild runtime ownership")

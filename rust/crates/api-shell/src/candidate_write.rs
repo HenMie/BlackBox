@@ -70,9 +70,9 @@ use crate::memory_table_fill_apply_runtime::{
 };
 #[cfg(test)]
 use crate::memory_table_fill_apply_runtime::{
-    MemoryTableFillCreateRecordCommand, MemoryTableFillDeleteRecordCommand,
-    MemoryTableFillExistingRecord, MemoryTableFillMutationRepository,
-    MemoryTableFillUpdateRecordCommand,
+    MemoryTableFillAuditContext, MemoryTableFillCreateRecordCommand,
+    MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
+    MemoryTableFillMutationRepository, MemoryTableFillUpdateRecordCommand,
 };
 use crate::memory_table_fill_batch_plan::build_memory_table_fill_batch_ranges;
 use crate::memory_table_fill_embedding_runtime::{
@@ -18349,9 +18349,10 @@ mod tests {
 
     #[async_trait]
     impl MemoryTableFillMutationRepository for StubTableFillMutationRepository {
-        async fn create_record(
+        async fn create_record_and_audit(
             &self,
             command: MemoryTableFillCreateRecordCommand,
+            _audit: MemoryTableFillAuditContext,
         ) -> Result<Uuid, MemoryTableFillApplyRuntimeError> {
             let mut records = self.records.lock().unwrap();
             records.push(format!("table_fill_create:{}", command.table));
@@ -18359,6 +18360,7 @@ mod tests {
                 "table_fill_source_ids:{:?}",
                 command.source_message_ids
             ));
+            records.push(format!("table_fill_audit:{}", command.table));
             Ok(Uuid::from_u128(0xA11CE))
         }
 
@@ -18378,37 +18380,26 @@ mod tests {
             }))
         }
 
-        async fn update_record(
+        async fn update_record_and_audit(
             &self,
             command: MemoryTableFillUpdateRecordCommand,
+            _audit: MemoryTableFillAuditContext,
         ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("table_fill_update:{}", command.table));
+            let mut records = self.records.lock().unwrap();
+            records.push(format!("table_fill_update:{}", command.table));
+            records.push(format!("table_fill_audit:{}", command.table));
             Ok(true)
         }
 
-        async fn delete_record(
+        async fn delete_record_and_audit(
             &self,
             command: MemoryTableFillDeleteRecordCommand,
+            _audit: MemoryTableFillAuditContext,
         ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("table_fill_delete:{}", command.table));
+            let mut records = self.records.lock().unwrap();
+            records.push(format!("table_fill_delete:{}", command.table));
+            records.push(format!("table_fill_audit:{}", command.table));
             Ok(true)
-        }
-
-        async fn write_audit_log(
-            &self,
-            command: crate::memory_table_fill_apply_runtime::MemoryTableFillAuditCommand,
-        ) -> Result<(), MemoryTableFillApplyRuntimeError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("table_fill_audit:{}", command.table));
-            Ok(())
         }
     }
 

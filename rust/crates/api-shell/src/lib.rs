@@ -664,7 +664,7 @@ pub use memory_table_fill_apply_plan::{
 pub use memory_table_fill_apply_runtime::{
     MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE, MemoryTableFillApplyRuntimeError,
     MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
-    MemoryTableFillAuditCommand, MemoryTableFillCreateRecordCommand,
+    MemoryTableFillAuditContext, MemoryTableFillCreateRecordCommand,
     MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
     MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
     MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,

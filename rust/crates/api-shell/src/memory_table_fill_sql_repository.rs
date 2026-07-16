@@ -1,17 +1,17 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::memory_table_fill_apply_runtime::{
-    MemoryTableFillApplyRuntimeError, MemoryTableFillAuditCommand,
+    MemoryTableFillApplyRuntimeError, MemoryTableFillAuditContext,
     MemoryTableFillCreateRecordCommand, MemoryTableFillDeleteRecordCommand,
     MemoryTableFillExistingRecord, MemoryTableFillMutationRepository,
     MemoryTableFillUpdateRecordCommand,
 };
 
-pub const MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE: &str = "Memory table-fill SQL repository is Phase D DB-backed foundation only: it implements an unmounted SQLx repository for table-fill insert/update/delete/audit commands across builtin and custom memory tables, but it does not register an Axum route, enqueue work, disable Python apply_fill_instructions/auto_fill_if_due, migrate table_fill/all runtime ownership, prove embedding parity, prove token/finalize parity, cut over queues, or retire Python.";
+pub const MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE: &str = "Memory table-fill SQL repository is mounted by the Rust public and candidate-write paths and atomically commits each table-fill record mutation with its audit row across builtin and custom memory tables, but it does not include embedding side effects in that transaction, migrate table_fill/all memory rebuild runtime ownership, prove embedding parity, prove token/finalize parity, cut over queues, or retire Python.";
 
 #[derive(Debug, Clone)]
 pub struct SqlxMemoryTableFillMutationRepository {
@@ -26,12 +26,14 @@ impl SqlxMemoryTableFillMutationRepository {
 
 #[async_trait]
 impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository {
-    async fn create_record(
+    async fn create_record_and_audit(
         &self,
         command: MemoryTableFillCreateRecordCommand,
+        audit: MemoryTableFillAuditContext,
     ) -> Result<Uuid, MemoryTableFillApplyRuntimeError> {
+        let mut transaction = self.pool.begin().await.map_err(sql_error)?;
         let id = Uuid::new_v4();
-        match table_kind(&command.table) {
+        let record_id = match table_kind(&command.table) {
             MemoryTableKind::WorldAnchor => {
                 let row = sqlx::query(world_anchor_upsert_sql())
                     .bind(id)
@@ -39,10 +41,10 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.character_id)
                     .bind(Value::Object(command.content))
                     .bind(optional_string(&command.typed_fields, "recent_life_track"))
-                    .fetch_one(&self.pool)
+                    .fetch_one(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
-                Ok(row.get("id"))
+                row.get("id")
             }
             MemoryTableKind::MentalState => {
                 let row = sqlx::query(mental_state_upsert_sql())
@@ -50,10 +52,10 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.user_id)
                     .bind(command.character_id)
                     .bind(Value::Object(command.content))
-                    .fetch_one(&self.pool)
+                    .fetch_one(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
-                Ok(row.get("id"))
+                row.get("id")
             }
             MemoryTableKind::Characters => {
                 sqlx::query(character_insert_sql())
@@ -70,10 +72,10 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_string(&command.typed_fields, "recent_dynamics"))
                     .bind(Value::Object(command.content))
                     .bind(source_message_ids_json(&command.source_message_ids))
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
-                Ok(id)
+                id
             }
             MemoryTableKind::Tasks => {
                 sqlx::query(task_insert_sql())
@@ -91,10 +93,10 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     )
                     .bind(Value::Object(command.content))
                     .bind(source_message_ids_json(&command.source_message_ids))
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
-                Ok(id)
+                id
             }
             MemoryTableKind::ChatSummaries => {
                 let conversation_id =
@@ -120,14 +122,14 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_i32(&command.typed_fields, "turn_start"))
                     .bind(optional_i32(&command.typed_fields, "turn_end"))
                     .bind(source_message_ids_json(&command.source_message_ids))
-                    .fetch_optional(&self.pool)
+                    .fetch_optional(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
                 row.map(|row| row.get("id")).ok_or_else(|| {
                     invalid_input(
                         "chat summary references must belong to owned, non-deleted conversation messages for this character",
                     )
-                })
+                })?
             }
             MemoryTableKind::Events => {
                 sqlx::query(event_insert_sql())
@@ -143,10 +145,10 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_string(&command.typed_fields, "description"))
                     .bind(Value::Object(command.content))
                     .bind(source_message_ids_json(&command.source_message_ids))
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
-                Ok(id)
+                id
             }
             MemoryTableKind::Generic => {
                 sqlx::query(generic_insert_sql())
@@ -156,12 +158,24 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(&command.table)
                     .bind(Value::Object(command.content))
                     .bind(source_message_ids_json(&command.source_message_ids))
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
                     .map_err(sql_error)?;
-                Ok(id)
+                id
             }
-        }
+        };
+
+        insert_audit_log(
+            &mut transaction,
+            command.user_id,
+            command.character_id,
+            &command.table,
+            record_id,
+            audit,
+        )
+        .await?;
+        transaction.commit().await.map_err(sql_error)?;
+        Ok(record_id)
     }
 
     async fn get_record(
@@ -200,10 +214,12 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
         }))
     }
 
-    async fn update_record(
+    async fn update_record_and_audit(
         &self,
         command: MemoryTableFillUpdateRecordCommand,
+        audit: MemoryTableFillAuditContext,
     ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
+        let mut transaction = self.pool.begin().await.map_err(sql_error)?;
         let result = match table_kind(&command.table) {
             MemoryTableKind::WorldAnchor => {
                 sqlx::query(world_anchor_update_sql())
@@ -213,7 +229,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "recent_life_track"))
                     .bind(optional_string(&command.typed_fields, "recent_life_track"))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             MemoryTableKind::MentalState => {
@@ -222,7 +238,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.user_id)
                     .bind(Value::Object(command.content))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             MemoryTableKind::Characters => {
@@ -240,7 +256,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_string(&command.typed_fields, "recent_dynamics"))
                     .bind(source_message_ids_json(&command.source_message_ids))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             MemoryTableKind::Tasks => {
@@ -254,7 +270,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_string(&command.typed_fields, "status"))
                     .bind(source_message_ids_json(&command.source_message_ids))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             MemoryTableKind::ChatSummaries => {
@@ -284,7 +300,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_i32(&command.typed_fields, "turn_end"))
                     .bind(source_message_ids_json(&command.source_message_ids))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             MemoryTableKind::Events => {
@@ -300,7 +316,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_string(&command.typed_fields, "description"))
                     .bind(source_message_ids_json(&command.source_message_ids))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             MemoryTableKind::Generic => {
@@ -311,19 +327,34 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(Value::Object(command.content))
                     .bind(source_message_ids_json(&command.source_message_ids))
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
         }
         .map_err(sql_error)?;
 
-        Ok(result.rows_affected() > 0)
+        if result.rows_affected() == 0 {
+            return Ok(false);
+        }
+        insert_audit_log(
+            &mut transaction,
+            command.user_id,
+            command.character_id,
+            &command.table,
+            command.record_id,
+            audit,
+        )
+        .await?;
+        transaction.commit().await.map_err(sql_error)?;
+        Ok(true)
     }
 
-    async fn delete_record(
+    async fn delete_record_and_audit(
         &self,
         command: MemoryTableFillDeleteRecordCommand,
+        audit: MemoryTableFillAuditContext,
     ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
+        let mut transaction = self.pool.begin().await.map_err(sql_error)?;
         let result = match table_kind(&command.table) {
             MemoryTableKind::Generic => {
                 sqlx::query(generic_delete_sql())
@@ -331,7 +362,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.user_id)
                     .bind(&command.table)
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
             kind => {
@@ -339,41 +370,50 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.record_id)
                     .bind(command.user_id)
                     .bind(command.character_id)
-                    .execute(&self.pool)
+                    .execute(&mut *transaction)
                     .await
             }
         }
         .map_err(sql_error)?;
 
-        Ok(result.rows_affected() > 0)
+        if result.rows_affected() == 0 {
+            return Ok(false);
+        }
+        insert_audit_log(
+            &mut transaction,
+            command.user_id,
+            command.character_id,
+            &command.table,
+            command.record_id,
+            audit,
+        )
+        .await?;
+        transaction.commit().await.map_err(sql_error)?;
+        Ok(true)
     }
+}
 
-    async fn write_audit_log(
-        &self,
-        command: MemoryTableFillAuditCommand,
-    ) -> Result<(), MemoryTableFillApplyRuntimeError> {
-        sqlx::query(audit_insert_sql())
-            .bind(Uuid::new_v4())
-            .bind(command.user_id)
-            .bind(command.character_id)
-            .bind(command.table)
-            .bind(command.record_id)
-            .bind(command.source)
-            .bind(command.change_patch)
-            .bind(source_message_ids_json(&command.source_message_ids))
-            .execute(&self.pool)
-            .await
-            .map_err(sql_error)?;
-        Ok(())
-    }
-
-    async fn rollback_instruction(
-        &self,
-        _index: usize,
-        _error: &MemoryTableFillApplyRuntimeError,
-    ) -> Result<(), MemoryTableFillApplyRuntimeError> {
-        Ok(())
-    }
+async fn insert_audit_log(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    character_id: Uuid,
+    table: &str,
+    record_id: Uuid,
+    audit: MemoryTableFillAuditContext,
+) -> Result<(), MemoryTableFillApplyRuntimeError> {
+    sqlx::query(audit_insert_sql())
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(character_id)
+        .bind(table)
+        .bind(record_id)
+        .bind(audit.source)
+        .bind(audit.change_patch)
+        .bind(source_message_ids_json(&audit.source_message_ids))
+        .execute(&mut **transaction)
+        .await
+        .map_err(sql_error)?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1077,22 +1117,22 @@ mod tests {
     }
 
     #[test]
-    fn stop_line_keeps_sql_repository_unmounted_non_claims_explicit() {
+    fn stop_line_keeps_sql_repository_atomicity_and_non_claims_explicit() {
         assert!(
             MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE
-                .contains("Phase D DB-backed foundation only")
-        );
-        assert!(MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE.contains("unmounted SQLx repository"));
-        assert!(
-            MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE.contains("does not register an Axum route")
+                .contains("mounted by the Rust public and candidate-write paths")
         );
         assert!(
             MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE
-                .contains("disable Python apply_fill_instructions/auto_fill_if_due")
+                .contains("atomically commits each table-fill record mutation with its audit row")
         );
         assert!(
             MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE
-                .contains("migrate table_fill/all runtime ownership")
+                .contains("does not include embedding side effects in that transaction")
+        );
+        assert!(
+            MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE
+                .contains("migrate table_fill/all memory rebuild runtime ownership")
         );
         assert!(MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE.contains("retire Python"));
     }

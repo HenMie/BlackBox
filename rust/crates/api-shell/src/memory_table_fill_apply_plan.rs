@@ -107,8 +107,9 @@ pub fn build_memory_table_fill_apply_step_plan(
                 }),
                 source_message_ids: source_message_ids.to_vec(),
                 source_message_merge_strategy: "write incoming source_message_ids".to_string(),
-                commit_boundary: "one instruction per create_record commit plus audit commit"
-                    .to_string(),
+                commit_boundary:
+                    "one transaction per instruction for create_record plus audit insert"
+                        .to_string(),
                 rollback_on_error: true,
                 expected_error: None,
             }
@@ -154,7 +155,7 @@ pub fn build_memory_table_fill_apply_step_plan(
                     "ordered unique existing.source_message_ids then incoming source_message_ids"
                         .to_string(),
                 commit_boundary:
-                    "one instruction per user_update_record commit plus delegated audit commit"
+                    "one transaction per instruction for user_update_record plus audit insert"
                         .to_string(),
                 rollback_on_error: true,
                 expected_error: None,
@@ -181,8 +182,9 @@ pub fn build_memory_table_fill_apply_step_plan(
                 audit_change_patch: json!({"op": "delete"}),
                 source_message_ids: source_message_ids.to_vec(),
                 source_message_merge_strategy: "n/a for delete".to_string(),
-                commit_boundary: "one instruction per delete_record commit plus audit commit"
-                    .to_string(),
+                commit_boundary:
+                    "one transaction per instruction for delete_record plus audit insert"
+                        .to_string(),
                 rollback_on_error: true,
                 expected_error: None,
             }
