@@ -14,7 +14,6 @@ from app.deps import get_current_user
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
-from app.models.provider import ModelPreset
 from app.models.user import User
 from app.shortcuts import get_or_404
 from app.schemas.character import CharacterResponse
@@ -38,6 +37,7 @@ from app.schemas.prompt import (
 from app.services.prompt import (
     assemble_prompt_with_segments,
 )
+from app.services.model_config import get_accessible_model_preset
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     get_candidate_prompt_variable_catalog,
@@ -247,27 +247,21 @@ def _merge_preview_variables(
 
 async def _resolve_preview_token_context(
     db: AsyncSession,
+    user_id: uuid.UUID,
     template: PromptTemplate,
 ) -> dict[str, str | None]:
     if template.model_preset_id is None:
         return {}
 
-    result = await db.execute(
-        select(
-            ModelPreset.provider,
-            ModelPreset.model_name,
-            ModelPreset.base_url,
-        ).where(ModelPreset.id == template.model_preset_id)
+    preset = await get_accessible_model_preset(
+        db,
+        user_id=user_id,
+        preset_id=template.model_preset_id,
     )
-    row = result.one_or_none()
-    if row is None:
-        return {}
-
-    provider, model, base_url = row
     return {
-        "provider": provider,
-        "model": model,
-        "base_url": base_url,
+        "provider": preset.provider,
+        "model": preset.model_name,
+        "base_url": preset.base_url,
     }
 
 
@@ -281,6 +275,13 @@ async def create_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if body.model_preset_id is not None:
+        await get_accessible_model_preset(
+            db,
+            user_id=user.id,
+            preset_id=body.model_preset_id,
+        )
+
     tpl = PromptTemplate(
         user_id=user.id,
         character_id=body.character_id,
@@ -385,6 +386,17 @@ async def update_template(
                 detail=f"Cannot modify default template fields: {', '.join(sorted(blocked))}",
             )
 
+    next_model_preset_id = update_data.get(
+        "model_preset_id",
+        tpl.model_preset_id,
+    )
+    if next_model_preset_id is not None:
+        await get_accessible_model_preset(
+            db,
+            user_id=user.id,
+            preset_id=next_model_preset_id,
+        )
+
     for key, value in update_data.items():
         setattr(tpl, key, value)
 
@@ -420,6 +432,12 @@ async def duplicate_template(
 ):
     """Deep-copy a template and all its blocks."""
     src = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
+    if src.model_preset_id is not None:
+        await get_accessible_model_preset(
+            db,
+            user_id=user.id,
+            preset_id=src.model_preset_id,
+        )
     src_blocks = await _load_blocks(db, src.id)
 
     new_tpl = PromptTemplate(
@@ -644,6 +662,7 @@ async def render_preview(
     db: AsyncSession = Depends(get_db),
 ):
     tpl = await _get_owned_template_or_404(db, template_id=body.template_id, user_id=user.id)
+    token_context = await _resolve_preview_token_context(db, user.id, tpl)
     blocks = await _load_blocks(db, tpl.id)
     context = await _build_preview_context(
         db=db,
@@ -654,7 +673,6 @@ async def render_preview(
     _merge_preview_variables(context, body.variables)
 
     rendered = assemble_prompt_with_segments(blocks, context=context)
-    token_context = await _resolve_preview_token_context(db, tpl)
     metrics = summarize_text_metrics(
         (b.content for b in rendered),
         provider=token_context.get("provider"),

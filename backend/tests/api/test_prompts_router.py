@@ -2,10 +2,12 @@
 
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.exceptions import NotFoundError
 from app.services.rust_candidate_write import CandidateWriteClientError
 from app.models.prompt import PromptTemplate, PromptBlock
 from app.services.token_estimation import (
@@ -17,6 +19,7 @@ from tests.conftest import USER_ID
 
 TPL_ID = uuid.UUID("00000000-0000-0000-0000-000000000020")
 BLOCK_ID = uuid.UUID("00000000-0000-0000-0000-000000000021")
+PRESET_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
 
 
 def _make_template(**overrides) -> PromptTemplate:
@@ -94,6 +97,38 @@ async def test_create_template(client, mock_db):
     assert data["name"] == "My Template"
     assert data["scope"] == "chat"
     assert data["is_default"] is False
+
+
+@pytest.mark.asyncio
+async def test_create_template_rejects_inaccessible_model_preset_before_write(
+    client,
+    mock_db,
+):
+    validate_preset = AsyncMock(
+        side_effect=NotFoundError("Model Preset not found")
+    )
+
+    with patch(
+        "app.routers.prompts.get_accessible_model_preset",
+        new=validate_preset,
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/templates",
+            json={
+                "name": "Foreign preset",
+                "scope": "chat",
+                "model_preset_id": str(PRESET_ID),
+            },
+        )
+
+    assert resp.status_code == 404
+    validate_preset.assert_awaited_once_with(
+        mock_db,
+        user_id=USER_ID,
+        preset_id=PRESET_ID,
+    )
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -375,6 +410,70 @@ async def test_update_default_template_model_config_succeeds(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_update_template_rejects_inaccessible_final_model_preset_before_mutation(
+    client,
+    mock_db,
+):
+    tpl = _make_template(model_preset_id=PRESET_ID)
+    validate_preset = AsyncMock(
+        side_effect=NotFoundError("Model Preset not found")
+    )
+
+    with (
+        patch(
+            "app.routers.prompts._get_owned_template_or_404",
+            new=AsyncMock(return_value=tpl),
+        ),
+        patch(
+            "app.routers.prompts.get_accessible_model_preset",
+            new=validate_preset,
+        ),
+    ):
+        resp = await client.patch(
+            f"/api/v1/prompts/templates/{TPL_ID}",
+            json={"name": "Renamed"},
+        )
+
+    assert resp.status_code == 404
+    validate_preset.assert_awaited_once_with(
+        mock_db,
+        user_id=USER_ID,
+        preset_id=PRESET_ID,
+    )
+    assert tpl.name == "Test Template"
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_template_allows_clearing_inaccessible_model_preset(
+    client,
+    mock_db,
+):
+    tpl = _make_template(model_preset_id=PRESET_ID)
+    validate_preset = AsyncMock()
+
+    with (
+        patch(
+            "app.routers.prompts._get_owned_template_or_404",
+            new=AsyncMock(return_value=tpl),
+        ),
+        patch(
+            "app.routers.prompts.get_accessible_model_preset",
+            new=validate_preset,
+        ),
+    ):
+        resp = await client.patch(
+            f"/api/v1/prompts/templates/{TPL_ID}",
+            json={"model_preset_id": None},
+        )
+
+    assert resp.status_code == 200
+    assert tpl.model_preset_id is None
+    validate_preset.assert_not_awaited()
+    mock_db.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_create_block(client, mock_db):
     """POST /api/v1/prompts/templates/{id}/blocks creates a block."""
     tpl = _make_template(is_default=False)
@@ -628,6 +727,41 @@ async def test_duplicate_default_template_succeeds(client, mock_db):
     assert len(data["blocks"]) == 1
 
 
+@pytest.mark.asyncio
+async def test_duplicate_template_rejects_inaccessible_model_preset_before_write(
+    client,
+    mock_db,
+):
+    src = _make_template(model_preset_id=PRESET_ID)
+    load_blocks = AsyncMock(return_value=[])
+    validate_preset = AsyncMock(
+        side_effect=NotFoundError("Model Preset not found")
+    )
+
+    with (
+        patch(
+            "app.routers.prompts._get_owned_template_or_404",
+            new=AsyncMock(return_value=src),
+        ),
+        patch("app.routers.prompts._load_blocks", new=load_blocks),
+        patch(
+            "app.routers.prompts.get_accessible_model_preset",
+            new=validate_preset,
+        ),
+    ):
+        resp = await client.post(f"/api/v1/prompts/templates/{TPL_ID}/duplicate")
+
+    assert resp.status_code == 404
+    validate_preset.assert_awaited_once_with(
+        mock_db,
+        user_id=USER_ID,
+        preset_id=PRESET_ID,
+    )
+    load_blocks.assert_not_awaited()
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
 # ---------------------------------------------------------------------------
 # Preview API
 # ---------------------------------------------------------------------------
@@ -823,20 +957,24 @@ async def test_render_preview_uses_user_timezone(client, mock_db, mock_user):
 
 @pytest.mark.asyncio
 async def test_render_preview_uses_model_preset_context_for_token_estimate(client, mock_db):
-    preset_result = MagicMock()
-    preset_result.one_or_none = MagicMock(
-        return_value=("openai", "gpt-4o", "https://api.openai.com/v1")
+    resolve_preset = AsyncMock(
+        return_value=SimpleNamespace(
+            provider="openai",
+            model_name="gpt-4o",
+            base_url="https://api.openai.com/v1",
+        )
     )
-    mock_db.execute = AsyncMock(return_value=preset_result)
 
-    tpl = _make_template(
-        model_preset_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
-    )
+    tpl = _make_template(model_preset_id=PRESET_ID)
     block = _make_block(content="abcdefgh")
 
     with (
         patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
         patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.get_accessible_model_preset",
+            new=resolve_preset,
+        ),
         patch(
             "app.routers.prompts.load_user_profile_context",
             AsyncMock(
@@ -855,6 +993,11 @@ async def test_render_preview_uses_model_preset_context_for_token_estimate(clien
         )
 
     assert resp.status_code == 200
+    resolve_preset.assert_awaited_once_with(
+        mock_db,
+        user_id=USER_ID,
+        preset_id=PRESET_ID,
+    )
     assert resp.json()["total_token_estimate"] == PromptTokenCountService.count_text(
         "abcdefgh",
         provider="openai",
@@ -862,22 +1005,63 @@ async def test_render_preview_uses_model_preset_context_for_token_estimate(clien
         base_url="https://api.openai.com/v1",
     ).count
 
+
+@pytest.mark.asyncio
+async def test_render_preview_rejects_inaccessible_model_preset_before_rendering(
+    client,
+    mock_db,
+):
+    tpl = _make_template(model_preset_id=PRESET_ID)
+    load_blocks = AsyncMock(return_value=[_make_block(content="secret")])
+    validate_preset = AsyncMock(
+        side_effect=NotFoundError("Model Preset not found")
+    )
+
+    with (
+        patch(
+            "app.routers.prompts._get_owned_template_or_404",
+            new=AsyncMock(return_value=tpl),
+        ),
+        patch("app.routers.prompts._load_blocks", new=load_blocks),
+        patch(
+            "app.routers.prompts.get_accessible_model_preset",
+            new=validate_preset,
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={"template_id": str(TPL_ID)},
+        )
+
+    assert resp.status_code == 404
+    validate_preset.assert_awaited_once_with(
+        mock_db,
+        user_id=USER_ID,
+        preset_id=PRESET_ID,
+    )
+    load_blocks.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_render_preview_uses_openai_compat_tiktoken_context_for_token_estimate(client, mock_db):
-    preset_result = MagicMock()
-    preset_result.one_or_none = MagicMock(
-        return_value=("openai", "gpt-4o", "https://compat.example/v1")
+    resolve_preset = AsyncMock(
+        return_value=SimpleNamespace(
+            provider="openai",
+            model_name="gpt-4o",
+            base_url="https://compat.example/v1",
+        )
     )
-    mock_db.execute = AsyncMock(return_value=preset_result)
 
-    tpl = _make_template(
-        model_preset_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
-    )
+    tpl = _make_template(model_preset_id=PRESET_ID)
     block = _make_block(content="这是一段中文文本，用来测试 token 估算是否偏差很大。")
 
     with (
         patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
         patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.get_accessible_model_preset",
+            new=resolve_preset,
+        ),
         patch(
             "app.routers.prompts.load_user_profile_context",
             AsyncMock(
@@ -896,14 +1080,17 @@ async def test_render_preview_uses_openai_compat_tiktoken_context_for_token_esti
         )
 
     assert resp.status_code == 200
+    resolve_preset.assert_awaited_once_with(
+        mock_db,
+        user_id=USER_ID,
+        preset_id=PRESET_ID,
+    )
     assert resp.json()["total_token_estimate"] == PromptTokenCountService.count_text(
         block.content,
         provider="openai",
         model="gpt-4o",
         base_url="https://compat.example/v1",
     ).count
-
-
 
 # ---------------------------------------------------------------------------
 # Variable catalog API
