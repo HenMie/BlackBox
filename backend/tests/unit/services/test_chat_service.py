@@ -1294,7 +1294,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
         adapter.stream = _stream
         return adapter
 
-    async def _fake_resolve_from_preset(db, preset_id):
+    async def _fake_resolve_from_preset(db, preset_id, *, user_id):
         return await _fake_resolve(db, USER_ID, "main_chat")
 
     class _MemCtx:

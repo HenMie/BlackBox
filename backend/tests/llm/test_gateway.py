@@ -299,7 +299,11 @@ class TestModelPolicyResolve:
         db.execute = AsyncMock(return_value=result)
 
         with patch("app.services.crypto.decrypt_api_key", return_value="sk-test"):
-            adapter = await ModelPolicy.resolve_from_preset(db, preset.id)
+            adapter = await ModelPolicy.resolve_from_preset(
+                db,
+                preset.id,
+                user_id=USER_ID,
+            )
 
         assert isinstance(adapter, OpenAIAdapter)
         assert adapter.pricing.model_preset_id == preset.id
@@ -307,6 +311,28 @@ class TestModelPolicyResolve:
         assert adapter.pricing.cache_write_input_price_per_million == 0.2
         assert adapter.pricing.cache_read_input_price_per_million == 0.0
         assert adapter.pricing.output_price_per_million == 4.8
+
+    @pytest.mark.asyncio
+    async def test_resolve_from_preset_rejects_inaccessible_preset_before_decrypt(self):
+        preset_id = uuid.uuid4()
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = None
+        db.execute = AsyncMock(return_value=result)
+
+        with patch("app.services.crypto.decrypt_api_key") as decrypt:
+            with pytest.raises(ValueError, match=rf"ModelPreset not found: {preset_id}"):
+                await ModelPolicy.resolve_from_preset(
+                    db,
+                    preset_id,
+                    user_id=USER_ID,
+                )
+
+        decrypt.assert_not_called()
+
+        statement = str(db.execute.await_args.args[0])
+        assert "model_presets.user_id IS NULL" in statement
+        assert "model_presets.user_id =" in statement
 
     @pytest.mark.asyncio
     async def test_resolve_from_preset_missing_preset_keeps_legacy_detail_when_candidate_write_disabled(self):
@@ -318,7 +344,11 @@ class TestModelPolicyResolve:
 
         with patch("app.services.llm.gateway.rust_candidate_write_enabled", return_value=False):
             with pytest.raises(ValueError, match=rf"ModelPreset not found: {missing_preset_id}"):
-                await ModelPolicy.resolve_from_preset(db, missing_preset_id)
+                await ModelPolicy.resolve_from_preset(
+                    db,
+                    missing_preset_id,
+                    user_id=USER_ID,
+                )
 
     @pytest.mark.asyncio
     async def test_resolve_uses_admin_default_when_user_profile_missing(self):
@@ -340,6 +370,9 @@ class TestModelPolicyResolve:
 
         assert isinstance(adapter, OpenAIAdapter)
         assert adapter.model == preset.model_name
+        preset_statement = str(db.execute.await_args_list[2].args[0])
+        assert "model_presets.user_id IS NULL" in preset_statement
+        assert "model_presets.user_id =" not in preset_statement
 
     @pytest.mark.asyncio
     async def test_resolve_missing_profile_and_admin_default_raises_explicitly(self):
@@ -394,3 +427,30 @@ class TestModelPolicyResolve:
 
         with pytest.raises(ValidationError, match="requires a embedding preset"):
             await ModelPolicy.resolve(db, USER_ID, "embedding")
+
+    @pytest.mark.asyncio
+    async def test_resolve_does_not_fallback_when_profile_preset_is_missing(self):
+        preset_id = uuid.uuid4()
+        profile = _make_profile(
+            "openai",
+            "gpt-4o",
+            "main_chat",
+            config={"model_preset_id": str(preset_id)},
+        )
+        profile_result = MagicMock()
+        profile_result.scalar_one_or_none.return_value = profile
+        missing_preset_result = MagicMock()
+        missing_preset_result.scalar_one_or_none.return_value = None
+        db = AsyncMock()
+        db.execute = AsyncMock(
+            side_effect=[profile_result, missing_preset_result]
+        )
+
+        with patch(
+            "app.services.llm.gateway.rust_candidate_write_enabled",
+            return_value=False,
+        ):
+            with pytest.raises(ValueError, match=rf"ModelPreset not found: {preset_id}"):
+                await ModelPolicy.resolve(db, USER_ID, "main_chat")
+
+        assert db.execute.await_count == 2

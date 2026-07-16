@@ -238,6 +238,7 @@ class ModelPolicy:
                 return await ModelPolicy.resolve_from_preset(
                     db,
                     admin_default.model_preset_id,
+                    user_id=None,
                     task_type=task_type,
                 )
             raise ValueError(
@@ -251,14 +252,12 @@ class ModelPolicy:
         config = profile.config or {}
         preset_id = config.get("model_preset_id")
         if preset_id:
-            try:
-                return await ModelPolicy.resolve_from_preset(
-                    db,
-                    uuid.UUID(str(preset_id)),
-                    task_type=task_type,
-                )
-            except ValueError:
-                pass
+            return await ModelPolicy.resolve_from_preset(
+                db,
+                uuid.UUID(str(preset_id)),
+                user_id=user_id,
+                task_type=task_type,
+            )
 
         result = await db.execute(
             select(UserProviderCredential).where(
@@ -283,6 +282,7 @@ class ModelPolicy:
                 return await ModelPolicy.resolve_from_preset(
                     db,
                     preset.id,
+                    user_id=user_id,
                     include_pricing=False,
                 )
             if rust_candidate_write_enabled():
@@ -310,11 +310,21 @@ class ModelPolicy:
         db: AsyncSession,
         preset_id: uuid.UUID,
         *,
+        user_id: uuid.UUID | None,
         include_pricing: bool = True,
         task_type: str | None = None,
     ) -> LLMAdapter:
+        ownership_clause = ModelPreset.user_id.is_(None)
+        if user_id is not None:
+            ownership_clause = or_(
+                ModelPreset.user_id.is_(None),
+                ModelPreset.user_id == user_id,
+            )
         result = await db.execute(
-            select(ModelPreset).where(ModelPreset.id == preset_id)
+            select(ModelPreset).where(
+                ModelPreset.id == preset_id,
+                ownership_clause,
+            )
         )
         preset = result.scalar_one_or_none()
         if not preset:

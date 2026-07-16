@@ -229,7 +229,11 @@ async def generate_moment_content(
     tmpl_config = await load_template_config(db, user_id, character_id, scope="moment")
     adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
     if tmpl_config.get("model_preset_id"):
-        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+        adapter = await ModelPolicy.resolve_from_preset(
+            db,
+            tmpl_config["model_preset_id"],
+            user_id=user_id,
+        )
 
     system_prompt = _DEFAULT_MOMENT_PROMPT
     if blocks:
@@ -379,7 +383,11 @@ async def generate_ai_reply(
 
     tmpl_config = await load_template_config(db, user_id, character_id, scope="moment")
     if tmpl_config.get("model_preset_id"):
-        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+        adapter = await ModelPolicy.resolve_from_preset(
+            db,
+            tmpl_config["model_preset_id"],
+            user_id=user_id,
+        )
 
     resp = await adapter.generate(
         [

@@ -170,7 +170,11 @@ async def generate_diary_content(
     tmpl_config = await load_template_config(db, user_id, character_id, scope="diary")
     adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
     if tmpl_config.get("model_preset_id"):
-        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+        adapter = await ModelPolicy.resolve_from_preset(
+            db,
+            tmpl_config["model_preset_id"],
+            user_id=user_id,
+        )
 
     if blocks:
         # Build chat context only when requested by the template.

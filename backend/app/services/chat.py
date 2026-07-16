@@ -551,7 +551,11 @@ async def stream_chat_response(
         # then fall back to user's per-task-type model profile.
         adapter: LLMAdapter | None = None
         if tmpl_config.get("model_preset_id"):
-            adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+            adapter = await ModelPolicy.resolve_from_preset(
+                db,
+                tmpl_config["model_preset_id"],
+                user_id=user_id,
+            )
         if adapter is None:
             adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
 

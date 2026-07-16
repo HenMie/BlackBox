@@ -1,3 +1,4 @@
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -154,6 +155,7 @@ async def test_model_policy_resolve_from_preset_uses_rust_provider_policy(monkey
         adapter = await ModelPolicy.resolve_from_preset(
             db,
             preset.id,
+            user_id=uuid.uuid4(),
             task_type="main_chat",
         )
 
@@ -187,6 +189,7 @@ async def test_model_policy_resolve_from_preset_uses_rust_missing_preset_detail(
         await ModelPolicy.resolve_from_preset(
             db,
             preset_id,
+            user_id=uuid.uuid4(),
             task_type="main_chat",
         )
 
@@ -211,6 +214,7 @@ async def test_model_policy_resolve_from_preset_rejects_invalid_rust_missing_pre
         await ModelPolicy.resolve_from_preset(
             db,
             preset_id,
+            user_id=uuid.uuid4(),
             task_type="main_chat",
         )
 
