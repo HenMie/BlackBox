@@ -267,6 +267,9 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "media",
             "pack",
             "template",
+            "prompt_scheme",
+            "prompt_scheme_null_template",
+            "prompt_scheme_missing_template",
             "scheme",
             "table_scheme",
             "moment",
@@ -295,8 +298,24 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
     _validate_restore_import_graph(
         {
             "ai_characters": [
-                {"id": ids["character"]},
-                {"id": ids["unused_character"]},
+                {
+                    "id": ids["character"],
+                    "prompt_template_id": ids["template"],
+                    "diary_template_id": ids["template"],
+                    "moment_template_id": ids["template"],
+                    "chat_scheme_id": ids["prompt_scheme"],
+                    "diary_scheme_id": ids["prompt_scheme"],
+                    "moment_scheme_id": ids["prompt_scheme"],
+                },
+                {
+                    "id": ids["unused_character"],
+                    "prompt_template_id": None,
+                    "diary_template_id": None,
+                    "moment_template_id": None,
+                    "chat_scheme_id": None,
+                    "diary_scheme_id": None,
+                    "moment_scheme_id": None,
+                },
             ],
             "conversations": [
                 {
@@ -314,6 +333,14 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             "media_assets": [{"id": ids["media"]}],
             "sticker_packs": [{"id": ids["pack"]}],
             "prompt_templates": [{"id": ids["template"]}],
+            "prompt_schemes": [
+                {"id": ids["prompt_scheme"], "template_id": ids["template"]},
+                {
+                    "id": ids["prompt_scheme_null_template"],
+                    "template_id": None,
+                },
+                {"id": ids["prompt_scheme_missing_template"]},
+            ],
             "table_fill_schemes": [{"id": ids["scheme"]}],
             "table_schemes": [{"id": ids["table_scheme"]}],
             "ai_moments": [
@@ -448,6 +475,13 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
         ("memory_generic", "character_id", "ai_characters"),
         ("memory_visibility_config", "character_id", "ai_characters"),
         ("memory_audit_log", "character_id", "ai_characters"),
+        ("ai_characters", "prompt_template_id", "prompt_templates"),
+        ("ai_characters", "diary_template_id", "prompt_templates"),
+        ("ai_characters", "moment_template_id", "prompt_templates"),
+        ("ai_characters", "chat_scheme_id", "prompt_schemes"),
+        ("ai_characters", "diary_scheme_id", "prompt_schemes"),
+        ("ai_characters", "moment_scheme_id", "prompt_schemes"),
+        ("prompt_schemes", "template_id", "prompt_templates"),
         ("memory_chat_summaries", "conversation_id", "conversations"),
         ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
         ("auto_fill_configs", "table_scheme_id", "table_schemes"),
@@ -527,6 +561,13 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
         ("auto_fill_configs", "scheme_id"),
         ("auto_fill_configs", "table_scheme_id"),
         ("token_usage_ledger", "conversation_id"),
+        ("ai_characters", "prompt_template_id"),
+        ("ai_characters", "diary_template_id"),
+        ("ai_characters", "moment_template_id"),
+        ("ai_characters", "chat_scheme_id"),
+        ("ai_characters", "diary_scheme_id"),
+        ("ai_characters", "moment_scheme_id"),
+        ("prompt_schemes", "template_id"),
     ],
 )
 @pytest.mark.parametrize(

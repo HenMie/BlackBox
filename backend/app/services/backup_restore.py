@@ -984,6 +984,13 @@ _RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS = (
     ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
     ("auto_fill_configs", "table_scheme_id", "table_schemes"),
     ("token_usage_ledger", "conversation_id", "conversations"),
+    ("ai_characters", "prompt_template_id", "prompt_templates"),
+    ("ai_characters", "diary_template_id", "prompt_templates"),
+    ("ai_characters", "moment_template_id", "prompt_templates"),
+    ("ai_characters", "chat_scheme_id", "prompt_schemes"),
+    ("ai_characters", "diary_scheme_id", "prompt_schemes"),
+    ("ai_characters", "moment_scheme_id", "prompt_schemes"),
+    ("prompt_schemes", "template_id", "prompt_templates"),
 )
 
 

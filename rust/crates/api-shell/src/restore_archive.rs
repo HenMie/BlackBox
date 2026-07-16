@@ -95,6 +95,13 @@ const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
     ("auto_fill_configs", "table_scheme_id", "table_schemes"),
     ("token_usage_ledger", "conversation_id", "conversations"),
+    ("ai_characters", "prompt_template_id", "prompt_templates"),
+    ("ai_characters", "diary_template_id", "prompt_templates"),
+    ("ai_characters", "moment_template_id", "prompt_templates"),
+    ("ai_characters", "chat_scheme_id", "prompt_schemes"),
+    ("ai_characters", "diary_scheme_id", "prompt_schemes"),
+    ("ai_characters", "moment_scheme_id", "prompt_schemes"),
+    ("prompt_schemes", "template_id", "prompt_templates"),
 ];
 
 const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
@@ -2211,11 +2218,28 @@ mod tests {
         let media_id = Uuid::new_v4();
         let pack_id = Uuid::new_v4();
         let template_id = Uuid::new_v4();
+        let prompt_scheme_id = Uuid::new_v4();
         let scheme_id = Uuid::new_v4();
         let table_scheme_id = Uuid::new_v4();
         let moment_id = Uuid::new_v4();
         let data = json!({
-            "ai_characters": [{"id": character_id.to_string()}],
+            "ai_characters": [{
+                "id": character_id.to_string(),
+                "prompt_template_id": template_id.to_string(),
+                "diary_template_id": template_id.to_string(),
+                "moment_template_id": template_id.to_string(),
+                "chat_scheme_id": prompt_scheme_id.to_string(),
+                "diary_scheme_id": prompt_scheme_id.to_string(),
+                "moment_scheme_id": prompt_scheme_id.to_string()
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "prompt_template_id": null,
+                "diary_template_id": null,
+                "moment_template_id": null,
+                "chat_scheme_id": null,
+                "diary_scheme_id": null,
+                "moment_scheme_id": null
+            }],
             "conversations": [{
                 "id": conversation_id.to_string(),
                 "character_id": character_id.to_string()
@@ -2228,6 +2252,15 @@ mod tests {
             "media_assets": [{"id": media_id.to_string()}],
             "sticker_packs": [{"id": pack_id.to_string()}],
             "prompt_templates": [{"id": template_id.to_string()}],
+            "prompt_schemes": [{
+                "id": prompt_scheme_id.to_string(),
+                "template_id": template_id.to_string()
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "template_id": null
+            }, {
+                "id": Uuid::new_v4().to_string()
+            }],
             "table_fill_schemes": [{"id": scheme_id.to_string()}],
             "table_schemes": [{"id": table_scheme_id.to_string()}],
             "ai_moments": [{
@@ -2448,6 +2481,69 @@ mod tests {
             ),
             (
                 json!({
+                    "ai_characters": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "prompt_template_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_templates",
+            ),
+            (
+                json!({
+                    "ai_characters": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "diary_template_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_templates",
+            ),
+            (
+                json!({
+                    "ai_characters": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "moment_template_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_templates",
+            ),
+            (
+                json!({
+                    "ai_characters": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "chat_scheme_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_schemes",
+            ),
+            (
+                json!({
+                    "ai_characters": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "diary_scheme_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_schemes",
+            ),
+            (
+                json!({
+                    "ai_characters": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "moment_scheme_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_schemes",
+            ),
+            (
+                json!({
+                    "prompt_schemes": [{
+                        "id": Uuid::new_v4().to_string(),
+                        "template_id": Uuid::new_v4().to_string()
+                    }]
+                }),
+                "prompt_templates",
+            ),
+            (
+                json!({
                     "message_media": [{
                         "id": Uuid::new_v4().to_string(),
                         "message_id": Uuid::new_v4().to_string()
@@ -2612,6 +2708,13 @@ mod tests {
             ("auto_fill_configs", "scheme_id"),
             ("auto_fill_configs", "table_scheme_id"),
             ("token_usage_ledger", "conversation_id"),
+            ("ai_characters", "prompt_template_id"),
+            ("ai_characters", "diary_template_id"),
+            ("ai_characters", "moment_template_id"),
+            ("ai_characters", "chat_scheme_id"),
+            ("ai_characters", "diary_scheme_id"),
+            ("ai_characters", "moment_scheme_id"),
+            ("prompt_schemes", "template_id"),
         ];
         for (child_table, field_name) in optional_fields {
             for invalid_value in &invalid_values {
