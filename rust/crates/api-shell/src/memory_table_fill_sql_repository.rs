@@ -167,6 +167,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
     async fn get_record(
         &self,
         user_id: Uuid,
+        character_id: Uuid,
         table: &str,
         record_id: Uuid,
     ) -> Result<Option<MemoryTableFillExistingRecord>, MemoryTableFillApplyRuntimeError> {
@@ -176,6 +177,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(record_id)
                     .bind(user_id)
                     .bind(table)
+                    .bind(character_id)
                     .fetch_optional(&self.pool)
                     .await
             }
@@ -183,6 +185,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                 sqlx::query(builtin_get_sql(kind))
                     .bind(record_id)
                     .bind(user_id)
+                    .bind(character_id)
                     .fetch_optional(&self.pool)
                     .await
             }
@@ -209,6 +212,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(Value::Object(command.content))
                     .bind(field_present(&command.typed_fields, "recent_life_track"))
                     .bind(optional_string(&command.typed_fields, "recent_life_track"))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -217,6 +221,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.record_id)
                     .bind(command.user_id)
                     .bind(Value::Object(command.content))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -234,6 +239,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "recent_dynamics"))
                     .bind(optional_string(&command.typed_fields, "recent_dynamics"))
                     .bind(source_message_ids_json(&command.source_message_ids))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -247,6 +253,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "status"))
                     .bind(optional_string(&command.typed_fields, "status"))
                     .bind(source_message_ids_json(&command.source_message_ids))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -292,6 +299,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "description"))
                     .bind(optional_string(&command.typed_fields, "description"))
                     .bind(source_message_ids_json(&command.source_message_ids))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -302,6 +310,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(&command.table)
                     .bind(Value::Object(command.content))
                     .bind(source_message_ids_json(&command.source_message_ids))
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -321,6 +330,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(command.record_id)
                     .bind(command.user_id)
                     .bind(&command.table)
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -328,6 +338,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                 sqlx::query(builtin_delete_sql(kind))
                     .bind(command.record_id)
                     .bind(command.user_id)
+                    .bind(command.character_id)
                     .execute(&self.pool)
                     .await
             }
@@ -615,29 +626,29 @@ fn generic_insert_sql() -> &'static str {
 fn builtin_get_sql(kind: MemoryTableKind) -> &'static str {
     match kind {
         MemoryTableKind::WorldAnchor => {
-            "SELECT content, recent_life_track, NULL::jsonb AS source_message_ids FROM memory_world_anchor WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, recent_life_track, NULL::jsonb AS source_message_ids FROM memory_world_anchor WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
         }
         MemoryTableKind::MentalState => {
-            "SELECT content, NULL::jsonb AS source_message_ids FROM memory_mental_state WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, NULL::jsonb AS source_message_ids FROM memory_mental_state WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
         }
         MemoryTableKind::Characters => {
-            "SELECT content, name, relationship, description, recent_dynamics, source_message_ids FROM memory_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, name, relationship, description, recent_dynamics, source_message_ids FROM memory_characters WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
         }
         MemoryTableKind::Tasks => {
-            "SELECT content, title, status, source_message_ids FROM memory_tasks WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, title, status, source_message_ids FROM memory_tasks WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
         }
         MemoryTableKind::ChatSummaries => {
-            "SELECT content, summary, source_date, conversation_id, message_id_start, message_id_end, turn_start, turn_end, source_message_ids FROM memory_chat_summaries WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, summary, source_date, conversation_id, message_id_start, message_id_end, turn_start, turn_end, source_message_ids FROM memory_chat_summaries WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
         }
         MemoryTableKind::Events => {
-            "SELECT content, title, event_date, description, source_message_ids FROM memory_events WHERE id = $1 AND user_id = $2 LIMIT 1"
+            "SELECT content, title, event_date, description, source_message_ids FROM memory_events WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
         }
         MemoryTableKind::Generic => generic_get_sql(),
     }
 }
 
 fn generic_get_sql() -> &'static str {
-    "SELECT content, source_message_ids FROM memory_generic WHERE id = $1 AND user_id = $2 AND table_name = $3 LIMIT 1"
+    "SELECT content, source_message_ids FROM memory_generic WHERE id = $1 AND user_id = $2 AND table_name = $3 AND character_id = $4 LIMIT 1"
 }
 
 fn world_anchor_update_sql() -> &'static str {
@@ -645,12 +656,12 @@ fn world_anchor_update_sql() -> &'static str {
        content = $3, \
        recent_life_track = CASE WHEN $4 THEN $5 ELSE recent_life_track END, \
        version = version + 1, updated_at = NOW() \
-     WHERE id = $1 AND user_id = $2"
+     WHERE id = $1 AND user_id = $2 AND character_id = $6"
 }
 
 fn mental_state_update_sql() -> &'static str {
     "UPDATE memory_mental_state SET content = $3, version = version + 1, updated_at = NOW() \
-     WHERE id = $1 AND user_id = $2"
+     WHERE id = $1 AND user_id = $2 AND character_id = $4"
 }
 
 fn character_update_sql() -> &'static str {
@@ -662,7 +673,7 @@ fn character_update_sql() -> &'static str {
        recent_dynamics = CASE WHEN $10 THEN $11 ELSE recent_dynamics END, \
        source_message_ids = $12, \
        version = version + 1, updated_at = NOW() \
-     WHERE id = $1 AND user_id = $2"
+     WHERE id = $1 AND user_id = $2 AND character_id = $13"
 }
 
 fn task_update_sql() -> &'static str {
@@ -672,7 +683,7 @@ fn task_update_sql() -> &'static str {
        status = CASE WHEN $6 THEN $7 ELSE status END, \
        source_message_ids = $8, \
        version = version + 1, updated_at = NOW() \
-     WHERE id = $1 AND user_id = $2"
+     WHERE id = $1 AND user_id = $2 AND character_id = $9"
 }
 
 fn chat_summary_update_sql() -> &'static str {
@@ -794,37 +805,41 @@ fn event_update_sql() -> &'static str {
        description = CASE WHEN $8 THEN $9 ELSE description END, \
        source_message_ids = $10, \
        version = version + 1, updated_at = NOW() \
-     WHERE id = $1 AND user_id = $2"
+     WHERE id = $1 AND user_id = $2 AND character_id = $11"
 }
 
 fn generic_update_sql() -> &'static str {
     "UPDATE memory_generic SET \
        content = $4, source_message_ids = $5, version = version + 1, updated_at = NOW() \
-     WHERE id = $1 AND user_id = $2 AND table_name = $3"
+     WHERE id = $1 AND user_id = $2 AND table_name = $3 AND character_id = $6"
 }
 
 fn builtin_delete_sql(kind: MemoryTableKind) -> &'static str {
     match kind {
         MemoryTableKind::WorldAnchor => {
-            "DELETE FROM memory_world_anchor WHERE id = $1 AND user_id = $2"
+            "DELETE FROM memory_world_anchor WHERE id = $1 AND user_id = $2 AND character_id = $3"
         }
         MemoryTableKind::MentalState => {
-            "DELETE FROM memory_mental_state WHERE id = $1 AND user_id = $2"
+            "DELETE FROM memory_mental_state WHERE id = $1 AND user_id = $2 AND character_id = $3"
         }
         MemoryTableKind::Characters => {
-            "DELETE FROM memory_characters WHERE id = $1 AND user_id = $2"
+            "DELETE FROM memory_characters WHERE id = $1 AND user_id = $2 AND character_id = $3"
         }
-        MemoryTableKind::Tasks => "DELETE FROM memory_tasks WHERE id = $1 AND user_id = $2",
+        MemoryTableKind::Tasks => {
+            "DELETE FROM memory_tasks WHERE id = $1 AND user_id = $2 AND character_id = $3"
+        }
         MemoryTableKind::ChatSummaries => {
-            "DELETE FROM memory_chat_summaries WHERE id = $1 AND user_id = $2"
+            "DELETE FROM memory_chat_summaries WHERE id = $1 AND user_id = $2 AND character_id = $3"
         }
-        MemoryTableKind::Events => "DELETE FROM memory_events WHERE id = $1 AND user_id = $2",
+        MemoryTableKind::Events => {
+            "DELETE FROM memory_events WHERE id = $1 AND user_id = $2 AND character_id = $3"
+        }
         MemoryTableKind::Generic => generic_delete_sql(),
     }
 }
 
 fn generic_delete_sql() -> &'static str {
-    "DELETE FROM memory_generic WHERE id = $1 AND user_id = $2 AND table_name = $3"
+    "DELETE FROM memory_generic WHERE id = $1 AND user_id = $2 AND table_name = $3 AND character_id = $4"
 }
 
 fn audit_insert_sql() -> &'static str {
@@ -837,10 +852,12 @@ fn audit_insert_sql() -> &'static str {
 mod tests {
     use super::{
         MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, MemoryTableKind, audit_insert_sql,
-        builtin_delete_sql, character_update_sql, chat_summary_insert_sql, chat_summary_update_sql,
-        event_insert_sql, generic_delete_sql, generic_insert_sql, optional_datetime, optional_i32,
-        required_string, source_message_ids_json, strict_optional_uuid_field, table_kind,
-        task_insert_sql, task_update_sql,
+        builtin_delete_sql, builtin_get_sql, character_update_sql, chat_summary_insert_sql,
+        chat_summary_update_sql, event_insert_sql, event_update_sql, generic_delete_sql,
+        generic_get_sql, generic_insert_sql, generic_update_sql, mental_state_update_sql,
+        optional_datetime, optional_i32, required_string, source_message_ids_json,
+        strict_optional_uuid_field, table_kind, task_insert_sql, task_update_sql,
+        world_anchor_update_sql,
     };
     use serde_json::{Map, Value, json};
     use uuid::Uuid;
@@ -872,6 +889,39 @@ mod tests {
         assert!(audit_insert_sql().contains("INSERT INTO memory_audit_log"));
         assert!(audit_insert_sql().contains("change_patch"));
         assert!(audit_insert_sql().contains("source_message_ids"));
+    }
+
+    #[test]
+    fn record_mutations_scope_every_table_to_character() {
+        for kind in [
+            MemoryTableKind::WorldAnchor,
+            MemoryTableKind::MentalState,
+            MemoryTableKind::Characters,
+            MemoryTableKind::Tasks,
+            MemoryTableKind::ChatSummaries,
+            MemoryTableKind::Events,
+        ] {
+            assert!(builtin_get_sql(kind).contains("character_id = $3"));
+            assert!(builtin_delete_sql(kind).contains("character_id = $3"));
+        }
+
+        for (sql, expected_scope) in [
+            (world_anchor_update_sql(), "character_id = $6"),
+            (mental_state_update_sql(), "character_id = $4"),
+            (character_update_sql(), "character_id = $13"),
+            (task_update_sql(), "character_id = $9"),
+            (chat_summary_update_sql(), "character_id = $19"),
+            (event_update_sql(), "character_id = $11"),
+        ] {
+            assert!(
+                sql.contains(expected_scope),
+                "missing {expected_scope}: {sql}"
+            );
+        }
+
+        assert!(generic_get_sql().contains("table_name = $3 AND character_id = $4"));
+        assert!(generic_update_sql().contains("table_name = $3 AND character_id = $6"));
+        assert!(generic_delete_sql().contains("table_name = $3 AND character_id = $4"));
     }
 
     #[test]

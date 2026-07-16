@@ -106,6 +106,7 @@ pub trait MemoryTableFillMutationRepository: Send + Sync {
     async fn get_record(
         &self,
         user_id: Uuid,
+        character_id: Uuid,
         table: &str,
         record_id: Uuid,
     ) -> Result<Option<MemoryTableFillExistingRecord>, MemoryTableFillApplyRuntimeError>;
@@ -261,7 +262,12 @@ where
     };
 
     let Some(existing) = repository
-        .get_record(request.user_id, &step.table, record_id)
+        .get_record(
+            request.user_id,
+            request.character_id,
+            &step.table,
+            record_id,
+        )
         .await?
     else {
         return Ok(MemoryTableFillInstructionResult {
@@ -421,6 +427,8 @@ mod tests {
 
     #[derive(Debug, Clone)]
     struct StoredRecord {
+        user_id: Uuid,
+        character_id: Uuid,
         content: Map<String, Value>,
         typed_fields: Map<String, Value>,
         source_message_ids: Vec<Uuid>,
@@ -436,6 +444,8 @@ mod tests {
     impl FakeMemoryTableFillRepository {
         fn insert_existing(
             &self,
+            user_id: Uuid,
+            character_id: Uuid,
             table: &str,
             id: Uuid,
             content: Map<String, Value>,
@@ -445,6 +455,8 @@ mod tests {
             self.records.lock().unwrap().insert(
                 (table.to_string(), id),
                 StoredRecord {
+                    user_id,
+                    character_id,
                     content,
                     typed_fields,
                     source_message_ids,
@@ -452,11 +464,18 @@ mod tests {
             );
         }
 
-        fn stored(&self, table: &str, id: Uuid) -> Option<StoredRecord> {
+        fn stored(
+            &self,
+            user_id: Uuid,
+            character_id: Uuid,
+            table: &str,
+            id: Uuid,
+        ) -> Option<StoredRecord> {
             self.records
                 .lock()
                 .unwrap()
                 .get(&(table.to_string(), id))
+                .filter(|record| record.user_id == user_id && record.character_id == character_id)
                 .cloned()
         }
     }
@@ -474,6 +493,8 @@ mod tests {
             }
             let id = Uuid::new_v4();
             self.insert_existing(
+                command.user_id,
+                command.character_id,
                 &command.table,
                 id,
                 command.content,
@@ -485,13 +506,14 @@ mod tests {
 
         async fn get_record(
             &self,
-            _user_id: Uuid,
+            user_id: Uuid,
+            character_id: Uuid,
             table: &str,
             record_id: Uuid,
         ) -> Result<Option<MemoryTableFillExistingRecord>, MemoryTableFillApplyRuntimeError>
         {
             Ok(self
-                .stored(table, record_id)
+                .stored(user_id, character_id, table, record_id)
                 .map(|record| MemoryTableFillExistingRecord {
                     id: record_id,
                     content: record.content,
@@ -508,6 +530,9 @@ mod tests {
             let Some(record) = records.get_mut(&(command.table, command.record_id)) else {
                 return Ok(false);
             };
+            if record.user_id != command.user_id || record.character_id != command.character_id {
+                return Ok(false);
+            }
             record.content = command.content;
             for (key, value) in command.typed_fields {
                 record.typed_fields.insert(key, value);
@@ -520,12 +545,12 @@ mod tests {
             &self,
             command: MemoryTableFillDeleteRecordCommand,
         ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
-            Ok(self
-                .records
-                .lock()
-                .unwrap()
-                .remove(&(command.table, command.record_id))
-                .is_some())
+            let mut records = self.records.lock().unwrap();
+            let key = (command.table, command.record_id);
+            let belongs_to_character = records.get(&key).is_some_and(|record| {
+                record.user_id == command.user_id && record.character_id == command.character_id
+            });
+            Ok(belongs_to_character && records.remove(&key).is_some())
         }
 
         async fn write_audit_log(
@@ -567,6 +592,8 @@ mod tests {
         let task_id = uuid(5);
         let event_id = uuid(6);
         repository.insert_existing(
+            user_id,
+            character_id,
             "tasks",
             task_id,
             object(json!({"keep": "old", "status": "pending"})),
@@ -574,6 +601,8 @@ mod tests {
             vec![source_one],
         );
         repository.insert_existing(
+            user_id,
+            character_id,
             "events",
             event_id,
             object(json!({"title": "old"})),
@@ -626,7 +655,7 @@ mod tests {
         );
         assert!(response.results.iter().all(|result| result.success));
         let updated_task = repository
-            .stored("tasks", task_id)
+            .stored(user_id, character_id, "tasks", task_id)
             .expect("task should be updated");
         assert_eq!(updated_task.content["keep"], json!("old"));
         assert_eq!(updated_task.content["task_code"], json!("Call Alice"));
@@ -640,7 +669,11 @@ mod tests {
             json!("Call Alice")
         );
         assert_eq!(response.results[1].typed_fields["status"], json!("done"));
-        assert!(repository.stored("events", event_id).is_none());
+        assert!(
+            repository
+                .stored(user_id, character_id, "events", event_id)
+                .is_none()
+        );
         assert_eq!(
             *repository.audit_sources.lock().unwrap(),
             vec![
@@ -649,6 +682,81 @@ mod tests {
                 "ai_table_fill".to_string()
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn cross_character_updates_and_deletes_are_not_found_without_audit() {
+        let repository = FakeMemoryTableFillRepository::default();
+        let user_id = uuid(20);
+        let owner_character_id = uuid(21);
+        let request_character_id = uuid(22);
+        let task_id = uuid(23);
+        let event_id = uuid(24);
+        repository.insert_existing(
+            user_id,
+            owner_character_id,
+            "tasks",
+            task_id,
+            object(json!({"title": "owner task"})),
+            object(json!({"title": "owner task", "status": "pending"})),
+            vec![],
+        );
+        repository.insert_existing(
+            user_id,
+            owner_character_id,
+            "events",
+            event_id,
+            object(json!({"title": "owner event"})),
+            object(json!({"title": "owner event"})),
+            vec![],
+        );
+
+        let response = apply_memory_table_fill_instructions(
+            &repository,
+            &MemoryTableFillApplyRuntimeRequest {
+                user_id,
+                character_id: request_character_id,
+                instructions: vec![
+                    MemoryTableFillInstructionPlan {
+                        op: "update".to_string(),
+                        table: "tasks".to_string(),
+                        record_id: Some(task_id),
+                        data: object(json!({"content": {"title": "unauthorized update"}})),
+                    },
+                    MemoryTableFillInstructionPlan {
+                        op: "delete".to_string(),
+                        table: "events".to_string(),
+                        record_id: Some(event_id),
+                        data: Map::new(),
+                    },
+                ],
+                source_message_ids: vec![],
+                chat_summary_metadata: Map::new(),
+            },
+        )
+        .await;
+
+        assert_eq!(response.results.len(), 2);
+        assert!(response.results.iter().all(|result| !result.success));
+        assert!(
+            response
+                .results
+                .iter()
+                .all(|result| result.error.as_deref() == Some("Record not found"))
+        );
+        assert_eq!(
+            repository
+                .stored(user_id, owner_character_id, "tasks", task_id)
+                .expect("owner task should remain unchanged")
+                .content["title"],
+            json!("owner task")
+        );
+        assert!(
+            repository
+                .stored(user_id, owner_character_id, "events", event_id)
+                .is_some()
+        );
+        assert!(repository.audit_sources.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

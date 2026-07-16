@@ -18365,6 +18365,7 @@ mod tests {
         async fn get_record(
             &self,
             _user_id: Uuid,
+            _character_id: Uuid,
             _table: &str,
             record_id: Uuid,
         ) -> Result<Option<MemoryTableFillExistingRecord>, MemoryTableFillApplyRuntimeError>
