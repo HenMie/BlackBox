@@ -1124,25 +1124,37 @@ async fn attach_embedding_warning(
     }
 }
 
+const ACCESSIBLE_MODEL_PRESET_SQL: &str = "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+     model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+     cache_read_input_price_per_million, output_price_per_million, is_valid \
+     FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1";
+
 async fn load_accessible_model_preset(
     pool: &PgPool,
     user_id: Uuid,
     preset_id: Uuid,
 ) -> Result<ModelPresetRow, ApiError> {
-    let row = sqlx::query(
-        "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
-         cache_read_input_price_per_million, output_price_per_million, is_valid \
-         FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1",
-    )
-    .bind(preset_id)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load model preset"))?
-    .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    let row = sqlx::query(ACCESSIBLE_MODEL_PRESET_SQL)
+        .bind(preset_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
 
     Ok(model_preset_row_from_pg(row))
+}
+
+async fn ensure_accessible_model_preset_reference(
+    pool: &PgPool,
+    user_id: Uuid,
+    preset_id: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let Some(preset_id) = preset_id else {
+        return Ok(());
+    };
+    load_accessible_model_preset(pool, user_id, preset_id).await?;
+    Ok(())
 }
 
 async fn load_accessible_model_preset_for_validation(
@@ -2057,28 +2069,18 @@ async fn build_preview_context(
 
 async fn load_preview_token_context(
     pool: &PgPool,
+    user_id: Uuid,
     model_preset_id: Option<Uuid>,
 ) -> Result<(Option<String>, Option<String>, Option<String>), ApiError> {
     let Some(model_preset_id) = model_preset_id else {
         return Ok((None, None, None));
     };
-    let row = sqlx::query(
-        "SELECT provider, model_name, base_url FROM model_presets WHERE id = $1 LIMIT 1",
-    )
-    .bind(model_preset_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load prompt preview model preset"))?;
-
-    Ok(row
-        .map(|row| {
-            (
-                Some(row.get::<String, _>("provider")),
-                Some(row.get::<String, _>("model_name")),
-                row.get::<Option<String>, _>("base_url"),
-            )
-        })
-        .unwrap_or((None, None, None)))
+    let preset = load_accessible_model_preset(pool, user_id, model_preset_id).await?;
+    Ok((
+        Some(preset.provider),
+        Some(preset.model_name),
+        preset.base_url,
+    ))
 }
 
 const PREVIEW_ESTIMATED_CHARS_PER_TOKEN: usize = 4;
@@ -2266,6 +2268,8 @@ pub async fn render_preview(
     .map_err(|_| ApiError::internal("Failed to load prompt template"))?
     .ok_or_else(|| ApiError::not_found("Template not found"))?;
     let template = template_row_from_pg(template_row);
+    let (provider, model, base_url) =
+        load_preview_token_context(pool, user.id, template.model_preset_id).await?;
 
     let block_rows = sqlx::query(
         "SELECT id, role, title, content, enabled, order_no \
@@ -2282,8 +2286,6 @@ pub async fn render_preview(
 
     let context = build_preview_context(pool, &user, &template, body.character_id).await?;
     let preview = render_preview_prep_response(blocks, context, &body.variables);
-    let (provider, model, base_url) =
-        load_preview_token_context(pool, template.model_preset_id).await?;
     let total_token_estimate = estimate_preview_tokens(
         &preview.rendered_blocks,
         provider.as_deref(),
@@ -2775,6 +2777,7 @@ pub async fn create_template(
 ) -> Result<(axum::http::StatusCode, Json<PromptTemplateResponse>), ApiError> {
     validate_prompt_template_create(&body)?;
     let pool = db_pool(&state)?;
+    ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;
     let row = sqlx::query(
         "INSERT INTO prompt_templates \
          (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
@@ -2894,6 +2897,7 @@ pub async fn update_template(
     let next_scope = body.scope.clone().unwrap_or_else(|| existing.scope.clone());
     let next_character_id = next_optional_uuid(existing.character_id, body.character_id.clone());
     let next_model_preset_id = next_optional_uuid(existing.model_preset_id, body.model_preset_id);
+    ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;
     let next_temperature = body.temperature.unwrap_or(existing.temperature);
     let next_top_p = body.top_p.unwrap_or(existing.top_p);
     let next_max_tokens = body.max_tokens.unwrap_or(existing.max_tokens);
@@ -2954,6 +2958,7 @@ pub async fn duplicate_template(
 ) -> Result<(axum::http::StatusCode, Json<PromptTemplateDetailResponse>), ApiError> {
     let pool = db_pool(&state)?;
     let src = load_owned_template_row(pool, template_id, user.id).await?;
+    ensure_accessible_model_preset_reference(pool, user.id, src.model_preset_id).await?;
     let src_block_rows = sqlx::query(
         "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no \
          FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
@@ -3250,6 +3255,7 @@ pub async fn create_scheme(
     validate_prompt_scheme_create(&body)?;
     let pool = db_pool(&state)?;
     validate_scheme_template_scope(pool, user.id, &body.scope, body.template_id).await?;
+    ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;
     let row = sqlx::query(
         "INSERT INTO prompt_schemes \
          (id, user_id, name, scope, template_id, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
@@ -3354,6 +3360,7 @@ pub async fn update_scheme(
     let next_template_id = next_optional_uuid(existing.template_id, body.template_id.clone());
     validate_scheme_template_scope(pool, user.id, &next_scope, next_template_id).await?;
     let next_model_preset_id = next_optional_uuid(existing.model_preset_id, body.model_preset_id);
+    ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;
     let next_temperature = body.temperature.unwrap_or(existing.temperature);
     let next_top_p = body.top_p.unwrap_or(existing.top_p);
     let next_max_tokens = body.max_tokens.unwrap_or(existing.max_tokens);
@@ -3833,27 +3840,28 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow,
-        ModelPresetCreateRequest, ModelPresetMutationRow, ModelPresetRow, ModelPresetUpdateRequest,
-        ModelPresetValidationRow, ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest,
-        PromptBlockRow, PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
-        PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
-        PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
-        RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
-        SettingsModelUpdateRequest, SettingsModelsPath, build_model_preset_update_plan,
-        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
-        create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
-        default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
-        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
-        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
-        render_preview, render_preview_prep_response, response_from_block,
-        response_from_bound_character, response_from_model_preset, response_from_scheme,
-        response_from_settings_model, response_from_template, scheme_scope_field,
-        select_bound_character_columns, update_block, update_model_preset, update_scheme,
-        update_settings_model, update_template, validate_default_template_update,
-        validate_model_preset, validate_model_preset_create, validate_model_preset_key,
-        validate_model_preset_update, validate_prompt_block_create, validate_prompt_block_update,
-        validate_prompt_scheme_create, validate_prompt_scheme_update,
+        ACCESSIBLE_MODEL_PRESET_SQL, AdminModelTaskDefaultRow, BoundCharacterRow,
+        CharacterTemplateBindingRow, ModelPresetCreateRequest, ModelPresetMutationRow,
+        ModelPresetRow, ModelPresetUpdateRequest, ModelPresetValidationRow, ModelPresetsQuery,
+        NullablePatchField, PromptBlockCreateRequest, PromptBlockRow, PromptBlockUpdateRequest,
+        PromptSchemeCreateRequest, PromptSchemeRow, PromptSchemeUpdateRequest, PromptSchemesQuery,
+        PromptTemplateCreateRequest, PromptTemplateRow, PromptTemplateUpdateRequest,
+        PromptTemplatesQuery, PromptVariablesQuery, RenderPreviewInputBlock, RenderPreviewRequest,
+        SettingsModelProfileRow, SettingsModelUpdateRequest, SettingsModelsPath,
+        build_model_preset_update_plan, count_scheme_bindings_from_rows,
+        count_template_bindings_from_rows, create_block, create_model_preset, create_scheme,
+        create_template, default_prompt_template_definitions, default_scheme_name, delete_block,
+        delete_model_preset, delete_scheme, delete_template,
+        ensure_accessible_model_preset_reference, get_scheme_bound_characters,
+        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
+        list_template_blocks, list_templates, list_variables, render_preview,
+        render_preview_prep_response, response_from_block, response_from_bound_character,
+        response_from_model_preset, response_from_scheme, response_from_settings_model,
+        response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
+        update_model_preset, update_scheme, update_settings_model, update_template,
+        validate_default_template_update, validate_model_preset, validate_model_preset_create,
+        validate_model_preset_key, validate_model_preset_update, validate_prompt_block_create,
+        validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
         validate_prompt_template_create, validate_prompt_template_update,
         validate_settings_model_assignment, validate_settings_model_preset_matches_task,
     };
@@ -4916,6 +4924,40 @@ mod tests {
         .await
         .expect_err("valid delete should reach db pool boundary");
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[test]
+    fn prompt_model_preset_reference_query_enforces_global_or_owner_scope() {
+        let normalized = ACCESSIBLE_MODEL_PRESET_SQL
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert!(normalized.contains("WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1"));
+    }
+
+    #[tokio::test]
+    async fn prompt_model_preset_reference_skips_null_and_queries_non_null() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(50))
+            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
+            .expect("lazy postgres pool should be constructible");
+        let user = sample_user();
+
+        ensure_accessible_model_preset_reference(&pool, user.id, None)
+            .await
+            .expect("an explicit null reference should not query the database");
+
+        let error = ensure_accessible_model_preset_reference(
+            &pool,
+            user.id,
+            Some(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
+            ),
+        )
+        .await
+        .expect_err("a non-null reference must execute the accessible-preset query");
+        assert_eq!(error.detail, "Failed to load model preset");
     }
 
     #[tokio::test]

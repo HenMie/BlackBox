@@ -537,6 +537,264 @@ def test_provider_model_prompt_contract_truth_rejects_missing_prompt_model_seman
         assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
 
 
+@pytest.mark.parametrize(
+    ("function_name", "guard"),
+    [
+        (
+            "create_template",
+            "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+        ),
+        (
+            "update_template",
+            "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;",
+        ),
+        (
+            "duplicate_template",
+            "ensure_accessible_model_preset_reference(pool, user.id, src.model_preset_id).await?;",
+        ),
+        (
+            "create_scheme",
+            "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+        ),
+        (
+            "update_scheme",
+            "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;",
+        ),
+        (
+            "render_preview",
+            "load_preview_token_context(pool, user.id, template.model_preset_id).await?;",
+        ),
+    ],
+)
+def test_provider_model_prompt_contract_truth_rejects_missing_preset_access_guard(
+    function_name: str,
+    guard: str,
+):
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    function_block = module._rust_function_block(prompts_rs, function_name)
+    assert guard in function_block
+    mutated_block = function_block.replace(
+        guard,
+        "prompt_model_preset_access_guard_removed();",
+        1,
+    )
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(function_block, mutated_block, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_preset_guard_after_insert():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    create_block = module._rust_function_block(prompts_rs, "create_template")
+    guard = (
+        "    ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id)"
+        ".await?;\n"
+    )
+    moved_block = create_block.replace(guard, "", 1).replace(
+        "    Ok((\n",
+        guard + "    Ok((\n",
+        1,
+    )
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(create_block, moved_block, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_write_before_preset_guard():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    create_block = module._rust_function_block(prompts_rs, "create_template")
+    mutated_block = create_block.replace(
+        "    let pool = db_pool(&state)?;\n",
+        "    let pool = db_pool(&state)?;\n"
+        '    sqlx::query("DELETE FROM prompt_templates WHERE user_id = $1")\n'
+        "        .bind(user.id)\n"
+        "        .execute(pool)\n"
+        "        .await?;\n",
+        1,
+    )
+    assert mutated_block != create_block
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(create_block, mutated_block, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_swapped_preset_query_bindings():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    loader = module._rust_function_block(prompts_rs, "load_accessible_model_preset")
+    swapped_loader = loader.replace(
+        ".bind(preset_id)\n        .bind(user_id)",
+        ".bind(user_id)\n        .bind(preset_id)",
+        1,
+    )
+    assert swapped_loader != loader
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(loader, swapped_loader, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+def test_provider_model_prompt_contract_truth_scopes_owner_predicate_to_preset_query_const():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    declaration = module._rust_const_declaration(
+        prompts_rs, "ACCESSIBLE_MODEL_PRESET_SQL"
+    )
+    weakened = declaration.replace(
+        "WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1",
+        "WHERE id = $1 LIMIT 1",
+        1,
+    )
+    assert weakened != declaration
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(declaration, weakened, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_commented_owner_predicate_decoy():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    declaration = module._rust_const_declaration(
+        prompts_rs, "ACCESSIBLE_MODEL_PRESET_SQL"
+    )
+    predicate = "WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1"
+    weakened = declaration.replace(predicate, "WHERE id = $1 LIMIT 1", 1).replace(
+        ";",
+        f"\n// {predicate}\n;",
+        1,
+    )
+    assert weakened != declaration
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(declaration, weakened, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id);",
+        "// ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+        "/* ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?; */",
+    ],
+)
+def test_provider_model_prompt_contract_truth_rejects_inactive_preset_guard(
+    replacement: str,
+):
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    create_block = module._rust_function_block(prompts_rs, "create_template")
+    active_guard = (
+        "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;"
+    )
+    assert active_guard in create_block
+    mutated_block = create_block.replace(active_guard, replacement, 1)
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(create_block, mutated_block, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+def test_provider_model_prompt_contract_truth_rejects_string_preset_guard_decoy():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    create_block = module._rust_function_block(prompts_rs, "create_template")
+    active_guard = (
+        "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;"
+    )
+    assert active_guard in create_block
+    mutated_block = create_block.replace(
+        active_guard,
+        f'let _inactive_guard = "{active_guard}";',
+        1,
+    )
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(create_block, mutated_block, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
+def test_rust_function_block_ignores_comments_chars_raw_strings_and_lifetimes():
+    module = _load_module()
+    source = r'''
+// fn guarded<'fake>() { fake_line_comment(); }
+/* fn guarded<'fake>() { fake_block_comment(); } */
+fn guarded<'a>(value: &'a str) {
+    let closing_brace = '}';
+    let raw = r###"} // not a comment /* still raw"###;
+    let _ = (value, closing_brace, raw);
+    real_body();
+}
+'''
+
+    block = module._rust_function_block(source, "guarded")
+
+    assert block.startswith("fn guarded<'a>")
+    assert "real_body();" in block
+    assert "fake_line_comment" not in block
+    assert "fake_block_comment" not in block
+
+
+def test_provider_model_prompt_contract_truth_rejects_preview_missing_preset_fallback():
+    module = _load_module()
+    prompts_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/prompts.rs").read_text()
+    preview_loader = module._rust_function_block(prompts_rs, "load_preview_token_context")
+    degraded_loader = preview_loader.replace(
+        "    let preset =",
+        "    let _silent_fallback = None.unwrap_or((None, None, None));\n"
+        "    let preset =",
+        1,
+    )
+    summary = _summary(
+        module,
+        prompts_public_api_rs=prompts_rs.replace(preview_loader, degraded_loader, 1),
+    )
+
+    assert summary["checks"]["prompt_variables_public_handler_prep"][
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects"
+    ] is False
+
+
 def test_provider_model_prompt_contract_truth_rejects_contract_surface_prep_cutover_drift():
     module = _load_module()
     contracts_rs = (

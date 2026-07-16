@@ -196,6 +196,324 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _rust_mask(source: str, *, erase_literals: bool) -> str:
+    masked = list(source)
+
+    def erase(start: int, end: int) -> None:
+        for position in range(start, end):
+            if masked[position] != "\n":
+                masked[position] = " "
+
+    index = 0
+    while index < len(source):
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if source[index] == "/" and following == "/":
+            end = source.find("\n", index + 2)
+            end = len(source) if end < 0 else end
+            erase(index, end)
+            index = end
+            continue
+        if source[index] == "/" and following == "*":
+            depth = 1
+            end = index + 2
+            while end < len(source) and depth:
+                pair = source[end : end + 2]
+                if pair == "/*":
+                    depth += 1
+                    end += 2
+                elif pair == "*/":
+                    depth -= 1
+                    end += 2
+                else:
+                    end += 1
+            erase(index, end)
+            index = end
+            continue
+
+        raw_prefix_length = 0
+        if source[index] == "r":
+            raw_prefix_length = 1
+        elif source[index] in {"b", "c"} and following == "r":
+            raw_prefix_length = 2
+        if raw_prefix_length:
+            delimiter = index + raw_prefix_length
+            while delimiter < len(source) and source[delimiter] == "#":
+                delimiter += 1
+            if delimiter < len(source) and source[delimiter] == '"':
+                hashes = source[index + raw_prefix_length : delimiter]
+                terminator = '"' + hashes
+                end = source.find(terminator, delimiter + 1)
+                end = len(source) if end < 0 else end + len(terminator)
+                if erase_literals:
+                    erase(index, end)
+                index = end
+                continue
+
+        string_prefix_length = 0
+        if source[index] == '"':
+            string_prefix_length = 0
+        elif source[index] in {"b", "c"} and following == '"':
+            string_prefix_length = 1
+        if source[index] == '"' or string_prefix_length:
+            quote = index + string_prefix_length
+            end = quote + 1
+            escaped = False
+            while end < len(source):
+                current = source[end]
+                if escaped:
+                    escaped = False
+                elif current == "\\":
+                    escaped = True
+                elif current == '"':
+                    end += 1
+                    break
+                end += 1
+            if erase_literals:
+                erase(index, end)
+            index = end
+            continue
+
+        char_prefix_length = 0
+        if source[index] == "'":
+            char_prefix_length = 0
+        elif source[index] == "b" and following == "'":
+            char_prefix_length = 1
+        if source[index] == "'" or char_prefix_length:
+            quote = index + char_prefix_length
+            closing = -1
+            content = quote + 1
+            if content < len(source) and source[content] == "\\":
+                end = content + 1
+                while end < len(source) and source[end] != "\n":
+                    if source[end] == "'" and source[end - 1] != "\\":
+                        closing = end + 1
+                        break
+                    end += 1
+            elif content + 1 < len(source) and source[content + 1] == "'":
+                closing = content + 2
+            if closing >= 0:
+                if erase_literals:
+                    erase(index, closing)
+                index = closing
+                continue
+        index += 1
+    return "".join(masked)
+
+
+def _rust_code_mask(source: str) -> str:
+    return _rust_mask(source, erase_literals=True)
+
+
+def _rust_function_block_from_mask(source: str, code: str, name: str) -> str:
+    match = re.search(
+        rf"(?m)^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+{re.escape(name)}"
+        r"(?:\s*<[^>{}\n]*>)?\s*\(",
+        code,
+    )
+    if match is None:
+        return ""
+    opening = code.find("{", match.end())
+    if opening < 0:
+        return ""
+
+    depth = 0
+    index = opening
+    while index < len(code):
+        current = code[index]
+        if current == "{":
+            depth += 1
+        elif current == "}":
+            depth -= 1
+            if depth == 0:
+                return source[match.start() : index + 1]
+        index += 1
+    return ""
+
+
+def _rust_function_block(source: str, name: str) -> str:
+    return _rust_function_block_from_mask(source, _rust_code_mask(source), name)
+
+
+def _rust_const_declaration_from_mask(source: str, code: str, name: str) -> str:
+    match = re.search(rf"(?m)^const\s+{re.escape(name)}\b", code)
+    if match is None:
+        return ""
+    index = match.end()
+    while index < len(code):
+        if code[index] == ";":
+            return source[match.start() : index + 1]
+        index += 1
+    return ""
+
+
+def _rust_const_declaration(source: str, name: str) -> str:
+    return _rust_const_declaration_from_mask(source, _rust_code_mask(source), name)
+
+
+def _rust_without_comments(source: str) -> str:
+    return _rust_mask(source, erase_literals=False)
+
+
+def _contains_in_order(text: str, *needles: str) -> bool:
+    cursor = 0
+    for needle in needles:
+        position = text.find(needle, cursor)
+        if position < 0:
+            return False
+        cursor = position + len(needle)
+    return True
+
+
+def _guard_precedes_database_side_effects(text: str, guard: str) -> bool:
+    code = _rust_code_mask(text)
+    guard_position = code.find(guard)
+    if guard_position < 0:
+        return False
+    prefix = text[:guard_position]
+    write_sql_markers = (
+        '"INSERT INTO',
+        '"UPDATE ',
+        '"DELETE FROM',
+        '"TRUNCATE ',
+        '"MERGE INTO',
+    )
+    return not any(marker in prefix for marker in write_sql_markers) and all(
+        marker not in prefix for marker in (".begin()", ".execute(")
+    )
+
+
+def _audit_prompt_model_preset_reference_access(prompts_rs: str) -> bool:
+    code = _rust_code_mask(prompts_rs)
+    accessible_sql = _rust_without_comments(
+        _rust_const_declaration_from_mask(
+            prompts_rs, code, "ACCESSIBLE_MODEL_PRESET_SQL"
+        )
+    )
+
+    def function(name: str) -> str:
+        return _rust_without_comments(
+            _rust_function_block_from_mask(prompts_rs, code, name)
+        )
+
+    load_accessible = _rust_without_comments(
+        _rust_function_block_from_mask(prompts_rs, code, "load_accessible_model_preset")
+    )
+    ensure_reference = function("ensure_accessible_model_preset_reference")
+    create_template = function("create_template")
+    update_template = function("update_template")
+    duplicate_template = function("duplicate_template")
+    create_scheme = function("create_scheme")
+    update_scheme = function("update_scheme")
+    load_preview = function("load_preview_token_context")
+    render_preview = function("render_preview")
+
+    load_accessible_code = _rust_code_mask(load_accessible)
+    ensure_reference_code = _rust_code_mask(ensure_reference)
+    create_template_code = _rust_code_mask(create_template)
+    update_template_code = _rust_code_mask(update_template)
+    duplicate_template_code = _rust_code_mask(duplicate_template)
+    create_scheme_code = _rust_code_mask(create_scheme)
+    update_scheme_code = _rust_code_mask(update_scheme)
+    load_preview_code = _rust_code_mask(load_preview)
+    render_preview_code = _rust_code_mask(render_preview)
+
+    return (
+        _has_all(
+            accessible_sql,
+            "const ACCESSIBLE_MODEL_PRESET_SQL",
+            "WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1",
+        )
+        and _contains_in_order(
+            load_accessible_code,
+            "sqlx::query(ACCESSIBLE_MODEL_PRESET_SQL)",
+            ".bind(preset_id)",
+            ".bind(user_id)",
+            ".fetch_optional(pool)",
+        )
+        and 'ApiError::not_found("Model Preset not found")' in load_accessible
+        and _has_all(
+            ensure_reference_code,
+            "let Some(preset_id) = preset_id else",
+            "load_accessible_model_preset(pool, user_id, preset_id).await?;",
+        )
+        and _contains_in_order(
+            create_template,
+            "let pool = db_pool(&state)?;",
+            "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+            '"INSERT INTO prompt_templates',
+        )
+        and "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;"
+        in create_template_code
+        and _guard_precedes_database_side_effects(
+            create_template,
+            "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+        )
+        and _contains_in_order(
+            update_template,
+            "let next_model_preset_id =",
+            "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;",
+            '"UPDATE prompt_templates SET',
+        )
+        and "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;"
+        in update_template_code
+        and _guard_precedes_database_side_effects(
+            update_template,
+            "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;",
+        )
+        and _contains_in_order(
+            duplicate_template,
+            "let src = load_owned_template_row",
+            "ensure_accessible_model_preset_reference(pool, user.id, src.model_preset_id).await?;",
+            '"SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no',
+            "let mut tx = pool",
+        )
+        and "ensure_accessible_model_preset_reference(pool, user.id, src.model_preset_id).await?;"
+        in duplicate_template_code
+        and _guard_precedes_database_side_effects(
+            duplicate_template,
+            "ensure_accessible_model_preset_reference(pool, user.id, src.model_preset_id).await?;",
+        )
+        and _contains_in_order(
+            create_scheme,
+            "validate_scheme_template_scope",
+            "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+            '"INSERT INTO prompt_schemes',
+        )
+        and "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;"
+        in create_scheme_code
+        and _guard_precedes_database_side_effects(
+            create_scheme,
+            "ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;",
+        )
+        and _contains_in_order(
+            update_scheme,
+            "let next_model_preset_id =",
+            "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;",
+            '"UPDATE prompt_schemes SET',
+        )
+        and "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;"
+        in update_scheme_code
+        and _guard_precedes_database_side_effects(
+            update_scheme,
+            "ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;",
+        )
+        and _has_all(
+            load_preview_code,
+            "user_id: Uuid",
+            "load_accessible_model_preset(pool, user_id, model_preset_id).await?;",
+        )
+        and "unwrap_or((None, None, None))" not in load_preview_code
+        and _contains_in_order(
+            render_preview,
+            "let template = template_row_from_pg(template_row);",
+            "load_preview_token_context(pool, user.id, template.model_preset_id).await?;",
+            '"SELECT id, role, title, content, enabled, order_no',
+        )
+        and "load_preview_token_context(pool, user.id, template.model_preset_id).await?;"
+        in render_preview_code
+    )
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -907,6 +1225,9 @@ def audit_prompt_variables_public_handler_prep(
         and "post(prompts::create_model_preset)" in rust_public_api_mod
         and "patch(prompts::update_model_preset)" in rust_public_api_mod
         and "delete(prompts::delete_model_preset)" in rust_public_api_mod,
+        "rust_prompt_model_preset_references_are_access_scoped_before_side_effects": (
+            _audit_prompt_model_preset_reference_access(prompts_public_api_rs)
+        ),
     }
 
 
