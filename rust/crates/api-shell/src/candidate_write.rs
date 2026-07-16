@@ -4016,6 +4016,13 @@ impl SqlxCandidateWriteRepository {
             let import_plan = plan_restore_import_from_data_json(data_json)
                 .map_err(restore_archive_inspection_error)?;
 
+            ensure_restore_model_preset_references_accessible(
+                &self.pool,
+                user_id,
+                &import_plan.model_preset_ids,
+            )
+            .await?;
+
             let mut tx = self.pool.begin().await?;
             let user_row = sqlx::query(
                 "UPDATE users
@@ -5034,6 +5041,31 @@ fn restore_user_metadata_field(data_json: &JsonMap<String, Value>, field: &str) 
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
+}
+
+const RESTORE_ACCESSIBLE_MODEL_PRESETS_SQL: &str = "SELECT id FROM model_presets \
+     WHERE id = ANY($1::uuid[]) AND (user_id IS NULL OR user_id = $2)";
+
+async fn ensure_restore_model_preset_references_accessible(
+    pool: &PgPool,
+    user_id: Uuid,
+    preset_ids: &BTreeSet<Uuid>,
+) -> Result<(), CandidateWriteError> {
+    if preset_ids.is_empty() {
+        return Ok(());
+    }
+    let expected_ids = preset_ids.iter().copied().collect::<Vec<_>>();
+    let accessible_ids = sqlx::query_scalar::<_, Uuid>(RESTORE_ACCESSIBLE_MODEL_PRESETS_SQL)
+        .bind(&expected_ids)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await?;
+    if accessible_ids.len() != expected_ids.len() {
+        return Err(CandidateWriteError::InvalidInput(
+            "Restore archive references unavailable model presets".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 async fn load_restore_default_profile_id(
@@ -6400,6 +6432,13 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             })?;
             let import_plan = plan_restore_import_from_data_json(data_json)
                 .map_err(restore_archive_inspection_error)?;
+
+            ensure_restore_model_preset_references_accessible(
+                &self.pool,
+                request.user_id,
+                &import_plan.model_preset_ids,
+            )
+            .await?;
 
             let mut tx = self.pool.begin().await?;
             let user_row = sqlx::query(
@@ -20812,6 +20851,41 @@ mod tests {
                 "restore import table list should not include stale table {stale}"
             );
         }
+    }
+
+    #[test]
+    fn restore_model_preset_access_query_enforces_global_or_owner_scope() {
+        let normalized = RESTORE_ACCESSIBLE_MODEL_PRESETS_SQL
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        assert_eq!(
+            normalized,
+            "SELECT id FROM model_presets WHERE id = ANY($1::uuid[]) AND (user_id IS NULL OR user_id = $2)"
+        );
+    }
+
+    #[tokio::test]
+    async fn restore_model_preset_access_skips_empty_and_queries_non_empty_sets() {
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(50))
+            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
+            .expect("lazy postgres pool should be constructible");
+        let user_id = Uuid::new_v4();
+
+        ensure_restore_model_preset_references_accessible(&pool, user_id, &BTreeSet::new())
+            .await
+            .expect("an empty reference set must not query the database");
+
+        let err = ensure_restore_model_preset_references_accessible(
+            &pool,
+            user_id,
+            &BTreeSet::from([Uuid::new_v4()]),
+        )
+        .await
+        .expect_err("a non-empty reference set must execute the access-scoped query");
+        assert!(matches!(err, CandidateWriteError::Database(_)));
     }
 
     #[test]

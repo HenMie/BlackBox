@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import JobStatus, JobType, MemoryRebuildMode
@@ -32,6 +32,7 @@ from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
 from app.models.provider import (
     ExternalDataSource,
+    ModelPreset,
     UserModelProfile,
     UserProviderCredential,
 )
@@ -1377,9 +1378,58 @@ def _validate_restore_internal_foreign_keys(backup_data: dict) -> None:
     validate_rules(_RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS, optional=True)
 
 
-def _validate_restore_import_graph(backup_data: dict) -> None:
+def _restore_model_preset_reference_ids(backup_data: dict) -> set[uuid.UUID]:
+    preset_ids: set[uuid.UUID] = set()
+    for table_name in ("prompt_templates", "prompt_schemes"):
+        for row in _restore_table_rows(backup_data, table_name):
+            if row.get("model_preset_id") is None:
+                continue
+            preset_ids.add(
+                _required_restore_uuid(row, table_name, "model_preset_id")
+            )
+
+    for row in _restore_table_rows(backup_data, "user_model_profiles"):
+        config = row.get("config")
+        if config is None:
+            continue
+        if not isinstance(config, dict):
+            raise ValueError(
+                "Restore user_model_profiles.config must be a JSON object or null"
+            )
+        if config.get("model_preset_id") is None:
+            continue
+        preset_ids.add(
+            _required_restore_uuid(
+                config,
+                "user_model_profiles.config",
+                "model_preset_id",
+            )
+        )
+    return preset_ids
+
+
+def _validate_restore_import_graph(backup_data: dict) -> set[uuid.UUID]:
     _validate_message_import_graph(backup_data)
     _validate_restore_internal_foreign_keys(backup_data)
+    return _restore_model_preset_reference_ids(backup_data)
+
+
+async def _validate_accessible_restore_model_preset_references(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    preset_ids: set[uuid.UUID],
+) -> None:
+    if not preset_ids:
+        return
+    result = await db.execute(
+        select(ModelPreset.id).where(
+            ModelPreset.id.in_(preset_ids),
+            or_(ModelPreset.user_id.is_(None), ModelPreset.user_id == user_id),
+        )
+    )
+    accessible_ids = set(result.scalars().all())
+    if accessible_ids != preset_ids:
+        raise ValueError("Restore archive references unavailable model presets")
 
 
 async def _wipe_and_import(
@@ -1522,7 +1572,10 @@ async def restore_from_backup(
                 data_file.close()
             upload_file_entries = _archive_upload_file_entries(tar)
 
-        _validate_restore_import_graph(backup_data)
+        model_preset_ids = _validate_restore_import_graph(backup_data)
+        await _validate_accessible_restore_model_preset_references(
+            db, user_id, model_preset_ids
+        )
 
         matched_rust_preflight = await _candidate_restore_archive_preflight_matches_python_plan_or_none(
             user_id=user_id,
@@ -1595,11 +1648,14 @@ async def import_user_data(
         if mode != "replace":
             return {"status": "error", "error": f"Unsupported import mode: {mode}"}
 
-        _validate_restore_import_graph(import_data)
+        model_preset_ids = _validate_restore_import_graph(import_data)
 
         user_result = await db.execute(select(User).where(User.id == user_id))
         user = user_result.scalar_one()
         original_user_status = user.status
+        await _validate_accessible_restore_model_preset_references(
+            db, user_id, model_preset_ids
+        )
 
         import_archive_path = Path(archive_path)
         import_filename = _request_scoped_import_candidate_filename(

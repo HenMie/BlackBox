@@ -159,6 +159,8 @@ pub struct RestoreImportPlan {
     pub has_user_profiles: bool,
     pub keep_existing_user_profiles: bool,
     pub normalization: RestoreImportNormalizationPlan,
+    #[serde(skip)]
+    pub(crate) model_preset_ids: BTreeSet<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -656,6 +658,63 @@ fn validate_restore_internal_foreign_keys(
     validate_rules(data_json, RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS, true)
 }
 
+fn restore_model_preset_reference_ids(
+    data_json: &serde_json::Map<String, Value>,
+) -> Result<BTreeSet<Uuid>, RestoreArchiveInspectionError> {
+    let mut preset_ids = BTreeSet::new();
+    for table_name in ["prompt_templates", "prompt_schemes"] {
+        for row in import_table_rows(data_json, table_name)?
+            .into_iter()
+            .flatten()
+        {
+            let row = row.as_object().ok_or_else(|| {
+                RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "{table_name} rows must be JSON objects"
+                ))
+            })?;
+            if row.get("model_preset_id").is_none_or(Value::is_null) {
+                continue;
+            }
+            preset_ids.insert(required_import_graph_uuid(
+                row,
+                table_name,
+                "model_preset_id",
+            )?);
+        }
+    }
+
+    for row in import_table_rows(data_json, "user_model_profiles")?
+        .into_iter()
+        .flatten()
+    {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(
+                "user_model_profiles rows must be JSON objects".to_string(),
+            )
+        })?;
+        let Some(config) = row.get("config") else {
+            continue;
+        };
+        if config.is_null() {
+            continue;
+        }
+        let config = config.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(
+                "user_model_profiles.config must be a JSON object or null".to_string(),
+            )
+        })?;
+        if config.get("model_preset_id").is_none_or(Value::is_null) {
+            continue;
+        }
+        preset_ids.insert(required_import_graph_uuid(
+            config,
+            "user_model_profiles.config",
+            "model_preset_id",
+        )?);
+    }
+    Ok(preset_ids)
+}
+
 fn json_value_is_python_truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -873,6 +932,7 @@ pub(crate) fn plan_restore_import_from_data_json(
 ) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
     validate_restore_message_graph(data_json)?;
     validate_restore_internal_foreign_keys(data_json)?;
+    let model_preset_ids = restore_model_preset_reference_ids(data_json)?;
     let mut table_rows = Vec::new();
     for table_name in RESTORE_IMPORT_TABLES {
         let Some(rows) = import_table_rows(data_json, table_name)? else {
@@ -907,6 +967,7 @@ pub(crate) fn plan_restore_import_from_data_json(
         has_user_profiles,
         keep_existing_user_profiles: !has_user_profiles,
         normalization: plan_restore_import_normalization(data_json)?,
+        model_preset_ids,
     })
 }
 
@@ -1624,6 +1685,7 @@ pub fn stage_restore_upload_files(
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::BTreeSet,
         fs::{self, File},
         io::Cursor,
     };
@@ -1976,9 +2038,121 @@ mod tests {
                     conversation_rows_needing_default_profile: 1,
                     ..empty_normalization_plan()
                 },
+                model_preset_ids: BTreeSet::new(),
             }
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_collects_unique_model_preset_references_without_serializing_them() {
+        let first_preset_id = Uuid::new_v4();
+        let second_preset_id = Uuid::new_v4();
+        let data = json!({
+            "prompt_templates": [{
+                "id": Uuid::new_v4().to_string(),
+                "model_preset_id": first_preset_id.to_string()
+            }],
+            "prompt_schemes": [{
+                "id": Uuid::new_v4().to_string(),
+                "model_preset_id": first_preset_id.to_string()
+            }],
+            "user_model_profiles": [{
+                "id": Uuid::new_v4().to_string(),
+                "config": {"model_preset_id": second_preset_id.to_string()}
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "config": {}
+            }, {
+                "id": Uuid::new_v4().to_string(),
+                "config": null
+            }, {
+                "id": Uuid::new_v4().to_string()
+            }]
+        });
+
+        let plan = plan_restore_import_from_data_json(data.as_object().expect("object"))
+            .expect("model preset references should parse");
+
+        assert_eq!(
+            plan.model_preset_ids,
+            BTreeSet::from([first_preset_id, second_preset_id])
+        );
+        assert!(
+            serde_json::to_value(&plan)
+                .expect("plan should serialize")
+                .get("model_preset_ids")
+                .is_none(),
+            "internal authorization references must not change the public preflight contract"
+        );
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_invalid_model_preset_references() {
+        let invalid_values = [
+            json!(""),
+            json!("not-a-uuid"),
+            json!(Uuid::nil().to_string()),
+            json!(42),
+            json!(true),
+            json!([]),
+            json!({}),
+        ];
+
+        for table_name in ["prompt_templates", "prompt_schemes"] {
+            for invalid_value in &invalid_values {
+                let mut data = serde_json::Map::new();
+                data.insert(
+                    table_name.to_string(),
+                    json!([{
+                        "id": Uuid::new_v4().to_string(),
+                        "model_preset_id": invalid_value
+                    }]),
+                );
+                let err = plan_restore_import_from_data_json(&data)
+                    .expect_err("invalid prompt model preset reference should fail");
+                assert!(
+                    err.to_string()
+                        .contains(&format!("{table_name}.model_preset_id must be a UUID")),
+                    "unexpected error: {err}"
+                );
+            }
+        }
+
+        for invalid_value in &invalid_values {
+            let data = json!({
+                "user_model_profiles": [{
+                    "id": Uuid::new_v4().to_string(),
+                    "config": {"model_preset_id": invalid_value}
+                }]
+            });
+            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+                .expect_err("invalid profile model preset reference should fail");
+            assert!(
+                err.to_string()
+                    .contains("user_model_profiles.config.model_preset_id must be a UUID"),
+                "unexpected error: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_non_object_model_profile_config() {
+        for config in [json!("preset"), json!(42), json!(true), json!([])] {
+            let data = json!({
+                "user_model_profiles": [{
+                    "id": Uuid::new_v4().to_string(),
+                    "config": config
+                }]
+            });
+            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
+                .expect_err("non-object model profile config should fail");
+            assert!(
+                err.to_string()
+                    .contains("user_model_profiles.config must be a JSON object or null"),
+                "unexpected error: {err}"
+            );
+        }
     }
 
     #[test]

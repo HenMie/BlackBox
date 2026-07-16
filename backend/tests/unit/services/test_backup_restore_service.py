@@ -20,6 +20,7 @@ from app.services.backup_restore import (
     _candidate_restore_same_effects_python_rollback_visibility_matches_packet,
     _candidate_restore_same_effects_python_rollback_visibility_packet,
     _normalize_import_rows,
+    _validate_accessible_restore_model_preset_references,
     _validate_message_import_graph,
     _validate_restore_import_graph,
     _wipe_and_import,
@@ -456,6 +457,244 @@ def test_validate_restore_import_graph_accepts_closed_internal_foreign_keys():
             ],
         }
     )
+
+
+def test_validate_restore_import_graph_collects_unique_model_preset_references():
+    first_preset_id = uuid.uuid4()
+    second_preset_id = uuid.uuid4()
+
+    references = _validate_restore_import_graph(
+        {
+            "prompt_templates": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "model_preset_id": str(first_preset_id),
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "model_preset_id": None,
+                },
+            ],
+            "prompt_schemes": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "model_preset_id": str(first_preset_id),
+                }
+            ],
+            "user_model_profiles": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "config": {"model_preset_id": str(second_preset_id)},
+                },
+                {
+                    "id": str(uuid.uuid4()),
+                    "config": {"model_preset_id": None},
+                },
+                {"id": str(uuid.uuid4()), "config": {}},
+                {"id": str(uuid.uuid4()), "config": None},
+                {"id": str(uuid.uuid4())},
+            ],
+        }
+    )
+
+    assert references == {first_preset_id, second_preset_id}
+
+
+@pytest.mark.parametrize(
+    ("table_name", "row"),
+    [
+        ("prompt_templates", {"model_preset_id": ""}),
+        ("prompt_schemes", {"model_preset_id": "not-a-uuid"}),
+        (
+            "user_model_profiles",
+            {"config": {"model_preset_id": "00000000-0000-0000-0000-000000000000"}},
+        ),
+        ("user_model_profiles", {"config": {"model_preset_id": True}}),
+        ("user_model_profiles", {"config": {"model_preset_id": 42}}),
+        ("user_model_profiles", {"config": {"model_preset_id": []}}),
+        ("user_model_profiles", {"config": {"model_preset_id": {}}}),
+    ],
+)
+def test_validate_restore_import_graph_rejects_invalid_model_preset_references(
+    table_name,
+    row,
+):
+    with pytest.raises(ValueError, match="model_preset_id must be a UUID"):
+        _validate_restore_import_graph(
+            {table_name: [{"id": str(uuid.uuid4()), **row}]}
+        )
+
+
+@pytest.mark.parametrize("config", ["preset", 42, True, [], ["preset"]])
+def test_validate_restore_import_graph_rejects_non_object_model_profile_config(config):
+    with pytest.raises(
+        ValueError,
+        match="user_model_profiles.config must be a JSON object or null",
+    ):
+        _validate_restore_import_graph(
+            {
+                "user_model_profiles": [
+                    {"id": str(uuid.uuid4()), "config": config}
+                ]
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_validate_accessible_restore_model_preset_references_accepts_exact_set(mock_db):
+    preset_ids = {uuid.uuid4(), uuid.uuid4()}
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = list(preset_ids)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    await _validate_accessible_restore_model_preset_references(
+        mock_db, USER_ID, preset_ids
+    )
+
+    mock_db.execute.assert_awaited_once()
+    statement = mock_db.execute.await_args.args[0]
+    selected_columns = list(statement.selected_columns)
+    assert len(selected_columns) == 1
+    assert selected_columns[0].table.name == "model_presets"
+    assert selected_columns[0].key == "id"
+    where_clause = str(statement.whereclause)
+    assert "model_presets.id IN" in where_clause
+    assert (
+        " AND (model_presets.user_id IS NULL OR model_presets.user_id ="
+        in where_clause
+    )
+
+    params = statement.compile().params
+    assert USER_ID in params.values()
+    preset_param_values = [
+        value for value in params.values() if isinstance(value, (list, set, tuple))
+    ]
+    assert len(preset_param_values) == 1
+    assert set(preset_param_values[0]) == preset_ids
+
+
+@pytest.mark.asyncio
+async def test_validate_accessible_restore_model_preset_references_rejects_partial_set(
+    mock_db,
+):
+    preset_ids = {uuid.uuid4(), uuid.uuid4()}
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [next(iter(preset_ids))]
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.raises(
+        ValueError,
+        match="Restore archive references unavailable model presets",
+    ):
+        await _validate_accessible_restore_model_preset_references(
+            mock_db, USER_ID, preset_ids
+        )
+
+
+@pytest.mark.asyncio
+async def test_validate_accessible_restore_model_preset_references_skips_empty_set(
+    mock_db,
+):
+    await _validate_accessible_restore_model_preset_references(mock_db, USER_ID, set())
+
+    mock_db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_unavailable_model_preset_before_status_or_wipe(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    preset_id = uuid.uuid4()
+    backup_dir = tmp_path / "backups" / str(USER_ID)
+    backup_dir.mkdir(parents=True)
+    filename = "unavailable-preset.tar.gz"
+    _write_restore_archive(
+        backup_dir / filename,
+        {
+            "prompt_templates": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "model_preset_id": str(preset_id),
+                }
+            ]
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one_or_none.return_value = user
+    preset_result = MagicMock()
+    preset_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(side_effect=[user_result, preset_result])
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr("app.services.backup_restore._backup_dir", lambda _: backup_dir)
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_restore_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await restore_from_backup(mock_db, USER_ID, filename)
+
+    assert result == {
+        "status": "error",
+        "error": "Restore archive references unavailable model presets",
+    }
+    assert user.status == "suspended"
+    assert mock_db.execute.await_count == 2
+    mock_db.commit.assert_not_awaited()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_import_rejects_unavailable_model_preset_before_status_or_wipe(
+    mock_db,
+    monkeypatch,
+    tmp_path,
+):
+    preset_id = uuid.uuid4()
+    archive_path = tmp_path / "unavailable-preset.tar.gz"
+    _write_restore_archive(
+        archive_path,
+        {
+            "user_model_profiles": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "config": {"model_preset_id": str(preset_id)},
+                }
+            ]
+        },
+    )
+    user = SimpleNamespace(status="suspended")
+    user_result = MagicMock()
+    user_result.scalar_one.return_value = user
+    preset_result = MagicMock()
+    preset_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(side_effect=[user_result, preset_result])
+    preflight = AsyncMock()
+    wipe_and_import = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.backup_restore._candidate_import_archive_preflight_matches_python_plan_or_none",
+        preflight,
+    )
+    monkeypatch.setattr("app.services.backup_restore._wipe_and_import", wipe_and_import)
+
+    result = await import_user_data(
+        mock_db, USER_ID, str(archive_path), mode="replace"
+    )
+
+    assert result == {
+        "status": "error",
+        "error": "Restore archive references unavailable model presets",
+    }
+    assert user.status == "suspended"
+    assert mock_db.execute.await_count == 2
+    mock_db.commit.assert_not_awaited()
+    preflight.assert_not_awaited()
+    wipe_and_import.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
