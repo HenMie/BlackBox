@@ -3777,26 +3777,108 @@ fn chat_summary_conversation_not_found() -> ApiError {
     ApiError::not_found("Conversation not found")
 }
 
-fn push_chat_summary_conversation_scope(
+fn push_chat_summary_rebind_lock_ctes(
     builder: &mut QueryBuilder<'_, Postgres>,
     table: MemoryRecordTable,
     patch: &MemoryRecordTypedPatch,
+    record_id: Uuid,
     user_id: Uuid,
-) {
+) -> bool {
     if table.kind != MemoryRecordTableKind::ChatSummaries {
-        return;
+        return false;
     }
     let FieldPatch::Present(Some(conversation_id)) = &patch.conversation_id else {
-        return;
+        return false;
     };
     builder
-        .push(" AND memory_chat_summaries.character_id = ( ")
-        .push("SELECT scoped_conversation.character_id FROM conversations AS scoped_conversation ")
-        .push("WHERE scoped_conversation.id = ")
+        .push(
+            "WITH candidate_scope AS MATERIALIZED ( \
+               SELECT candidate_summary.id, candidate_summary.character_id, \
+                 candidate_summary.conversation_id AS current_conversation_id, \
+                 candidate_summary.message_id_start, candidate_summary.message_id_end \
+               FROM memory_chat_summaries AS candidate_summary \
+               WHERE candidate_summary.id = ",
+        )
+        .push_bind(record_id)
+        .push(" AND candidate_summary.user_id = ")
+        .push_bind(user_id)
+        .push(
+            " \
+             ), conversation_lock_scope AS MATERIALIZED ( \
+               SELECT scoped_conversation.id, scoped_conversation.user_id, \
+                 scoped_conversation.character_id \
+               FROM conversations AS scoped_conversation \
+               JOIN candidate_scope \
+                 ON scoped_conversation.id = candidate_scope.current_conversation_id \
+                 OR (scoped_conversation.id = ",
+        )
         .push_bind(*conversation_id)
         .push(" AND scoped_conversation.user_id = ")
         .push_bind(user_id)
-        .push(" FOR UPDATE)");
+        .push(
+            " AND scoped_conversation.character_id = candidate_scope.character_id) \
+               ORDER BY scoped_conversation.id \
+               FOR UPDATE OF scoped_conversation \
+             ), next_conversation_scope AS MATERIALIZED ( \
+               SELECT conversation_lock_scope.id \
+               FROM conversation_lock_scope \
+               JOIN candidate_scope \
+                 ON conversation_lock_scope.character_id = candidate_scope.character_id \
+               WHERE conversation_lock_scope.id = ",
+        )
+        .push_bind(*conversation_id)
+        .push(" AND conversation_lock_scope.user_id = ")
+        .push_bind(user_id)
+        .push(
+            " \
+             ), target_scope AS MATERIALIZED ( \
+               SELECT locked_summary.id, locked_summary.message_id_start, \
+                 locked_summary.message_id_end \
+               FROM memory_chat_summaries AS locked_summary \
+               JOIN candidate_scope ON candidate_scope.id = locked_summary.id \
+               WHERE locked_summary.conversation_id \
+                       IS NOT DISTINCT FROM candidate_scope.current_conversation_id \
+                 AND locked_summary.message_id_start \
+                       IS NOT DISTINCT FROM candidate_scope.message_id_start \
+                 AND locked_summary.message_id_end \
+                       IS NOT DISTINCT FROM candidate_scope.message_id_end \
+                 AND ( \
+                   candidate_scope.current_conversation_id IS NULL \
+                   OR EXISTS ( \
+                     SELECT 1 FROM conversation_lock_scope \
+                     WHERE id = candidate_scope.current_conversation_id \
+                   ) \
+                 ) \
+                 AND EXISTS (SELECT 1 FROM next_conversation_scope) \
+               FOR UPDATE OF locked_summary \
+             ), message_scope AS MATERIALIZED ( \
+               SELECT scoped_message.id \
+               FROM messages AS scoped_message \
+               JOIN next_conversation_scope \
+                 ON next_conversation_scope.id = scoped_message.conversation_id \
+               JOIN target_scope \
+                 ON scoped_message.id = target_scope.message_id_start \
+                 OR scoped_message.id = target_scope.message_id_end \
+               WHERE scoped_message.is_deleted = FALSE \
+               ORDER BY scoped_message.id \
+               FOR UPDATE OF scoped_message \
+             ) ",
+        );
+    true
+}
+
+fn push_chat_summary_rebind_scope(builder: &mut QueryBuilder<'_, Postgres>, enabled: bool) {
+    if !enabled {
+        return;
+    }
+    builder.push(
+        " AND (target_scope.message_id_start IS NULL OR EXISTS ( \
+           SELECT 1 FROM message_scope WHERE id = target_scope.message_id_start \
+         )) \
+         AND (target_scope.message_id_end IS NULL OR EXISTS ( \
+           SELECT 1 FROM message_scope WHERE id = target_scope.message_id_end \
+         ))",
+    );
 }
 
 async fn update_memory_record_row(
@@ -3808,7 +3890,13 @@ async fn update_memory_record_row(
     patch: &MemoryRecordTypedPatch,
     expected_version: Option<i32>,
 ) -> Result<u64, ApiError> {
-    let mut builder = QueryBuilder::new(format!("UPDATE {} SET ", table.sql_table()));
+    let mut builder = QueryBuilder::new("");
+    let chat_summary_rebind =
+        push_chat_summary_rebind_lock_ctes(&mut builder, table, patch, record_id, user_id);
+    builder
+        .push("UPDATE ")
+        .push(table.sql_table())
+        .push(" SET ");
     let mut separated = builder.separated(", ");
     separated.push("content = ").push_bind_unseparated(content);
     match expected_version {
@@ -3828,15 +3916,29 @@ async fn update_memory_record_row(
     if table.is_vectorized() {
         separated.push("embedding = NULL");
     }
+    if chat_summary_rebind {
+        builder.push(" FROM target_scope");
+    }
     builder
-        .push(" WHERE id = ")
+        .push(" WHERE ")
+        .push(table.sql_table())
+        .push(".id = ")
         .push_bind(record_id)
-        .push(" AND user_id = ")
+        .push(" AND ")
+        .push(table.sql_table())
+        .push(".user_id = ")
         .push_bind(user_id);
     if let Some(version) = expected_version {
-        builder.push(" AND version = ").push_bind(version);
+        builder
+            .push(" AND ")
+            .push(table.sql_table())
+            .push(".version = ")
+            .push_bind(version);
     }
-    push_chat_summary_conversation_scope(&mut builder, table, patch, user_id);
+    if chat_summary_rebind {
+        builder.push(" AND target_scope.id = memory_chat_summaries.id");
+    }
+    push_chat_summary_rebind_scope(&mut builder, chat_summary_rebind);
     builder
         .build()
         .execute(executor)
@@ -5577,9 +5679,9 @@ mod tests {
         memory_visibility_config_list_query, memory_visibility_config_update_query,
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
-        parse_writeback_status_payload, push_chat_summary_conversation_scope,
-        push_memory_record_scope, reorder_table_fill_scheme_blocks, request_object,
-        require_owned_table_fill_conversation, response_from_auto_fill_config_row,
+        parse_writeback_status_payload, push_chat_summary_rebind_lock_ctes,
+        push_chat_summary_rebind_scope, push_memory_record_scope, reorder_table_fill_scheme_blocks,
+        request_object, require_owned_table_fill_conversation, response_from_auto_fill_config_row,
         response_from_memory_audit_log_row, response_from_memory_health_events,
         response_from_memory_record_row, response_from_memory_visibility_config_row,
         response_from_table_fill_scheme_row, response_from_table_scheme_row,
@@ -6072,34 +6174,65 @@ mod tests {
             conversation_id: FieldPatch::Present(Some(conversation_id)),
             ..MemoryRecordTypedPatch::default()
         };
-        let mut builder = QueryBuilder::new(
-            "UPDATE memory_chat_summaries SET conversation_id = NULL WHERE id = NULL",
+        let record_id = Uuid::new_v4();
+        let mut builder = QueryBuilder::new("");
+        let enabled =
+            push_chat_summary_rebind_lock_ctes(&mut builder, table, &patch, record_id, user_id);
+        assert!(enabled);
+        builder.push(
+            "UPDATE memory_chat_summaries SET conversation_id = NULL \
+             FROM target_scope WHERE target_scope.id = memory_chat_summaries.id",
         );
-        push_chat_summary_conversation_scope(&mut builder, table, &patch, user_id);
+        push_chat_summary_rebind_scope(&mut builder, enabled);
         let update_sql = builder.sql();
 
-        assert!(update_sql.contains("memory_chat_summaries.character_id ="));
+        assert!(update_sql.contains("candidate_scope AS MATERIALIZED"));
+        assert!(update_sql.contains("conversation_lock_scope AS MATERIALIZED"));
+        assert!(update_sql.contains("target_scope AS MATERIALIZED"));
+        assert!(update_sql.contains("message_scope AS MATERIALIZED"));
         assert!(update_sql.contains("FROM conversations AS scoped_conversation"));
-        assert!(update_sql.contains("scoped_conversation.id ="));
-        assert!(update_sql.contains("scoped_conversation.user_id ="));
-        assert!(update_sql.contains("FOR UPDATE"));
+        assert!(update_sql.contains("FROM messages AS scoped_message"));
+        assert!(update_sql.contains("ORDER BY scoped_conversation.id"));
+        assert!(update_sql.contains("ORDER BY scoped_message.id"));
+        assert!(update_sql.contains("IS NOT DISTINCT FROM"));
+        assert_eq!(update_sql.matches("FOR UPDATE").count(), 3);
+        let conversation_lock = update_sql
+            .find("conversation_lock_scope AS MATERIALIZED")
+            .expect("conversation lock");
+        let target_lock = update_sql
+            .find("target_scope AS MATERIALIZED")
+            .expect("target lock");
+        let message_lock = update_sql
+            .find("message_scope AS MATERIALIZED")
+            .expect("message lock");
+        assert!(conversation_lock < target_lock);
+        assert!(target_lock < message_lock);
 
         let mut null_builder = QueryBuilder::new("UPDATE memory_chat_summaries SET content = NULL");
         let null_patch = MemoryRecordTypedPatch {
             conversation_id: FieldPatch::Present(None),
             ..MemoryRecordTypedPatch::default()
         };
-        push_chat_summary_conversation_scope(&mut null_builder, table, &null_patch, user_id);
+        assert!(!push_chat_summary_rebind_lock_ctes(
+            &mut null_builder,
+            table,
+            &null_patch,
+            record_id,
+            user_id,
+        ));
         assert!(!null_builder.sql().contains("scoped_conversation"));
+        assert!(!null_builder.sql().contains("message_id_start"));
+        assert!(!null_builder.sql().contains("message_id_end"));
 
         let mut absent_builder =
             QueryBuilder::new("UPDATE memory_chat_summaries SET content = NULL");
-        push_chat_summary_conversation_scope(
+        assert!(!push_chat_summary_rebind_lock_ctes(
             &mut absent_builder,
             table,
             &MemoryRecordTypedPatch::default(),
+            record_id,
             user_id,
-        );
+        ));
         assert!(!absent_builder.sql().contains("scoped_conversation"));
 
         let error = chat_summary_conversation_not_found();

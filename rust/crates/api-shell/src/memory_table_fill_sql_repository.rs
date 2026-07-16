@@ -97,7 +97,12 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                 Ok(id)
             }
             MemoryTableKind::ChatSummaries => {
-                let conversation_id = strict_optional_conversation_id(&command.typed_fields)?;
+                let conversation_id =
+                    strict_optional_uuid_field(&command.typed_fields, "conversation_id")?;
+                let message_id_start =
+                    strict_optional_uuid_field(&command.typed_fields, "message_id_start")?;
+                let message_id_end =
+                    strict_optional_uuid_field(&command.typed_fields, "message_id_end")?;
                 let row = sqlx::query(chat_summary_insert_sql())
                     .bind(id)
                     .bind(command.user_id)
@@ -110,8 +115,8 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(optional_datetime(&command.typed_fields, "source_date"))
                     .bind(Value::Object(command.content))
                     .bind(conversation_id)
-                    .bind(optional_uuid(&command.typed_fields, "message_id_start"))
-                    .bind(optional_uuid(&command.typed_fields, "message_id_end"))
+                    .bind(message_id_start)
+                    .bind(message_id_end)
                     .bind(optional_i32(&command.typed_fields, "turn_start"))
                     .bind(optional_i32(&command.typed_fields, "turn_end"))
                     .bind(source_message_ids_json(&command.source_message_ids))
@@ -120,7 +125,7 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .map_err(sql_error)?;
                 row.map(|row| row.get("id")).ok_or_else(|| {
                     invalid_input(
-                        "conversation_id must reference an owned conversation for this character",
+                        "chat summary references must belong to owned, non-deleted conversation messages for this character",
                     )
                 })
             }
@@ -246,7 +251,12 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .await
             }
             MemoryTableKind::ChatSummaries => {
-                let conversation_id = strict_optional_conversation_id(&command.typed_fields)?;
+                let conversation_id =
+                    strict_optional_uuid_field(&command.typed_fields, "conversation_id")?;
+                let message_id_start =
+                    strict_optional_uuid_field(&command.typed_fields, "message_id_start")?;
+                let message_id_end =
+                    strict_optional_uuid_field(&command.typed_fields, "message_id_end")?;
                 sqlx::query(chat_summary_update_sql())
                     .bind(command.record_id)
                     .bind(command.user_id)
@@ -258,9 +268,9 @@ impl MemoryTableFillMutationRepository for SqlxMemoryTableFillMutationRepository
                     .bind(field_present(&command.typed_fields, "conversation_id"))
                     .bind(conversation_id)
                     .bind(field_present(&command.typed_fields, "message_id_start"))
-                    .bind(optional_uuid(&command.typed_fields, "message_id_start"))
+                    .bind(message_id_start)
                     .bind(field_present(&command.typed_fields, "message_id_end"))
-                    .bind(optional_uuid(&command.typed_fields, "message_id_end"))
+                    .bind(message_id_end)
                     .bind(field_present(&command.typed_fields, "turn_start"))
                     .bind(optional_i32(&command.typed_fields, "turn_start"))
                     .bind(field_present(&command.typed_fields, "turn_end"))
@@ -416,24 +426,18 @@ fn optional_i32(fields: &Map<String, Value>, key: &str) -> Option<i32> {
         .and_then(|value| i32::try_from(value).ok())
 }
 
-fn optional_uuid(fields: &Map<String, Value>, key: &str) -> Option<Uuid> {
-    fields
-        .get(key)
-        .and_then(Value::as_str)
-        .and_then(|value| Uuid::parse_str(value).ok())
-}
-
-fn strict_optional_conversation_id(
+fn strict_optional_uuid_field(
     fields: &Map<String, Value>,
+    key: &str,
 ) -> Result<Option<Uuid>, MemoryTableFillApplyRuntimeError> {
-    match fields.get("conversation_id") {
+    match fields.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(value)) => Uuid::parse_str(value).map(Some).map_err(|_| {
-            invalid_input("conversation_id must be a UUID string or null when provided")
+            invalid_input(format!("{key} must be a UUID string or null when provided"))
         }),
-        Some(_) => Err(invalid_input(
-            "conversation_id must be a UUID string or null when provided",
-        )),
+        Some(_) => Err(invalid_input(format!(
+            "{key} must be a UUID string or null when provided"
+        ))),
     }
 }
 
@@ -567,15 +571,32 @@ fn task_insert_sql() -> &'static str {
 }
 
 fn chat_summary_insert_sql() -> &'static str {
-    "WITH conversation_scope AS ( \
-       SELECT id FROM conversations \
-       WHERE id = $7 AND user_id = $2 AND character_id = $3 \
+    "WITH conversation_scope AS MATERIALIZED ( \
+       SELECT scoped_conversation.id \
+       FROM conversations AS scoped_conversation \
+       WHERE scoped_conversation.id = $7 \
+         AND scoped_conversation.user_id = $2 \
+         AND scoped_conversation.character_id = $3 \
        FOR UPDATE \
+     ), message_scope AS MATERIALIZED ( \
+       SELECT scoped_message.id \
+       FROM messages AS scoped_message \
+       JOIN conversation_scope \
+         ON conversation_scope.id = scoped_message.conversation_id \
+       WHERE (scoped_message.id = $8 OR scoped_message.id = $9) \
+         AND scoped_message.is_deleted = FALSE \
+       ORDER BY scoped_message.id \
+       FOR UPDATE OF scoped_message \
      ) \
      INSERT INTO memory_chat_summaries \
      (id, user_id, character_id, summary, source_date, content, conversation_id, message_id_start, message_id_end, turn_start, turn_end, version, source_message_ids) \
      SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12 \
-     WHERE $7 IS NULL OR EXISTS (SELECT 1 FROM conversation_scope) \
+     WHERE ($7 IS NULL AND $8 IS NULL AND $9 IS NULL) \
+        OR ( \
+          EXISTS (SELECT 1 FROM conversation_scope) \
+          AND ($8 IS NULL OR EXISTS (SELECT 1 FROM message_scope WHERE id = $8)) \
+          AND ($9 IS NULL OR EXISTS (SELECT 1 FROM message_scope WHERE id = $9)) \
+        ) \
      RETURNING id"
 }
 
@@ -655,12 +676,77 @@ fn task_update_sql() -> &'static str {
 }
 
 fn chat_summary_update_sql() -> &'static str {
-    "WITH conversation_scope AS ( \
-       SELECT id FROM conversations \
-       WHERE id = $9 AND user_id = $2 AND character_id = $19 \
-       FOR UPDATE \
+    "WITH candidate_scope AS MATERIALIZED ( \
+       SELECT candidate_summary.id, \
+         candidate_summary.conversation_id AS current_conversation_id, \
+         candidate_summary.message_id_start AS current_message_id_start, \
+         candidate_summary.message_id_end AS current_message_id_end, \
+         CASE WHEN $8 THEN $9 ELSE candidate_summary.conversation_id END AS next_conversation_id, \
+         CASE WHEN $10 THEN $11 ELSE candidate_summary.message_id_start END AS next_message_id_start, \
+         CASE WHEN $12 THEN $13 ELSE candidate_summary.message_id_end END AS next_message_id_end \
+       FROM memory_chat_summaries AS candidate_summary \
+       WHERE candidate_summary.id = $1 \
+         AND candidate_summary.user_id = $2 \
+         AND candidate_summary.character_id = $19 \
+     ), conversation_lock_scope AS MATERIALIZED ( \
+       SELECT scoped_conversation.id, \
+         scoped_conversation.user_id, \
+         scoped_conversation.character_id \
+       FROM conversations AS scoped_conversation \
+       JOIN candidate_scope \
+         ON scoped_conversation.id = candidate_scope.current_conversation_id \
+         OR ( \
+           scoped_conversation.id = candidate_scope.next_conversation_id \
+           AND scoped_conversation.user_id = $2 \
+           AND scoped_conversation.character_id = $19 \
+         ) \
+       ORDER BY scoped_conversation.id \
+       FOR UPDATE OF scoped_conversation \
+     ), next_conversation_scope AS MATERIALIZED ( \
+       SELECT conversation_lock_scope.id \
+       FROM conversation_lock_scope \
+       JOIN candidate_scope \
+         ON candidate_scope.next_conversation_id = conversation_lock_scope.id \
+       WHERE conversation_lock_scope.user_id = $2 \
+         AND conversation_lock_scope.character_id = $19 \
+     ), target_scope AS MATERIALIZED ( \
+       SELECT locked_summary.id, \
+         candidate_scope.next_conversation_id, \
+         candidate_scope.next_message_id_start, \
+         candidate_scope.next_message_id_end \
+       FROM memory_chat_summaries AS locked_summary \
+       JOIN candidate_scope ON candidate_scope.id = locked_summary.id \
+       WHERE locked_summary.conversation_id IS NOT DISTINCT FROM candidate_scope.current_conversation_id \
+         AND locked_summary.message_id_start IS NOT DISTINCT FROM candidate_scope.current_message_id_start \
+         AND locked_summary.message_id_end IS NOT DISTINCT FROM candidate_scope.current_message_id_end \
+         AND ( \
+           candidate_scope.current_conversation_id IS NULL \
+           OR EXISTS ( \
+             SELECT 1 FROM conversation_lock_scope \
+             WHERE id = candidate_scope.current_conversation_id \
+           ) \
+         ) \
+         AND ( \
+           candidate_scope.next_conversation_id IS NULL \
+           OR EXISTS ( \
+             SELECT 1 FROM conversation_lock_scope \
+             WHERE id = candidate_scope.next_conversation_id \
+           ) \
+         ) \
+       FOR UPDATE OF locked_summary \
+     ), message_scope AS MATERIALIZED ( \
+       SELECT scoped_message.id \
+       FROM messages AS scoped_message \
+       JOIN next_conversation_scope \
+         ON next_conversation_scope.id = scoped_message.conversation_id \
+       JOIN target_scope \
+         ON scoped_message.id = target_scope.next_message_id_start \
+         OR scoped_message.id = target_scope.next_message_id_end \
+       WHERE scoped_message.is_deleted = FALSE \
+       ORDER BY scoped_message.id \
+       FOR UPDATE OF scoped_message \
      ) \
-     UPDATE memory_chat_summaries SET \
+     UPDATE memory_chat_summaries AS target_summary SET \
        content = $3, \
        summary = CASE WHEN $4 THEN $5 ELSE summary END, \
        source_date = CASE WHEN $6 THEN $7 ELSE source_date END, \
@@ -671,8 +757,33 @@ fn chat_summary_update_sql() -> &'static str {
        turn_end = CASE WHEN $16 THEN $17 ELSE turn_end END, \
        source_message_ids = $18, \
        version = version + 1 \
-     WHERE id = $1 AND user_id = $2 AND character_id = $19 \
-       AND (NOT $8 OR $9 IS NULL OR EXISTS (SELECT 1 FROM conversation_scope))"
+     FROM target_scope \
+     WHERE target_summary.id = target_scope.id \
+       AND ( \
+         NOT ($8 OR $10 OR $12) \
+         OR ( \
+           target_scope.next_conversation_id IS NULL \
+           AND target_scope.next_message_id_start IS NULL \
+           AND target_scope.next_message_id_end IS NULL \
+         ) \
+         OR ( \
+           EXISTS (SELECT 1 FROM next_conversation_scope) \
+           AND ( \
+             target_scope.next_message_id_start IS NULL \
+             OR EXISTS ( \
+               SELECT 1 FROM message_scope \
+               WHERE id = target_scope.next_message_id_start \
+             ) \
+           ) \
+           AND ( \
+             target_scope.next_message_id_end IS NULL \
+             OR EXISTS ( \
+               SELECT 1 FROM message_scope \
+               WHERE id = target_scope.next_message_id_end \
+             ) \
+           ) \
+         ) \
+       )"
 }
 
 fn event_update_sql() -> &'static str {
@@ -728,8 +839,8 @@ mod tests {
         MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, MemoryTableKind, audit_insert_sql,
         builtin_delete_sql, character_update_sql, chat_summary_insert_sql, chat_summary_update_sql,
         event_insert_sql, generic_delete_sql, generic_insert_sql, optional_datetime, optional_i32,
-        optional_uuid, required_string, source_message_ids_json, strict_optional_conversation_id,
-        table_kind, task_insert_sql, task_update_sql,
+        required_string, source_message_ids_json, strict_optional_uuid_field, table_kind,
+        task_insert_sql, task_update_sql,
     };
     use serde_json::{Map, Value, json};
     use uuid::Uuid;
@@ -775,16 +886,78 @@ mod tests {
             .join(" ");
 
         for sql in [&insert_sql, &update_sql] {
-            assert!(sql.contains("FROM conversations"));
-            assert!(sql.contains("user_id = $2"));
-            assert!(sql.contains("FOR UPDATE"));
-            assert!(sql.contains("IS NULL OR EXISTS"));
+            assert!(sql.contains("FROM conversations AS scoped_conversation"));
+            assert!(sql.contains("scoped_conversation.user_id = $2"));
+            assert!(sql.contains("FROM messages AS scoped_message"));
+            assert!(sql.contains("scoped_message.is_deleted = FALSE"));
+            assert!(sql.contains("ORDER BY scoped_message.id"));
+            assert!(sql.contains("FOR UPDATE OF scoped_message"));
         }
-        assert!(insert_sql.contains("id = $7 AND user_id = $2 AND character_id = $3"));
+        assert!(insert_sql.matches("AS MATERIALIZED").count() >= 2);
+        assert!(update_sql.matches("AS MATERIALIZED").count() >= 3);
+        let insert_conversation_lock = insert_sql
+            .find("conversation_scope AS MATERIALIZED")
+            .expect("insert conversation lock CTE");
+        let insert_message_lock = insert_sql
+            .find("message_scope AS MATERIALIZED")
+            .expect("insert message lock CTE");
+        let insert_mutation = insert_sql
+            .find("INSERT INTO memory_chat_summaries")
+            .expect("insert mutation");
+        assert!(insert_conversation_lock < insert_message_lock);
+        assert!(insert_message_lock < insert_mutation);
+        let update_candidate = update_sql
+            .find("candidate_scope AS MATERIALIZED")
+            .expect("update candidate CTE");
+        let update_conversation_lock = update_sql
+            .find("conversation_lock_scope AS MATERIALIZED")
+            .expect("update conversation lock CTE");
+        let update_next_conversation = update_sql
+            .find("next_conversation_scope AS MATERIALIZED")
+            .expect("update next conversation CTE");
+        let update_target_lock = update_sql
+            .find("target_scope AS MATERIALIZED")
+            .expect("update target lock CTE");
+        let update_message_lock = update_sql
+            .find("message_scope AS MATERIALIZED")
+            .expect("update message lock CTE");
+        let update_mutation = update_sql
+            .find("UPDATE memory_chat_summaries AS target_summary")
+            .expect("update mutation");
+        assert!(update_candidate < update_conversation_lock);
+        assert!(update_conversation_lock < update_next_conversation);
+        assert!(update_next_conversation < update_target_lock);
+        assert!(update_target_lock < update_message_lock);
+        assert!(update_message_lock < update_mutation);
+        assert!(insert_sql.contains("scoped_conversation.id = $7"));
+        assert!(insert_sql.contains("scoped_conversation.character_id = $3"));
+        assert!(insert_sql.contains("$7 IS NULL AND $8 IS NULL AND $9 IS NULL"));
+        assert!(insert_sql.contains("scoped_message.id = $8 OR scoped_message.id = $9"));
         assert!(insert_sql.contains("RETURNING id"));
-        assert!(update_sql.contains("id = $9 AND user_id = $2 AND character_id = $19"));
-        assert!(update_sql.contains("WHERE id = $1 AND user_id = $2 AND character_id = $19"));
-        assert!(update_sql.contains("NOT $8 OR $9 IS NULL OR EXISTS"));
+        assert!(update_sql.contains("NOT ($8 OR $10 OR $12)"));
+        assert!(
+            update_sql.contains("CASE WHEN $8 THEN $9 ELSE candidate_summary.conversation_id END")
+        );
+        assert!(
+            update_sql
+                .contains("CASE WHEN $10 THEN $11 ELSE candidate_summary.message_id_start END")
+        );
+        assert!(
+            update_sql.contains("CASE WHEN $12 THEN $13 ELSE candidate_summary.message_id_end END")
+        );
+        assert!(update_sql.contains("scoped_conversation.character_id = $19"));
+        assert!(
+            update_sql.contains("scoped_conversation.id = candidate_scope.current_conversation_id")
+        );
+        assert!(
+            update_sql.contains("scoped_conversation.id = candidate_scope.next_conversation_id")
+        );
+        assert!(update_sql.contains("ORDER BY scoped_conversation.id"));
+        assert!(update_sql.contains("WHERE candidate_summary.id = $1"));
+        assert!(update_sql.contains("candidate_summary.user_id = $2"));
+        assert!(update_sql.contains("candidate_summary.character_id = $19"));
+        assert!(update_sql.contains("IS NOT DISTINCT FROM"));
+        assert!(update_sql.contains("FROM target_scope"));
     }
 
     #[test]
@@ -802,7 +975,7 @@ mod tests {
         );
         assert_eq!(optional_i32(&fields, "turn_start"), Some(2));
         assert_eq!(
-            optional_uuid(&fields, "conversation_id"),
+            strict_optional_uuid_field(&fields, "conversation_id").unwrap(),
             Some(Uuid::from_u128(1))
         );
         assert!(optional_datetime(&fields, "source_date").is_some());
@@ -810,24 +983,36 @@ mod tests {
     }
 
     #[test]
-    fn conversation_id_parser_preserves_absent_null_and_rejects_invalid_non_null_values() {
-        assert_eq!(strict_optional_conversation_id(&Map::new()).unwrap(), None);
-        assert_eq!(
-            strict_optional_conversation_id(&object(json!({ "conversation_id": null }))).unwrap(),
-            None
-        );
-        assert_eq!(
-            strict_optional_conversation_id(&object(json!({
-                "conversation_id": "00000000-0000-0000-0000-000000000001"
-            })))
-            .unwrap(),
-            Some(Uuid::from_u128(1))
-        );
-        assert!(
-            strict_optional_conversation_id(&object(json!({ "conversation_id": "not-a-uuid" })))
+    fn chat_summary_uuid_parsers_preserve_absent_null_and_reject_invalid_non_null_values() {
+        for field in ["conversation_id", "message_id_start", "message_id_end"] {
+            let with_value = |value| Map::from_iter([(field.to_string(), value)]);
+            assert_eq!(
+                strict_optional_uuid_field(&Map::new(), field).unwrap(),
+                None
+            );
+            assert_eq!(
+                strict_optional_uuid_field(&with_value(Value::Null), field).unwrap(),
+                None
+            );
+            assert_eq!(
+                strict_optional_uuid_field(
+                    &with_value(Value::String(
+                        "00000000-0000-0000-0000-000000000001".to_string(),
+                    )),
+                    field,
+                )
+                .unwrap(),
+                Some(Uuid::from_u128(1))
+            );
+            assert!(
+                strict_optional_uuid_field(
+                    &with_value(Value::String("not-a-uuid".to_string())),
+                    field,
+                )
                 .is_err()
-        );
-        assert!(strict_optional_conversation_id(&object(json!({ "conversation_id": 1 }))).is_err());
+            );
+            assert!(strict_optional_uuid_field(&with_value(json!(1)), field).is_err());
+        }
     }
 
     #[test]
