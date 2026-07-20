@@ -75,6 +75,122 @@ describe("TableFillPreview", () => {
     expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
+  it("announces embedding failures without misreporting the saved record", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [
+            {
+              op: "insert",
+              table: "tasks",
+              data: { title: "Call Alice" },
+            },
+          ],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={{
+          status: "partial_error",
+          results: [{ index: 0, success: true, record_id: "task-123456" }],
+          embedding_results: [
+            {
+              index: 0,
+              table: "tasks",
+              record_id: "task-123456",
+              status: "embedding_error",
+              embedding_dim: null,
+              token_usage_recorded: false,
+              embedding_written: false,
+              error: "embedding provider unavailable",
+              warnings: [],
+            },
+          ],
+        }}
+        error={null}
+      />,
+    );
+
+    const alert = screen.getByRole("alert", { name: "tableFillEmbeddingError" });
+    expect(alert).toHaveAccessibleDescription("embedding provider unavailable");
+    expect(screen.getByRole("status")).toHaveTextContent("tableFillEmbeddingPartialFail");
+  });
+
+  it("announces embedding warnings without marking the apply result failed", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [{ op: "insert", table: "tasks", data: { title: "Call Alice" } }],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={{
+          status: "ok",
+          results: [{ index: 0, success: true, record_id: "task-123456" }],
+          embedding_results: [
+            {
+              index: 0,
+              table: "tasks",
+              record_id: "task-123456",
+              status: "embedded",
+              embedding_dim: 3,
+              token_usage_recorded: false,
+              embedding_written: true,
+              warnings: ["usage ledger unavailable"],
+            },
+          ],
+        }}
+        error={null}
+      />,
+    );
+
+    const warning = screen.getByRole("status", { name: "tableFillEmbeddingWarning" });
+    expect(warning).toHaveAccessibleDescription("usage ledger unavailable");
+    expect(warning).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText("applySuccess")).toBeInTheDocument();
+  });
+
+  it("announces a skipped embedding as a warning instead of an indexing failure", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [{ op: "insert", table: "tasks", data: { title: "" } }],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={{
+          status: "ok",
+          results: [{ index: 0, success: true, record_id: "task-123456" }],
+          embedding_results: [
+            {
+              index: 0,
+              table: "tasks",
+              record_id: "task-123456",
+              status: "skipped",
+              embedding_dim: null,
+              token_usage_recorded: false,
+              embedding_written: false,
+              error: "embedding text is empty",
+              warnings: [],
+            },
+          ],
+        }}
+        error={null}
+      />,
+    );
+
+    expect(screen.queryByRole("alert", { name: "tableFillEmbeddingError" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("status", { name: "tableFillEmbeddingWarning" }),
+    ).toHaveAccessibleDescription("embedding text is empty");
+    expect(screen.getByText("applySuccess")).toBeInTheDocument();
+  });
+
   it("announces apply result summaries", () => {
     render(
       <TableFillPreview

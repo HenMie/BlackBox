@@ -43,8 +43,8 @@ use crate::memory_table_fill_auto_config_preflight::{
 use crate::memory_table_fill_embedding_runtime::{
     MemoryTableFillEmbeddingCandidate, MemoryTableFillEmbeddingGateway,
     MemoryTableFillEmbeddingGatewayRequest, MemoryTableFillEmbeddingGatewayResponse,
-    MemoryTableFillEmbeddingRuntimeError, MemoryTableFillEmbeddingRuntimeRequest,
-    apply_memory_table_fill_embedding_side_effects,
+    MemoryTableFillEmbeddingInstructionResult, MemoryTableFillEmbeddingRuntimeError,
+    MemoryTableFillEmbeddingRuntimeRequest, apply_memory_table_fill_embedding_side_effects,
 };
 use crate::memory_table_fill_response_parser::{
     MemoryTableFillColumnDescriptor, MemoryTableFillResponseParserContext,
@@ -317,7 +317,9 @@ pub struct InstructionResult {
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct TableFillApplyResult {
+    pub status: String,
     pub results: Vec<InstructionResult>,
+    pub embedding_results: Vec<MemoryTableFillEmbeddingInstructionResult>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2523,6 +2525,45 @@ fn table_fill_embedding_candidates(
             })
         })
         .collect()
+}
+
+fn table_fill_embedding_config_errors(
+    candidates: &[MemoryTableFillEmbeddingCandidate],
+    error: &str,
+) -> Vec<MemoryTableFillEmbeddingInstructionResult> {
+    candidates
+        .iter()
+        .map(|candidate| MemoryTableFillEmbeddingInstructionResult {
+            index: candidate.index,
+            table: candidate.table.clone(),
+            record_id: candidate.record_id,
+            status: "embedding_error".to_string(),
+            embedding_dim: None,
+            token_usage_recorded: false,
+            embedding_written: false,
+            error: Some(error.to_string()),
+            warnings: Vec::new(),
+        })
+        .collect()
+}
+
+fn table_fill_apply_result(
+    results: Vec<MemoryTableFillInstructionResult>,
+    embedding_results: Vec<MemoryTableFillEmbeddingInstructionResult>,
+) -> TableFillApplyResult {
+    let has_error = results.iter().any(|result| !result.success)
+        || embedding_results
+            .iter()
+            .any(|result| result.status == "embedding_error");
+
+    TableFillApplyResult {
+        status: if has_error { "partial_error" } else { "ok" }.to_string(),
+        results: results
+            .into_iter()
+            .map(table_fill_result_from_runtime)
+            .collect(),
+        embedding_results,
+    }
 }
 
 fn validate_table_scheme_name(name: &str) -> Result<(), ApiError> {
@@ -5551,36 +5592,39 @@ pub async fn apply_table_fill(
     let response = apply_memory_table_fill_instructions(&repository, &request).await;
 
     let candidates = table_fill_embedding_candidates(&instructions, &response.results);
-    if !candidates.is_empty()
-        && let Ok(encryption_key_b64) = encryption_key_from_state(&state)
-    {
-        let embedding_repository = SqlxCandidateWriteRepository::new(pool.clone());
-        let gateway = LiveMemoryTableFillEmbeddingGateway {
-            resolver: SqlxEmbeddingRuntimeResolver::new(pool.clone()),
-            client: Client::new(),
-            encryption_key_b64,
-            openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
-        };
-        let _ = apply_memory_table_fill_embedding_side_effects(
-            &embedding_repository,
-            &gateway,
-            &MemoryTableFillEmbeddingRuntimeRequest {
-                user_id: user.id,
-                character_id: body.character_id,
-                conversation_id: None,
-                candidates,
-            },
-        )
-        .await;
-    }
+    let embedding_results = if candidates.is_empty() {
+        Vec::new()
+    } else {
+        match encryption_key_from_state(&state) {
+            Ok(encryption_key_b64) => {
+                let embedding_repository = SqlxCandidateWriteRepository::new(pool.clone());
+                let gateway = LiveMemoryTableFillEmbeddingGateway {
+                    resolver: SqlxEmbeddingRuntimeResolver::new(pool.clone()),
+                    client: Client::new(),
+                    encryption_key_b64,
+                    openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
+                };
+                apply_memory_table_fill_embedding_side_effects(
+                    &embedding_repository,
+                    &gateway,
+                    &MemoryTableFillEmbeddingRuntimeRequest {
+                        user_id: user.id,
+                        character_id: body.character_id,
+                        conversation_id: None,
+                        candidates,
+                    },
+                )
+                .await
+                .results
+            }
+            Err(error) => table_fill_embedding_config_errors(&candidates, &error.detail),
+        }
+    };
 
-    Ok(Json(TableFillApplyResult {
-        results: response
-            .results
-            .into_iter()
-            .map(table_fill_result_from_runtime)
-            .collect(),
-    }))
+    Ok(Json(table_fill_apply_result(
+        response.results,
+        embedding_results,
+    )))
 }
 
 pub async fn get_auto_fill_config(
@@ -5701,9 +5745,101 @@ mod tests {
         vector_page_base_query, vector_page_count_base_query, writeback_progress_channel,
         writeback_progress_event_data, writeback_progress_should_finish, writeback_status_key,
     };
+    use crate::{
+        MemoryTableFillEmbeddingCandidate, MemoryTableFillEmbeddingInstructionResult,
+        MemoryTableFillInstructionResult,
+    };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
     use sqlx::QueryBuilder;
+
+    #[test]
+    fn table_fill_apply_response_exposes_embedding_partial_failure() {
+        let record_id = Uuid::from_u128(0xA11CE);
+        let response = super::table_fill_apply_result(
+            vec![MemoryTableFillInstructionResult {
+                index: 0,
+                success: true,
+                record_id: Some(record_id),
+                error: None,
+                typed_fields: serde_json::Map::new(),
+            }],
+            vec![MemoryTableFillEmbeddingInstructionResult {
+                index: 0,
+                table: "tasks".to_string(),
+                record_id: Some(record_id),
+                status: "embedding_error".to_string(),
+                embedding_dim: None,
+                token_usage_recorded: false,
+                embedding_written: false,
+                error: Some("embedding provider unavailable".to_string()),
+                warnings: vec![],
+            }],
+        );
+
+        assert_eq!(response.status, "partial_error");
+        assert!(response.results[0].success);
+        assert_eq!(response.embedding_results.len(), 1);
+        assert_eq!(response.embedding_results[0].status, "embedding_error");
+        assert_eq!(
+            response.embedding_results[0].error.as_deref(),
+            Some("embedding provider unavailable")
+        );
+    }
+
+    #[test]
+    fn table_fill_apply_response_keeps_warning_only_result_successful() {
+        let response = super::table_fill_apply_result(
+            vec![MemoryTableFillInstructionResult {
+                index: 0,
+                success: true,
+                record_id: Some(Uuid::from_u128(0xCAFE)),
+                error: None,
+                typed_fields: serde_json::Map::new(),
+            }],
+            vec![MemoryTableFillEmbeddingInstructionResult {
+                index: 0,
+                table: "tasks".to_string(),
+                record_id: Some(Uuid::from_u128(0xCAFE)),
+                status: "embedded".to_string(),
+                embedding_dim: Some(3),
+                token_usage_recorded: false,
+                embedding_written: true,
+                error: None,
+                warnings: vec!["usage ledger unavailable".to_string()],
+            }],
+        );
+
+        assert_eq!(response.status, "ok");
+        assert!(response.results[0].success);
+        assert!(response.embedding_results[0].embedding_written);
+        assert_eq!(response.embedding_results[0].warnings.len(), 1);
+    }
+
+    #[test]
+    fn table_fill_embedding_config_errors_preserve_candidate_identity() {
+        let record_id = Uuid::from_u128(0xBEEF);
+        let errors = super::table_fill_embedding_config_errors(
+            &[MemoryTableFillEmbeddingCandidate {
+                index: 3,
+                op: "insert".to_string(),
+                table: "events".to_string(),
+                record_id: Some(record_id),
+                typed_fields: serde_json::Map::new(),
+            }],
+            "embedding configuration unavailable",
+        );
+
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].index, 3);
+        assert_eq!(errors[0].table, "events");
+        assert_eq!(errors[0].record_id, Some(record_id));
+        assert_eq!(errors[0].status, "embedding_error");
+        assert_eq!(
+            errors[0].error.as_deref(),
+            Some("embedding configuration unavailable")
+        );
+    }
 
     fn sample_user() -> AuthUser {
         AuthUser {

@@ -42,6 +42,7 @@ import {
 import {
   useTableFill,
   useTableFillSchemes,
+  type EmbeddingInstructionResult,
   type FillInstruction,
 } from "@/hooks/use-table-fill";
 import { useTableSchemes } from "@/hooks/use-table-scheme";
@@ -149,6 +150,24 @@ function InlineLoadingStatus({
     >
       <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
       <span>{loadingText}</span>
+    </div>
+  );
+}
+
+function InlineWarning({ title, detail }: { title: string; detail: string }) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="ml-6 space-y-1 text-xs text-amber-700 dark:text-amber-300"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId} className="break-words">{detail}</p>
     </div>
   );
 }
@@ -883,6 +902,16 @@ function ManualFillTab({
     return map;
   }, [applyResult, applyMapping]);
 
+  const origIndexToEmbeddingResult = useMemo(() => {
+    if (!applyResult?.embedding_results || applyMapping.length === 0) return {};
+    const map: Record<number, EmbeddingInstructionResult> = {};
+    applyResult.embedding_results.forEach((result) => {
+      const origIndex = applyMapping[result.index];
+      if (origIndex !== undefined) map[origIndex] = result;
+    });
+    return map;
+  }, [applyResult, applyMapping]);
+
   function handleGenerate() {
     reset();
     setApplyMapping([]);
@@ -956,7 +985,9 @@ function ManualFillTab({
   const successCount = applyResult?.results.filter((r) => r.success).length ?? 0;
   const failCount = applyResult?.results.filter((r) => !r.success).length ?? 0;
   const totalApplied = applyResult?.results.length ?? 0;
-  const allSuccess = hasResults && failCount === 0;
+  const hasEmbeddingErrors =
+    applyResult?.embedding_results?.some((result) => result.status === "embedding_error") ?? false;
+  const allSuccess = hasResults && failCount === 0 && !hasEmbeddingErrors;
   const selectedCount = selectedIndices.size;
   const noSelectedTables = selectedTables.length === 0;
   const noSelectedInstructions = !hasResults && instructions.length > 0 && selectedCount === 0;
@@ -1224,6 +1255,8 @@ function ManualFillTab({
             >
               {allSuccess
                 ? t("fillAllSuccess", { count: successCount })
+                : hasEmbeddingErrors && failCount === 0
+                  ? t("tableFillEmbeddingPartialFail")
                 : t("fillPartialFail", {
                     success: successCount,
                     total: totalApplied,
@@ -1268,6 +1301,13 @@ function ManualFillTab({
                       const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
                       const checked = selectedIndices.has(index);
                       const result = origIndexToResult[index];
+                      const embeddingResult = origIndexToEmbeddingResult[index];
+                      const embeddingWarningDetail = [
+                        ...(embeddingResult?.status === "skipped" && embeddingResult.error
+                          ? [embeddingResult.error]
+                          : []),
+                        ...(embeddingResult?.warnings ?? []),
+                      ].join("; ");
                       const operationLabel =
                         instruction.op === "insert"
                           ? t("opInsert")
@@ -1337,6 +1377,19 @@ function ManualFillTab({
                               title={t("tableFillRowError")}
                               detail={result.error}
                               className="ml-6 border-0 bg-transparent p-0 text-xs"
+                            />
+                          )}
+                          {embeddingResult?.status === "embedding_error" && embeddingResult.error && (
+                            <MemoryInlineError
+                              title={t("tableFillEmbeddingError")}
+                              detail={embeddingResult.error}
+                              className="ml-6 border-0 bg-transparent p-0 text-xs"
+                            />
+                          )}
+                          {embeddingWarningDetail && (
+                            <InlineWarning
+                              title={t("tableFillEmbeddingWarning")}
+                              detail={embeddingWarningDetail}
                             />
                           )}
                         </div>

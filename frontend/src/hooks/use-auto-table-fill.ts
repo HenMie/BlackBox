@@ -1,10 +1,82 @@
 "use client";
 
 import { useEffect, useRef, useCallback } from "react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { useChatStore } from "@/stores/chat-store";
 import { incrementMemoryVersion } from "@/stores/chat-store";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { api } from "@/lib/api";
+import type { ApplyResult } from "@/hooks/use-table-fill";
+
+export interface AutoTableFillApplyIssues {
+  errors: string[];
+  warnings: string[];
+}
+
+interface AutoTableFillNotificationPort {
+  error(title: string, detail: string): void;
+  warning(title: string, detail: string): void;
+}
+
+interface AutoTableFillDiagnosticPort {
+  error(message: string, detail: unknown): void;
+  warning(message: string, detail: unknown): void;
+}
+
+const toastNotificationPort: AutoTableFillNotificationPort = Object.freeze({
+  error: (title: string, detail: string) => toast.error(title, { description: detail }),
+  warning: (title: string, detail: string) => toast.warning(title, { description: detail }),
+});
+
+const consoleDiagnosticPort: AutoTableFillDiagnosticPort = Object.freeze({
+  error: (message: string, detail: unknown) => console.error(message, detail),
+  warning: (message: string, detail: unknown) => console.warn(message, detail),
+});
+
+export function collectAutoTableFillApplyIssues(
+  applyResult: ApplyResult,
+): AutoTableFillApplyIssues {
+  const mutationErrors = applyResult.results
+    .filter((result) => !result.success)
+    .map((result) => result.error ?? `table-fill instruction ${result.index} failed`);
+  const embeddingErrors = (applyResult.embedding_results ?? [])
+    .filter((result) => result.status === "embedding_error")
+    .map((result) => result.error ?? `embedding instruction ${result.index} failed`);
+  const warnings = (applyResult.embedding_results ?? []).flatMap((result) => [
+    ...(result.status === "skipped" && result.error ? [result.error] : []),
+    ...result.warnings,
+  ]);
+
+  return { errors: [...mutationErrors, ...embeddingErrors], warnings };
+}
+
+export function notifyAutoTableFillApplyIssues(
+  issues: AutoTableFillApplyIssues,
+  titles: { error: string; warning: string },
+  notifications: AutoTableFillNotificationPort = toastNotificationPort,
+  diagnostics: AutoTableFillDiagnosticPort = consoleDiagnosticPort,
+): void {
+  if (issues.errors.length > 0) {
+    diagnostics.error("[auto-table-fill] apply completed with errors:", issues.errors);
+    notifications.error(titles.error, issues.errors.join("; "));
+  }
+  if (issues.warnings.length > 0) {
+    diagnostics.warning("[auto-table-fill] apply completed with warnings:", issues.warnings);
+    notifications.warning(titles.warning, issues.warnings.join("; "));
+  }
+}
+
+export function notifyAutoTableFillFailure(
+  error: unknown,
+  title: string,
+  notifications: AutoTableFillNotificationPort = toastNotificationPort,
+  diagnostics: AutoTableFillDiagnosticPort = consoleDiagnosticPort,
+): void {
+  const detail = error instanceof Error ? error.message : String(error);
+  diagnostics.error("[auto-table-fill] failed:", error);
+  notifications.error(title, detail);
+}
 
 /**
  * Watches the chat store for completed message exchanges and triggers
@@ -14,6 +86,7 @@ import { api } from "@/lib/api";
  * (e.g. the main chat page).
  */
 export function useAutoTableFill(characterId: string | null) {
+  const t = useTranslations("memory");
   const sending = useChatStore((s) => s.sending);
   const conversationId = useChatStore((s) => s.currentConversationId);
   const { config } = useAutoFillConfig(characterId);
@@ -79,12 +152,18 @@ export function useAutoTableFill(characterId: string | null) {
       if (abortedCharRef.current === currentChar) return;
 
       if (response.instructions?.length > 0 && config?.enabled) {
-        await api("/v1/memory/table-fill/apply", {
+        const applyResult = await api<ApplyResult>("/v1/memory/table-fill/apply", {
           method: "POST",
           body: JSON.stringify({
             character_id: characterId,
             instructions: response.instructions,
           }),
+        });
+
+        const issues = collectAutoTableFillApplyIssues(applyResult);
+        notifyAutoTableFillApplyIssues(issues, {
+          error: t("autoTableFillPartialError"),
+          warning: t("autoTableFillWarning"),
         });
 
         // Notify memory-displaying components (e.g. MemoryHUD) to refresh
@@ -96,9 +175,7 @@ export function useAutoTableFill(characterId: string | null) {
         messageCountRef.current = 0;
       }
     } catch (err) {
-      if (process.env.NODE_ENV === "development") {
-        console.warn("[auto-table-fill] failed:", err);
-      }
+      notifyAutoTableFillFailure(err, t("autoTableFillFailed"));
     } finally {
       runningRef.current = false;
       // If a trigger was queued while we were running, retry now
@@ -107,7 +184,7 @@ export function useAutoTableFill(characterId: string | null) {
         triggerAutoFill();
       }
     }
-  }, [characterId, conversationId, config]);
+  }, [characterId, conversationId, config, t]);
 
   // Watch for sending transitions: true -> false means a message exchange completed
   useEffect(() => {

@@ -22,8 +22,22 @@ export interface InstructionResult {
   record_id?: string;
 }
 
+export interface EmbeddingInstructionResult {
+  index: number;
+  table: string;
+  record_id?: string;
+  status: string;
+  embedding_dim: number | null;
+  token_usage_recorded: boolean;
+  embedding_written: boolean;
+  error?: string;
+  warnings: string[];
+}
+
 export interface ApplyResult {
+  status?: "ok" | "partial_error";
   results: InstructionResult[];
+  embedding_results?: EmbeddingInstructionResult[];
 }
 
 export interface TableFillGenerateOptions {

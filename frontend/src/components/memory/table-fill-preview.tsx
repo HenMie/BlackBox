@@ -55,6 +55,24 @@ function TableFillInlineAlert({ title, detail }: { title: string; detail: string
   );
 }
 
+function TableFillInlineWarning({ title, detail }: { title: string; detail: string }) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="space-y-1 text-sm text-amber-700 dark:text-amber-300"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId} className="text-xs">{detail}</p>
+    </div>
+  );
+}
+
 export function TableFillPreview({
   open,
   onOpenChange,
@@ -82,7 +100,10 @@ export function TableFillPreview({
   );
 
   const hasResults = !!applyResult;
-  const allSuccess = applyResult?.results.every((r) => r.success) ?? false;
+  const hasEmbeddingErrors =
+    applyResult?.embedding_results?.some((result) => result.status === "embedding_error") ?? false;
+  const allSuccess =
+    (applyResult?.results.every((result) => result.success) ?? false) && !hasEmbeddingErrors;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -121,6 +142,15 @@ export function TableFillPreview({
                   {items.map(({ instruction, index }) => {
                     const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
                     const result = applyResult?.results.find((r) => r.index === index);
+                    const embeddingResult = applyResult?.embedding_results?.find(
+                      (candidate) => candidate.index === index,
+                    );
+                    const embeddingWarningDetail = [
+                      ...(embeddingResult?.status === "skipped" && embeddingResult.error
+                        ? [embeddingResult.error]
+                        : []),
+                      ...(embeddingResult?.warnings ?? []),
+                    ].join("; ");
 
                     return (
                       <div
@@ -166,6 +196,18 @@ export function TableFillPreview({
                             detail={result.error}
                           />
                         )}
+                        {embeddingResult?.status === "embedding_error" && embeddingResult.error && (
+                          <TableFillInlineAlert
+                            title={t("tableFillEmbeddingError")}
+                            detail={embeddingResult.error}
+                          />
+                        )}
+                        {embeddingWarningDetail && (
+                          <TableFillInlineWarning
+                            title={t("tableFillEmbeddingWarning")}
+                            detail={embeddingWarningDetail}
+                          />
+                        )}
                       </div>
                     );
                   })}
@@ -184,7 +226,11 @@ export function TableFillPreview({
                 aria-atomic="true"
                 className="text-sm font-medium text-center"
               >
-                {allSuccess ? t("applySuccess") : t("applyPartialFail")}
+                {allSuccess
+                  ? t("applySuccess")
+                  : hasEmbeddingErrors && applyResult.results.every((result) => result.success)
+                    ? t("tableFillEmbeddingPartialFail")
+                    : t("applyPartialFail")}
               </p>
             )}
           </div>

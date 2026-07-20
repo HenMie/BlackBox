@@ -947,4 +947,70 @@ describe("TableFillPanel", () => {
     expect(alert).toHaveAccessibleDescription("row locked");
     expect(alert).toHaveTextContent("row locked");
   });
+
+  it("keeps a saved manual fill visible when its embedding fails", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Ignore this" },
+          },
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+        ],
+      },
+    };
+
+    const { rerender } = render(<TableFillPanel characterId="char-1" />);
+    switchToManualFillTab();
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Tasks opInsert fillSuggestionSelection 1",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "fillApplySelected" }));
+
+    expect(applyMock).toHaveBeenCalledWith([
+      {
+        op: "insert",
+        table: "tasks",
+        data: { title: "Follow up" },
+      },
+    ]);
+
+    mockTableFillState = {
+      ...mockTableFillState,
+      applyResult: {
+        status: "partial_error",
+        results: [{ index: 0, success: true, record_id: "task-123456" }],
+        embedding_results: [
+          {
+            index: 0,
+            table: "tasks",
+            record_id: "task-123456",
+            status: "embedding_error",
+            embedding_dim: null,
+            token_usage_recorded: false,
+            embedding_written: false,
+            error: "embedding provider unavailable",
+            warnings: [],
+          },
+        ],
+      },
+    };
+
+    rerender(<TableFillPanel characterId="char-1" />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("tableFillEmbeddingPartialFail");
+    const alert = screen.getByRole("alert", { name: "tableFillEmbeddingError" });
+    expect(alert).toHaveAccessibleDescription("embedding provider unavailable");
+    expect(screen.getByText("Follow up").closest(".rounded-md")).toContainElement(alert);
+    expect(screen.getByText("Ignore this").closest(".rounded-md")).not.toContainElement(alert);
+  });
 });
