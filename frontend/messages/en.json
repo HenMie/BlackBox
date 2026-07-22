@@ -659,6 +659,8 @@
     "tableFillRowError": "Suggested change failed",
     "tableFillEmbeddingError": "Record saved, but vector indexing failed",
     "tableFillEmbeddingWarning": "Record saved with a vector indexing warning",
+    "tableFillGenerationWarning": "Suggestions generated with a usage warning",
+    "tableFillTokenUsageWarning": "The model request completed and suggestions remain available, but their token usage was not recorded locally.",
     "autoTableFillPartialError": "Automatic memory update completed with errors",
     "autoTableFillWarning": "Automatic memory update completed with warnings",
     "autoTableFillFailed": "Automatic memory update failed",

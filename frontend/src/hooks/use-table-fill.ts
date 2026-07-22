@@ -13,6 +13,8 @@ export interface FillInstruction {
 export interface FillResponse {
   thought?: string;
   instructions: FillInstruction[];
+  token_usage_recorded: boolean;
+  warnings: string[];
 }
 
 export interface InstructionResult {

@@ -3,6 +3,7 @@ import {
   collectAutoTableFillApplyIssues,
   notifyAutoTableFillApplyIssues,
   notifyAutoTableFillFailure,
+  notifyAutoTableFillGenerationWarning,
 } from "@/hooks/use-auto-table-fill";
 
 describe("collectAutoTableFillApplyIssues", () => {
@@ -111,5 +112,45 @@ describe("collectAutoTableFillApplyIssues", () => {
     expect(notifications.error).toHaveBeenCalledWith("failed title", "provider timed out");
     expect(notifications.warning).not.toHaveBeenCalled();
     expect(diagnostics.error).toHaveBeenCalledWith("[auto-table-fill] failed:", error);
+  });
+
+  it("surfaces generation ledger failures without treating suggestions as failed", () => {
+    const notifications = { error: vi.fn(), warning: vi.fn() };
+    const diagnostics = { error: vi.fn(), warning: vi.fn() };
+
+    notifyAutoTableFillGenerationWarning(
+      {
+        token_usage_recorded: false,
+        warnings: ["token_usage_ledger_write_failed"],
+      },
+      { title: "warning title", detail: "usage was not recorded" },
+      notifications,
+      diagnostics,
+    );
+
+    expect(notifications.warning).toHaveBeenCalledWith(
+      "warning title",
+      "usage was not recorded",
+    );
+    expect(notifications.error).not.toHaveBeenCalled();
+    expect(diagnostics.warning).toHaveBeenCalledWith(
+      "[auto-table-fill] generation completed without token usage ledger entry:",
+      ["token_usage_ledger_write_failed"],
+    );
+  });
+
+  it("does not warn when generation usage was recorded", () => {
+    const notifications = { error: vi.fn(), warning: vi.fn() };
+    const diagnostics = { error: vi.fn(), warning: vi.fn() };
+
+    notifyAutoTableFillGenerationWarning(
+      { token_usage_recorded: true, warnings: [] },
+      { title: "warning title", detail: "usage was not recorded" },
+      notifications,
+      diagnostics,
+    );
+
+    expect(notifications.warning).not.toHaveBeenCalled();
+    expect(diagnostics.warning).not.toHaveBeenCalled();
   });
 });

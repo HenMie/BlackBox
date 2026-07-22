@@ -3,6 +3,28 @@ import { render, screen } from "@testing-library/react";
 import { TableFillPreview } from "@/components/memory/table-fill-preview";
 
 describe("TableFillPreview", () => {
+  it("announces generation ledger warnings while preserving suggestions", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [{ op: "insert", table: "tasks", data: { title: "Call Alice" } }],
+          token_usage_recorded: false,
+          warnings: ["token_usage_ledger_write_failed"],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={null}
+        error={null}
+      />,
+    );
+
+    const warning = screen.getByRole("status", { name: "tableFillGenerationWarning" });
+    expect(warning).toHaveAccessibleDescription("tableFillTokenUsageWarning");
+    expect(screen.getByText("Call Alice")).toBeInTheDocument();
+  });
+
   it("renders operation suggestions without side-tab accent borders", () => {
     const { baseElement } = render(
       <TableFillPreview

@@ -703,6 +703,8 @@ describe("TableFillPanel", () => {
       ...mockTableFillState,
       response: {
         instructions: [],
+        token_usage_recorded: false,
+        warnings: ["token_usage_ledger_write_failed"],
       },
     };
 
@@ -710,10 +712,44 @@ describe("TableFillPanel", () => {
 
     switchToManualFillTab();
 
-    const emptyResult = screen.getByRole("status");
+    const ledgerWarning = screen.getByRole("status", {
+      name: "tableFillGenerationWarning",
+    });
+    expect(ledgerWarning).toHaveAccessibleDescription("tableFillTokenUsageWarning");
+
+    const emptyResult = screen.getByText("noSuggestions").closest('[role="status"]');
+    expect(emptyResult).not.toBeNull();
     expect(emptyResult).toHaveAttribute("aria-live", "polite");
     expect(emptyResult).toHaveTextContent("noSuggestions");
     expect(screen.getByRole("button", { name: "fillGenerate" })).toBeInTheDocument();
+  });
+
+  it("keeps manual fill suggestions actionable when usage recording fails", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+        ],
+        token_usage_recorded: false,
+        warnings: ["token_usage_ledger_write_failed"],
+      },
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const ledgerWarning = screen.getByRole("status", {
+      name: "tableFillGenerationWarning",
+    });
+    expect(ledgerWarning).toHaveAccessibleDescription("tableFillTokenUsageWarning");
+    expect(screen.getByText("Follow up")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "fillApplySelected" })).toBeEnabled();
   });
 
   it("explains why manual fill apply is disabled when no suggestion is selected", async () => {

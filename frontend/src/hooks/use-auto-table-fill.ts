@@ -7,7 +7,7 @@ import { useChatStore } from "@/stores/chat-store";
 import { incrementMemoryVersion } from "@/stores/chat-store";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { api } from "@/lib/api";
-import type { ApplyResult } from "@/hooks/use-table-fill";
+import type { ApplyResult, FillResponse } from "@/hooks/use-table-fill";
 
 export interface AutoTableFillApplyIssues {
   errors: string[];
@@ -65,6 +65,21 @@ export function notifyAutoTableFillApplyIssues(
     diagnostics.warning("[auto-table-fill] apply completed with warnings:", issues.warnings);
     notifications.warning(titles.warning, issues.warnings.join("; "));
   }
+}
+
+export function notifyAutoTableFillGenerationWarning(
+  response: Pick<FillResponse, "token_usage_recorded" | "warnings">,
+  labels: { title: string; detail: string },
+  notifications: AutoTableFillNotificationPort = toastNotificationPort,
+  diagnostics: AutoTableFillDiagnosticPort = consoleDiagnosticPort,
+): void {
+  if (response.token_usage_recorded) return;
+
+  diagnostics.warning(
+    "[auto-table-fill] generation completed without token usage ledger entry:",
+    response.warnings,
+  );
+  notifications.warning(labels.title, labels.detail);
 }
 
 export function notifyAutoTableFillFailure(
@@ -136,20 +151,18 @@ export function useAutoTableFill(characterId: string | null) {
       if (config.scheme_id) payload.scheme_id = config.scheme_id;
       if (config.table_scheme_id) payload.table_scheme_id = config.table_scheme_id;
 
-      const response = await api<{
-        instructions: Array<{
-          op: string;
-          table: string;
-          record_id?: string;
-          data?: Record<string, unknown>;
-        }>;
-      }>("/v1/memory/table-fill/generate", {
+      const response = await api<FillResponse>("/v1/memory/table-fill/generate", {
         method: "POST",
         body: JSON.stringify(payload),
       });
 
       // Abort if character changed during the request
       if (abortedCharRef.current === currentChar) return;
+
+      notifyAutoTableFillGenerationWarning(response, {
+        title: t("tableFillGenerationWarning"),
+        detail: t("tableFillTokenUsageWarning"),
+      });
 
       if (response.instructions?.length > 0 && config?.enabled) {
         const applyResult = await api<ApplyResult>("/v1/memory/table-fill/apply", {

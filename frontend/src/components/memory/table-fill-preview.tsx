@@ -24,7 +24,10 @@ import type { FillResponse, FillInstruction, ApplyResult } from "@/hooks/use-tab
 interface TableFillPreviewProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  response: FillResponse | null;
+  response:
+    | (Pick<FillResponse, "thought" | "instructions"> &
+        Partial<Pick<FillResponse, "token_usage_recorded" | "warnings">>)
+    | null;
   onApply: () => void;
   applying: boolean;
   applyResult: ApplyResult | null;
@@ -87,7 +90,7 @@ export function TableFillPreview({
 
   if (!response) return null;
 
-  const { instructions, thought } = response;
+  const { instructions, thought, token_usage_recorded: tokenUsageRecorded } = response;
 
   const grouped = instructions.reduce<Record<string, { instruction: FillInstruction; index: number }[]>>(
     (acc, inst, idx) => {
@@ -115,6 +118,13 @@ export function TableFillPreview({
 
         <ScrollArea className="flex-1 min-h-0 -mx-6 px-6">
           <div className="space-y-4 py-2">
+            {tokenUsageRecorded === false && (
+              <TableFillInlineWarning
+                title={t("tableFillGenerationWarning")}
+                detail={t("tableFillTokenUsageWarning")}
+              />
+            )}
+
             {thought && (
               <Collapsible>
                 <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">

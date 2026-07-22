@@ -299,7 +299,11 @@ pub struct TableFillInstruction {
 pub struct TableFillResponse {
     pub thought: Option<String>,
     pub instructions: Vec<TableFillInstruction>,
+    pub token_usage_recorded: bool,
+    pub warnings: Vec<String>,
 }
+
+const TABLE_FILL_TOKEN_USAGE_LEDGER_WARNING: &str = "token_usage_ledger_write_failed";
 
 #[derive(Debug, Deserialize)]
 pub struct TableFillApplyRequest {
@@ -2294,7 +2298,31 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
     .execute(pool)
     .await
     .map(|_| ())
-    .map_err(|_| ApiError::internal("Failed to record token usage"))
+    .map_err(|error| ApiError::internal(format!("Failed to record token usage: {error}")))
+}
+
+fn table_fill_token_usage_outcome<E>(result: Result<(), E>) -> (bool, Vec<String>) {
+    match result {
+        Ok(()) => (true, Vec::new()),
+        Err(_) => (
+            false,
+            vec![TABLE_FILL_TOKEN_USAGE_LEDGER_WARNING.to_string()],
+        ),
+    }
+}
+
+fn table_fill_response<E>(
+    thought: Option<String>,
+    instructions: Vec<TableFillInstruction>,
+    token_usage_result: Result<(), E>,
+) -> TableFillResponse {
+    let (token_usage_recorded, warnings) = table_fill_token_usage_outcome(token_usage_result);
+    TableFillResponse {
+        thought,
+        instructions,
+        token_usage_recorded,
+        warnings,
+    }
 }
 
 fn token_usage_from_text_execution(
@@ -5570,20 +5598,26 @@ pub async fn generate_table_fill(
     let execution =
         execute_table_fill_text_runtime(&state, pool, user.id, &prompt, temperature).await?;
     let usage = token_usage_from_text_execution(user.id, body.conversation_id, &execution);
-    let _ = insert_token_usage(pool, &usage).await;
-
+    let token_usage_result = insert_token_usage(pool, &usage).await;
+    if let Err(error) = &token_usage_result {
+        eprintln!(
+            "table_fill_token_usage_recording_failed user_id={} conversation_id={:?} detail={}",
+            user.id, body.conversation_id, error.detail
+        );
+    }
     let parser_context =
         table_fill_parser_context(&valid_names, &target_tables, row_id_map, column_maps);
     let parsed = parse_memory_table_fill_llm_response(&execution.response.content, &parser_context);
 
-    Ok(Json(TableFillResponse {
-        thought: parsed.thought,
-        instructions: parsed
+    Ok(Json(table_fill_response(
+        parsed.thought,
+        parsed
             .instructions
             .into_iter()
             .map(table_fill_instruction_from_plan)
             .collect(),
-    }))
+        token_usage_result,
+    )))
 }
 
 pub async fn apply_table_fill(
@@ -5773,6 +5807,54 @@ mod tests {
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
     use sqlx::QueryBuilder;
+
+    #[test]
+    fn table_fill_token_usage_failure_is_explicit_and_non_fatal() {
+        let (recorded, warnings) = super::table_fill_token_usage_outcome::<()>(Err(()));
+
+        assert!(!recorded);
+        assert_eq!(
+            warnings,
+            vec![super::TABLE_FILL_TOKEN_USAGE_LEDGER_WARNING.to_string()]
+        );
+
+        let (recorded, warnings) = super::table_fill_token_usage_outcome::<()>(Ok(()));
+        assert!(recorded);
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn table_fill_response_preserves_suggestions_and_serializes_ledger_failure() {
+        let instruction = super::TableFillInstruction {
+            op: "insert".to_string(),
+            table: "tasks".to_string(),
+            record_id: None,
+            data: None,
+        };
+        let response = super::table_fill_response(
+            Some("reasoning".to_string()),
+            vec![instruction.clone()],
+            Err(()),
+        );
+
+        assert_eq!(response.instructions, vec![instruction]);
+        assert!(!response.token_usage_recorded);
+
+        let value = serde_json::to_value(response).expect("serialize table fill response");
+        assert_eq!(value["token_usage_recorded"], false);
+        assert_eq!(
+            value["warnings"],
+            serde_json::json!([super::TABLE_FILL_TOKEN_USAGE_LEDGER_WARNING])
+        );
+    }
+
+    #[test]
+    fn table_fill_response_serializes_successful_ledger_write() {
+        let response = super::table_fill_response(None, Vec::new(), Ok::<(), ()>(()));
+
+        assert!(response.token_usage_recorded);
+        assert!(response.warnings.is_empty());
+    }
 
     #[test]
     fn table_fill_apply_response_exposes_embedding_partial_failure() {

@@ -659,6 +659,8 @@
     "tableFillRowError": "单条建议应用失败",
     "tableFillEmbeddingError": "记录已保存，但向量索引失败",
     "tableFillEmbeddingWarning": "记录已保存，但向量索引存在警告",
+    "tableFillGenerationWarning": "建议已生成，但用量记录存在警告",
+    "tableFillTokenUsageWarning": "模型调用已经完成，建议仍可使用，但本次 Token 用量未能写入本地账本。",
     "autoTableFillPartialError": "自动记忆更新完成，但存在错误",
     "autoTableFillWarning": "自动记忆更新完成，但存在警告",
     "autoTableFillFailed": "自动记忆更新失败",

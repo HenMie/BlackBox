@@ -154,7 +154,15 @@ function InlineLoadingStatus({
   );
 }
 
-function InlineWarning({ title, detail }: { title: string; detail: string }) {
+function InlineWarning({
+  title,
+  detail,
+  indented = true,
+}: {
+  title: string;
+  detail: string;
+  indented?: boolean;
+}) {
   const titleId = useId();
   const detailId = useId();
 
@@ -164,7 +172,10 @@ function InlineWarning({ title, detail }: { title: string; detail: string }) {
       aria-live="polite"
       aria-labelledby={titleId}
       aria-describedby={detailId}
-      className="ml-6 space-y-1 text-xs text-amber-700 dark:text-amber-300"
+      className={cn(
+        "space-y-1 text-xs text-amber-700 dark:text-amber-300",
+        indented && "ml-6",
+      )}
     >
       <p id={titleId} className="font-medium">{title}</p>
       <p id={detailId} className="break-words">{detail}</p>
@@ -1220,6 +1231,14 @@ function ManualFillTab({
             </Button>
           ) : null}
         </div>
+      )}
+
+      {response?.token_usage_recorded === false && !generating && (
+        <InlineWarning
+          title={t("tableFillGenerationWarning")}
+          detail={t("tableFillTokenUsageWarning")}
+          indented={false}
+        />
       )}
 
       {/* No suggestions */}
