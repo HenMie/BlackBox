@@ -21,6 +21,7 @@ use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use thiserror::Error;
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
@@ -2264,11 +2265,25 @@ fn encryption_key_from_state(state: &AppState) -> Result<String, ApiError> {
         .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))
 }
 
-fn token_i32(value: u32, field: &str) -> Result<i32, ApiError> {
-    i32::try_from(value).map_err(|_| ApiError::internal(format!("{field} is out of range")))
+#[derive(Debug, Error)]
+enum TableFillTokenUsageInsertError {
+    #[error("{field} is out of range")]
+    OutOfRange { field: &'static str },
+    #[error("database write failed: {source}")]
+    Database {
+        #[source]
+        source: sqlx::Error,
+    },
 }
 
-async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Result<(), ApiError> {
+fn token_i32(value: u32, field: &'static str) -> Result<i32, TableFillTokenUsageInsertError> {
+    i32::try_from(value).map_err(|_| TableFillTokenUsageInsertError::OutOfRange { field })
+}
+
+async fn insert_token_usage(
+    pool: &PgPool,
+    usage: &TokenUsageLedgerWrite,
+) -> Result<(), TableFillTokenUsageInsertError> {
     sqlx::query(
         "INSERT INTO token_usage_ledger \
          (id, user_id, conversation_id, model_preset_id, provider, model, task_type, \
@@ -2298,7 +2313,7 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
     .execute(pool)
     .await
     .map(|_| ())
-    .map_err(|error| ApiError::internal(format!("Failed to record token usage: {error}")))
+    .map_err(|source| TableFillTokenUsageInsertError::Database { source })
 }
 
 fn table_fill_token_usage_outcome<E>(result: Result<(), E>) -> (bool, Vec<String>) {
@@ -5601,8 +5616,8 @@ pub async fn generate_table_fill(
     let token_usage_result = insert_token_usage(pool, &usage).await;
     if let Err(error) = &token_usage_result {
         eprintln!(
-            "table_fill_token_usage_recording_failed user_id={} conversation_id={:?} detail={}",
-            user.id, body.conversation_id, error.detail
+            "table_fill_token_usage_recording_failed user_id={} conversation_id={:?} error={error}",
+            user.id, body.conversation_id
         );
     }
     let parser_context =
