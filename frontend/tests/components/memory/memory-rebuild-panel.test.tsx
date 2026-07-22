@@ -177,6 +177,80 @@ describe("MemoryRebuildPanel", () => {
     expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
   });
 
+  it("announces a completed rebuild with embedding errors as partial", () => {
+    mockActiveJob = buildJob({
+      status: "completed",
+      mode: "table_fill",
+      result: {
+        status: "partial_error",
+        embedding_error_count: 2,
+        embedding_warning_count: 0,
+      },
+    });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const alert = screen.getByRole("alert", { name: "rebuildCompletedWithErrors" });
+    expect(alert).toHaveTextContent("rebuildCompletedWithErrors");
+    expect(alert).toHaveAccessibleDescription("rebuildPartialErrorSummary");
+    expect(screen.queryByRole("status", { name: "rebuildCompleted" })).not.toBeInTheDocument();
+  });
+
+  it("announces a completed rebuild with embedding warnings separately", () => {
+    mockActiveJob = buildJob({
+      status: "completed",
+      mode: "all",
+      result: {
+        table_fill: {
+          status: "ok",
+          embedding_error_count: 0,
+          embedding_warning_count: 1,
+        },
+      },
+    });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const note = screen.getByRole("note", { name: "rebuildCompletedWithWarnings" });
+    expect(note).toHaveTextContent("rebuildCompletedWithWarnings");
+    expect(note).toHaveAccessibleDescription("rebuildEmbeddingWarningSummary");
+    expect(screen.queryByRole("status", { name: "rebuildCompleted" })).not.toBeInTheDocument();
+  });
+
+  it("announces compression failures instead of a successful terminal state", () => {
+    mockActiveJob = buildJob({
+      status: "completed",
+      mode: "vectors",
+      result: {
+        status: "partial_error",
+        compression: { error: "provider unavailable" },
+      },
+    });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const alert = screen.getByRole("alert", { name: "rebuildCompletedWithErrors" });
+    expect(alert).toHaveAccessibleDescription("rebuildPartialErrorSummary");
+    expect(screen.queryByRole("status", { name: "rebuildCompleted" })).not.toBeInTheDocument();
+  });
+
+  it("does not hide a nested vector failure behind an all-mode completion", () => {
+    mockActiveJob = buildJob({
+      status: "completed",
+      mode: "all",
+      result: {
+        vectors: { error: "embedding batch failed" },
+      },
+    });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "rebuildCompletedWithErrors" }),
+    ).toHaveAccessibleDescription("rebuildPartialErrorSummary");
+    expect(screen.queryByRole("status", { name: "rebuildCompleted" })).not.toBeInTheDocument();
+  });
+
   it("announces cancelled rebuild state without hiding the restart action", () => {
     mockActiveJob = buildJob({ status: "cancelled", result: { discarded: false } });
 

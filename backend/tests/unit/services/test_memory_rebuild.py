@@ -9,6 +9,9 @@ from sqlalchemy.dialects import postgresql
 from app.constants import JobStatus
 from app.services.message_branch import effective_active_character_message_ids_query
 from app.services.memory_rebuild import (
+    _begin_rebuild_job,
+    _complete_rebuild_job,
+    _rebuild_result_status,
     get_rebuild_estimate,
     _build_table_fill_batches,
     _plan_table_fill_batches,
@@ -26,6 +29,16 @@ from tests.conftest import USER_ID, CHAR_ID
 # ---------------------------------------------------------------------------
 # get_rebuild_estimate
 # ---------------------------------------------------------------------------
+
+
+def test_rebuild_result_status_exposes_partial_failures():
+    assert _rebuild_result_status() == "ok"
+    assert _rebuild_result_status(failed_count=1) == "partial_error"
+    assert (
+        _rebuild_result_status(compression={"error": "provider unavailable"})
+        == "partial_error"
+    )
+    assert _rebuild_result_status(compression={"error": ""}) == "partial_error"
 
 
 def test_effective_active_character_message_ids_query_scopes_recursive_chain():
@@ -160,11 +173,10 @@ class TestMemoryRebuildTaskMissingJob:
         mock_session = AsyncMock()
         mock_session.commit = AsyncMock()
         mock_session.rollback = AsyncMock()
-        mock_session.execute = AsyncMock(
-            return_value=MagicMock(
-                scalar_one_or_none=MagicMock(return_value=None),
-            )
-        )
+        begin_result = MagicMock(rowcount=0)
+        state_result = MagicMock()
+        state_result.one_or_none.return_value = None
+        mock_session.execute = AsyncMock(side_effect=[begin_result, state_result])
 
         with patch("app.services.memory_rebuild.async_session") as mock_async_session:
             mock_async_session.return_value.__aenter__ = AsyncMock(return_value=mock_session)
@@ -186,6 +198,63 @@ class TestMemoryRebuildTaskMissingJob:
 
         assert result == {"status": "error", "error": "Job not found"}
         mock_session.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_final_cancelled_state_wins_over_completed_result(self):
+        mock_session = AsyncMock()
+        mock_session.commit = AsyncMock()
+        mock_session.rollback = AsyncMock()
+
+        begin_result = MagicMock(rowcount=1)
+        complete_result = MagicMock(rowcount=0)
+        cancelled_row = MagicMock()
+        cancelled_row.status = JobStatus.CANCELLED
+        cancelled_row.payload = {}
+        state_result = MagicMock()
+        state_result.one_or_none.return_value = cancelled_row
+        persist_result = MagicMock(rowcount=1)
+        mock_session.execute = AsyncMock(
+            side_effect=[
+                begin_result,
+                complete_result,
+                state_result,
+                persist_result,
+            ]
+        )
+
+        with (
+            patch("app.services.memory_rebuild.async_session") as mock_async_session,
+            patch(
+                "app.services.memory_rebuild.get_settings",
+                return_value=MagicMock(
+                    PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=True,
+                    PYTHON_MEMORY_REBUILD_WORKER_ENABLED=True,
+                ),
+            ),
+            patch(
+                "app.services.memory_rebuild.rebuild_vectors",
+                new_callable=AsyncMock,
+                return_value={"status": "ok", "vector_count": 2},
+            ),
+        ):
+            mock_async_session.return_value.__aenter__ = AsyncMock(
+                return_value=mock_session
+            )
+            mock_async_session.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            result = await memory_rebuild_task(
+                str(USER_ID),
+                str(CHAR_ID),
+                str(uuid.uuid4()),
+                "vectors",
+            )
+
+        assert result == {
+            "status": "cancelled",
+            "vector_count": 2,
+            "cancelled": True,
+            "discarded": False,
+        }
 
 
 class TestBuildTableFillBatches:
@@ -370,22 +439,59 @@ class TestCheckCancelled:
 # ---------------------------------------------------------------------------
 
 
+class TestRebuildJobTransitions:
+    @pytest.mark.asyncio
+    async def test_begin_only_claims_pending_job(self, mock_db):
+        result_mock = MagicMock(rowcount=1)
+        mock_db.execute = AsyncMock(return_value=result_mock)
+
+        assert await _begin_rebuild_job(mock_db, uuid.uuid4()) is True
+
+        query = mock_db.execute.await_args.args[0]
+        compiled = query.compile(dialect=postgresql.dialect())
+        sql = str(compiled)
+        assert "async_jobs.status =" in sql
+        assert compiled.params["status_1"] == JobStatus.PENDING
+        assert compiled.params["status"] == JobStatus.RUNNING
+        mock_db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_complete_only_transitions_running_job(self, mock_db):
+        result_mock = MagicMock(rowcount=0)
+        mock_db.execute = AsyncMock(return_value=result_mock)
+
+        assert (
+            await _complete_rebuild_job(
+                mock_db,
+                uuid.uuid4(),
+                {"status": "ok"},
+            )
+            is False
+        )
+
+        query = mock_db.execute.await_args.args[0]
+        compiled = query.compile(dialect=postgresql.dialect())
+        assert compiled.params["status_1"] == JobStatus.RUNNING
+        assert compiled.params["status"] == JobStatus.COMPLETED
+        mock_db.rollback.assert_awaited_once()
+        mock_db.commit.assert_not_awaited()
+
+
 class TestUpdateProgress:
     @pytest.mark.asyncio
     async def test_updates_job_result(self, mock_db):
         """Updates AsyncJob.result with progress data."""
-        job = MagicMock()
-        job.result = None
-
-        result_mock = MagicMock()
-        result_mock.scalar_one_or_none.return_value = job
+        result_mock = MagicMock(rowcount=1)
         mock_db.execute = AsyncMock(return_value=result_mock)
 
         job_id = uuid.uuid4()
         await _update_progress(mock_db, job_id, "vectorizing", 5, 10)
 
-        assert job.result == {"stage": "vectorizing", "processed": 5, "total": 10}
-        mock_db.commit.assert_awaited()
+        query = mock_db.execute.await_args.args[0]
+        compiled = query.compile(dialect=postgresql.dialect())
+        assert "async_jobs.status =" in str(compiled)
+        assert compiled.params["status_1"] == JobStatus.RUNNING
+        mock_db.commit.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -416,6 +522,7 @@ class TestRebuildVectors:
         assert result["vectors_deleted"] == 5
         assert result["conversations_processed"] == 0
         assert result["chunks_stored"] == 0
+        assert result["status"] == "ok"
 
     @pytest.mark.asyncio
     async def test_cancelled_stops_early(self, mock_db):
@@ -447,6 +554,7 @@ class TestRebuildVectors:
         assert result["cancelled"] is True
         assert result["conversations_processed"] == 0
         assert result["chunks_stored"] == 0
+        assert result["status"] == "cancelled"
 
     @pytest.mark.asyncio
     async def test_embedding_count_mismatch_stops_before_current_conversation_store(self, mock_db):
@@ -874,16 +982,6 @@ class TestBatchedRebuildTableFill:
     async def test_discard_cancel(self, mock_db):
         """After cancellation, set cancel_discard=True in job payload.
         Verify delete_all_character_memory is called in memory_rebuild_task."""
-        # Build a mock job that starts as RUNNING, then CANCELLED with cancel_discard
-        job_running = MagicMock()
-        job_running.status = JobStatus.RUNNING
-        job_running.attempts = 0
-        job_running.result = None
-
-        job_cancelled = MagicMock()
-        job_cancelled.payload = {"cancel_discard": True, "mode": "table_fill"}
-        job_cancelled.result = None
-
         # We need to mock the entire session context manager
         mock_session = AsyncMock()
         mock_session.commit = AsyncMock()
@@ -896,11 +994,19 @@ class TestBatchedRebuildTableFill:
             call_count += 1
             r = MagicMock()
             if call_count == 1:
-                # Mark job as running
-                r.scalar_one_or_none.return_value = job_running
+                r.rowcount = 1
+            elif call_count == 2:
+                cancelled_row = MagicMock()
+                cancelled_row.status = JobStatus.CANCELLED
+                cancelled_row.payload = {
+                    "cancel_discard": True,
+                    "mode": "table_fill",
+                }
+                r.one_or_none.return_value = cancelled_row
+            elif call_count == 3:
+                r.rowcount = 1
             else:
-                # Subsequent selects return cancelled job
-                r.scalar_one_or_none.return_value = job_cancelled
+                raise AssertionError("unexpected database query")
             return r
 
         mock_session.execute = AsyncMock(side_effect=_mock_execute)

@@ -26,6 +26,25 @@ _MEMORY_HEALTH_CLEAR_MODES = {
 _MEMORY_REBUILD_JOB_TYPE = "memory_rebuild"
 
 
+def _rebuild_clears_table_health(mode: str | None, result: dict | None) -> bool:
+    if (
+        not isinstance(result, dict)
+        or result.get("status") == "cancelled"
+        or result.get("cancelled") is True
+    ):
+        return False
+    if mode == MemoryRebuildMode.TABLE_FILL:
+        return result.get("status") == "ok"
+    if mode == MemoryRebuildMode.ALL:
+        table_fill = result.get("table_fill")
+        return (
+            isinstance(table_fill, dict)
+            and table_fill.get("status") == "ok"
+            and not table_fill.get("cancelled")
+        )
+    return False
+
+
 async def mark_memory_health_stale(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -164,6 +183,8 @@ async def _emit_rebuild_clear_events_if_needed(
 
     mode = (rebuild_job.payload or {}).get("mode")
     if mode not in _MEMORY_HEALTH_CLEAR_MODES:
+        return False
+    if not _rebuild_clears_table_health(mode, rebuild_job.result):
         return False
 
     cleared_any = False

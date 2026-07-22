@@ -34,6 +34,8 @@ from app.services.memory_health import (
     MEMORY_HEALTH_AGGREGATE_TABLES,
     MEMORY_HEALTH_REBUILD_CLEAR_SOURCE,
     MEMORY_HEALTH_STALE_SOURCE,
+    _emit_rebuild_clear_events_if_needed,
+    _rebuild_clears_table_health,
     get_memory_health_summary,
     mark_memory_health_stale,
 )
@@ -475,6 +477,81 @@ class TestCreateRecordSourceMessageIds:
 
 
 class TestMemoryHealth:
+    @pytest.mark.parametrize(
+        ("mode", "result", "expected"),
+        [
+            ("table_fill", {"status": "ok"}, True),
+            ("table_fill", {"status": "partial_error"}, False),
+            ("table_fill", {"status": "cancelled"}, False),
+            ("table_fill", {"status": "ok", "cancelled": True}, False),
+            ("table_fill", {}, False),
+            (
+                "all",
+                {
+                    "status": "partial_error",
+                    "vectors": {"status": "partial_error"},
+                    "table_fill": {"status": "ok"},
+                },
+                True,
+            ),
+            (
+                "all",
+                {
+                    "status": "partial_error",
+                    "vectors": {"status": "ok"},
+                    "table_fill": {"status": "partial_error"},
+                },
+                False,
+            ),
+            ("vectors", {"status": "ok"}, False),
+        ],
+    )
+    def test_rebuild_clear_requires_explicit_table_fill_success(
+        self,
+        mode,
+        result,
+        expected,
+    ):
+        assert _rebuild_clears_table_health(mode, result) is expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("result_status", "expected"),
+        [("ok", True), ("partial_error", False)],
+    )
+    async def test_rebuild_clear_event_respects_result_status(
+        self,
+        mock_db,
+        result_status,
+        expected,
+    ):
+        stale_log = MagicMock()
+        stale_log.source = MEMORY_HEALTH_STALE_SOURCE
+        stale_log.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        rebuild_job = MagicMock()
+        rebuild_job.id = uuid.uuid4()
+        rebuild_job.payload = {"mode": "table_fill"}
+        rebuild_job.result = {"status": result_status}
+        rebuild_job.updated_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        query_result = MagicMock()
+        query_result.scalar_one_or_none.return_value = rebuild_job
+        mock_db.execute = AsyncMock(return_value=query_result)
+
+        with patch(
+            "app.services.memory_health._write_audit_log",
+            new_callable=AsyncMock,
+        ) as mock_audit:
+            cleared = await _emit_rebuild_clear_events_if_needed(
+                mock_db,
+                USER_ID,
+                CHAR_ID,
+                {"world_anchor": stale_log},
+            )
+
+        assert cleared is expected
+        assert mock_audit.await_count == int(expected)
+
     @pytest.mark.asyncio
     async def test_mark_memory_health_stale_writes_aggregate_logs(self, mock_db):
         message_ids = [uuid.uuid4(), uuid.uuid4()]

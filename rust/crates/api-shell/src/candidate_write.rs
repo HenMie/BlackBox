@@ -4389,7 +4389,8 @@ impl SqlxCandidateWriteRepository {
              SET status = 'failed',
                  error_message = $2,
                  updated_at = NOW()
-             WHERE id = $1",
+             WHERE id = $1
+               AND status IN ('pending', 'running')",
         )
         .bind(job_id)
         .bind(error_message.chars().take(500).collect::<String>())
@@ -4517,22 +4518,21 @@ impl SqlxCandidateWriteRepository {
         stage: &str,
         processed: u64,
         total: u64,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE async_jobs
-             SET result = $2::jsonb,
-                 updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(job_id)
-        .bind(json!({
-            "stage": stage,
-            "processed": processed,
-            "total": total,
-        }))
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        detail: Option<&Value>,
+    ) -> Result<bool, CandidateWriteError> {
+        let empty_detail = json!({});
+        let progress = memory_rebuild_progress_result(
+            stage,
+            processed,
+            total,
+            detail.unwrap_or(&empty_detail),
+        );
+        let updated = sqlx::query(memory_rebuild_progress_query())
+            .bind(job_id)
+            .bind(progress)
+            .execute(&self.pool)
+            .await?;
+        Ok(updated.rows_affected() == 1)
     }
 
     async fn is_memory_rebuild_cancelled(&self, job_id: Uuid) -> Result<bool, CandidateWriteError> {
@@ -8324,6 +8324,195 @@ fn memory_rebuild_batch_source_context(
     (conversation_id, source_message_ids)
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+struct MemoryRebuildEmbeddingSummary {
+    candidate_count: u64,
+    error_count: u64,
+    warning_count: u64,
+    batches: Vec<MemoryRebuildEmbeddingBatchResult>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct MemoryRebuildEmbeddingBatchResult {
+    batch_index: usize,
+    results: Vec<MemoryTableFillEmbeddingInstructionResult>,
+}
+
+impl MemoryRebuildEmbeddingSummary {
+    fn with_batch(
+        mut self,
+        batch_index: usize,
+        results: Vec<MemoryTableFillEmbeddingInstructionResult>,
+    ) -> Self {
+        self.candidate_count += results.len() as u64;
+        self.error_count += results
+            .iter()
+            .filter(|result| result.status == "embedding_error")
+            .count() as u64;
+        self.warning_count += results
+            .iter()
+            .map(|result| {
+                result.warnings.len()
+                    + usize::from(result.status == "skipped" && result.error.is_some())
+            })
+            .sum::<usize>() as u64;
+        self.batches.push(MemoryRebuildEmbeddingBatchResult {
+            batch_index,
+            results,
+        });
+        self
+    }
+}
+
+fn memory_rebuild_table_fill_result(
+    tables_deleted: u64,
+    instructions_count: u64,
+    instructions_applied: u64,
+    instructions_failed: u64,
+    batches_total: u64,
+    batches_processed: u64,
+    embedding: &MemoryRebuildEmbeddingSummary,
+    compression: Option<Value>,
+) -> Value {
+    let compression_failed = compression
+        .as_ref()
+        .is_some_and(|value| value.get("error").is_some());
+    let mut result = json!({
+        "status": if instructions_failed > 0 || embedding.error_count > 0 || compression_failed {
+            "partial_error"
+        } else {
+            "ok"
+        },
+        "tables_deleted": tables_deleted,
+        "instructions_count": instructions_count,
+        "instructions_applied": instructions_applied,
+        "instructions_failed": instructions_failed,
+        "batches_total": batches_total,
+        "batches_processed": batches_processed,
+        "embedding_candidate_count": embedding.candidate_count,
+        "embedding_error_count": embedding.error_count,
+        "embedding_warning_count": embedding.warning_count,
+        "embedding_results": embedding.batches,
+        "runtime_owner": "rust memory-rebuild-worker table_fill/all",
+        "stop_line": CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE,
+    });
+    if let Some(compression) = compression {
+        result["compression"] = compression;
+    }
+    result
+}
+
+fn memory_rebuild_vectors_result(
+    vectors_deleted: u64,
+    conversations_processed: u64,
+    chunks_stored: u64,
+    compression: Option<Value>,
+    error: Option<&str>,
+) -> Value {
+    let compression_failed = compression
+        .as_ref()
+        .is_some_and(|value| value.get("error").is_some());
+    let mut result = json!({
+        "status": if error.is_some() || compression_failed {
+            "partial_error"
+        } else {
+            "ok"
+        },
+        "vectors_deleted": vectors_deleted,
+        "conversations_processed": conversations_processed,
+        "chunks_stored": chunks_stored,
+    });
+    if let Some(compression) = compression {
+        result["compression"] = compression;
+    }
+    if let Some(error) = error {
+        result["error"] = json!(error);
+    }
+    result
+}
+
+fn memory_rebuild_progress_result(
+    stage: &str,
+    processed: u64,
+    total: u64,
+    detail: &Value,
+) -> Value {
+    let mut result = detail.clone();
+    result["stage"] = json!(stage);
+    result["processed"] = json!(processed);
+    result["total"] = json!(total);
+    result
+}
+
+fn memory_rebuild_all_result(vectors: Value, table_fill: Option<Value>) -> Value {
+    let children = std::iter::once(&vectors).chain(table_fill.as_ref());
+    let cancelled = children.clone().any(|value| {
+        value.get("cancelled").and_then(Value::as_bool) == Some(true)
+            || value.get("status").and_then(Value::as_str) == Some("cancelled")
+    });
+    let discarded = children
+        .clone()
+        .any(|value| value.get("discarded").and_then(Value::as_bool) == Some(true));
+    let partial_error = children.clone().any(|value| {
+        value.get("status").and_then(Value::as_str) == Some("partial_error")
+            || value.get("error").is_some()
+    });
+    let mut result = json!({
+        "status": if cancelled {
+            "cancelled"
+        } else if partial_error {
+            "partial_error"
+        } else {
+            "ok"
+        },
+        "vectors": vectors,
+        "runtime_owner": "rust memory-rebuild-worker all mode",
+        "stop_line": CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE,
+    });
+    if let Some(table_fill) = table_fill {
+        result["table_fill"] = table_fill;
+    }
+    if cancelled {
+        result["cancelled"] = json!(true);
+        result["discarded"] = json!(discarded);
+    }
+    result
+}
+
+fn memory_rebuild_complete_query() -> &'static str {
+    "UPDATE async_jobs
+     SET status = 'completed',
+         result = $2::jsonb,
+         updated_at = NOW()
+     WHERE id = $1
+       AND status = 'running'"
+}
+
+fn memory_rebuild_progress_query() -> &'static str {
+    "UPDATE async_jobs
+     SET result = $2::jsonb,
+         updated_at = NOW()
+     WHERE id = $1
+       AND status = 'running'"
+}
+
+fn memory_rebuild_cancel_result_query() -> &'static str {
+    "UPDATE async_jobs
+     SET result = $2::jsonb,
+         updated_at = NOW()
+     WHERE id = $1
+       AND status = 'cancelled'"
+}
+
+fn memory_rebuild_begin_query() -> &'static str {
+    "UPDATE async_jobs
+     SET status = 'running',
+         attempts = attempts + 1,
+         updated_at = NOW()
+     WHERE id = $1
+       AND status = 'pending'"
+}
+
 fn memory_rebuild_discard_tables() -> [&'static str; 7] {
     [
         "memory_world_anchor",
@@ -10120,37 +10309,25 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
     async fn begin_memory_rebuild_execution(
         &self,
         job_id: Uuid,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE async_jobs
-             SET status = 'running',
-                 attempts = attempts + 1,
-                 updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(job_id)
-        .execute(&self.repo.pool)
-        .await?;
-        Ok(())
+    ) -> Result<bool, CandidateWriteError> {
+        let updated = sqlx::query(memory_rebuild_begin_query())
+            .bind(job_id)
+            .execute(&self.repo.pool)
+            .await?;
+        Ok(updated.rows_affected() == 1)
     }
 
     async fn complete_memory_rebuild_execution(
         &self,
         job_id: Uuid,
         result: &Value,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE async_jobs
-             SET status = 'completed',
-                 result = $2::jsonb,
-                 updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(job_id)
-        .bind(result.clone())
-        .execute(&self.repo.pool)
-        .await?;
-        Ok(())
+    ) -> Result<bool, CandidateWriteError> {
+        let updated = sqlx::query(memory_rebuild_complete_query())
+            .bind(job_id)
+            .bind(result.clone())
+            .execute(&self.repo.pool)
+            .await?;
+        Ok(updated.rows_affected() == 1)
     }
 
     async fn fail_memory_rebuild_execution(
@@ -10158,21 +10335,114 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         job_id: Uuid,
         result: &Value,
         error: &str,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
+    ) -> Result<bool, CandidateWriteError> {
+        let updated = sqlx::query(
             "UPDATE async_jobs
              SET status = 'failed',
                  result = $2::jsonb,
                  error_message = $3,
                  updated_at = NOW()
-             WHERE id = $1",
+             WHERE id = $1
+               AND status = 'running'",
         )
         .bind(job_id)
         .bind(result.clone())
         .bind(error.chars().take(500).collect::<String>())
         .execute(&self.repo.pool)
         .await?;
+        Ok(updated.rows_affected() == 1)
+    }
+
+    async fn persist_memory_rebuild_result(
+        &self,
+        job_id: Uuid,
+        result: &Value,
+    ) -> Result<(), CandidateWriteError> {
+        let updated = sqlx::query(memory_rebuild_cancel_result_query())
+            .bind(job_id)
+            .bind(result.clone())
+            .execute(&self.repo.pool)
+            .await?;
+        if updated.rows_affected() != 1 {
+            return Err(CandidateWriteError::Conflict(
+                "memory rebuild job was not cancelled while persisting result".to_string(),
+            ));
+        }
         Ok(())
+    }
+
+    async fn update_memory_rebuild_stage_or_cancel(
+        &self,
+        task: &MemoryRebuildExecuteTask,
+        stage: &str,
+        processed: u64,
+        total: u64,
+        detail: Value,
+    ) -> Result<Option<Value>, CandidateWriteError> {
+        if self
+            .repo
+            .update_memory_rebuild_job_stage(task.job_id, stage, processed, total, Some(&detail))
+            .await?
+        {
+            return Ok(None);
+        }
+        if let Some(cancelled) = self.memory_rebuild_cancel_result(task, detail).await? {
+            return Ok(Some(cancelled));
+        }
+        Err(CandidateWriteError::Conflict(
+            "memory rebuild job was not running while updating progress".to_string(),
+        ))
+    }
+
+    async fn finish_memory_rebuild_execution(
+        &self,
+        task: &MemoryRebuildExecuteTask,
+        result: Value,
+    ) -> Result<Value, CandidateWriteError> {
+        if let Some(cancelled) = self
+            .memory_rebuild_cancel_result(task, result.clone())
+            .await?
+        {
+            return Ok(cancelled);
+        }
+        if self
+            .complete_memory_rebuild_execution(task.job_id, &result)
+            .await?
+        {
+            return Ok(result);
+        }
+        if let Some(cancelled) = self.memory_rebuild_cancel_result(task, result).await? {
+            return Ok(cancelled);
+        }
+        Err(CandidateWriteError::Conflict(
+            "memory rebuild job was not running at completion".to_string(),
+        ))
+    }
+
+    async fn finish_memory_rebuild_failure(
+        &self,
+        task: &MemoryRebuildExecuteTask,
+        result: Value,
+        error: &str,
+    ) -> Result<Value, CandidateWriteError> {
+        if let Some(cancelled) = self
+            .memory_rebuild_cancel_result(task, result.clone())
+            .await?
+        {
+            return Ok(cancelled);
+        }
+        if self
+            .fail_memory_rebuild_execution(task.job_id, &result, error)
+            .await?
+        {
+            return Ok(result);
+        }
+        if let Some(cancelled) = self.memory_rebuild_cancel_result(task, result).await? {
+            return Ok(cancelled);
+        }
+        Err(CandidateWriteError::Conflict(
+            "memory rebuild job was not running at failure".to_string(),
+        ))
     }
 
     async fn memory_rebuild_cancel_result(
@@ -10180,18 +10450,21 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         task: &MemoryRebuildExecuteTask,
         mut result: Value,
     ) -> Result<Option<Value>, CandidateWriteError> {
-        if !self.repo.is_memory_rebuild_cancelled(task.job_id).await? {
-            return Ok(None);
-        }
+        let mut tx = self.repo.pool.begin().await?;
         let cancelled = sqlx::query(
             "SELECT payload
              FROM async_jobs
              WHERE id = $1
+               AND status = 'cancelled'
              LIMIT 1",
         )
         .bind(task.job_id)
-        .fetch_optional(&self.repo.pool)
+        .fetch_optional(&mut *tx)
         .await?;
+        if cancelled.is_none() {
+            tx.rollback().await?;
+            return Ok(None);
+        }
         let discard = cancelled
             .and_then(|row| row.get::<Option<Value>, _>("payload"))
             .and_then(|value| value.as_object().cloned())
@@ -10204,22 +10477,24 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                 sqlx::query(&statement)
                     .bind(task.user_id)
                     .bind(task.character_id)
-                    .execute(&self.repo.pool)
+                    .execute(&mut *tx)
                     .await?;
             }
         }
+        result["status"] = json!("cancelled");
         result["cancelled"] = json!(true);
         result["discarded"] = json!(discard);
-        sqlx::query(
-            "UPDATE async_jobs
-             SET result = $2::jsonb,
-                 updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(task.job_id)
-        .bind(result.clone())
-        .execute(&self.repo.pool)
-        .await?;
+        let updated = sqlx::query(memory_rebuild_cancel_result_query())
+            .bind(task.job_id)
+            .bind(result.clone())
+            .execute(&mut *tx)
+            .await?;
+        if updated.rows_affected() != 1 {
+            return Err(CandidateWriteError::Conflict(
+                "memory rebuild job changed state while recording cancellation".to_string(),
+            ));
+        }
+        tx.commit().await?;
         Ok(Some(result))
     }
 
@@ -10241,14 +10516,15 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             .load_rebuild_conversation_messages(task.user_id, task.character_id, task.start_from)
             .await?;
         if conversations.is_empty() {
-            let result = json!({
-                "vectors_deleted": deleted_vectors,
-                "conversations_processed": 0,
-                "chunks_stored": 0,
-            });
+            let result = memory_rebuild_vectors_result(deleted_vectors, 0, 0, None, None);
             if finalize {
-                self.complete_memory_rebuild_execution(task.job_id, &result)
-                    .await?;
+                return self.finish_memory_rebuild_execution(task, result).await;
+            }
+            if let Some(cancelled) = self
+                .memory_rebuild_cancel_result(task, result.clone())
+                .await?
+            {
+                return Ok(cancelled);
             }
             return Ok(result);
         }
@@ -10273,12 +10549,17 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         let mut chunks_stored = 0_u64;
 
         for (conversation_id, messages) in conversations {
-            let partial = json!({
-                "vectors_deleted": deleted_vectors,
-                "conversations_processed": processed_conversations,
-                "chunks_stored": chunks_stored,
-            });
-            if let Some(cancelled) = self.memory_rebuild_cancel_result(task, partial).await? {
+            let partial = memory_rebuild_vectors_result(
+                deleted_vectors,
+                processed_conversations,
+                chunks_stored,
+                None,
+                None,
+            );
+            if let Some(cancelled) = self
+                .memory_rebuild_cancel_result(task, partial.clone())
+                .await?
+            {
                 return Ok(cancelled);
             }
 
@@ -10293,14 +10574,25 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             )?;
             if chunk_plans.is_empty() {
                 processed_conversations += 1;
-                self.repo
-                    .update_memory_rebuild_job_stage(
-                        task.job_id,
+                let progress = memory_rebuild_vectors_result(
+                    deleted_vectors,
+                    processed_conversations,
+                    chunks_stored,
+                    None,
+                    None,
+                );
+                if let Some(cancelled) = self
+                    .update_memory_rebuild_stage_or_cancel(
+                        task,
                         "vectorizing",
                         processed_conversations,
                         total_conversations,
+                        progress,
                     )
-                    .await?;
+                    .await?
+                {
+                    return Ok(cancelled);
+                }
                 continue;
             }
 
@@ -10317,39 +10609,63 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                 .await?;
 
             if let Some(error) = execution.error.clone() {
-                let result = json!({
-                    "vectors_deleted": deleted_vectors,
-                    "conversations_processed": processed_conversations,
-                    "chunks_stored": chunks_stored,
-                    "error": error,
-                });
+                let result = memory_rebuild_vectors_result(
+                    deleted_vectors,
+                    processed_conversations,
+                    chunks_stored,
+                    None,
+                    Some(&error),
+                );
                 if finalize {
-                    self.fail_memory_rebuild_execution(task.job_id, &result, &error)
-                        .await?;
+                    return self
+                        .finish_memory_rebuild_failure(task, result, &error)
+                        .await;
                 }
                 return Ok(result);
             }
 
             processed_conversations += 1;
             chunks_stored += execution.chunks_stored as u64;
-            self.repo
-                .update_memory_rebuild_job_stage(
-                    task.job_id,
+            let progress = memory_rebuild_vectors_result(
+                deleted_vectors,
+                processed_conversations,
+                chunks_stored,
+                None,
+                None,
+            );
+            if let Some(cancelled) = self
+                .update_memory_rebuild_stage_or_cancel(
+                    task,
                     "vectorizing",
                     processed_conversations,
                     total_conversations,
+                    progress,
                 )
-                .await?;
+                .await?
+            {
+                return Ok(cancelled);
+            }
         }
 
-        self.repo
-            .update_memory_rebuild_job_stage(
-                task.job_id,
+        let progress = memory_rebuild_vectors_result(
+            deleted_vectors,
+            processed_conversations,
+            chunks_stored,
+            None,
+            None,
+        );
+        if let Some(cancelled) = self
+            .update_memory_rebuild_stage_or_cancel(
+                task,
                 "compressing",
                 total_conversations,
                 total_conversations,
+                progress,
             )
-            .await?;
+            .await?
+        {
+            return Ok(cancelled);
+        }
 
         let compression = match self
             .compress_memory_tables(&CandidateMemoryCompressionRequest {
@@ -10367,15 +10683,21 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             }),
         };
 
-        let result = json!({
-            "vectors_deleted": deleted_vectors,
-            "conversations_processed": processed_conversations,
-            "chunks_stored": chunks_stored,
-            "compression": compression,
-        });
+        let result = memory_rebuild_vectors_result(
+            deleted_vectors,
+            processed_conversations,
+            chunks_stored,
+            Some(compression),
+            None,
+        );
         if finalize {
-            self.complete_memory_rebuild_execution(task.job_id, &result)
-                .await?;
+            return self.finish_memory_rebuild_execution(task, result).await;
+        }
+        if let Some(cancelled) = self
+            .memory_rebuild_cancel_result(task, result.clone())
+            .await?
+        {
+            return Ok(cancelled);
         }
         Ok(result)
     }
@@ -10385,10 +10707,16 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         task: &MemoryRebuildExecuteTask,
         finalize: bool,
     ) -> Result<Value, CandidateWriteError> {
+        let mut embedding_summary = MemoryRebuildEmbeddingSummary::default();
         let tables_deleted = if task.start_from == 0 {
-            self.repo
-                .update_memory_rebuild_job_stage(task.job_id, "clearing_tables", 0, 1)
-                .await?;
+            let progress =
+                memory_rebuild_table_fill_result(0, 0, 0, 0, 0, 0, &embedding_summary, None);
+            if let Some(cancelled) = self
+                .update_memory_rebuild_stage_or_cancel(task, "clearing_tables", 0, 1, progress)
+                .await?
+            {
+                return Ok(cancelled);
+            }
             self.repo
                 .clear_character_memory_tables_for_rebuild(task.user_id, task.character_id)
                 .await?
@@ -10396,14 +10724,16 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             0
         };
 
-        let base_result = json!({
-            "tables_deleted": tables_deleted,
-            "instructions_count": 0,
-            "instructions_applied": 0,
-            "instructions_failed": 0,
-            "batches_total": 0,
-            "batches_processed": 0,
-        });
+        let base_result = memory_rebuild_table_fill_result(
+            tables_deleted,
+            0,
+            0,
+            0,
+            0,
+            0,
+            &embedding_summary,
+            None,
+        );
         if let Some(cancelled) = self
             .memory_rebuild_cancel_result(task, base_result.clone())
             .await?
@@ -10417,8 +10747,9 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             .await?;
         if flat_messages.is_empty() {
             if finalize {
-                self.complete_memory_rebuild_execution(task.job_id, &base_result)
-                    .await?;
+                return self
+                    .finish_memory_rebuild_execution(task, base_result)
+                    .await;
             }
             return Ok(base_result);
         }
@@ -10449,26 +10780,35 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         let mut batches_processed = 0_u64;
 
         for (batch_idx, (batch_start, batch_end)) in batches.iter().copied().enumerate() {
-            let partial = json!({
-                "tables_deleted": tables_deleted,
-                "instructions_count": instructions_count,
-                "instructions_applied": applied_count,
-                "instructions_failed": failed_count,
-                "batches_total": total_batches,
-                "batches_processed": batches_processed,
-            });
-            if let Some(cancelled) = self.memory_rebuild_cancel_result(task, partial).await? {
+            let partial = memory_rebuild_table_fill_result(
+                tables_deleted,
+                instructions_count,
+                applied_count,
+                failed_count,
+                total_batches,
+                batches_processed,
+                &embedding_summary,
+                None,
+            );
+            if let Some(cancelled) = self
+                .memory_rebuild_cancel_result(task, partial.clone())
+                .await?
+            {
                 return Ok(cancelled);
             }
 
-            self.repo
-                .update_memory_rebuild_job_stage(
-                    task.job_id,
+            if let Some(cancelled) = self
+                .update_memory_rebuild_stage_or_cancel(
+                    task,
                     "table_filling",
                     batch_idx as u64,
                     total_batches,
+                    partial,
                 )
-                .await?;
+                .await?
+            {
+                return Ok(cancelled);
+            }
 
             let batch_messages = &flat_messages[batch_start as usize..batch_end as usize];
             let batch_inputs = batch_messages
@@ -10523,7 +10863,7 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                     &apply_response.results,
                 );
                 if !embedding_candidates.is_empty() {
-                    let _ = self
+                    let embedding_response = self
                         .apply_memory_table_fill_embedding(
                             &MemoryTableFillEmbeddingRuntimeRequest {
                                 user_id: task.user_id,
@@ -10533,28 +10873,58 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                             },
                         )
                         .await?;
+                    embedding_summary =
+                        embedding_summary.with_batch(batch_idx, embedding_response.results);
                 }
             }
 
             batches_processed += 1;
-            self.repo
-                .update_memory_rebuild_job_stage(
-                    task.job_id,
+            let completed_batch = memory_rebuild_table_fill_result(
+                tables_deleted,
+                instructions_count,
+                applied_count,
+                failed_count,
+                total_batches,
+                batches_processed,
+                &embedding_summary,
+                None,
+            );
+            if let Some(cancelled) = self
+                .update_memory_rebuild_stage_or_cancel(
+                    task,
                     "table_filling",
                     batches_processed,
                     total_batches,
+                    completed_batch,
                 )
-                .await?;
+                .await?
+            {
+                return Ok(cancelled);
+            }
         }
 
-        self.repo
-            .update_memory_rebuild_job_stage(
-                task.job_id,
+        let progress = memory_rebuild_table_fill_result(
+            tables_deleted,
+            instructions_count,
+            applied_count,
+            failed_count,
+            total_batches,
+            batches_processed,
+            &embedding_summary,
+            None,
+        );
+        if let Some(cancelled) = self
+            .update_memory_rebuild_stage_or_cancel(
+                task,
                 "compressing",
                 total_batches,
                 total_batches,
+                progress,
             )
-            .await?;
+            .await?
+        {
+            return Ok(cancelled);
+        }
         let compression = match self
             .compress_memory_tables(&CandidateMemoryCompressionRequest {
                 user_id: task.user_id,
@@ -10571,20 +10941,24 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             }),
         };
 
-        let result = json!({
-            "tables_deleted": tables_deleted,
-            "instructions_count": instructions_count,
-            "instructions_applied": applied_count,
-            "instructions_failed": failed_count,
-            "batches_total": total_batches,
-            "batches_processed": batches_processed,
-            "compression": compression,
-            "runtime_owner": "rust memory-rebuild-worker table_fill/all",
-            "stop_line": CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE,
-        });
+        let result = memory_rebuild_table_fill_result(
+            tables_deleted,
+            instructions_count,
+            applied_count,
+            failed_count,
+            total_batches,
+            batches_processed,
+            &embedding_summary,
+            Some(compression),
+        );
         if finalize {
-            self.complete_memory_rebuild_execution(task.job_id, &result)
-                .await?;
+            return self.finish_memory_rebuild_execution(task, result).await;
+        }
+        if let Some(cancelled) = self
+            .memory_rebuild_cancel_result(task, result.clone())
+            .await?
+        {
+            return Ok(cancelled);
         }
         Ok(result)
     }
@@ -10598,7 +10972,23 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
             .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
         validate_candidate_memory_rebuild_runtime_start_mode(&task.mode)
             .map_err(CandidateWriteError::InvalidInput)?;
-        self.begin_memory_rebuild_execution(task.job_id).await?;
+        if !self.begin_memory_rebuild_execution(task.job_id).await? {
+            if self.repo.is_memory_rebuild_cancelled(task.job_id).await? {
+                let result = json!({
+                    "status": "cancelled",
+                    "cancelled": true,
+                    "discarded": false,
+                    "mode": task.mode,
+                    "reason": "cancelled_before_execution",
+                });
+                self.persist_memory_rebuild_result(task.job_id, &result)
+                    .await?;
+                return Ok(result);
+            }
+            return Err(CandidateWriteError::Conflict(
+                "memory rebuild job was not pending at execution start".to_string(),
+            ));
+        }
 
         match task.mode.as_str() {
             "vectors" => self.execute_memory_rebuild_vectors_stage(task, true).await,
@@ -10610,35 +11000,28 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                 let vectors = self
                     .execute_memory_rebuild_vectors_stage(task, false)
                     .await?;
-                if vectors.get("cancelled").and_then(Value::as_bool) == Some(true)
-                    || vectors.get("error").is_some()
-                {
-                    self.complete_memory_rebuild_execution(task.job_id, &vectors)
+                if vectors.get("cancelled").and_then(Value::as_bool) == Some(true) {
+                    let result = memory_rebuild_all_result(vectors, None);
+                    self.persist_memory_rebuild_result(task.job_id, &result)
                         .await?;
-                    return Ok(json!({"vectors": vectors, "cancelled": true}));
+                    return Ok(result);
+                }
+                if let Some(error) = vectors.get("error").and_then(Value::as_str) {
+                    let result = memory_rebuild_all_result(vectors.clone(), None);
+                    return self
+                        .finish_memory_rebuild_failure(task, result, error)
+                        .await;
                 }
                 let table_fill = self
                     .execute_memory_rebuild_table_fill_stage(task, false)
                     .await?;
-                let result = json!({
-                    "vectors": vectors,
-                    "table_fill": table_fill,
-                    "runtime_owner": "rust memory-rebuild-worker all mode",
-                    "stop_line": CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE,
-                });
-                if result
-                    .get("table_fill")
-                    .and_then(|value| value.get("cancelled"))
-                    .and_then(Value::as_bool)
-                    == Some(true)
-                {
-                    self.complete_memory_rebuild_execution(task.job_id, &result)
+                let result = memory_rebuild_all_result(vectors, Some(table_fill));
+                if result.get("cancelled").and_then(Value::as_bool) == Some(true) {
+                    self.persist_memory_rebuild_result(task.job_id, &result)
                         .await?;
                     return Ok(result);
                 }
-                self.complete_memory_rebuild_execution(task.job_id, &result)
-                    .await?;
-                Ok(result)
+                self.finish_memory_rebuild_execution(task, result).await
             }
             _ => Err(CandidateWriteError::InvalidInput(format!(
                 "Unknown rebuild mode: {}",
@@ -14885,10 +15268,10 @@ pub async fn run_memory_rebuild_worker(
         let result = match service.execute_memory_rebuild_task(&task).await {
             Ok(result) => result,
             Err(err) => {
-                let _ = service
+                service
                     .repo
                     .mark_memory_rebuild_runtime_failed(task.job_id, &err.to_string())
-                    .await;
+                    .await?;
                 continue;
             }
         };
@@ -22536,6 +22919,110 @@ mod tests {
             ]),
             (None, vec![])
         );
+    }
+
+    #[test]
+    fn memory_rebuild_embedding_summary_preserves_batch_results_and_failure_semantics() {
+        let embedded_record_id = Uuid::new_v4();
+        let failed_record_id = Uuid::new_v4();
+        let summary = MemoryRebuildEmbeddingSummary::default()
+            .with_batch(
+                0,
+                vec![MemoryTableFillEmbeddingInstructionResult {
+                    index: 0,
+                    table: "tasks".to_string(),
+                    record_id: Some(embedded_record_id),
+                    status: "embedded".to_string(),
+                    embedding_dim: Some(1536),
+                    token_usage_recorded: false,
+                    embedding_written: true,
+                    error: None,
+                    warnings: vec!["token usage recording failed".to_string()],
+                }],
+            )
+            .with_batch(
+                1,
+                vec![MemoryTableFillEmbeddingInstructionResult {
+                    index: 0,
+                    table: "events".to_string(),
+                    record_id: Some(failed_record_id),
+                    status: "embedding_error".to_string(),
+                    embedding_dim: None,
+                    token_usage_recorded: false,
+                    embedding_written: false,
+                    error: Some("provider rejected request".to_string()),
+                    warnings: vec![],
+                }],
+            );
+
+        let result = memory_rebuild_table_fill_result(2, 2, 2, 0, 2, 2, &summary, None);
+
+        assert_eq!(result["status"], json!("partial_error"));
+        assert_eq!(result["embedding_candidate_count"], json!(2));
+        assert_eq!(result["embedding_error_count"], json!(1));
+        assert_eq!(result["embedding_warning_count"], json!(1));
+        assert_eq!(result["embedding_results"][0]["batch_index"], json!(0));
+        assert_eq!(result["embedding_results"][1]["batch_index"], json!(1));
+        assert_eq!(
+            result["embedding_results"][1]["results"][0]["index"],
+            json!(0)
+        );
+    }
+
+    #[test]
+    fn memory_rebuild_terminal_results_expose_compression_and_cancellation_failures() {
+        let embedding = MemoryRebuildEmbeddingSummary::default();
+        let table_fill = memory_rebuild_table_fill_result(
+            0,
+            1,
+            1,
+            0,
+            1,
+            1,
+            &embedding,
+            Some(json!({"error": "compression provider unavailable"})),
+        );
+        let vectors = memory_rebuild_vectors_result(
+            0,
+            1,
+            1,
+            Some(json!({"error": "compression provider unavailable"})),
+            None,
+        );
+
+        assert_eq!(table_fill["status"], json!("partial_error"));
+        assert_eq!(vectors["status"], json!("partial_error"));
+
+        let cancelled = memory_rebuild_all_result(
+            json!({"status": "ok", "cancelled": true, "discarded": false}),
+            None,
+        );
+        assert_eq!(cancelled["status"], json!("cancelled"));
+        assert_eq!(cancelled["cancelled"], json!(true));
+        assert_eq!(cancelled["discarded"], json!(false));
+    }
+
+    #[test]
+    fn memory_rebuild_progress_keeps_partial_result_and_completion_is_conditional() {
+        let progress = memory_rebuild_progress_result(
+            "table_filling",
+            1,
+            2,
+            &json!({
+                "status": "partial_error",
+                "embedding_error_count": 1,
+                "embedding_results": [{"batch_index": 0}],
+            }),
+        );
+
+        assert_eq!(progress["stage"], json!("table_filling"));
+        assert_eq!(progress["processed"], json!(1));
+        assert_eq!(progress["embedding_error_count"], json!(1));
+        assert_eq!(progress["embedding_results"][0]["batch_index"], json!(0));
+        assert!(memory_rebuild_begin_query().contains("status = 'pending'"));
+        assert!(memory_rebuild_complete_query().contains("status = 'running'"));
+        assert!(memory_rebuild_progress_query().contains("status = 'running'"));
+        assert!(memory_rebuild_cancel_result_query().contains("status = 'cancelled'"));
     }
 
     #[tokio::test]

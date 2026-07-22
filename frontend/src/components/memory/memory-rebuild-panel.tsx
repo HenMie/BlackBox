@@ -48,6 +48,49 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+function objectValue(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function numericValue(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function completedTableFillOutcome(result: Record<string, unknown> | null) {
+  const nestedTableFill = objectValue(result?.table_fill);
+  const nestedVectors = objectValue(result?.vectors);
+  const tableFill = nestedTableFill ?? result;
+  const resultParts = nestedTableFill || nestedVectors
+    ? [nestedTableFill, nestedVectors].filter(
+        (part): part is Record<string, unknown> => part !== null,
+      )
+    : result
+      ? [result]
+      : [];
+  return {
+    hasPartialError:
+      result?.status === "partial_error" ||
+      result?.status === "cancelled" ||
+      result?.cancelled === true ||
+      resultParts.some(
+        (part) =>
+          part.status === "partial_error" ||
+          part.status === "cancelled" ||
+          part.cancelled === true ||
+          part.error !== undefined ||
+          objectValue(part.compression)?.error,
+      ),
+    applyErrors: numericValue(tableFill?.instructions_failed),
+    embeddingErrors: numericValue(tableFill?.embedding_error_count),
+    embeddingWarnings: numericValue(tableFill?.embedding_warning_count),
+    compressionErrors: resultParts.filter(
+      (part) => objectValue(part.compression)?.error,
+    ).length,
+  };
+}
+
 function MemoryRebuildInlineAlert({
   title,
   detail,
@@ -285,17 +328,57 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
 
   /* ── Completed state ─── */
   if (activeJob?.status === "completed") {
+    const outcome = completedTableFillOutcome(activeJob.result);
+    const hasErrors =
+      outcome.hasPartialError ||
+      outcome.applyErrors > 0 ||
+      outcome.embeddingErrors > 0 ||
+      outcome.compressionErrors > 0;
+    const hasWarnings = outcome.embeddingWarnings > 0;
     const completedText = t("rebuildCompleted");
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <RefreshCw className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
+          {hasErrors || hasWarnings ? (
+            <AlertTriangle
+              className={cn(
+                "h-4 w-4",
+                hasErrors
+                  ? "text-destructive"
+                  : "text-yellow-600 dark:text-yellow-400",
+              )}
+              aria-hidden="true"
+            />
+          ) : (
+            <RefreshCw
+              className="h-4 w-4 text-green-600 dark:text-green-400"
+              aria-hidden="true"
+            />
+          )}
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <MemoryRebuildStatus
-          text={completedText}
-          className="text-sm text-green-600 dark:text-green-400"
-        />
+        {hasErrors ? (
+          <MemoryRebuildInlineAlert
+            title={t("rebuildCompletedWithErrors")}
+            detail={t("rebuildPartialErrorSummary", {
+              applyErrors: outcome.applyErrors,
+              embeddingErrors: outcome.embeddingErrors,
+              compressionErrors: outcome.compressionErrors,
+            })}
+          />
+        ) : hasWarnings ? (
+          <MemoryRebuildInlineWarning
+            title={t("rebuildCompletedWithWarnings")}
+            detail={t("rebuildEmbeddingWarningSummary", {
+              warnings: outcome.embeddingWarnings,
+            })}
+          />
+        ) : (
+          <MemoryRebuildStatus
+            text={completedText}
+            className="text-sm text-green-600 dark:text-green-400"
+          />
+        )}
         <Button
           variant="outline"
           onClick={() => setActiveJob(null)}

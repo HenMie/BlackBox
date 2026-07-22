@@ -4,7 +4,7 @@ import logging
 import uuid
 from collections import defaultdict
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -157,10 +157,15 @@ async def _update_progress(
     total: int,
 ) -> None:
     """Update AsyncJob.result JSONB with current progress."""
-    result = await db.execute(select(AsyncJob).where(AsyncJob.id == job_id))
-    job = result.scalar_one_or_none()
-    if job:
-        job.result = {"stage": stage, "processed": processed, "total": total}
+    result = await db.execute(
+        update(AsyncJob)
+        .where(
+            AsyncJob.id == job_id,
+            AsyncJob.status == JobStatus.RUNNING,
+        )
+        .values(result={"stage": stage, "processed": processed, "total": total})
+    )
+    if result.rowcount == 1:
         await db.commit()
 
 
@@ -307,6 +312,126 @@ def _table_fill_batch_source_message_ids(messages: list[Message]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _rebuild_result_status(
+    *,
+    failed_count: int = 0,
+    compression: dict | None = None,
+) -> str:
+    if failed_count > 0 or (compression is not None and "error" in compression):
+        return "partial_error"
+    return "ok"
+
+
+async def _load_rebuild_job_state(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+) -> tuple[str, dict | None] | None:
+    result = await db.execute(
+        select(AsyncJob.status, AsyncJob.payload).where(AsyncJob.id == job_id)
+    )
+    row = result.one_or_none()
+    if row is None:
+        return None
+    return row.status, row.payload
+
+
+async def _begin_rebuild_job(db: AsyncSession, job_id: uuid.UUID) -> bool:
+    result = await db.execute(
+        update(AsyncJob)
+        .where(
+            AsyncJob.id == job_id,
+            AsyncJob.status == JobStatus.PENDING,
+        )
+        .values(
+            status=JobStatus.RUNNING,
+            attempts=AsyncJob.attempts + 1,
+        )
+    )
+    if result.rowcount != 1:
+        await db.rollback()
+        return False
+    await db.commit()
+    return True
+
+
+async def _persist_cancelled_rebuild_result(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    result: dict,
+) -> bool:
+    update_result = await db.execute(
+        update(AsyncJob)
+        .where(
+            AsyncJob.id == job_id,
+            AsyncJob.status == JobStatus.CANCELLED,
+        )
+        .values(result=result)
+    )
+    if update_result.rowcount != 1:
+        await db.rollback()
+        return False
+    await db.commit()
+    return True
+
+
+async def _complete_rebuild_job(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    result: dict,
+) -> bool:
+    update_result = await db.execute(
+        update(AsyncJob)
+        .where(
+            AsyncJob.id == job_id,
+            AsyncJob.status == JobStatus.RUNNING,
+        )
+        .values(status=JobStatus.COMPLETED, result=result)
+    )
+    if update_result.rowcount != 1:
+        await db.rollback()
+        return False
+    await db.commit()
+    return True
+
+
+async def _finalize_cancelled_rebuild(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    result: dict,
+) -> dict | None:
+    state = await _load_rebuild_job_state(db, job_id)
+    if state is None or state[0] != JobStatus.CANCELLED:
+        await db.rollback()
+        return None
+
+    payload = state[1] or {}
+    cancelled_result = {
+        **result,
+        "status": "cancelled",
+        "cancelled": True,
+        "discarded": False,
+    }
+    if payload.get("cancel_discard"):
+        await delete_all_character_memory(db, user_id, character_id)
+        cancelled_result = {**cancelled_result, "discarded": True}
+
+    update_result = await db.execute(
+        update(AsyncJob)
+        .where(
+            AsyncJob.id == job_id,
+            AsyncJob.status == JobStatus.CANCELLED,
+        )
+        .values(result=cancelled_result)
+    )
+    if update_result.rowcount != 1:
+        await db.rollback()
+        return None
+    await db.commit()
+    return cancelled_result
+
+
 async def rebuild_vectors(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -338,7 +463,12 @@ async def rebuild_vectors(
     conv_messages = await _load_all_messages(db, user_id, character_id)
     if not conv_messages:
         logger.info("No messages found for character %s, skipping vector rebuild", character_id)
-        return {"vectors_deleted": deleted, "conversations_processed": 0, "chunks_stored": 0}
+        return {
+            "status": "ok",
+            "vectors_deleted": deleted,
+            "conversations_processed": 0,
+            "chunks_stored": 0,
+        }
 
     # 2b. Apply start_from offset if partial
     if is_partial:
@@ -350,7 +480,12 @@ async def rebuild_vectors(
 
         if not all_msgs:
             logger.info("No messages after offset %d for character %s", start_from, character_id)
-            return {"vectors_deleted": 0, "conversations_processed": 0, "chunks_stored": 0}
+            return {
+                "status": "ok",
+                "vectors_deleted": 0,
+                "conversations_processed": 0,
+                "chunks_stored": 0,
+            }
 
         # Re-group by conversation_id
         groups_map: dict[uuid.UUID, list[Message]] = defaultdict(list)
@@ -379,6 +514,7 @@ async def rebuild_vectors(
         if await _check_cancelled(db, job_id):
             logger.info("Rebuild cancelled at conversation %d/%d", idx, total_convs)
             return {
+                "status": "cancelled",
                 "vectors_deleted": deleted,
                 "conversations_processed": idx,
                 "chunks_stored": total_stored,
@@ -440,6 +576,7 @@ async def rebuild_vectors(
         compression = {"error": str(e)}
 
     return {
+        "status": _rebuild_result_status(compression=compression),
         "vectors_deleted": deleted,
         "conversations_processed": total_convs,
         "chunks_stored": total_stored,
@@ -505,6 +642,7 @@ async def rebuild_table_fill(
     # Check cancellation after clearing
     if await _check_cancelled(db, job_id):
         return {
+            "status": "cancelled",
             "tables_deleted": tables_deleted,
             "instructions_count": 0,
             "instructions_applied": 0,
@@ -519,6 +657,7 @@ async def rebuild_table_fill(
     if not conv_messages:
         logger.info("No messages found for character %s, skipping table fill rebuild", character_id)
         return {
+            "status": "ok",
             "tables_deleted": tables_deleted,
             "instructions_count": 0,
             "instructions_applied": 0,
@@ -538,6 +677,7 @@ async def rebuild_table_fill(
 
     if not all_messages:
         return {
+            "status": "ok",
             "tables_deleted": tables_deleted,
             "instructions_count": 0,
             "instructions_applied": 0,
@@ -562,6 +702,7 @@ async def rebuild_table_fill(
         if await _check_cancelled(db, job_id):
             logger.info("Table fill rebuild cancelled at batch %d/%d", batch_idx, total_batches)
             return {
+                "status": "cancelled",
                 "tables_deleted": tables_deleted,
                 "instructions_count": instructions_count,
                 "instructions_applied": applied_count,
@@ -630,6 +771,10 @@ async def rebuild_table_fill(
         compression = {"error": str(e)}
 
     return {
+        "status": _rebuild_result_status(
+            failed_count=failed_count,
+            compression=compression,
+        ),
         "tables_deleted": tables_deleted,
         "instructions_count": instructions_count,
         "instructions_applied": applied_count,
@@ -658,13 +803,30 @@ async def rebuild_all(
     """
     result_vectors = await rebuild_vectors(db, user_id, character_id, job_id, start_from=start_from)
     if result_vectors.get("cancelled"):
-        return {"vectors": result_vectors, "cancelled": True}
+        return {
+            "status": "cancelled",
+            "vectors": result_vectors,
+            "cancelled": True,
+        }
 
     result_table = await rebuild_table_fill(db, user_id, character_id, job_id, start_from=start_from)
     if result_table.get("cancelled"):
-        return {"vectors": result_vectors, "table_fill": result_table, "cancelled": True}
+        return {
+            "status": "cancelled",
+            "vectors": result_vectors,
+            "table_fill": result_table,
+            "cancelled": True,
+        }
 
-    return {"vectors": result_vectors, "table_fill": result_table}
+    return {
+        "status": (
+            "partial_error"
+            if "partial_error" in {result_vectors.get("status"), result_table.get("status")}
+            else "ok"
+        ),
+        "vectors": result_vectors,
+        "table_fill": result_table,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -767,16 +929,31 @@ async def memory_rebuild_task(
     jid = uuid.UUID(job_id)
 
     async with async_session() as db:
-        # Mark job as running
-        job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
-        job = job_result.scalar_one_or_none()
-        if not job:
-            logger.error("Rebuild job %s not found", jid)
-            return {"status": "error", "error": "Job not found"}
-
-        job.status = JobStatus.RUNNING
-        job.attempts += 1
-        await db.commit()
+        if not await _begin_rebuild_job(db, jid):
+            state = await _load_rebuild_job_state(db, jid)
+            if state is None:
+                logger.error("Rebuild job %s not found", jid)
+                return {"status": "error", "error": "Job not found"}
+            if state[0] == JobStatus.CANCELLED:
+                result = {
+                    "status": "cancelled",
+                    "cancelled": True,
+                    "discarded": False,
+                }
+                if not await _persist_cancelled_rebuild_result(db, jid, result):
+                    raise RuntimeError(
+                        f"Rebuild job {jid} changed state while recording cancellation"
+                    )
+                return result
+            logger.error(
+                "Rebuild job %s cannot start from status %s",
+                jid,
+                state[0],
+            )
+            return {
+                "status": "error",
+                "error": f"Job is not pending (status: {state[0]})",
+            }
 
         try:
             if mode == MemoryRebuildMode.VECTORS:
@@ -791,37 +968,34 @@ async def memory_rebuild_task(
             # If cancelled mid-execution, the status is already set by the user;
             # just persist the partial result. Check for discard-cancel.
             if result.get("cancelled"):
-                job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
-                job = job_result.scalar_one_or_none()
-                if job:
-                    if (job.payload or {}).get("cancel_discard"):
-                        await delete_all_character_memory(db, uid, cid)
-                        await db.commit()
-                        result["discarded"] = True
-                        logger.info("Rebuild job %s: discard-cancel, wiped all memory", jid)
-                    job.result = result
-                    await db.commit()
+                cancelled_result = await _finalize_cancelled_rebuild(
+                    db,
+                    jid,
+                    uid,
+                    cid,
+                    result,
+                )
+                if cancelled_result is None:
+                    raise RuntimeError(
+                        f"Rebuild job {jid} returned cancellation without cancelled state"
+                    )
                 logger.info("Rebuild job %s cancelled with partial result", jid)
-                return result
+                return cancelled_result
 
-            # Mark completed with final result
-            job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
-            job = job_result.scalar_one_or_none()
-            if job:
-                if job.status == JobStatus.CANCELLED:
-                    # User cancelled between last batch and completion; honour cancel
-                    if (job.payload or {}).get("cancel_discard"):
-                        await delete_all_character_memory(db, uid, cid)
-                        await db.commit()
-                        result["discarded"] = True
-                    result["cancelled"] = True
-                    job.result = result
-                    await db.commit()
-                    logger.info("Rebuild job %s was cancelled during final phase", jid)
-                    return result
-                job.status = JobStatus.COMPLETED
-                job.result = result
-                await db.commit()
+            if not await _complete_rebuild_job(db, jid, result):
+                cancelled_result = await _finalize_cancelled_rebuild(
+                    db,
+                    jid,
+                    uid,
+                    cid,
+                    result,
+                )
+                if cancelled_result is None:
+                    raise RuntimeError(
+                        f"Rebuild job {jid} changed state before completion"
+                    )
+                logger.info("Rebuild job %s was cancelled during final phase", jid)
+                return cancelled_result
 
             logger.info("Rebuild job %s completed: %s", jid, result)
             return result
@@ -830,12 +1004,21 @@ async def memory_rebuild_task(
             logger.exception("Rebuild task failed for job %s", jid)
             try:
                 await db.rollback()
-                job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
-                job = job_result.scalar_one_or_none()
-                if job:
-                    job.status = JobStatus.FAILED
-                    job.error_message = str(e)[:500]
+                update_result = await db.execute(
+                    update(AsyncJob)
+                    .where(
+                        AsyncJob.id == jid,
+                        AsyncJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),
+                    )
+                    .values(
+                        status=JobStatus.FAILED,
+                        error_message=str(e)[:500],
+                    )
+                )
+                if update_result.rowcount == 1:
                     await db.commit()
+                else:
+                    await db.rollback()
             except Exception:
                 logger.exception("Failed to update job %s status to failed", jid)
             return {"status": "error", "error": str(e)}

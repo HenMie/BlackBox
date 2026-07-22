@@ -617,6 +617,7 @@ struct MemoryHealthEventRow {
 struct MemoryHealthRebuildJobRow {
     id: Uuid,
     payload: Option<Value>,
+    result: Option<Value>,
     updated_at: Option<DateTime<Utc>>,
 }
 
@@ -1239,7 +1240,7 @@ fn memory_health_latest_events_query() -> &'static str {
 }
 
 fn memory_health_completed_rebuild_job_query() -> &'static str {
-    "SELECT id, payload, updated_at \
+    "SELECT id, payload, result, updated_at \
      FROM async_jobs \
      WHERE user_id = $1 \
        AND job_type = 'memory_rebuild' \
@@ -1342,6 +1343,7 @@ fn memory_health_rebuild_job_row_from_pg(row: sqlx::postgres::PgRow) -> MemoryHe
     MemoryHealthRebuildJobRow {
         id: row.get("id"),
         payload: row.get("payload"),
+        result: row.get("result"),
         updated_at: row.get("updated_at"),
     }
 }
@@ -3395,13 +3397,32 @@ async fn fetch_latest_completed_memory_rebuild_job(
 }
 
 fn memory_rebuild_job_clears_stale_table_fill(job: &MemoryHealthRebuildJobRow) -> bool {
-    matches!(
-        job.payload
+    let mode = job
+        .payload
+        .as_ref()
+        .and_then(|payload| payload.get("mode"))
+        .and_then(Value::as_str);
+    let table_fill_result = match mode {
+        Some("table_fill") => job.result.as_ref(),
+        Some("all") => job
+            .result
             .as_ref()
-            .and_then(|payload| payload.get("mode"))
-            .and_then(Value::as_str),
-        Some("table_fill" | "all")
-    )
+            .and_then(|result| result.get("table_fill")),
+        _ => None,
+    };
+    let was_cancelled = job.result.as_ref().is_some_and(|result| {
+        result.get("cancelled").and_then(Value::as_bool) == Some(true)
+            || result.get("status").and_then(Value::as_str) == Some("cancelled")
+    }) || table_fill_result.is_some_and(|result| {
+        result.get("cancelled").and_then(Value::as_bool) == Some(true)
+            || result.get("status").and_then(Value::as_str) == Some("cancelled")
+    });
+
+    !was_cancelled
+        && table_fill_result
+            .and_then(|result| result.get("status"))
+            .and_then(Value::as_str)
+            == Some("ok")
 }
 
 async fn write_memory_health_clear_audit(
@@ -6130,6 +6151,7 @@ mod tests {
         assert!(rebuild_query.contains("job_type = 'memory_rebuild'"));
         assert!(rebuild_query.contains("status = 'completed'"));
         assert!(rebuild_query.contains("payload->>'character_id' = $2"));
+        assert!(rebuild_query.contains("SELECT id, payload, result, updated_at"));
 
         let clear_query = memory_health_clear_audit_insert_query();
         assert!(clear_query.contains("INSERT INTO memory_audit_log"));
@@ -6153,6 +6175,7 @@ mod tests {
             &MemoryHealthRebuildJobRow {
                 id: Uuid::new_v4(),
                 payload: Some(json!({"mode": "table_fill"})),
+                result: Some(json!({"status": "ok"})),
                 updated_at: Some(ts("2026-01-05T00:00:00Z")),
             }
         ));
@@ -6160,6 +6183,43 @@ mod tests {
             &MemoryHealthRebuildJobRow {
                 id: Uuid::new_v4(),
                 payload: Some(json!({"mode": "all"})),
+                result: Some(json!({"table_fill": {"status": "ok"}})),
+                updated_at: Some(ts("2026-01-05T00:00:00Z")),
+            }
+        ));
+        assert!(!memory_rebuild_job_clears_stale_table_fill(
+            &MemoryHealthRebuildJobRow {
+                id: Uuid::new_v4(),
+                payload: Some(json!({"mode": "table_fill"})),
+                result: Some(json!({"status": "partial_error"})),
+                updated_at: Some(ts("2026-01-05T00:00:00Z")),
+            }
+        ));
+        assert!(!memory_rebuild_job_clears_stale_table_fill(
+            &MemoryHealthRebuildJobRow {
+                id: Uuid::new_v4(),
+                payload: Some(json!({"mode": "table_fill"})),
+                result: Some(json!({"status": "ok", "cancelled": true})),
+                updated_at: Some(ts("2026-01-05T00:00:00Z")),
+            }
+        ));
+        assert!(!memory_rebuild_job_clears_stale_table_fill(
+            &MemoryHealthRebuildJobRow {
+                id: Uuid::new_v4(),
+                payload: Some(json!({"mode": "all"})),
+                result: Some(json!({
+                    "status": "cancelled",
+                    "cancelled": true,
+                    "table_fill": {"status": "ok"}
+                })),
+                updated_at: Some(ts("2026-01-05T00:00:00Z")),
+            }
+        ));
+        assert!(!memory_rebuild_job_clears_stale_table_fill(
+            &MemoryHealthRebuildJobRow {
+                id: Uuid::new_v4(),
+                payload: Some(json!({"mode": "all"})),
+                result: Some(json!({"table_fill": {"status": "partial_error"}})),
                 updated_at: Some(ts("2026-01-05T00:00:00Z")),
             }
         ));
@@ -6167,6 +6227,7 @@ mod tests {
             &MemoryHealthRebuildJobRow {
                 id: Uuid::new_v4(),
                 payload: Some(json!({"mode": "vectors"})),
+                result: Some(json!({"status": "ok"})),
                 updated_at: Some(ts("2026-01-05T00:00:00Z")),
             }
         ));
