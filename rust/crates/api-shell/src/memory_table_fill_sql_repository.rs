@@ -899,11 +899,24 @@ mod tests {
         strict_optional_uuid_field, table_kind, task_insert_sql, task_update_sql,
         world_anchor_update_sql,
     };
+    use crate::SqlxMemoryTableFillMutationRepository;
+    use crate::memory_table_fill_apply_runtime::MemoryTableFillMutationRepository;
     use serde_json::{Map, Value, json};
+    use sqlx::postgres::PgPoolOptions;
     use uuid::Uuid;
 
     fn object(value: Value) -> Map<String, Value> {
         value.as_object().expect("fixture should be object").clone()
+    }
+
+    async fn test_pool() -> sqlx::PgPool {
+        let database_url = std::env::var("BLACKBOX_TEST_DATABASE_URL")
+            .expect("BLACKBOX_TEST_DATABASE_URL must be set for the postgres integration test");
+        PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await
+            .expect("connect test postgres")
     }
 
     #[test]
@@ -1114,6 +1127,91 @@ mod tests {
             source_message_ids_json(&[first, second]),
             json!([first.to_string(), second.to_string()])
         );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires BLACKBOX_TEST_DATABASE_URL and migrated PostgreSQL"]
+    async fn create_record_rolls_back_when_audit_insert_overflows_source_length() {
+        let pool = test_pool().await;
+        let repository = SqlxMemoryTableFillMutationRepository::new(pool.clone());
+        let user_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
+        let source = "this_source_name_is_definitely_longer_than_thirty_chars";
+
+        sqlx::query(
+            "INSERT INTO users \
+             (id, email, password_hash, username, timezone, display_settings, status, role, last_online_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'active', 'user', NOW())",
+        )
+        .bind(user_id)
+        .bind(format!("{user_id}@example.com"))
+        .bind("hash")
+        .bind("tester")
+        .bind("UTC")
+        .bind(json!({}))
+        .execute(&pool)
+        .await
+        .expect("seed user");
+
+        sqlx::query(
+            "INSERT INTO ai_characters \
+             (id, user_id, name, avatar_url, is_default, embedding_model, embedding_dim, \
+              memory_recall_enabled, memory_write_enabled, memory_recall_visible_in_chat, \
+              memory_write_visible_in_chat, prompt_template_id, diary_template_id, moment_template_id, \
+              chat_scheme_id, diary_scheme_id, moment_scheme_id) \
+             VALUES ($1, $2, $3, NULL, FALSE, NULL, 4096, TRUE, TRUE, TRUE, TRUE, NULL, NULL, NULL, NULL, NULL, NULL)",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .bind("tester")
+        .execute(&pool)
+        .await
+        .expect("seed character");
+
+        let command = crate::memory_table_fill_apply_runtime::MemoryTableFillCreateRecordCommand {
+            user_id,
+            character_id,
+            table: "tasks".to_string(),
+            content: object(json!({"title": "Rollback proof"})),
+            typed_fields: object(json!({"title": "Rollback proof"})),
+            source_message_ids: vec![],
+        };
+        let audit = crate::memory_table_fill_apply_runtime::MemoryTableFillAuditContext {
+            source: source.to_string(),
+            change_patch: json!({"op": "insert", "table": "tasks"}),
+            source_message_ids: vec![],
+        };
+
+        let err: crate::memory_table_fill_apply_runtime::MemoryTableFillApplyRuntimeError =
+            repository
+                .create_record_and_audit(command, audit)
+                .await
+                .expect_err("audit insert should overflow and fail the transaction");
+
+        assert!(
+            format!("{err:?}").contains("value too long for type character varying(30)"),
+            "unexpected error: {err:?}"
+        );
+
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM memory_audit_log WHERE user_id = $1 AND character_id = $2 AND table_name = 'tasks'",
+        )
+        .bind(user_id)
+        .bind(character_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count audit rows");
+        assert_eq!(audit_count, 0);
+
+        let task_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM memory_tasks WHERE user_id = $1 AND character_id = $2",
+        )
+        .bind(user_id)
+        .bind(character_id)
+        .fetch_one(&pool)
+        .await
+        .expect("count task rows");
+        assert_eq!(task_count, 0);
     }
 
     #[test]
