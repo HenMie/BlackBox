@@ -4924,6 +4924,9 @@ mod tests {
                 apply_error_count: usize::from(auto_fill_error),
                 embedding_candidate_count: usize::from(!auto_fill_error),
                 embedding_attempted: !auto_fill_error,
+                embedding_error_count: 0,
+                embedding_warning_count: 0,
+                embedding_results: vec![],
                 finalize_plan: table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
                     execute_status: request.execute_status.clone(),
                     chunks_stored: request.chunks_stored.try_into().unwrap_or(u32::MAX),
@@ -16295,6 +16298,9 @@ mod tests {
         )
         .expect("json");
         assert_eq!(due_auto_fill_json["finalize_plan"]["result_status"], "ok");
+        assert_eq!(due_auto_fill_json["embedding_error_count"], 0);
+        assert_eq!(due_auto_fill_json["embedding_warning_count"], 0);
+        assert_eq!(due_auto_fill_json["embedding_results"], json!([]));
         assert!(
             due_auto_fill_json["stop_line"]
                 .as_str()

@@ -78,9 +78,10 @@ use crate::memory_table_fill_batch_plan::build_memory_table_fill_batch_ranges;
 use crate::memory_table_fill_embedding_runtime::{
     MemoryTableFillEmbeddingCandidate, MemoryTableFillEmbeddingGateway,
     MemoryTableFillEmbeddingGatewayRequest, MemoryTableFillEmbeddingGatewayResponse,
-    MemoryTableFillEmbeddingRepository, MemoryTableFillEmbeddingRuntimeError,
-    MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
-    MemoryTableFillEmbeddingWriteCommand, apply_memory_table_fill_embedding_side_effects,
+    MemoryTableFillEmbeddingInstructionResult, MemoryTableFillEmbeddingRepository,
+    MemoryTableFillEmbeddingRuntimeError, MemoryTableFillEmbeddingRuntimeRequest,
+    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillEmbeddingWriteCommand,
+    apply_memory_table_fill_embedding_side_effects,
 };
 use crate::memory_table_fill_finalize_plan::{
     MemoryTableFillFinalizeInput, MemoryTableFillFinalizePlan, table_fill_finalize_plan,
@@ -737,6 +738,9 @@ pub struct CandidateMemoryWritebackDueAutoFillFoundationResponse {
     pub apply_error_count: usize,
     pub embedding_candidate_count: usize,
     pub embedding_attempted: bool,
+    pub embedding_error_count: usize,
+    pub embedding_warning_count: usize,
+    pub embedding_results: Vec<MemoryTableFillEmbeddingInstructionResult>,
     pub finalize_plan: MemoryTableFillFinalizePlan,
     pub primitive_sequence: Vec<String>,
     pub runtime_owner: String,
@@ -8644,6 +8648,12 @@ where
                                 json!(response.apply_error_count);
                             auto_fill_detail["embedding_candidate_count"] =
                                 json!(response.embedding_candidate_count);
+                            auto_fill_detail["embedding_error_count"] =
+                                json!(response.embedding_error_count);
+                            auto_fill_detail["embedding_warning_count"] =
+                                json!(response.embedding_warning_count);
+                            auto_fill_detail["embedding_results"] =
+                                json!(&response.embedding_results);
                             self.write_progress_detail(
                                 command.user_id,
                                 message_id,
@@ -9414,9 +9424,12 @@ where
         );
         let embedding_candidate_count = embedding_candidates.len();
         let mut embedding_attempted = false;
+        let mut embedding_error_count = 0;
+        let mut embedding_warning_count = 0;
+        let mut embedding_results = Vec::new();
         if !embedding_candidates.is_empty() {
             embedding_attempted = true;
-            let _ = self
+            let embedding_response = self
                 .apply_memory_table_fill_embedding(&MemoryTableFillEmbeddingRuntimeRequest {
                     user_id: request.user_id,
                     character_id: request.character_id,
@@ -9424,6 +9437,17 @@ where
                     candidates: embedding_candidates,
                 })
                 .await?;
+            embedding_error_count = embedding_response
+                .results
+                .iter()
+                .filter(|result| result.status == "embedding_error")
+                .count();
+            embedding_warning_count = embedding_response
+                .results
+                .iter()
+                .map(|result| result.warnings.len())
+                .sum();
+            embedding_results = embedding_response.results;
         }
 
         let applied_count = apply_response
@@ -9436,14 +9460,16 @@ where
             .iter()
             .filter(|result| !result.success)
             .count();
-        let finalize_plan = table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
+        let mut finalize_plan = table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
             execute_status: request.execute_status.clone(),
             chunks_stored,
             error: request.error.clone(),
             auto_fill_updated: applied_count > 0,
-            auto_fill_error: apply_error_count > 0,
+            auto_fill_error: apply_error_count > 0 || embedding_error_count > 0,
             progress_message_id: request.progress_message_id,
         });
+        finalize_plan.auto_fill_detail["embedding_error_count"] = json!(embedding_error_count);
+        finalize_plan.auto_fill_detail["embedding_warning_count"] = json!(embedding_warning_count);
 
         Ok(CandidateMemoryWritebackDueAutoFillFoundationResponse {
             thought: parsed.parsed.thought,
@@ -9452,6 +9478,9 @@ where
             apply_error_count,
             embedding_candidate_count,
             embedding_attempted,
+            embedding_error_count,
+            embedding_warning_count,
+            embedding_results,
             finalize_plan,
             primitive_sequence: vec![
                 "candidate_text_generate:table_fill".to_string(),
@@ -18337,10 +18366,12 @@ mod tests {
         memory_writeback_finalize_config: Arc<Mutex<Option<MemoryWritebackAutoFillConfigEvidence>>>,
         memory_writeback_due_auto_fill_runtime_input:
             Arc<Mutex<Option<CandidateMemoryWritebackDueAutoFillRuntimeInput>>>,
+        fail_table_fill_embedding_token_usage: Arc<Mutex<bool>>,
     }
 
     struct StubTableFillEmbeddingRepository {
         records: Arc<Mutex<Vec<String>>>,
+        fail_token_usage: bool,
     }
 
     struct StubTableFillMutationRepository {
@@ -18426,6 +18457,11 @@ mod tests {
                 "token_write:{}:{}",
                 usage.task_type, usage.total_tokens
             ));
+            if self.fail_token_usage {
+                return Err(MemoryTableFillEmbeddingRuntimeError::Repository(
+                    "ledger unavailable".to_string(),
+                ));
+            }
             Ok(())
         }
 
@@ -18662,9 +18698,11 @@ mod tests {
             gateway: &dyn MemoryTableFillEmbeddingGateway,
             request: &MemoryTableFillEmbeddingRuntimeRequest,
         ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
+            let fail_token_usage = *self.fail_table_fill_embedding_token_usage.lock().unwrap();
             Ok(apply_memory_table_fill_embedding_side_effects(
                 &StubTableFillEmbeddingRepository {
                     records: self.records.clone(),
+                    fail_token_usage,
                 },
                 gateway,
                 request,
@@ -18869,6 +18907,7 @@ mod tests {
         backup_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         restore_entries: Arc<Mutex<Vec<(Uuid, Uuid, String)>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
+        progress_details: Arc<Mutex<Vec<Option<Value>>>>,
     }
 
     #[async_trait]
@@ -18901,6 +18940,10 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("{}:{}", request.step, request.status));
+            self.progress_details
+                .lock()
+                .unwrap()
+                .push(request.detail.clone());
             Ok(())
         }
 
@@ -22493,7 +22536,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn close_memory_writeback_finalize_progress_closes_due_auto_fill_in_rust() {
+    async fn close_memory_writeback_finalize_progress_exposes_due_embedding_error() {
         let repo = StubRepository::default();
         let normalized_source_message_id = Uuid::new_v4();
         repo.memory_writeback_due_auto_fill_runtime_input
@@ -22530,7 +22573,7 @@ mod tests {
                     response: CandidateMemoryWritebackEmbedResponse {
                         provider: "openai".to_string(),
                         model: "text-embedding-3-small".to_string(),
-                        vectors: vec![vec![0.1, 0.2, 0.3]],
+                        vectors: vec![vec![]],
                         prompt_tokens: 3,
                         cache_write_prompt_tokens: 0,
                         cache_read_prompt_tokens: 0,
@@ -22629,7 +22672,7 @@ mod tests {
             progress,
             vec![
                 "auto_filling:running".to_string(),
-                "auto_filling:completed".to_string(),
+                "auto_filling:error".to_string(),
                 "done:error".to_string(),
             ]
         );
@@ -22637,10 +22680,217 @@ mod tests {
         assert!(records.contains(&"due_auto_fill_runtime_input".to_string()));
         assert!(records.contains(&"auto_fill_config_updated".to_string()));
         assert!(records.contains(&"table_fill_create:characters".to_string()));
+        let progress_details = queue.progress_details.lock().unwrap().clone();
+        assert_eq!(
+            progress_details[1].as_ref().unwrap()["embedding_error_count"],
+            1
+        );
+        assert_eq!(
+            progress_details[1].as_ref().unwrap()["embedding_results"][0]["error"],
+            "embedding response vector cannot be empty"
+        );
         assert!(records.contains(&format!(
             "table_fill_source_ids:{:?}",
             vec![normalized_source_message_id]
         )));
+    }
+
+    fn due_auto_fill_embedding_execution(
+        vector: Vec<f32>,
+    ) -> CandidateMemoryWritebackEmbedExecution {
+        CandidateMemoryWritebackEmbedExecution {
+            response: CandidateMemoryWritebackEmbedResponse {
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                vectors: vec![vector],
+                prompt_tokens: 3,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: 0,
+                total_tokens: 3,
+                estimated_cost: 0.0003,
+            },
+            token_usage: TokenUsageLedgerWrite {
+                user_id: Uuid::new_v4(),
+                conversation_id: Some(Uuid::new_v4()),
+                model_preset_id: None,
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                task_type: "embedding".to_string(),
+                prompt_tokens: 3,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: 0,
+                total_tokens: 3,
+                estimated_cost: 0.0003,
+            },
+        }
+    }
+
+    fn due_auto_fill_text_execution() -> CandidateTextGenerateExecution {
+        CandidateTextGenerateExecution {
+            response: CandidateTextGenerateResponse {
+                provider: "openai".to_string(),
+                model: "gpt-4o-mini".to_string(),
+                content: serde_json::json!({
+                    "thought": "needs character update",
+                    "instructions": [
+                        {
+                            "op": "insert",
+                            "table": "characters",
+                            "data": {
+                                "content": {"name": "Ava"},
+                                "name": "Ava",
+                                "relationship": "friend",
+                                "description": "warm",
+                                "recent_dynamics": "helpful"
+                            }
+                        }
+                    ]
+                })
+                .to_string(),
+                prompt_tokens: 11,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: 7,
+                total_tokens: 18,
+                estimated_cost: 0.0018,
+            },
+            token_usage: TokenUsageLedgerWrite {
+                user_id: Uuid::new_v4(),
+                conversation_id: Some(Uuid::new_v4()),
+                model_preset_id: None,
+                provider: "openai".to_string(),
+                model: "gpt-4o-mini".to_string(),
+                task_type: "table_fill".to_string(),
+                prompt_tokens: 11,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: 7,
+                total_tokens: 18,
+                estimated_cost: 0.0018,
+            },
+        }
+    }
+
+    fn due_auto_fill_request() -> CandidateMemoryWritebackDueAutoFillFoundationRequest {
+        CandidateMemoryWritebackDueAutoFillFoundationRequest {
+            user_id: Uuid::new_v4(),
+            character_id: Uuid::new_v4(),
+            conversation_id: Uuid::new_v4(),
+            message_ids: vec![Uuid::new_v4()],
+            progress_message_id: Some(Uuid::new_v4()),
+            execute_status: "ok".to_string(),
+            chunks_stored: 1,
+            error: None,
+            prompt: "fill table from recent messages".to_string(),
+            max_tokens: 1024,
+            temperature: 0.4,
+            parser_context: MemoryTableFillResponseParserContext::default(),
+            chat_summary_metadata: JsonMap::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn due_auto_fill_embedding_error_reports_partial_without_losing_applied_record() {
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+            Arc::new(StubEmbeddingGateway {
+                execution: due_auto_fill_embedding_execution(vec![]),
+            }),
+            Arc::new(StubTextGateway {
+                execution: due_auto_fill_text_execution(),
+            }),
+        );
+
+        let response = service
+            .execute_memory_writeback_due_auto_fill_foundation(&due_auto_fill_request())
+            .await
+            .expect("embedding failures should remain a shaped partial result");
+
+        assert_eq!(response.applied_count, 1);
+        assert_eq!(response.apply_error_count, 0);
+        assert_eq!(response.embedding_candidate_count, 1);
+        assert!(response.embedding_attempted);
+        assert_eq!(response.embedding_error_count, 1);
+        assert_eq!(response.embedding_warning_count, 0);
+        assert_eq!(response.embedding_results.len(), 1);
+        assert_eq!(response.embedding_results[0].status, "embedding_error");
+        assert_eq!(
+            response.embedding_results[0].error.as_deref(),
+            Some("embedding response vector cannot be empty")
+        );
+        assert_eq!(response.finalize_plan.auto_fill_step_status, "error");
+        assert_eq!(response.finalize_plan.result_status, "partial_error");
+        assert_eq!(response.finalize_plan.done_status, "error");
+        assert_eq!(response.finalize_plan.auto_fill_detail["updated"], true);
+        assert_eq!(
+            response.finalize_plan.auto_fill_detail["embedding_error_count"],
+            1
+        );
+        assert_eq!(
+            response.finalize_plan.auto_fill_detail["embedding_warning_count"],
+            0
+        );
+
+        let records = repo.records.lock().unwrap().clone();
+        assert!(records.contains(&"table_fill_create:characters".to_string()));
+        assert!(records.contains(&"table_fill_audit:characters".to_string()));
+        assert!(
+            !records
+                .iter()
+                .any(|entry| entry.starts_with("table_fill_embedding:"))
+        );
+    }
+
+    #[tokio::test]
+    async fn due_auto_fill_embedding_warning_stays_successful_and_visible() {
+        let repo = StubRepository::default();
+        *repo.fail_table_fill_embedding_token_usage.lock().unwrap() = true;
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+            Arc::new(StubEmbeddingGateway {
+                execution: due_auto_fill_embedding_execution(vec![0.1, 0.2, 0.3]),
+            }),
+            Arc::new(StubTextGateway {
+                execution: due_auto_fill_text_execution(),
+            }),
+        );
+
+        let response = service
+            .execute_memory_writeback_due_auto_fill_foundation(&due_auto_fill_request())
+            .await
+            .expect("usage warnings should remain a shaped successful result");
+
+        assert_eq!(response.applied_count, 1);
+        assert_eq!(response.embedding_error_count, 0);
+        assert_eq!(response.embedding_warning_count, 1);
+        assert_eq!(response.embedding_results.len(), 1);
+        assert_eq!(response.embedding_results[0].status, "embedded");
+        assert_eq!(
+            response.embedding_results[0].warnings,
+            vec!["token usage recording failed: repository error: ledger unavailable"]
+        );
+        assert_eq!(response.finalize_plan.auto_fill_step_status, "completed");
+        assert_eq!(response.finalize_plan.result_status, "ok");
+        assert_eq!(response.finalize_plan.done_status, "completed");
+        assert_eq!(
+            response.finalize_plan.auto_fill_detail["embedding_error_count"],
+            0
+        );
+        assert_eq!(
+            response.finalize_plan.auto_fill_detail["embedding_warning_count"],
+            1
+        );
+
+        let records = repo.records.lock().unwrap().clone();
+        assert!(records.contains(&"table_fill_create:characters".to_string()));
+        assert!(records.contains(&"table_fill_embedding:characters:3".to_string()));
     }
 
     #[tokio::test]
