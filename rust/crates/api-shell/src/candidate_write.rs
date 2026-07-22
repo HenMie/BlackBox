@@ -9445,7 +9445,10 @@ where
             embedding_warning_count = embedding_response
                 .results
                 .iter()
-                .map(|result| result.warnings.len())
+                .map(|result| {
+                    result.warnings.len()
+                        + usize::from(result.status == "skipped" && result.error.is_some())
+                })
                 .sum();
             embedding_results = embedding_response.results;
         }
@@ -22727,26 +22730,16 @@ mod tests {
         }
     }
 
-    fn due_auto_fill_text_execution() -> CandidateTextGenerateExecution {
+    fn due_auto_fill_text_execution_for_instruction(
+        instruction: Value,
+    ) -> CandidateTextGenerateExecution {
         CandidateTextGenerateExecution {
             response: CandidateTextGenerateResponse {
                 provider: "openai".to_string(),
                 model: "gpt-4o-mini".to_string(),
                 content: serde_json::json!({
                     "thought": "needs character update",
-                    "instructions": [
-                        {
-                            "op": "insert",
-                            "table": "characters",
-                            "data": {
-                                "content": {"name": "Ava"},
-                                "name": "Ava",
-                                "relationship": "friend",
-                                "description": "warm",
-                                "recent_dynamics": "helpful"
-                            }
-                        }
-                    ]
+                    "instructions": [instruction]
                 })
                 .to_string(),
                 prompt_tokens: 11,
@@ -22771,6 +22764,20 @@ mod tests {
                 estimated_cost: 0.0018,
             },
         }
+    }
+
+    fn due_auto_fill_text_execution() -> CandidateTextGenerateExecution {
+        due_auto_fill_text_execution_for_instruction(json!({
+            "op": "insert",
+            "table": "characters",
+            "data": {
+                "content": {"name": "Ava"},
+                "name": "Ava",
+                "relationship": "friend",
+                "description": "warm",
+                "recent_dynamics": "helpful"
+            }
+        }))
     }
 
     fn due_auto_fill_request() -> CandidateMemoryWritebackDueAutoFillFoundationRequest {
@@ -22891,6 +22898,160 @@ mod tests {
         let records = repo.records.lock().unwrap().clone();
         assert!(records.contains(&"table_fill_create:characters".to_string()));
         assert!(records.contains(&"table_fill_embedding:characters:3".to_string()));
+    }
+
+    #[tokio::test]
+    async fn due_auto_fill_embedding_skip_reason_counts_as_successful_warning() {
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+            Arc::new(StubEmbeddingGateway {
+                execution: due_auto_fill_embedding_execution(vec![0.1, 0.2, 0.3]),
+            }),
+            Arc::new(StubTextGateway {
+                execution: due_auto_fill_text_execution_for_instruction(json!({
+                    "op": "insert",
+                    "table": "characters",
+                    "data": {
+                        "content": {},
+                        "name": "",
+                        "relationship": "",
+                        "description": "",
+                        "recent_dynamics": ""
+                    }
+                })),
+            }),
+        );
+
+        let response = service
+            .execute_memory_writeback_due_auto_fill_foundation(&due_auto_fill_request())
+            .await
+            .expect("embedding skips should remain a shaped successful result");
+
+        assert_eq!(response.applied_count, 1);
+        assert_eq!(response.embedding_error_count, 0);
+        assert_eq!(response.embedding_warning_count, 1);
+        assert_eq!(response.embedding_results.len(), 1);
+        assert_eq!(response.embedding_results[0].status, "skipped");
+        assert_eq!(
+            response.embedding_results[0].error.as_deref(),
+            Some("embedding text is empty")
+        );
+        assert!(response.embedding_results[0].warnings.is_empty());
+        assert_eq!(response.finalize_plan.auto_fill_step_status, "completed");
+        assert_eq!(response.finalize_plan.result_status, "ok");
+        assert_eq!(response.finalize_plan.done_status, "completed");
+        assert_eq!(
+            response.finalize_plan.auto_fill_detail["embedding_warning_count"],
+            1
+        );
+
+        let records = repo.records.lock().unwrap().clone();
+        assert!(records.contains(&"table_fill_create:characters".to_string()));
+        assert!(
+            !records
+                .iter()
+                .any(|entry| entry.starts_with("table_fill_embedding:"))
+        );
+    }
+
+    #[tokio::test]
+    async fn close_memory_writeback_progress_exposes_due_embedding_skip_warning() {
+        let repo = StubRepository::default();
+        repo.memory_writeback_due_auto_fill_runtime_input
+            .lock()
+            .unwrap()
+            .replace(CandidateMemoryWritebackDueAutoFillRuntimeInput {
+                prompt: "fill table from recent messages".to_string(),
+                parser_context: MemoryTableFillResponseParserContext::default(),
+                source_message_ids: vec![Uuid::new_v4()],
+                chat_summary_metadata: JsonMap::new(),
+                temperature: 0.4,
+                window: 6,
+                step: 2,
+            });
+        repo.memory_writeback_finalize_config
+            .lock()
+            .unwrap()
+            .replace(MemoryWritebackAutoFillConfigEvidence {
+                enabled: true,
+                scheme_id: Some(Uuid::new_v4()),
+                table_scheme_id: None,
+                context_depth: 3,
+                update_frequency: 1,
+                table_configs: json!({}),
+                messages_since_config_updated: 2,
+            });
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo,
+            queue.clone(),
+            Arc::new(StubEmbeddingGateway {
+                execution: due_auto_fill_embedding_execution(vec![0.1, 0.2, 0.3]),
+            }),
+            Arc::new(StubTextGateway {
+                execution: due_auto_fill_text_execution_for_instruction(json!({
+                    "op": "insert",
+                    "table": "characters",
+                    "data": {
+                        "content": {},
+                        "name": "",
+                        "relationship": "",
+                        "description": "",
+                        "recent_dynamics": ""
+                    }
+                })),
+            }),
+        );
+        let command = MemoryWritebackCommand {
+            user_id: Uuid::new_v4(),
+            character_id: Uuid::new_v4(),
+            conversation_id: Uuid::new_v4(),
+            user_profile_id: None,
+            message_ids: vec![Uuid::new_v4()],
+        };
+
+        let closed = service
+            .close_memory_writeback_terminal_progress_if_possible(
+                &command,
+                &CandidateMemoryWritebackExecuteResponse {
+                    progress_message_id: None,
+                    user_profile_id: None,
+                    status: "ok".to_string(),
+                    chunks_stored: 2,
+                    compression: None,
+                    error: None,
+                },
+            )
+            .await
+            .expect("due embedding skip warning should close in Rust");
+
+        assert!(closed);
+        assert_eq!(
+            queue.progress_entries.lock().unwrap().as_slice(),
+            [
+                "auto_filling:running",
+                "auto_filling:completed",
+                "done:completed"
+            ]
+        );
+        let progress_details = queue.progress_details.lock().unwrap().clone();
+        let completed_detail = progress_details[1]
+            .as_ref()
+            .expect("completed auto-fill progress should include detail");
+        assert_eq!(completed_detail["embedding_warning_count"], 1);
+        assert_eq!(completed_detail["embedding_error_count"], 0);
+        assert_eq!(
+            completed_detail["embedding_results"][0]["status"],
+            "skipped"
+        );
+        assert_eq!(
+            completed_detail["embedding_results"][0]["error"],
+            "embedding text is empty"
+        );
     }
 
     #[tokio::test]

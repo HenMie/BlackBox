@@ -40,10 +40,10 @@ export function collectAutoTableFillApplyIssues(
   const mutationErrors = applyResult.results
     .filter((result) => !result.success)
     .map((result) => result.error ?? `table-fill instruction ${result.index} failed`);
-  const embeddingErrors = (applyResult.embedding_results ?? [])
+  const embeddingErrors = applyResult.embedding_results
     .filter((result) => result.status === "embedding_error")
     .map((result) => result.error ?? `embedding instruction ${result.index} failed`);
-  const warnings = (applyResult.embedding_results ?? []).flatMap((result) => [
+  const warnings = applyResult.embedding_results.flatMap((result) => [
     ...(result.status === "skipped" && result.error ? [result.error] : []),
     ...result.warnings,
   ]);

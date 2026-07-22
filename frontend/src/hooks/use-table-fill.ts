@@ -26,7 +26,7 @@ export interface EmbeddingInstructionResult {
   index: number;
   table: string;
   record_id?: string;
-  status: string;
+  status: "embedded" | "skipped" | "embedding_error";
   embedding_dim: number | null;
   token_usage_recorded: boolean;
   embedding_written: boolean;
@@ -35,9 +35,9 @@ export interface EmbeddingInstructionResult {
 }
 
 export interface ApplyResult {
-  status?: "ok" | "partial_error";
+  status: "ok" | "partial_error";
   results: InstructionResult[];
-  embedding_results?: EmbeddingInstructionResult[];
+  embedding_results: EmbeddingInstructionResult[];
 }
 
 export interface TableFillGenerateOptions {

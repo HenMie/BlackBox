@@ -65,7 +65,11 @@ describe("TableFillPreview", () => {
         }}
         onApply={vi.fn()}
         applying={false}
-        applyResult={{ results: [{ index: 0, success: false, error: "row locked" }] }}
+        applyResult={{
+          status: "partial_error",
+          results: [{ index: 0, success: false, error: "row locked" }],
+          embedding_results: [],
+        }}
         error={null}
       />,
     );
@@ -207,7 +211,11 @@ describe("TableFillPreview", () => {
         }}
         onApply={vi.fn()}
         applying={false}
-        applyResult={{ results: [{ index: 0, success: true }] }}
+        applyResult={{
+          status: "ok",
+          results: [{ index: 0, success: true }],
+          embedding_results: [],
+        }}
         error={null}
       />,
     );

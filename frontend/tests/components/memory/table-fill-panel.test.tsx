@@ -933,7 +933,9 @@ describe("TableFillPanel", () => {
     mockTableFillState = {
       ...mockTableFillState,
       applyResult: {
+        status: "partial_error",
         results: [{ index: 0, success: false, error: "row locked" }],
+        embedding_results: [],
       },
     };
 

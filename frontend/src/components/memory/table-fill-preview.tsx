@@ -101,7 +101,7 @@ export function TableFillPreview({
 
   const hasResults = !!applyResult;
   const hasEmbeddingErrors =
-    applyResult?.embedding_results?.some((result) => result.status === "embedding_error") ?? false;
+    applyResult?.embedding_results.some((result) => result.status === "embedding_error") ?? false;
   const allSuccess =
     (applyResult?.results.every((result) => result.success) ?? false) && !hasEmbeddingErrors;
 
@@ -142,7 +142,7 @@ export function TableFillPreview({
                   {items.map(({ instruction, index }) => {
                     const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
                     const result = applyResult?.results.find((r) => r.index === index);
-                    const embeddingResult = applyResult?.embedding_results?.find(
+                    const embeddingResult = applyResult?.embedding_results.find(
                       (candidate) => candidate.index === index,
                     );
                     const embeddingWarningDetail = [

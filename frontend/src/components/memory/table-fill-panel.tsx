@@ -903,7 +903,7 @@ function ManualFillTab({
   }, [applyResult, applyMapping]);
 
   const origIndexToEmbeddingResult = useMemo(() => {
-    if (!applyResult?.embedding_results || applyMapping.length === 0) return {};
+    if (!applyResult || applyMapping.length === 0) return {};
     const map: Record<number, EmbeddingInstructionResult> = {};
     applyResult.embedding_results.forEach((result) => {
       const origIndex = applyMapping[result.index];
@@ -986,7 +986,7 @@ function ManualFillTab({
   const failCount = applyResult?.results.filter((r) => !r.success).length ?? 0;
   const totalApplied = applyResult?.results.length ?? 0;
   const hasEmbeddingErrors =
-    applyResult?.embedding_results?.some((result) => result.status === "embedding_error") ?? false;
+    applyResult?.embedding_results.some((result) => result.status === "embedding_error") ?? false;
   const allSuccess = hasResults && failCount === 0 && !hasEmbeddingErrors;
   const selectedCount = selectedIndices.size;
   const noSelectedTables = selectedTables.length === 0;
