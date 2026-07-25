@@ -899,8 +899,11 @@ mod tests {
         strict_optional_uuid_field, table_kind, task_insert_sql, task_update_sql,
         world_anchor_update_sql,
     };
-    use crate::SqlxMemoryTableFillMutationRepository;
-    use crate::memory_table_fill_apply_runtime::MemoryTableFillMutationRepository;
+    use crate::{
+        MemoryTableFillAuditContext, MemoryTableFillCreateRecordCommand,
+        MemoryTableFillDeleteRecordCommand, MemoryTableFillMutationRepository,
+        MemoryTableFillUpdateRecordCommand, SqlxMemoryTableFillMutationRepository,
+    };
     use serde_json::{Map, Value, json};
     use sqlx::postgres::PgPoolOptions;
     use uuid::Uuid;
@@ -917,6 +920,117 @@ mod tests {
             .connect(&database_url)
             .await
             .expect("connect test postgres")
+    }
+
+    struct PostgresTestFixture {
+        pool: sqlx::PgPool,
+        user_id: Uuid,
+        character_id: Uuid,
+    }
+
+    impl PostgresTestFixture {
+        fn repository(&self) -> SqlxMemoryTableFillMutationRepository {
+            SqlxMemoryTableFillMutationRepository::new(self.pool.clone())
+        }
+
+        async fn audit_count(&self) -> i64 {
+            sqlx::query_scalar(
+                "SELECT COUNT(*) FROM memory_audit_log \
+                 WHERE user_id = $1 AND character_id = $2 AND table_name = 'tasks'",
+            )
+            .bind(self.user_id)
+            .bind(self.character_id)
+            .fetch_one(&self.pool)
+            .await
+            .expect("count audit rows")
+        }
+
+        async fn cleanup(self) {
+            sqlx::query("DELETE FROM users WHERE id = $1")
+                .bind(self.user_id)
+                .execute(&self.pool)
+                .await
+                .expect("clean up postgres test user");
+        }
+    }
+
+    async fn postgres_test_fixture() -> PostgresTestFixture {
+        let pool = test_pool().await;
+        let user_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO users \
+             (id, email, password_hash, username, timezone, display_settings, status, role, last_online_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, 'active', 'user', NOW())",
+        )
+        .bind(user_id)
+        .bind(format!("{user_id}@example.com"))
+        .bind("hash")
+        .bind("tester")
+        .bind("UTC")
+        .bind(json!({}))
+        .execute(&pool)
+        .await
+        .expect("seed user");
+
+        sqlx::query(
+            "INSERT INTO ai_characters \
+             (id, user_id, name, avatar_url, is_default, embedding_model, embedding_dim, \
+              memory_recall_enabled, memory_write_enabled, memory_recall_visible_in_chat, \
+              memory_write_visible_in_chat, prompt_template_id, diary_template_id, moment_template_id, \
+              chat_scheme_id, diary_scheme_id, moment_scheme_id) \
+             VALUES ($1, $2, $3, NULL, FALSE, NULL, 4096, TRUE, TRUE, TRUE, TRUE, NULL, NULL, NULL, NULL, NULL, NULL)",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .bind("tester")
+        .execute(&pool)
+        .await
+        .expect("seed character");
+
+        PostgresTestFixture {
+            pool,
+            user_id,
+            character_id,
+        }
+    }
+
+    fn failing_audit(operation: &str) -> MemoryTableFillAuditContext {
+        MemoryTableFillAuditContext {
+            source: "this_source_name_is_definitely_longer_than_thirty_chars".to_string(),
+            change_patch: json!({"op": operation, "table": "tasks"}),
+            source_message_ids: vec![],
+        }
+    }
+
+    async fn seed_task(
+        fixture: &PostgresTestFixture,
+        record_id: Uuid,
+        title: &str,
+        content: Value,
+    ) {
+        sqlx::query(
+            "INSERT INTO memory_tasks \
+             (id, user_id, character_id, title, status, content, version, source_message_ids) \
+             VALUES ($1, $2, $3, $4, 'pending', $5, 1, $6)",
+        )
+        .bind(record_id)
+        .bind(fixture.user_id)
+        .bind(fixture.character_id)
+        .bind(title)
+        .bind(content)
+        .bind(json!([]))
+        .execute(&fixture.pool)
+        .await
+        .expect("seed task");
+    }
+
+    fn assert_audit_overflow(error: crate::MemoryTableFillApplyRuntimeError) {
+        assert!(
+            format!("{error:?}").contains("value too long for type character varying(30)"),
+            "unexpected error: {error:?}"
+        );
     }
 
     #[test]
@@ -1132,86 +1246,122 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires BLACKBOX_TEST_DATABASE_URL and migrated PostgreSQL"]
     async fn create_record_rolls_back_when_audit_insert_overflows_source_length() {
-        let pool = test_pool().await;
-        let repository = SqlxMemoryTableFillMutationRepository::new(pool.clone());
-        let user_id = Uuid::new_v4();
-        let character_id = Uuid::new_v4();
-        let source = "this_source_name_is_definitely_longer_than_thirty_chars";
-
-        sqlx::query(
-            "INSERT INTO users \
-             (id, email, password_hash, username, timezone, display_settings, status, role, last_online_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, 'active', 'user', NOW())",
-        )
-        .bind(user_id)
-        .bind(format!("{user_id}@example.com"))
-        .bind("hash")
-        .bind("tester")
-        .bind("UTC")
-        .bind(json!({}))
-        .execute(&pool)
-        .await
-        .expect("seed user");
-
-        sqlx::query(
-            "INSERT INTO ai_characters \
-             (id, user_id, name, avatar_url, is_default, embedding_model, embedding_dim, \
-              memory_recall_enabled, memory_write_enabled, memory_recall_visible_in_chat, \
-              memory_write_visible_in_chat, prompt_template_id, diary_template_id, moment_template_id, \
-              chat_scheme_id, diary_scheme_id, moment_scheme_id) \
-             VALUES ($1, $2, $3, NULL, FALSE, NULL, 4096, TRUE, TRUE, TRUE, TRUE, NULL, NULL, NULL, NULL, NULL, NULL)",
-        )
-        .bind(character_id)
-        .bind(user_id)
-        .bind("tester")
-        .execute(&pool)
-        .await
-        .expect("seed character");
-
-        let command = crate::memory_table_fill_apply_runtime::MemoryTableFillCreateRecordCommand {
-            user_id,
-            character_id,
+        let fixture = postgres_test_fixture().await;
+        let command = MemoryTableFillCreateRecordCommand {
+            user_id: fixture.user_id,
+            character_id: fixture.character_id,
             table: "tasks".to_string(),
             content: object(json!({"title": "Rollback proof"})),
             typed_fields: object(json!({"title": "Rollback proof"})),
             source_message_ids: vec![],
         };
-        let audit = crate::memory_table_fill_apply_runtime::MemoryTableFillAuditContext {
-            source: source.to_string(),
-            change_patch: json!({"op": "insert", "table": "tasks"}),
-            source_message_ids: vec![],
-        };
+        let error = fixture
+            .repository()
+            .create_record_and_audit(command, failing_audit("insert"))
+            .await
+            .expect_err("audit insert should overflow and fail the transaction");
+        assert_audit_overflow(error);
 
-        let err: crate::memory_table_fill_apply_runtime::MemoryTableFillApplyRuntimeError =
-            repository
-                .create_record_and_audit(command, audit)
-                .await
-                .expect_err("audit insert should overflow and fail the transaction");
-
-        assert!(
-            format!("{err:?}").contains("value too long for type character varying(30)"),
-            "unexpected error: {err:?}"
-        );
-
-        let audit_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM memory_audit_log WHERE user_id = $1 AND character_id = $2 AND table_name = 'tasks'",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_one(&pool)
-        .await
-        .expect("count audit rows");
-        assert_eq!(audit_count, 0);
+        assert_eq!(fixture.audit_count().await, 0);
 
         let task_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM memory_tasks WHERE user_id = $1 AND character_id = $2",
         )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_one(&pool)
+        .bind(fixture.user_id)
+        .bind(fixture.character_id)
+        .fetch_one(&fixture.pool)
         .await
         .expect("count task rows");
         assert_eq!(task_count, 0);
+        fixture.cleanup().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires BLACKBOX_TEST_DATABASE_URL and migrated PostgreSQL"]
+    async fn update_record_rolls_back_when_audit_insert_overflows_source_length() {
+        let fixture = postgres_test_fixture().await;
+        let record_id = Uuid::new_v4();
+        let original_content = json!({"title": "Before update"});
+        seed_task(
+            &fixture,
+            record_id,
+            "Before update",
+            original_content.clone(),
+        )
+        .await;
+
+        let command = MemoryTableFillUpdateRecordCommand {
+            user_id: fixture.user_id,
+            character_id: fixture.character_id,
+            table: "tasks".to_string(),
+            record_id,
+            content: object(json!({"title": "After update"})),
+            typed_fields: object(json!({"title": "After update"})),
+            source_message_ids: vec![],
+        };
+        let error = fixture
+            .repository()
+            .update_record_and_audit(command, failing_audit("update"))
+            .await
+            .expect_err("audit insert should overflow and roll back the update");
+        assert_audit_overflow(error);
+
+        let task: (String, Value, i32) = sqlx::query_as(
+            "SELECT title, content, version FROM memory_tasks \
+             WHERE id = $1 AND user_id = $2 AND character_id = $3",
+        )
+        .bind(record_id)
+        .bind(fixture.user_id)
+        .bind(fixture.character_id)
+        .fetch_one(&fixture.pool)
+        .await
+        .expect("load original task after failed update");
+        assert_eq!(task.0, "Before update");
+        assert_eq!(task.1, original_content);
+        assert_eq!(task.2, 1);
+        assert_eq!(fixture.audit_count().await, 0);
+        fixture.cleanup().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires BLACKBOX_TEST_DATABASE_URL and migrated PostgreSQL"]
+    async fn delete_record_rolls_back_when_audit_insert_overflows_source_length() {
+        let fixture = postgres_test_fixture().await;
+        let record_id = Uuid::new_v4();
+        seed_task(
+            &fixture,
+            record_id,
+            "Before delete",
+            json!({"title": "Before delete"}),
+        )
+        .await;
+
+        let command = MemoryTableFillDeleteRecordCommand {
+            user_id: fixture.user_id,
+            character_id: fixture.character_id,
+            table: "tasks".to_string(),
+            record_id,
+        };
+        let error = fixture
+            .repository()
+            .delete_record_and_audit(command, failing_audit("delete"))
+            .await
+            .expect_err("audit insert should overflow and roll back the delete");
+        assert_audit_overflow(error);
+
+        let task_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM memory_tasks \
+             WHERE id = $1 AND user_id = $2 AND character_id = $3)",
+        )
+        .bind(record_id)
+        .bind(fixture.user_id)
+        .bind(fixture.character_id)
+        .fetch_one(&fixture.pool)
+        .await
+        .expect("check task after failed delete");
+        assert!(task_exists);
+        assert_eq!(fixture.audit_count().await, 0);
+        fixture.cleanup().await;
     }
 
     #[test]
