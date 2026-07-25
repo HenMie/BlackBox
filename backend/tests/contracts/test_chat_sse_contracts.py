@@ -85,35 +85,6 @@ BASIC_REPLY_FIXTURE = json.loads(
 )
 
 
-@pytest.fixture(autouse=True)
-def _isolate_sse_contracts_from_branch_locking(monkeypatch):
-    async def _create_active_assistant_message(
-        db,
-        *,
-        conversation_id,
-        parent_id,
-        regen_group_id,
-    ):
-        await db.execute(MagicMock())
-        message = make_message(
-            id=uuid.uuid4(),
-            conversation_id=conversation_id,
-            parent_id=parent_id,
-            regen_group_id=regen_group_id,
-            role="assistant",
-            content="",
-        )
-        db.add(message)
-        await db.flush()
-        return message
-
-    monkeypatch.setattr(
-        chat_module,
-        "create_active_assistant_message",
-        _create_active_assistant_message,
-    )
-
-
 def _candidate_loader(*messages):
     queue = list(messages)
 
