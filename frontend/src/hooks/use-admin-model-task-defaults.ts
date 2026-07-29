@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, api } from "@/lib/api";
+import { useMemo } from "react";
+import { api } from "@/lib/api";
+import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 export interface AdminModelTaskDefault {
   id: string | null;
@@ -18,37 +19,23 @@ export interface AdminModelTaskDefault {
 
 const ADMIN_MODEL_TASK_DEFAULTS_PATH = "/v1/admin/model-task-defaults";
 
+function loadAdminModelTaskDefaults() {
+  return api<AdminModelTaskDefault[]>(ADMIN_MODEL_TASK_DEFAULTS_PATH);
+}
+
+function copyAdminModelTaskDefaults(defaults: readonly AdminModelTaskDefault[]) {
+  return defaults.map((item) => ({ ...item }));
+}
+
 export function useAdminModelTaskDefaults() {
-  const [defaults, setDefaults] = useState<AdminModelTaskDefault[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const data = await api<AdminModelTaskDefault[]>(ADMIN_MODEL_TASK_DEFAULTS_PATH);
-      setDefaults(data);
-    } catch (err) {
-      setDefaults([]);
-      if (err instanceof ApiError) {
-        setError(err.message || "Request failed");
-      } else {
-        setError("Request failed");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const { items, loading, error, refresh } = useSessionScopedCollection(
+    loadAdminModelTaskDefaults,
+    copyAdminModelTaskDefaults,
+  );
 
   return useMemo(
-    () => ({ defaults, loading, error, refresh }),
-    [defaults, loading, error, refresh],
+    () => ({ defaults: items, loading, error, refresh }),
+    [items, loading, error, refresh],
   );
 }
 
