@@ -109,22 +109,26 @@ export function onAuthStateChanged(listener: () => void): () => void {
   };
 }
 
-function tokenSubject(token: string | null) {
+function readTokenSubject(token: string | null) {
   if (!token) return null;
   try {
     const subject = decodeTokenPayload(token).sub;
     return typeof subject === "string" ? subject : null;
   } catch (error) {
-    console.warn("[auth] Unable to compare cross-tab token identity; resetting session state", error);
+    console.warn("[auth] Unable to read access token subject", error);
     return null;
   }
+}
+
+export function getSessionSubject() {
+  return readTokenSubject(getAccessToken());
 }
 
 function isCrossTabIdentityChange(event: StorageEvent) {
   if (event.key === null) return true;
   if (event.key !== TOKEN_KEY || event.oldValue === event.newValue) return false;
-  const previousSubject = tokenSubject(event.oldValue);
-  const nextSubject = tokenSubject(event.newValue);
+  const previousSubject = readTokenSubject(event.oldValue);
+  const nextSubject = readTokenSubject(event.newValue);
   return !previousSubject || !nextSubject || previousSubject !== nextSubject;
 }
 

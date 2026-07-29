@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   AUTH_STATE_CHANGED_EVENT,
   getAccessToken,
+  getSessionSubject,
   getRefreshToken,
   getUserRole,
   setTokens,
@@ -30,6 +31,31 @@ describe("auth utilities", () => {
 
   it("getAccessToken returns null when no token is stored", () => {
     expect(getAccessToken()).toBeNull();
+  });
+
+  it("getSessionSubject returns the authenticated account subject", () => {
+    localStorage.setItem(
+      "blackbox_access_token",
+      `header.${btoa(JSON.stringify({ sub: "account-a" }))}.signature`,
+    );
+
+    expect(getSessionSubject()).toBe("account-a");
+  });
+
+  it("getSessionSubject reports malformed token payloads", () => {
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      localStorage.setItem("blackbox_access_token", "not-a-jwt");
+
+      expect(getSessionSubject()).toBeNull();
+      expect(consoleWarn).toHaveBeenCalledWith(
+        "[auth] Unable to read access token subject",
+        expect.anything(),
+      );
+    } finally {
+      consoleWarn.mockRestore();
+    }
   });
 
   it("getRefreshToken returns the stored refresh token", () => {

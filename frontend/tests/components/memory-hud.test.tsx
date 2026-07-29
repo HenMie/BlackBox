@@ -1,6 +1,8 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryHUD } from "@/components/memory-hud";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
+import { setTokens } from "@/lib/auth";
 import type { MemoryRecord } from "@/hooks/use-memory";
 
 // Track what tables are being requested
@@ -54,6 +56,10 @@ const defaultMockSchemes = [
 ];
 let mockSchemes = defaultMockSchemes;
 
+function accessTokenFor(subject: string) {
+  return `header.${btoa(JSON.stringify({ sub: subject }))}.signature`;
+}
+
 vi.mock("@/hooks/use-table-scheme", () => ({
   useTableSchemes: () => ({
     schemes: mockSchemes,
@@ -71,6 +77,7 @@ vi.mock("@/stores/chat-store", () => ({
 describe("MemoryHUD", () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem("blackbox_access_token", accessTokenFor("account-a"));
     mockTableData = {};
     mockSchemes = defaultMockSchemes;
     mockSchemeLoading = false;
@@ -229,9 +236,75 @@ describe("MemoryHUD", () => {
     }
   });
 
+  it("keeps pinned tables isolated by authenticated account", () => {
+    mockSchemes = [
+      {
+        ...defaultMockSchemes[0],
+        tables: {
+          ...defaultMockSchemes[0].tables,
+          profile_note: {
+            display_name: "Profile",
+            description: "Profile note",
+            single_row: true,
+            columns: [],
+            rules: { init: "", insert: "", update: "", delete: "" },
+            checks: "",
+          },
+        },
+      },
+    ];
+
+    render(
+      <SessionResetBoundary>
+        <MemoryHUD characterId="char-1" />
+      </SessionResetBoundary>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "hudPinnedTables" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Profile" }));
+    expect(screen.getAllByText("Profile").length).toBeGreaterThanOrEqual(1);
+    expect(
+      JSON.parse(
+        localStorage.getItem("memory-hud-pinned:v2:account-a:char-1") ?? "null",
+      ),
+    ).toEqual(["world_anchor", "mental_state", "profile_note"]);
+
+    act(() => {
+      setTokens(accessTokenFor("account-b"), "refresh-b");
+    });
+    expect(screen.queryByText("Profile")).not.toBeInTheDocument();
+    expect(
+      localStorage.getItem("memory-hud-pinned:v2:account-b:char-1"),
+    ).toBeNull();
+
+    act(() => {
+      setTokens(accessTokenFor("account-a"), "refresh-a");
+    });
+    expect(screen.getByText("Profile")).toBeInTheDocument();
+  });
+
+  it("discards ownerless legacy pinned preferences", () => {
+    localStorage.setItem(
+      "memory-hud-pinned",
+      JSON.stringify({ "char-1": ["profile_note"] }),
+    );
+
+    render(<MemoryHUD characterId="char-1" />);
+
+    expect(localStorage.getItem("memory-hud-pinned")).toBeNull();
+    expect(screen.getByText("World")).toBeInTheDocument();
+    expect(screen.getByText("Mental")).toBeInTheDocument();
+  });
+
   it("surfaces pinned-table preference load failures", () => {
-    const getItemSpy = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
-      throw new Error("storage blocked");
+    const getItemSpy = vi.spyOn(localStorage, "getItem").mockImplementation((key) => {
+      if (key.startsWith("memory-hud-pinned")) {
+        throw new Error("storage blocked");
+      }
+      if (key === "blackbox_access_token") {
+        return accessTokenFor("account-a");
+      }
+      return null;
     });
 
     try {

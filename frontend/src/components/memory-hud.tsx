@@ -15,24 +15,24 @@ import {
 import { cn } from "@/lib/utils";
 import { useMemoryTable } from "@/hooks/use-memory";
 import { useChatStore } from "@/stores/chat-store";
+import { getSessionSubject } from "@/lib/auth";
+import { getSessionEpoch, registerSessionReset } from "@/lib/session-reset";
+import {
+  readMemoryHudPinned,
+  saveMemoryHudPinned,
+} from "@/lib/memory-hud-preferences";
 import {
   useTableSchemes,
   type TableSchemeColumnDef,
 } from "@/hooks/use-table-scheme";
 
 // ---------------------------------------------------------------------------
-// localStorage helpers – pinned tables per character
+// Pinned tables
 // ---------------------------------------------------------------------------
 
-const HUD_STORAGE_KEY = "memory-hud-pinned";
 const DEFAULT_PINNED = ["world_anchor", "mental_state"];
 const HUD_CONTAINER_BASE =
   "flex flex-wrap items-center gap-1.5";
-
-type HudPinnedReadResult = Readonly<{
-  tables: string[] | null;
-  error: unknown | null;
-}>;
 
 type HudAlertState = Readonly<{
   title: string;
@@ -45,26 +45,6 @@ function hudContainerClass(compact: boolean) {
     compact
       ? "justify-start"
       : "mx-3 mt-2 justify-end border-t border-paper-border/12 px-1 pt-2",
-  );
-}
-
-function getHudPinned(characterId: string): HudPinnedReadResult {
-  try {
-    const raw = localStorage.getItem(HUD_STORAGE_KEY);
-    if (!raw) return { tables: null, error: null };
-    const map = JSON.parse(raw) as Record<string, string[]>;
-    return { tables: map[characterId] ?? null, error: null };
-  } catch (error) {
-    return { tables: null, error };
-  }
-}
-
-function saveHudPinned(characterId: string, tables: string[]) {
-  const raw = localStorage.getItem(HUD_STORAGE_KEY);
-  const map = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
-  localStorage.setItem(
-    HUD_STORAGE_KEY,
-    JSON.stringify({ ...map, [characterId]: tables }),
   );
 }
 
@@ -112,14 +92,46 @@ interface MemoryHUDProps {
 }
 
 export function MemoryHUD({ characterId, compact = false }: MemoryHUDProps) {
+  const [sessionIdentity, setSessionIdentity] = useState(() => ({
+    epoch: getSessionEpoch(),
+    subject: getSessionSubject(),
+  }));
+
+  useEffect(
+    () => registerSessionReset(() => {
+      setSessionIdentity({
+        epoch: getSessionEpoch(),
+        subject: getSessionSubject(),
+      });
+    }),
+    [],
+  );
+
   if (!characterId) return null;
-  return <MemoryHUDContent key={characterId} characterId={characterId} compact={compact} />;
+  return (
+    <MemoryHUDContent
+      key={`${sessionIdentity.epoch}:${sessionIdentity.subject ?? "missing"}:${characterId}`}
+      sessionSubject={sessionIdentity.subject}
+      characterId={characterId}
+      compact={compact}
+    />
+  );
 }
 
-function MemoryHUDContent({ characterId, compact }: { characterId: string; compact: boolean }) {
+function MemoryHUDContent({
+  sessionSubject,
+  characterId,
+  compact,
+}: {
+  sessionSubject: string | null;
+  characterId: string;
+  compact: boolean;
+}) {
   const t = useTranslations("memory");
   const { schemes, loading: schemesLoading, error: schemesError, refresh } = useTableSchemes();
-  const [initialPinnedRead] = useState(() => getHudPinned(characterId));
+  const [initialPinnedRead] = useState(() =>
+    readMemoryHudPinned(sessionSubject, characterId),
+  );
   const [pinned, setPinned] = useState<string[]>(() => [
     ...(initialPinnedRead.tables ?? DEFAULT_PINNED),
   ]);
@@ -162,7 +174,7 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
         ? pinned.filter((k) => k !== tableKey)
         : [...pinned, tableKey];
       try {
-        saveHudPinned(characterId, next);
+        saveMemoryHudPinned(sessionSubject, characterId, next);
         setPinned(next);
         setPinnedPreferenceError(null);
       } catch (error) {
@@ -172,7 +184,7 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
         });
       }
     },
-    [characterId, pinned, t],
+    [characterId, pinned, sessionSubject, t],
   );
 
   if (schemes.length === 0) {
