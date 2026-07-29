@@ -2,18 +2,55 @@
 
 import { useState, useEffect, useCallback, useRef, type RefObject } from "react";
 import { api } from "@/lib/api";
+import { registerSessionReset } from "@/lib/session-reset";
 
 // When no pagination is requested, fetch all records in one shot.
 const UNPAGINATED_LIMIT = 9999;
 
-// Module-level concurrent request deduplication
-const inflight = new Map<string, Promise<unknown>>();
+type InflightRequest = Readonly<{
+  generation: number;
+  promise: Promise<unknown>;
+}>;
 
-function deduped<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  if (inflight.has(key)) return inflight.get(key)! as Promise<T>;
-  const p = fetcher().finally(() => inflight.delete(key));
-  inflight.set(key, p);
-  return p;
+let memorySessionGeneration = 0;
+const inflight = new Map<string, InflightRequest>();
+const memorySessionListeners = new Set<() => void>();
+
+function deduped<T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  force = false,
+): Promise<T> {
+  const generation = memorySessionGeneration;
+  const currentRequest = inflight.get(key);
+  if (!force && currentRequest?.generation === generation) {
+    return currentRequest.promise as Promise<T>;
+  }
+
+  const promise = fetcher().finally(() => {
+    if (inflight.get(key)?.promise === promise) {
+      inflight.delete(key);
+    }
+  });
+  inflight.set(key, { generation, promise });
+  return promise;
+}
+
+export function resetMemorySession() {
+  memorySessionGeneration += 1;
+  inflight.clear();
+  memorySessionListeners.forEach((listener) => listener());
+}
+
+registerSessionReset(resetMemorySession);
+
+function useMemorySessionReset(listener: () => void) {
+  useEffect(() => {
+    memorySessionListeners.add(listener);
+    return () => {
+      memorySessionListeners.delete(listener);
+    };
+  }, [listener]);
 }
 
 function resolveMemoryErrorMessage(error: unknown, fallback: string): string {
@@ -110,9 +147,10 @@ export function useMemoryTable(
     requestSeqRef.current += 1;
   }, [contextKey]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (options?: { force?: boolean }) => {
     const requestContextKey = contextKey;
     if (latestContextKeyRef.current !== requestContextKey) return;
+    const force = options?.force ?? true;
 
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
@@ -136,20 +174,24 @@ export function useMemoryTable(
     try {
       if (pagination) {
         const key = `${tableName}:${characterId}:${pagination.limit}:${pagination.offset}`;
-        const data = await deduped(key, () =>
-          api<PaginatedMemoryResponse>(
-            `/v1/memory/${tableName}/${characterId}?limit=${pagination.limit}&offset=${pagination.offset}`
-          )
+        const data = await deduped(
+          key,
+          () => api<PaginatedMemoryResponse>(
+            `/v1/memory/${tableName}/${characterId}?limit=${pagination.limit}&offset=${pagination.offset}`,
+          ),
+          force,
         );
         if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
         setRecords(data.items);
         setTotal(data.total);
       } else {
         const key = `${tableName}:${characterId}`;
-        const data = await deduped(key, () =>
-          api<PaginatedMemoryResponse>(
-            `/v1/memory/${tableName}/${characterId}?limit=${UNPAGINATED_LIMIT}&offset=0`
-          )
+        const data = await deduped(
+          key,
+          () => api<PaginatedMemoryResponse>(
+            `/v1/memory/${tableName}/${characterId}?limit=${UNPAGINATED_LIMIT}&offset=0`,
+          ),
+          force,
         );
         if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
         setRecords(data.items);
@@ -166,11 +208,23 @@ export function useMemoryTable(
     }
   }, [tableName, characterId, pagination, contextKey]);
 
+  const resetSession = useCallback(() => {
+    requestSeqRef.current += 1;
+    loadedContextKeyRef.current = null;
+    lastRefreshKey.current = undefined;
+    setRecords([]);
+    setTotal(0);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  useMemorySessionReset(resetSession);
+
   useEffect(() => {
     // Only re-fetch when refreshKey actually changes (skip duplicate triggers)
     if (refreshKey === lastRefreshKey.current && lastRefreshKey.current !== undefined) return;
     lastRefreshKey.current = refreshKey;
-    refresh();
+    void refresh({ force: false });
   }, [refresh, refreshKey]);
 
   const create = useCallback(async (data: Record<string, unknown>) => {
@@ -253,6 +307,16 @@ export function useMemorySearch(tableName: string, characterId: string | null, k
     }
   }, [tableName, characterId, trimmedKeyword, contextKey]);
 
+  const resetSession = useCallback(() => {
+    requestSeqRef.current += 1;
+    loadedContextKeyRef.current = null;
+    setResults([]);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  useMemorySessionReset(resetSession);
+
   useEffect(() => {
     search();
   }, [search]);
@@ -311,6 +375,16 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
       setLoading(false);
     }
   }, [characterId, tableName, contextKey]);
+
+  const resetSession = useCallback(() => {
+    requestSeqRef.current += 1;
+    loadedContextKeyRef.current = null;
+    setLogs([]);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  useMemorySessionReset(resetSession);
 
   useEffect(() => {
     refresh();
@@ -435,6 +509,19 @@ export function useMemoryVectors(
     await fetchPage(0, false);
   }, [characterId, fetchPage]);
 
+  const resetSession = useCallback(() => {
+    requestSeqRef.current += 1;
+    loadedContextKeyRef.current = null;
+    setVectors([]);
+    setTotal(0);
+    setError(null);
+    setLoading(false);
+    setLoadingMore(false);
+    setClearing(false);
+  }, []);
+
+  useMemorySessionReset(resetSession);
+
   useEffect(() => {
     if (!characterId) {
       requestSeqRef.current += 1;
@@ -542,6 +629,16 @@ export function useMemoryVisibility(characterId: string | null) {
       setLoading(false);
     }
   }, [characterId, contextKey]);
+
+  const resetSession = useCallback(() => {
+    requestSeqRef.current += 1;
+    loadedContextKeyRef.current = null;
+    setConfigs([]);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  useMemorySessionReset(resetSession);
 
   useEffect(() => {
     refresh();

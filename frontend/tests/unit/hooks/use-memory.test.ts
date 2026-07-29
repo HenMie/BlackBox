@@ -8,6 +8,7 @@ import {
   useMemoryVectors,
   useMemoryVisibility,
 } from "@/hooks/use-memory";
+import { runSessionResets } from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
 const CHARACTER_ID = "00000000-0000-0000-0000-000000000002";
@@ -181,6 +182,245 @@ describe("useMemoryTable", () => {
     expect(result.current.records[0]?.id).toBe("current-character-record");
     expect(result.current.total).toBe(1);
   });
+
+  it("isolates deduplicated table requests across sessions", async () => {
+    const view = renderHook(() => useMemoryTable("characters", CHARACTER_ID));
+    await waitFor(() => expect(view.result.current.records).toHaveLength(1));
+
+    const previousResponse = createDeferred<void>();
+    const currentResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/:table/:characterId", async () => {
+        requestCount += 1;
+        const isPreviousRequest = requestCount === 1;
+        await (isPreviousRequest ? previousResponse.promise : currentResponse.promise);
+        return HttpResponse.json(memoryPage(
+          isPreviousRequest ? "previous-account" : "current-account",
+        ));
+      }),
+    );
+
+    let previousRefresh!: Promise<void>;
+    act(() => {
+      previousRefresh = view.result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => runSessionResets());
+    expect(view.result.current.records).toEqual([]);
+    expect(view.result.current.loading).toBe(false);
+    view.unmount();
+
+    const currentSession = renderHook(() =>
+      useMemoryTable("characters", CHARACTER_ID),
+    );
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      previousResponse.resolve();
+      await previousRefresh;
+    });
+    expect(currentSession.result.current.records).toEqual([]);
+
+    const peer = renderHook(() => useMemoryTable("characters", CHARACTER_ID));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestCount).toBe(2);
+
+    await act(async () => {
+      currentResponse.resolve();
+      await currentResponse.promise;
+    });
+    await waitFor(() => {
+      expect(currentSession.result.current.records[0]?.id).toBe("current-account");
+      expect(peer.result.current.records[0]?.id).toBe("current-account");
+      expect(currentSession.result.current.loading).toBe(false);
+      expect(peer.result.current.loading).toBe(false);
+    });
+  });
+
+  it("lets a forced refresh supersede an older deduplicated request", async () => {
+    const view = renderHook(() => useMemoryTable("characters", CHARACTER_ID));
+    await waitFor(() => expect(view.result.current.records).toHaveLength(1));
+
+    const previousResponse = createDeferred<void>();
+    const currentResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/:table/:characterId", async () => {
+        requestCount += 1;
+        const isPreviousRequest = requestCount === 1;
+        await (isPreviousRequest ? previousResponse.promise : currentResponse.promise);
+        return HttpResponse.json(memoryPage(
+          isPreviousRequest ? "before-write" : "after-write",
+        ));
+      }),
+    );
+
+    let previousRefresh!: Promise<void>;
+    act(() => {
+      previousRefresh = view.result.current.refresh({ force: false });
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    let currentRefresh!: Promise<void>;
+    act(() => {
+      currentRefresh = view.result.current.refresh({ force: true });
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      previousResponse.resolve();
+      await previousRefresh;
+    });
+    expect(view.result.current.records[0]?.id).not.toBe("before-write");
+
+    const peer = renderHook(() => useMemoryTable("characters", CHARACTER_ID));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestCount).toBe(2);
+
+    await act(async () => {
+      currentResponse.resolve();
+      await currentRefresh;
+    });
+    await waitFor(() => {
+      expect(view.result.current.records[0]?.id).toBe("after-write");
+      expect(peer.result.current.records[0]?.id).toBe("after-write");
+    });
+  });
+});
+
+describe("memory session reset", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("waits for new account context before reloading and clears on logout", async () => {
+    let account = "account-a";
+    const requestCounts = {
+      table: 0,
+      search: 0,
+      audit: 0,
+      vectors: 0,
+      visibility: 0,
+    };
+    server.use(
+      http.get("/api/v1/memory/:table/:characterId/search", () => {
+        requestCounts.search += 1;
+        return HttpResponse.json([{ id: `${account}-search`, content: null, version: 1 }]);
+      }),
+      http.get("/api/v1/memory/audit-log/:characterId", () => {
+        requestCounts.audit += 1;
+        return HttpResponse.json([{
+          id: `${account}-audit`,
+          table_name: "characters",
+          record_id: "record-1",
+          source: "manual",
+          change_patch: null,
+          created_at: "2026-01-01T00:00:00Z",
+        }]);
+      }),
+      http.get("/api/v1/memory/vectors/:characterId/page", () => {
+        requestCounts.vectors += 1;
+        return HttpResponse.json({
+          items: [{
+            id: `${account}-vector`,
+            content: account,
+            source_type: "chat",
+            chunk_metadata: null,
+            created_at: "2026-01-01T00:00:00Z",
+          }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
+      }),
+      http.get("/api/v1/memory/visibility/:characterId", () => {
+        requestCounts.visibility += 1;
+        return HttpResponse.json([{
+          id: `${account}-visibility`,
+          table_name: "characters",
+          visible: true,
+        }]);
+      }),
+      http.get("/api/v1/memory/:table/:characterId", () => {
+        requestCounts.table += 1;
+        return HttpResponse.json(memoryPage(`${account}-table`));
+      }),
+    );
+
+    const views = renderHook(
+      ({ characterId }) => ({
+        table: useMemoryTable("characters", characterId),
+        search: useMemorySearch("characters", characterId, "anchor"),
+        audit: useMemoryAuditLog(characterId),
+        vectors: useMemoryVectors(characterId),
+        visibility: useMemoryVisibility(characterId),
+      }),
+      { initialProps: { characterId: CHARACTER_ID } },
+    );
+
+    await waitFor(() => {
+      expect(views.result.current.table.records[0]?.id).toBe("account-a-table");
+      expect(views.result.current.search.results[0]?.id).toBe("account-a-search");
+      expect(views.result.current.audit.logs[0]?.id).toBe("account-a-audit");
+      expect(views.result.current.vectors.vectors[0]?.id).toBe("account-a-vector");
+      expect(views.result.current.visibility.configs[0]?.id).toBe("account-a-visibility");
+    });
+
+    account = "account-b";
+    act(() => runSessionResets());
+    expect(views.result.current.table.records).toEqual([]);
+    expect(views.result.current.search.results).toEqual([]);
+    expect(views.result.current.audit.logs).toEqual([]);
+    expect(views.result.current.vectors.vectors).toEqual([]);
+    expect(views.result.current.visibility.configs).toEqual([]);
+    expect(views.result.current.table.loading).toBe(false);
+    expect(views.result.current.search.loading).toBe(false);
+    expect(views.result.current.audit.loading).toBe(false);
+    expect(views.result.current.vectors.loading).toBe(false);
+    expect(views.result.current.visibility.loading).toBe(false);
+
+    const requestsBeforeNewContext = { ...requestCounts };
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestCounts).toEqual(requestsBeforeNewContext);
+
+    views.rerender({ characterId: SECOND_CHARACTER_ID });
+
+    await waitFor(() => {
+      expect(views.result.current.table.records[0]?.id).toBe("account-b-table");
+      expect(views.result.current.search.results[0]?.id).toBe("account-b-search");
+      expect(views.result.current.audit.logs[0]?.id).toBe("account-b-audit");
+      expect(views.result.current.vectors.vectors[0]?.id).toBe("account-b-vector");
+      expect(views.result.current.visibility.configs[0]?.id).toBe("account-b-visibility");
+    });
+
+    const requestsBeforeLogout = { ...requestCounts };
+    localStorage.removeItem("blackbox_access_token");
+    act(() => runSessionResets());
+    expect(views.result.current.table.records).toEqual([]);
+    expect(views.result.current.search.results).toEqual([]);
+    expect(views.result.current.audit.logs).toEqual([]);
+    expect(views.result.current.vectors.vectors).toEqual([]);
+    expect(views.result.current.visibility.configs).toEqual([]);
+    expect(views.result.current.table.loading).toBe(false);
+    expect(views.result.current.search.loading).toBe(false);
+    expect(views.result.current.audit.loading).toBe(false);
+    expect(views.result.current.vectors.loading).toBe(false);
+    expect(views.result.current.visibility.loading).toBe(false);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestCounts).toEqual(requestsBeforeLogout);
+  });
 });
 
 describe("useMemorySearch", () => {
@@ -271,6 +511,15 @@ describe("useMemorySearch", () => {
     expect(result.current.results[0]?.id).toBe("current-search-result");
   });
 });
+
+function memoryPage(id: string) {
+  return {
+    items: [{ id, content: null, version: 1 }],
+    total: 1,
+    limit: 9999,
+    offset: 0,
+  };
+}
 
 describe("useMemoryAuditLog", () => {
   beforeEach(() => {
