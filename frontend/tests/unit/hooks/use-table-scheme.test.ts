@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { invalidateTableSchemeCache, useTableSchemes } from "@/hooks/use-table-scheme";
+import { runSessionResets } from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
 describe("useTableSchemes", () => {
@@ -40,6 +41,127 @@ describe("useTableSchemes", () => {
       typeof url === "string" && url.includes("/v1/memory/table-schemes")
     );
     expect(schemeCalls).toHaveLength(1);
+  });
+
+  it("isolates in-flight table scheme requests across sessions", async () => {
+    const previousSession = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(previousSession.result.current.loading).toBe(false));
+
+    let releasePreviousRequest!: () => void;
+    let releaseCurrentRequest!: () => void;
+    const previousRequestGate = new Promise<void>((resolve) => {
+      releasePreviousRequest = resolve;
+    });
+    const currentRequestGate = new Promise<void>((resolve) => {
+      releaseCurrentRequest = resolve;
+    });
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/table-schemes", async () => {
+        requestCount += 1;
+        const isPreviousRequest = requestCount === 1;
+        await (isPreviousRequest ? previousRequestGate : currentRequestGate);
+        return HttpResponse.json([
+          tableScheme(isPreviousRequest ? "previous-account" : "current-account"),
+        ]);
+      }),
+    );
+
+    let previousRefresh!: Promise<unknown>;
+    act(() => {
+      previousRefresh = previousSession.result.current.refresh({ force: true });
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => runSessionResets());
+    expect(previousSession.result.current.schemes).toEqual([]);
+    expect(previousSession.result.current.loading).toBe(true);
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      releasePreviousRequest();
+      await previousRefresh;
+    });
+    expect(previousSession.result.current.schemes).toEqual([]);
+
+    const currentSessionPeer = renderHook(() => useTableSchemes());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestCount).toBe(2);
+
+    await act(async () => {
+      releaseCurrentRequest();
+      await currentRequestGate;
+    });
+
+    await waitFor(() => {
+      expect(previousSession.result.current.schemes[0]?.id).toBe("current-account");
+      expect(currentSessionPeer.result.current.schemes[0]?.id).toBe("current-account");
+      expect(previousSession.result.current.loading).toBe(false);
+      expect(currentSessionPeer.result.current.loading).toBe(false);
+    });
+  });
+
+  it("clears mounted table schemes without reloading after logout", async () => {
+    const view = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(view.result.current.schemes).toHaveLength(1));
+
+    localStorage.removeItem("blackbox_access_token");
+    act(() => runSessionResets());
+
+    expect(view.result.current.schemes).toEqual([]);
+    expect(view.result.current.loading).toBe(false);
+    expect(view.result.current.error).toBeNull();
+  });
+
+  it("lets a forced refresh supersede an older request in the same session", async () => {
+    const view = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+
+    const previousResponse = createDeferred<void>();
+    const currentResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/table-schemes", async () => {
+        requestCount += 1;
+        const isPreviousRequest = requestCount === 1;
+        await (isPreviousRequest ? previousResponse.promise : currentResponse.promise);
+        return HttpResponse.json([
+          tableScheme(isPreviousRequest ? "before-write" : "after-write"),
+        ]);
+      }),
+    );
+
+    let previousRefresh!: Promise<unknown>;
+    act(() => {
+      previousRefresh = view.result.current.refresh({ force: true });
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    let currentRefresh!: Promise<unknown>;
+    act(() => {
+      currentRefresh = view.result.current.refresh({ force: true });
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      currentResponse.resolve();
+      await currentRefresh;
+    });
+    expect(view.result.current.schemes[0]?.id).toBe("after-write");
+
+    await act(async () => {
+      previousResponse.resolve();
+      await previousRefresh;
+    });
+    expect(view.result.current.schemes[0]?.id).toBe("after-write");
+
+    const cachePeer = renderHook(() => useTableSchemes());
+    await waitFor(() => {
+      expect(cachePeer.result.current.schemes[0]?.id).toBe("after-write");
+    });
+    expect(requestCount).toBe(2);
   });
 
   it("keeps the concrete API error when table scheme loading fails", async () => {
@@ -86,3 +208,24 @@ describe("useTableSchemes", () => {
     expect(result.current.error).toBe("table schemes temporarily unavailable");
   });
 });
+
+function tableScheme(id: string) {
+  return {
+    id,
+    user_id: id,
+    name: id,
+    description: null,
+    is_system: false,
+    tables: {},
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}

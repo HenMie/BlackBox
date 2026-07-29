@@ -1,11 +1,22 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ApiError, api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 let _cache: TableScheme[] | null = null;
 let _cacheTime = 0;
-let _inFlight: Promise<TableScheme[]> | null = null;
+let _sessionGeneration = 0;
+let _requestSequence = 0;
+type TableSchemeFetchResult =
+  | { status: "applied"; schemes: TableScheme[] }
+  | { status: "superseded" };
+let _inFlight: {
+  generation: number;
+  promise: Promise<TableSchemeFetchResult>;
+} | null = null;
+const _listeners = new Set<(hasSession: boolean) => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
 
 function hasFreshCache() {
@@ -14,30 +25,54 @@ function hasFreshCache() {
 
 async function fetchTableSchemes(force = false) {
   if (!force && hasFreshCache()) {
-    return _cache ?? [];
+    return { status: "applied", schemes: _cache ?? [] } as const;
   }
 
-  if (_inFlight) {
-    return _inFlight;
+  const requestGeneration = _sessionGeneration;
+  if (!force && _inFlight?.generation === requestGeneration) {
+    return _inFlight.promise;
   }
 
-  _inFlight = api<TableScheme[]>("/v1/memory/table-schemes")
+  const requestSequence = _requestSequence + 1;
+  _requestSequence = requestSequence;
+  const promise = api<TableScheme[]>("/v1/memory/table-schemes")
     .then((data) => {
+      if (
+        requestGeneration !== _sessionGeneration ||
+        requestSequence !== _requestSequence
+      ) {
+        return { status: "superseded" } as const;
+      }
       _cache = data;
       _cacheTime = Date.now();
-      return data;
+      return { status: "applied", schemes: data } as const;
     })
     .finally(() => {
-      _inFlight = null;
+      if (_inFlight?.promise === promise) {
+        _inFlight = null;
+      }
     });
+  _inFlight = { generation: requestGeneration, promise };
 
-  return _inFlight;
+  return promise;
 }
 
 export function invalidateTableSchemeCache() {
+  _requestSequence += 1;
+  _inFlight = null;
   _cache = null;
   _cacheTime = 0;
 }
+
+export function resetTableSchemeSession() {
+  _sessionGeneration += 1;
+  _inFlight = null;
+  invalidateTableSchemeCache();
+  const hasSession = Boolean(getAccessToken());
+  _listeners.forEach((listener) => listener(hasSession));
+}
+
+registerSessionReset(resetTableSchemeSession);
 
 export type TableSchemeColumnUIType =
   | "text"
@@ -106,31 +141,65 @@ export function useTableSchemes() {
   );
   const [loading, setLoading] = useState(() => !hasFreshCache());
   const [error, setError] = useState<string | null>(null);
+  const refreshRunRef = useRef(0);
 
   const refresh = useCallback(async (options?: { force?: boolean }) => {
     const force = options?.force ?? true;
+    const requestGeneration = _sessionGeneration;
+    const refreshRun = refreshRunRef.current + 1;
+    refreshRunRef.current = refreshRun;
 
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchTableSchemes(force);
-      setSchemes(data);
+      const result = await fetchTableSchemes(force);
+      if (result.status === "superseded") return "superseded";
+      if (refreshRun !== refreshRunRef.current) return "superseded";
+      setSchemes(result.schemes);
+      return "applied";
     } catch (error) {
+      if (
+        requestGeneration !== _sessionGeneration ||
+        refreshRun !== refreshRunRef.current
+      ) return "superseded";
       setError(resolveTableSchemeErrorMessage(error, "Failed to load table schemes"));
     } finally {
-      setLoading(false);
+      if (
+        requestGeneration === _sessionGeneration &&
+        refreshRun === refreshRunRef.current
+      ) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    const resetSchemes = (hasSession: boolean) => {
+      refreshRunRef.current += 1;
+      setSchemes([]);
+      setError(null);
+      if (hasSession) {
+        void refresh({ force: false });
+      } else {
+        setLoading(false);
+      }
+    };
+    _listeners.add(resetSchemes);
+
     if (hasFreshCache()) {
       setSchemes(_cache ?? []);
       setLoading(false);
       setError(null);
-      return;
+      return () => {
+        _listeners.delete(resetSchemes);
+      };
     }
 
     void refresh({ force: false });
+
+    return () => {
+      _listeners.delete(resetSchemes);
+    };
   }, [refresh]);
 
   return { schemes, loading, error, refresh };
