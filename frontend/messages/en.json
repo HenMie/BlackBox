@@ -1151,6 +1151,7 @@
     "noPresets": "No model presets available. Please contact an admin.",
     "validateSuccess": "Validation passed",
     "validateFailed": "Validation request failed",
+    "validationRejected": "Validation did not pass",
     "validateFailedDetail": "The validation request did not return a reason.",
     "validateFor": "Validate {name}",
     "loadFailed": "Failed to load model presets.",

@@ -1155,6 +1155,7 @@
     "noPresets": "暂无可用模型方案，请联系管理员配置。",
     "validateSuccess": "验证通过",
     "validateFailed": "验证请求失败",
+    "validationRejected": "验证未通过",
     "validateFailedDetail": "验证请求没有返回具体原因。",
     "validateFor": "验证 {name}",
     "loadFailed": "加载模型方案失败。",

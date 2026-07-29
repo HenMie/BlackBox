@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 // --- Types ---
@@ -116,16 +116,22 @@ export function useModelPresets() {
   const [presets, setPresets] = useState<NormalizedModelPreset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     setLoading(true);
     setError("");
     try {
       const data = await api<ModelPreset[]>("/v1/model-presets");
+      if (requestSeqRef.current !== requestSeq) return;
       setPresets(data.map(normalizeModelPreset));
     } catch (err) {
+      if (requestSeqRef.current !== requestSeq) return;
       setError(resolveModelPresetErrorMessage(err));
     } finally {
+      if (requestSeqRef.current !== requestSeq) return;
       setLoading(false);
     }
   }, []);

@@ -141,6 +141,88 @@ describe("ModelPresetSection", () => {
     expect(screen.getByText("Warm Chat")).toBeInTheDocument();
   });
 
+  it("shows a rejected validation returned with a successful HTTP response", async () => {
+    const user = userEvent.setup();
+    let validationCompleted = false;
+    server.use(
+      http.get("/api/v1/model-presets", () =>
+        HttpResponse.json([
+          validationCompleted ? { ...preset, is_valid: false } : preset,
+        ]),
+      ),
+      http.post("/api/v1/model-presets/:id/validate", () => {
+        validationCompleted = true;
+        return HttpResponse.json({
+          id: preset.id,
+          is_valid: false,
+          message: "provider rejected this key",
+        });
+      }),
+    );
+
+    render(<ModelPresetSection />);
+    expect(await screen.findByText("Warm Chat")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "validateFor" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("alert", { name: "validationRejected" }),
+      ).toHaveAccessibleDescription("provider rejected this key");
+    });
+    expect(screen.getByText("invalid")).toBeInTheDocument();
+  });
+
+  it("does not show an older rejection after a newer validation refreshes", async () => {
+    const user = userEvent.setup();
+    const olderRefresh = createDeferred<void>();
+    let refreshRequests = 0;
+    server.use(
+      http.get("/api/v1/model-presets", () => {
+        refreshRequests += 1;
+        if (refreshRequests === 1) {
+          return HttpResponse.json([preset, backupPreset]);
+        }
+        if (refreshRequests === 2) {
+          return olderRefresh.promise.then(() =>
+            HttpResponse.json([{ ...preset, is_valid: false }, backupPreset]),
+          );
+        }
+        return HttpResponse.json([preset, backupPreset]);
+      }),
+      http.post("/api/v1/model-presets/:id/validate", ({ params }) =>
+        HttpResponse.json({
+          id: String(params.id),
+          is_valid: params.id !== "preset-1",
+          message: params.id === "preset-1" ? "older provider rejection" : "ok",
+        }),
+      ),
+    );
+
+    render(<ModelPresetSection />);
+    expect(await screen.findByText("Warm Chat")).toBeInTheDocument();
+    const validateButtons = screen.getAllByRole("button", { name: "validateFor" });
+
+    await user.click(validateButtons[0]);
+    await waitFor(() => expect(refreshRequests).toBe(2));
+    await user.click(validateButtons[1]);
+
+    await waitFor(() => {
+      expect(refreshRequests).toBe(3);
+      expect(screen.queryByText("validating")).not.toBeInTheDocument();
+    });
+
+    await act(async () => {
+      olderRefresh.resolve();
+      await olderRefresh.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("older provider rejection")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "validationRejected" })).not.toBeInTheDocument();
+  });
+
   it("ignores a delayed validation failure after a newer validation starts", async () => {
     const user = userEvent.setup();
     const firstValidation = createDeferred<void>();

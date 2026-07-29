@@ -25,7 +25,11 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
   const t = useTranslations("modelPresets");
   const { presets, loading, error, refresh } = useModelPresets();
   const [validatingId, setValidatingId] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<{ id: string; message: string } | null>(null);
+  const [validationError, setValidationError] = useState<{
+    id: string;
+    title: string;
+    message: string;
+  } | null>(null);
   const validationSeqRef = useRef(0);
 
   async function handleValidate(id: string) {
@@ -34,16 +38,26 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
     setValidatingId(id);
     setValidationError(null);
     try {
-      await validatePreset(id);
+      const result = await validatePreset(id);
       if (validationSeqRef.current !== validationSeq) return;
 
       await refresh();
+      if (validationSeqRef.current !== validationSeq) return;
+
+      if (!result.is_valid) {
+        setValidationError({
+          id,
+          title: t("validationRejected"),
+          message: result.message.trim() || t("validateFailedDetail"),
+        });
+      }
       onPresetsChanged?.();
     } catch (error) {
       if (validationSeqRef.current !== validationSeq) return;
 
       setValidationError({
         id,
+        title: t("validateFailed"),
         message: resolvePresetActionError(error, t("validateFailedDetail")),
       });
     } finally {
@@ -121,7 +135,7 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
               <ModelPresetPricingSummary preset={preset} />
               {validationError?.id === preset.id ? (
                 <PresetInlineError
-                  title={t("validateFailed")}
+                  title={validationError.title}
                   detail={validationError.message}
                   className="rounded-xl px-3 py-2 text-xs leading-5"
                 />

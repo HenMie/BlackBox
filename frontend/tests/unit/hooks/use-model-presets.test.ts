@@ -27,6 +27,14 @@ const basePreset: ModelPreset = {
   updated_at: "2026-02-12T00:00:00Z",
 };
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((promiseResolve) => {
+    resolve = promiseResolve;
+  });
+  return { promise, resolve };
+}
+
 describe("normalizePresetType", () => {
   it("normalizes legacy alias values", () => {
     expect(normalizePresetType("image")).toBe("image_generation");
@@ -136,5 +144,101 @@ describe("useModelPresets", () => {
 
     expect(result.current.presets[0]?.id).toBe("preset-1");
     expect(result.current.error).toBe("preset refresh failed");
+  });
+
+  it("does not let an older successful refresh replace newer presets", async () => {
+    server.use(
+      http.get("/api/v1/model-presets", () => HttpResponse.json([basePreset])),
+    );
+    const { result } = renderHook(() => useModelPresets());
+    await waitFor(() => expect(result.current.presets).toHaveLength(1));
+
+    const olderResponse = createDeferred<void>();
+    const newerResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/model-presets", async () => {
+        requestCount += 1;
+        if (requestCount === 1) {
+          await olderResponse.promise;
+          return HttpResponse.json([{ ...basePreset, name: "Older preset" }]);
+        }
+        await newerResponse.promise;
+        return HttpResponse.json([{ ...basePreset, name: "Newer preset" }]);
+      }),
+    );
+
+    let olderRefresh!: Promise<void>;
+    act(() => {
+      olderRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+    let newerRefresh!: Promise<void>;
+    act(() => {
+      newerRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      newerResponse.resolve();
+      await newerRefresh;
+    });
+    expect(result.current.presets[0]?.name).toBe("Newer preset");
+    expect(result.current.loading).toBe(false);
+
+    await act(async () => {
+      olderResponse.resolve();
+      await olderRefresh;
+    });
+    expect(result.current.presets[0]?.name).toBe("Newer preset");
+    expect(result.current.error).toBe("");
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("does not let an older failed refresh add an error after newer success", async () => {
+    server.use(
+      http.get("/api/v1/model-presets", () => HttpResponse.json([basePreset])),
+    );
+    const { result } = renderHook(() => useModelPresets());
+    await waitFor(() => expect(result.current.presets).toHaveLength(1));
+
+    const olderResponse = createDeferred<void>();
+    const newerResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/model-presets", async () => {
+        requestCount += 1;
+        if (requestCount === 1) {
+          await olderResponse.promise;
+          return HttpResponse.json(
+            { detail: "stale registry failure" },
+            { status: 503 },
+          );
+        }
+        await newerResponse.promise;
+        return HttpResponse.json([{ ...basePreset, name: "Newer preset" }]);
+      }),
+    );
+
+    let olderRefresh!: Promise<void>;
+    act(() => {
+      olderRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+    let newerRefresh!: Promise<void>;
+    act(() => {
+      newerRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      newerResponse.resolve();
+      await newerRefresh;
+      olderResponse.resolve();
+      await olderRefresh;
+    });
+    expect(result.current.presets[0]?.name).toBe("Newer preset");
+    expect(result.current.error).toBe("");
+    expect(result.current.loading).toBe(false);
   });
 });
