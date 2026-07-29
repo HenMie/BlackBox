@@ -95,6 +95,7 @@ describe("useChatStore", () => {
       conversations: [],
       conversationStatusFilter: "active",
       currentConversationId: null,
+      currentConversation: null,
       messages: [],
       streamingMessageId: null,
       streamingContent: "",
@@ -158,13 +159,15 @@ describe("useChatStore", () => {
     const controller = new AbortController();
     const abortSpy = vi.spyOn(controller, "abort");
     const listRequest = createDeferred<Conversation[]>();
+    const previousConversation = createConversation("previous-conversation", "active");
     mockedApi.mockReturnValueOnce(listRequest.promise);
     const boundary = renderHook(() => null, { wrapper: SessionResetBoundary });
 
     useChatStore.setState({
-      conversations: [createConversation("previous-conversation", "active")],
+      conversations: [previousConversation],
       conversationStatusFilter: "all",
       currentConversationId: "previous-conversation",
+      currentConversation: previousConversation,
       messages: [createMessage("previous-message", "previous-conversation", "private")],
       pendingTableEdits: { "previous-message": [] },
       promptInspectData: {
@@ -195,6 +198,7 @@ describe("useChatStore", () => {
     expect(stateAfterLogout.conversations).toEqual([]);
     expect(stateAfterLogout.conversationStatusFilter).toBe("active");
     expect(stateAfterLogout.currentConversationId).toBeNull();
+    expect(stateAfterLogout.currentConversation).toBeNull();
     expect(stateAfterLogout.messages).toEqual([]);
     expect(stateAfterLogout.pendingTableEdits).toEqual({});
     expect(stateAfterLogout.promptInspectData).toEqual({});
@@ -326,6 +330,66 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().loading).toBe(false);
   });
 
+  it("closes an in-scope current conversation missing from an authoritative refresh", async () => {
+    const conversation = createConversation("conv-current", "active");
+    const messageRequest = createDeferred<ReturnType<typeof createMessagePage>>();
+    const listRequest = createDeferred<Conversation[]>();
+    mockedApi.mockImplementation((url: string) => {
+      if (url.includes(`/${conversation.id}/messages`)) return messageRequest.promise;
+      if (url.includes("status_filter=active")) return listRequest.promise;
+      throw new Error(`unexpected url: ${url}`);
+    });
+    useChatStore.setState({
+      conversations: [conversation],
+      conversationStatusFilter: "active",
+      currentConversationId: conversation.id,
+      currentConversation: conversation,
+      messages: [createMessage("msg-existing", conversation.id, "Existing")],
+    });
+
+    const messageLoad = useChatStore.getState().loadMessages(conversation.id);
+    const conversationLoad = useChatStore.getState().loadConversations("active");
+    listRequest.resolve([]);
+    await expect(conversationLoad).resolves.toBe("applied");
+
+    expect(useChatStore.getState()).toMatchObject({
+      conversations: [],
+      currentConversationId: null,
+      currentConversation: null,
+      messages: [],
+      loading: false,
+    });
+
+    messageRequest.resolve(createMessagePage([
+      createMessage("msg-stale", conversation.id, "Stale"),
+    ]));
+    await expect(messageLoad).resolves.toBe("superseded");
+    expect(useChatStore.getState().messages).toEqual([]);
+  });
+
+  it("preserves an explicitly selected current conversation outside the refreshed filter", async () => {
+    const archivedConversation = createConversation("conv-archived", "archived");
+    useChatStore.setState({
+      conversations: [],
+      conversationStatusFilter: "active",
+      currentConversationId: archivedConversation.id,
+      currentConversation: archivedConversation,
+      messages: [createMessage("msg-archived", archivedConversation.id, "Archive")],
+    });
+    mockedApi.mockResolvedValueOnce([]);
+
+    await expect(
+      useChatStore.getState().loadConversations("active"),
+    ).resolves.toBe("applied");
+
+    expect(useChatStore.getState()).toMatchObject({
+      conversations: [],
+      currentConversationId: archivedConversation.id,
+      currentConversation: archivedConversation,
+      messages: [expect.objectContaining({ id: "msg-archived" })],
+    });
+  });
+
   it("createConversation adds to conversations list", async () => {
     const newConv = {
       id: "conv-new",
@@ -429,6 +493,7 @@ describe("useChatStore", () => {
     useChatStore.setState({
       conversations: [conversation],
       currentConversationId: conversation.id,
+      currentConversation: conversation,
       hasOlderMessages: true,
       olderCursor: "old-cursor",
       olderMessagesError: "old pagination failure",
@@ -439,6 +504,7 @@ describe("useChatStore", () => {
 
     expect(useChatStore.getState()).toMatchObject({
       currentConversationId: null,
+      currentConversation: null,
       messages: [],
       loading: false,
       hasOlderMessages: false,
@@ -620,6 +686,7 @@ describe("useChatStore", () => {
       conversations: [original],
       conversationStatusFilter: "active",
       currentConversationId: original.id,
+      currentConversation: original,
       abortController: controller,
       sending: true,
       streamingMessageId: "msg-streaming",
@@ -636,6 +703,7 @@ describe("useChatStore", () => {
     expect(useChatStore.getState()).toMatchObject({
       conversations: [],
       currentConversationId: null,
+      currentConversation: null,
       messages: [],
       abortController: null,
       sending: false,
@@ -1452,6 +1520,52 @@ describe("useChatStore", () => {
     const state = useChatStore.getState();
     expect(state.currentConversationId).toBe("conv-failure");
     expect(state.messageLoadError).toBe("selected conversation unavailable");
+  });
+
+  it("keeps an out-of-filter selected conversation as current metadata", async () => {
+    const activeConversation = createConversation("conv-active", "active");
+    const archivedConversation = createConversation("conv-archived", "archived");
+    useChatStore.setState({
+      conversations: [activeConversation],
+      conversationStatusFilter: "active",
+    });
+    mockedApi.mockResolvedValueOnce(createMessagePage([]));
+
+    await expect(
+      useChatStore.getState().selectConversation(
+        archivedConversation.id,
+        archivedConversation,
+      ),
+    ).resolves.toBe("applied");
+
+    expect(useChatStore.getState()).toMatchObject({
+      conversations: [activeConversation],
+      conversationStatusFilter: "active",
+      currentConversationId: archivedConversation.id,
+      currentConversation: archivedConversation,
+    });
+  });
+
+  it("updates current metadata without inserting it into a filtered list", async () => {
+    const archivedConversation = createConversation("conv-archived", "archived");
+    const renamedConversation = { ...archivedConversation, title: "Renamed archive" };
+    useChatStore.setState({
+      conversations: [],
+      conversationStatusFilter: "active",
+      currentConversationId: archivedConversation.id,
+      currentConversation: archivedConversation,
+    });
+    mockedApi.mockResolvedValueOnce(renamedConversation);
+
+    await useChatStore.getState().updateConversation(archivedConversation.id, {
+      title: renamedConversation.title,
+    });
+
+    expect(useChatStore.getState()).toMatchObject({
+      conversations: [],
+      currentConversationId: archivedConversation.id,
+      currentConversation: renamedConversation,
+    });
   });
 
   it("selectConversation reports an older selection as superseded", async () => {

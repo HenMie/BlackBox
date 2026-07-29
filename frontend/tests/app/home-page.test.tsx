@@ -1,9 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Conversation } from "@/stores/chat-store";
 
 const chatStoreState = {
   currentConversationId: null as string | null,
+  currentConversation: null as Conversation | null,
   sending: false,
   lastTokenUsage: null,
   setMemoryVisibility: vi.fn(),
@@ -175,11 +177,13 @@ vi.mock("@/components/chat/chat-page-views", () => ({
     </div>
   ),
   DesktopChatView: ({
+    conv,
     onOpenSettings,
   }: {
+    conv?: Conversation;
     onOpenSettings: (characterId?: string) => void;
   }) => (
-    <div>
+    <div data-testid="desktop-chat" data-conversation-id={conv?.id}>
       <span>desktop-chat</span>
       <button onClick={() => onOpenSettings("char-1")}>open-character-settings</button>
     </div>
@@ -202,6 +206,7 @@ import Home from "@/app/page";
 describe("Home page archive onboarding", () => {
   beforeEach(() => {
     chatStoreState.currentConversationId = null;
+    chatStoreState.currentConversation = null;
     chatStoreState.setMemoryVisibility.mockReset();
     chatStoreState.selectConversation.mockReset();
     chatStoreState.selectConversation.mockResolvedValue("applied");
@@ -248,6 +253,23 @@ describe("Home page archive onboarding", () => {
     });
     expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-show-chat", "false");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("renders current metadata that is outside the active conversation list", () => {
+    const archivedConversation: Conversation = {
+      ...chatStoreState.conversations[0],
+      id: "conv-archived",
+      status: "archived",
+    };
+    chatStoreState.currentConversationId = archivedConversation.id;
+    chatStoreState.currentConversation = archivedConversation;
+
+    render(<Home />);
+
+    expect(screen.getByTestId("desktop-chat")).toHaveAttribute(
+      "data-conversation-id",
+      archivedConversation.id,
+    );
   });
 
   it("names the desktop character settings region", async () => {

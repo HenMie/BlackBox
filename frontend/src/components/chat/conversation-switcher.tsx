@@ -195,7 +195,10 @@ export function ConversationSwitcher({
     setErrorState(null);
     setSwitchingConversationFor({ characterId: requestCharacterId, conversationId: requestConversationId });
     try {
-      const result = await selectConversation(requestConversationId);
+      const result = await selectConversation(
+        requestConversationId,
+        switchTargetConversation,
+      );
       if (
         !isCurrentCharacterRequest(requestCharacterId)
         || switchRequestSeqRef.current !== requestSeq

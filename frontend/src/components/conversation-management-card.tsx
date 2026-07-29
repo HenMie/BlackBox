@@ -373,7 +373,10 @@ export function ConversationManagementCard({
     setSwitchError(null);
     setSwitchingConversation(true);
     try {
-      const result = await selectConversation(requestNavigateId);
+      const result = await selectConversation(
+        requestNavigateId,
+        pendingNavigateConversation,
+      );
       if (!isCurrentSwitchRequest()) return;
       if (result !== "applied") return;
 

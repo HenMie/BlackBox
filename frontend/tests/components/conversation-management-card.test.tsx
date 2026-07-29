@@ -786,7 +786,10 @@ describe("ConversationManagementCard", () => {
         within(dialog).getByRole("button", { name: "switchingConversation" }),
       ).toBeDisabled();
     });
-    expect(selectConversationMock).toHaveBeenCalledWith("conv-1");
+    expect(selectConversationMock).toHaveBeenCalledWith(
+      "conv-1",
+      expect.objectContaining({ id: "conv-1" }),
+    );
 
     rerender(
       <ConversationManagementCard

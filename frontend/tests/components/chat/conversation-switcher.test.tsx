@@ -231,7 +231,10 @@ describe("ConversationSwitcher", () => {
       ).toBeTruthy();
     });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    expect(mockSelectConversation).toHaveBeenCalledWith("conv-2");
+    expect(mockSelectConversation).toHaveBeenCalledWith(
+      "conv-2",
+      expect.objectContaining({ id: "conv-2" }),
+    );
   });
 
   it("keeps the confirm dialog open when the switch is superseded", async () => {

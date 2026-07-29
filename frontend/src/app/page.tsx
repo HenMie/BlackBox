@@ -68,12 +68,12 @@ export default function Home() {
   const sending = useChatStore((s) => s.sending);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
+  const currentConversation = useChatStore((s) => s.currentConversation);
   const setMemoryVisibility = useChatStore((s) => s.setMemoryVisibility);
   const { characters, refresh: refreshCharacters } = useCharacters();
   const { profiles: userProfiles } = useUserProfiles();
 
-  const _currentConv = conversations.find((c) => c.id === currentConversationId);
-  useAutoTableFill(_currentConv?.character_id ?? null);
+  useAutoTableFill(currentConversation?.character_id ?? null);
 
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -106,7 +106,7 @@ export default function Home() {
     return () => clearTimeout(id);
   }, []);
 
-  const currentConv = conversations.find((c) => c.id === currentConversationId);
+  const currentConv = currentConversation;
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
   const currentUserProfile = useMemo(() => {
     if (!currentConv?.user_profile_id) {
@@ -298,7 +298,7 @@ export default function Home() {
           {mobileShowChat && currentConversationId && (
             <MobileChatView
               conversationId={currentConversationId}
-              conv={currentConv}
+              conv={currentConv ?? undefined}
               character={currentChar}
               currentProfileName={resolvedCurrentProfileName}
               ChatInputComponent={ChatInput}
@@ -325,7 +325,7 @@ export default function Home() {
             {currentConversationId ? (
               <DesktopChatView
                 conversationId={currentConversationId}
-                conv={currentConv}
+                conv={currentConv ?? undefined}
                 character={currentChar}
                 currentProfileName={resolvedCurrentProfileName}
                 ChatInputComponent={ChatInput}

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import { invalidateUserProfileCache } from "@/hooks/use-user-profiles";
+import type { Conversation } from "@/stores/chat-store";
 
 let profilesState = [
   {
@@ -21,6 +22,7 @@ let profilesState = [
 
 const chatStoreState = {
   currentConversationId: "conv-2" as string | null,
+  currentConversation: null as Conversation | null,
   sending: false,
   lastTokenUsage: null,
   setMemoryVisibility: vi.fn(),
@@ -216,6 +218,7 @@ describe("Home profile editor flow", () => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
     invalidateUserProfileCache();
+    chatStoreState.currentConversation = chatStoreState.conversations[0];
     profilesState = [
       {
         id: "profile-1",
