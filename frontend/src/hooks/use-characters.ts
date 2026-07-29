@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ApiError, api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
 import { registerSessionReset } from "@/lib/session-reset";
 
 export interface MomentFixedTimeConfig {
@@ -79,8 +80,30 @@ export interface Character {
 let _cache: Character[] | null = null;
 let _cacheTime = 0;
 let _sessionGeneration = 0;
-const _sessionResetListeners = new Set<() => void>();
+let _sharedRequest: {
+  readonly generation: number;
+  readonly promise: Promise<Character[]>;
+} | null = null;
+const _sessionResetListeners = new Set<(hasSession: boolean) => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+
+function loadCharactersOnce(generation: number) {
+  if (_sharedRequest?.generation === generation) {
+    return _sharedRequest.promise;
+  }
+
+  const promise = api<Character[]>("/v1/characters");
+  _sharedRequest = { generation, promise };
+  void promise.then(
+    () => {
+      if (_sharedRequest?.promise === promise) _sharedRequest = null;
+    },
+    () => {
+      if (_sharedRequest?.promise === promise) _sharedRequest = null;
+    },
+  );
+  return promise;
+}
 
 export function invalidateCharacterCache() {
   _cache = null;
@@ -90,7 +113,8 @@ export function invalidateCharacterCache() {
 export function resetCharacterSession() {
   _sessionGeneration += 1;
   invalidateCharacterCache();
-  _sessionResetListeners.forEach((listener) => listener());
+  const hasSession = Boolean(getAccessToken());
+  _sessionResetListeners.forEach((listener) => listener(hasSession));
 }
 
 registerSessionReset(resetCharacterSession);
@@ -112,39 +136,60 @@ export function useCharacters() {
   const [characters, setCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const loadCharacters = useCallback(async (shareRequest: boolean) => {
     const requestGeneration = _sessionGeneration;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     try {
       setLoading(true);
-      const data = await api<Character[]>("/v1/characters");
-      if (requestGeneration !== _sessionGeneration) return "superseded";
+      const data = await (shareRequest
+        ? loadCharactersOnce(requestGeneration)
+        : api<Character[]>("/v1/characters"));
+      if (
+        requestGeneration !== _sessionGeneration ||
+        requestSeqRef.current !== requestSeq
+      ) return "superseded";
       _cache = data;
       _cacheTime = Date.now();
       setCharacters(data);
       setError(null);
       return "applied";
     } catch (error) {
-      if (requestGeneration !== _sessionGeneration) return "superseded";
+      if (
+        requestGeneration !== _sessionGeneration ||
+        requestSeqRef.current !== requestSeq
+      ) return "superseded";
       setError(resolveCharacterErrorMessage(error, "Failed to load characters"));
     } finally {
-      if (requestGeneration === _sessionGeneration) {
+      if (
+        requestGeneration === _sessionGeneration &&
+        requestSeqRef.current === requestSeq
+      ) {
         setLoading(false);
       }
     }
   }, []);
 
+  const refresh = useCallback(() => loadCharacters(false), [loadCharacters]);
+
   useEffect(() => {
-    const reset = () => {
+    const reset = (hasSession: boolean) => {
+      requestSeqRef.current += 1;
       setCharacters([]);
-      setLoading(false);
       setError(null);
+      if (hasSession) {
+        void loadCharacters(true);
+      } else {
+        setLoading(false);
+      }
     };
     _sessionResetListeners.add(reset);
     return () => {
       _sessionResetListeners.delete(reset);
     };
-  }, []);
+  }, [loadCharacters]);
 
   useEffect(() => {
     if (_cache && Date.now() - _cacheTime < STALE_MS) {
@@ -152,8 +197,8 @@ export function useCharacters() {
       setLoading(false);
       return;
     }
-    refresh();
-  }, [refresh]);
+    void loadCharacters(true);
+  }, [loadCharacters]);
 
   return { characters, loading, error, refresh };
 }
