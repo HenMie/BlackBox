@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api } from "@/lib/api";
+import { useMemo } from "react";
+import { api } from "@/lib/api";
+import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 // --- Types ---
 
@@ -97,50 +98,26 @@ export function filterPresetsByType(
     .filter((preset) => preset.preset_type === targetType);
 }
 
-function resolveModelPresetErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.message.trim()) {
-    return error.message;
-  }
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-  if (typeof error === "string" && error.trim()) {
-    return error.trim();
-  }
-  return "Request failed";
-}
-
 // --- Hook ---
 
+function loadModelPresets() {
+  return api<ModelPreset[]>("/v1/model-presets");
+}
+
+function normalizeModelPresets(presets: readonly ModelPreset[]) {
+  return presets.map(normalizeModelPreset);
+}
+
 export function useModelPresets() {
-  const [presets, setPresets] = useState<NormalizedModelPreset[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const requestSeqRef = useRef(0);
+  const { items, loading, error, refresh } = useSessionScopedCollection(
+    loadModelPresets,
+    normalizeModelPresets,
+  );
 
-  const refresh = useCallback(async () => {
-    const requestSeq = requestSeqRef.current + 1;
-    requestSeqRef.current = requestSeq;
-    setLoading(true);
-    setError("");
-    try {
-      const data = await api<ModelPreset[]>("/v1/model-presets");
-      if (requestSeqRef.current !== requestSeq) return;
-      setPresets(data.map(normalizeModelPreset));
-    } catch (err) {
-      if (requestSeqRef.current !== requestSeq) return;
-      setError(resolveModelPresetErrorMessage(err));
-    } finally {
-      if (requestSeqRef.current !== requestSeq) return;
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  return useMemo(() => ({ presets, loading, error, refresh }), [presets, loading, error, refresh]);
+  return useMemo(
+    () => ({ presets: items, loading, error, refresh }),
+    [items, loading, error, refresh],
+  );
 }
 
 // --- API functions ---

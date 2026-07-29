@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, api } from "@/lib/api";
+import { useMemo } from "react";
+import { api } from "@/lib/api";
 import {
   normalizeModelPreset,
   type ModelPreset,
-  type NormalizedModelPreset,
 } from "@/hooks/use-model-presets";
+import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 const ADMIN_PRESETS_PATH = "/v1/admin/model-presets";
 
@@ -36,45 +36,23 @@ export interface AdminModelPresetUpdate {
   output_price_per_million?: number;
 }
 
-function resolveAdminModelPresetErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.message.trim()) {
-    return error.message;
-  }
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-  if (typeof error === "string" && error.trim()) {
-    return error.trim();
-  }
-  return "Request failed";
+function loadAdminModelPresets() {
+  return api<ModelPreset[]>(ADMIN_PRESETS_PATH);
+}
+
+function normalizeAdminModelPresets(presets: readonly ModelPreset[]) {
+  return presets.map(normalizeModelPreset);
 }
 
 export function useAdminModelPresets() {
-  const [presets, setPresets] = useState<NormalizedModelPreset[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const data = await api<ModelPreset[]>(ADMIN_PRESETS_PATH);
-      setPresets(data.map(normalizeModelPreset));
-    } catch (err) {
-      setError(resolveAdminModelPresetErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const { items, loading, error, refresh } = useSessionScopedCollection(
+    loadAdminModelPresets,
+    normalizeAdminModelPresets,
+  );
 
   return useMemo(
-    () => ({ presets, loading, error, refresh }),
-    [presets, loading, error, refresh],
+    () => ({ presets: items, loading, error, refresh }),
+    [items, loading, error, refresh],
   );
 }
 

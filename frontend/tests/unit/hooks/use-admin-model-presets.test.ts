@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useAdminModelPresets } from "@/hooks/use-admin-model-presets";
 import type { ModelPreset } from "@/hooks/use-model-presets";
 import { server } from "../../mocks/server";
+import { runSessionResets } from "@/lib/session-reset";
 
 const preset: ModelPreset = {
   id: "preset-1",
@@ -73,5 +74,37 @@ describe("useAdminModelPresets", () => {
 
     expect(result.current.presets[0]?.id).toBe("preset-1");
     expect(result.current.error).toBe("admin preset refresh failed");
+  });
+
+  it("clears old admin presets and reloads the mounted hook after a session reset", async () => {
+    server.use(
+      http.get("/api/v1/admin/model-presets", () => HttpResponse.json([preset])),
+    );
+    const { result } = renderHook(() => useAdminModelPresets());
+    await waitFor(() => expect(result.current.presets).toHaveLength(1));
+
+    let releaseCurrentRequest!: () => void;
+    const currentRequest = new Promise<void>((resolve) => {
+      releaseCurrentRequest = resolve;
+    });
+    server.use(
+      http.get("/api/v1/admin/model-presets", async () => {
+        await currentRequest;
+        return HttpResponse.json([{ ...preset, id: "current-admin-preset" }]);
+      }),
+    );
+
+    act(() => runSessionResets());
+    expect(result.current.presets).toEqual([]);
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      releaseCurrentRequest();
+      await currentRequest;
+    });
+    await waitFor(() => {
+      expect(result.current.presets[0]?.id).toBe("current-admin-preset");
+      expect(result.current.loading).toBe(false);
+    });
   });
 });

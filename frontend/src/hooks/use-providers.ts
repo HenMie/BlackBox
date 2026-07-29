@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 // --- Types ---
 
@@ -97,27 +98,19 @@ export const PROVIDERS = [
   { key: "novelai", label: "NovelAI" },
 ] as const;
 
+function loadModelProfiles() {
+  return api<ModelProfile[]>("/v1/settings/models");
+}
+
+function copyModelProfiles(profiles: readonly ModelProfile[]) {
+  return profiles.map((profile) => ({ ...profile }));
+}
+
 export function useModelProfiles() {
-  const [profiles, setProfiles] = useState<ModelProfile[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { items, loading, error, refresh } = useSessionScopedCollection(
+    loadModelProfiles,
+    copyModelProfiles,
+  );
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await api<ModelProfile[]>("/v1/settings/models");
-      setProfiles(data);
-    } catch (err) {
-      setError(resolveProviderErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  return { profiles, loading, error, refresh };
+  return { profiles: items, loading, error, refresh };
 }

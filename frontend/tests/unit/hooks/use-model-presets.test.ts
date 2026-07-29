@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -9,6 +10,8 @@ import {
   type ModelPreset,
 } from "@/hooks/use-model-presets";
 import { server } from "../../mocks/server";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
+import { setTokens } from "@/lib/auth";
 
 const basePreset: ModelPreset = {
   id: "preset-1",
@@ -240,5 +243,56 @@ describe("useModelPresets", () => {
     expect(result.current.presets[0]?.name).toBe("Newer preset");
     expect(result.current.error).toBe("");
     expect(result.current.loading).toBe(false);
+  });
+
+  it("clears old presets and reloads the mounted hook when the account changes", async () => {
+    server.use(
+      http.get("/api/v1/model-presets", () => HttpResponse.json([basePreset])),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(SessionResetBoundary, null, children);
+    const { result } = renderHook(() => useModelPresets(), { wrapper });
+    await waitFor(() => expect(result.current.presets).toHaveLength(1));
+
+    const previousResponse = createDeferred<void>();
+    const currentResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/model-presets", async () => {
+        requestCount += 1;
+        const isPreviousRequest = requestCount === 1;
+        await (isPreviousRequest ? previousResponse.promise : currentResponse.promise);
+        return HttpResponse.json([{
+          ...basePreset,
+          name: isPreviousRequest ? "Previous account" : "Current account",
+        }]);
+      }),
+    );
+
+    let previousRefresh!: Promise<void>;
+    act(() => {
+      previousRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+    expect(result.current.presets).toEqual([]);
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      previousResponse.resolve();
+      await previousRefresh;
+    });
+    expect(result.current.presets).toEqual([]);
+
+    await act(async () => {
+      currentResponse.resolve();
+      await currentResponse.promise;
+    });
+    await waitFor(() => {
+      expect(result.current.presets[0]?.name).toBe("Current account");
+      expect(result.current.loading).toBe(false);
+    });
   });
 });
