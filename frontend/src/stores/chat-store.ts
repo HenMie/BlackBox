@@ -236,6 +236,7 @@ function reportBranchPreloadFailure(scope: "loadMessages" | "reloadLatestMessage
 interface ChatState {
   // 会话列表
   conversations: Conversation[];
+  conversationStatusFilter: "active" | "archived" | "all";
   currentConversationId: string | null;
 
   // 消息
@@ -302,7 +303,7 @@ interface ChatState {
   cancelGeneration: () => void;
   stopStreaming: () => void;
   deleteConversation: (id: string) => Promise<void>;
-  updateConversation: (id: string, data: { title?: string; status?: string; user_profile_id?: string }) => Promise<void>;
+  updateConversation: (id: string, data: { title?: string; status?: string; user_profile_id?: string }) => Promise<Conversation>;
   loadConversationsByCharacter: (characterId: string) => Promise<Conversation[]>;
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
   clearPendingTableEdits: (messageId: string) => void;
@@ -316,6 +317,32 @@ interface ChatState {
 
 function canApplyConversationListResponse(requestSeq: number) {
   return requestSeq === conversationListRequestSeq;
+}
+
+function matchesConversationStatusFilter(
+  conversation: Conversation,
+  filter: ChatState["conversationStatusFilter"],
+) {
+  return filter === "all" || conversation.status === filter;
+}
+
+function reconcileConversation(
+  conversations: Conversation[],
+  updated: Conversation,
+  filter: ChatState["conversationStatusFilter"],
+) {
+  const existingIndex = conversations.findIndex((conversation) => conversation.id === updated.id);
+  if (!matchesConversationStatusFilter(updated, filter)) {
+    return existingIndex === -1
+      ? conversations
+      : conversations.filter((conversation) => conversation.id !== updated.id);
+  }
+  if (existingIndex === -1) {
+    return [updated, ...conversations];
+  }
+  return conversations.map((conversation, index) =>
+    index === existingIndex ? { ...conversation, ...updated } : conversation
+  );
 }
 
 function canApplyMessageListResponse(
@@ -372,8 +399,28 @@ function invalidateMessageRequests() {
   activeMessageSetReplacementSeq = null;
 }
 
+function clearedCurrentConversationState(state: ChatState): Partial<ChatState> {
+  return {
+    currentConversationId: null,
+    messages: [],
+    ...invalidateAllBranchCache(state),
+    imageJobs: {},
+    promptInspectData: {},
+    streamingContent: "",
+    streamingThinking: "",
+    loading: false,
+    messageLoadError: null,
+    error: null,
+    hasOlderMessages: false,
+    olderCursor: null,
+    loadingOlder: false,
+    olderMessagesError: null,
+  };
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
+  conversationStatusFilter: "active",
   currentConversationId: null,
   messages: [],
   streamingMessageId: null,
@@ -409,7 +456,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const data = await get().fetchConversations(statusFilter);
       if (!canApplyConversationListResponse(requestSeq)) return "superseded";
-      set({ conversations: data, conversationsError: null });
+      set({
+        conversations: data,
+        conversationStatusFilter: statusFilter,
+        conversationsError: null,
+      });
       return "applied";
     } catch (error) {
       if (!canApplyConversationListResponse(requestSeq)) return "superseded";
@@ -441,7 +492,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
     conversationListRequestSeq += 1;
     set((s) => ({
-      conversations: [conv, ...s.conversations],
+      conversations: matchesConversationStatusFilter(conv, s.conversationStatusFilter)
+        ? [conv, ...s.conversations]
+        : s.conversations,
       conversationsLoading: false,
     }));
     return conv;
@@ -922,24 +975,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return {
         conversations: s.conversations.filter((c) => c.id !== id),
         conversationsLoading: false,
-        currentConversationId: wasCurrent ? null : s.currentConversationId,
-        ...(wasCurrent
-          ? {
-              messages: [],
-              ...invalidateAllBranchCache(s),
-              imageJobs: {},
-              promptInspectData: {},
-              streamingContent: "",
-              streamingThinking: "",
-              loading: false,
-              messageLoadError: null,
-              error: null,
-              hasOlderMessages: false,
-              olderCursor: null,
-              loadingOlder: false,
-              olderMessagesError: null,
-            }
-          : {}),
+        ...(wasCurrent ? clearedCurrentConversationState(s) : {}),
       };
     });
   },
@@ -950,12 +986,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
       body: JSON.stringify(data),
     });
     conversationListRequestSeq += 1;
+    const shouldCloseCurrent = (
+      get().currentConversationId === id
+      && !matchesConversationStatusFilter(updated, get().conversationStatusFilter)
+    );
+    if (shouldCloseCurrent) {
+      get().stopStreaming();
+      invalidateMessageRequests();
+    }
     set((s) => ({
-      conversations: s.conversations.map((c) =>
-        c.id === id ? { ...c, ...updated } : c
+      conversations: reconcileConversation(
+        s.conversations,
+        updated,
+        s.conversationStatusFilter,
       ),
       conversationsLoading: false,
+      ...(shouldCloseCurrent ? clearedCurrentConversationState(s) : {}),
     }));
+    return updated;
   },
 
   loadConversationsByCharacter: async (characterId) => {
@@ -974,6 +1022,7 @@ export function resetChatSession() {
   _memoryVersion = 0;
   useChatStore.setState({
     conversations: [],
+    conversationStatusFilter: "active",
     currentConversationId: null,
     messages: [],
     streamingMessageId: null,

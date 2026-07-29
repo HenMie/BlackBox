@@ -93,6 +93,7 @@ describe("useChatStore", () => {
     // Reset store state before each test
     useChatStore.setState({
       conversations: [],
+      conversationStatusFilter: "active",
       currentConversationId: null,
       messages: [],
       streamingMessageId: null,
@@ -162,6 +163,7 @@ describe("useChatStore", () => {
 
     useChatStore.setState({
       conversations: [createConversation("previous-conversation", "active")],
+      conversationStatusFilter: "all",
       currentConversationId: "previous-conversation",
       messages: [createMessage("previous-message", "previous-conversation", "private")],
       pendingTableEdits: { "previous-message": [] },
@@ -191,6 +193,7 @@ describe("useChatStore", () => {
     const stateAfterLogout = useChatStore.getState();
     expect(abortSpy).toHaveBeenCalledTimes(1);
     expect(stateAfterLogout.conversations).toEqual([]);
+    expect(stateAfterLogout.conversationStatusFilter).toBe("active");
     expect(stateAfterLogout.currentConversationId).toBeNull();
     expect(stateAfterLogout.messages).toEqual([]);
     expect(stateAfterLogout.pendingTableEdits).toEqual({});
@@ -546,7 +549,8 @@ describe("useChatStore", () => {
     useChatStore.setState({ conversations: [original] });
 
     const load = useChatStore.getState().loadConversations("all");
-    await useChatStore.getState().updateConversation(original.id, { title: updated.title });
+    const result = await useChatStore.getState().updateConversation(original.id, { title: updated.title });
+    expect(result).toEqual(updated);
     expect(useChatStore.getState().conversations).toEqual([updated]);
     expect(useChatStore.getState().conversationsLoading).toBe(false);
 
@@ -554,6 +558,140 @@ describe("useChatStore", () => {
     await load;
 
     expect(useChatStore.getState().conversations).toEqual([updated]);
+  });
+
+  it("removes an archived conversation from an applied active list", async () => {
+    const original = createConversation("conv-archive", "active");
+    const archived = { ...original, status: "archived" };
+    useChatStore.setState({
+      conversations: [original],
+      conversationStatusFilter: "active",
+    });
+    mockedApi.mockResolvedValueOnce(archived);
+
+    await useChatStore.getState().updateConversation(original.id, {
+      status: "archived",
+    });
+
+    expect(useChatStore.getState().conversations).toEqual([]);
+  });
+
+  it("inserts an unarchived conversation into an applied active list", async () => {
+    const active = createConversation("conv-restore", "active");
+    useChatStore.setState({
+      conversations: [],
+      conversationStatusFilter: "active",
+    });
+    mockedApi.mockResolvedValueOnce(active);
+
+    await useChatStore.getState().updateConversation(active.id, {
+      status: "active",
+    });
+
+    expect(useChatStore.getState().conversations).toEqual([active]);
+  });
+
+  it("keeps an archived conversation in an applied all-status list", async () => {
+    const original = createConversation("conv-all", "active");
+    const archived = { ...original, status: "archived" };
+    useChatStore.setState({
+      conversations: [original],
+      conversationStatusFilter: "all",
+    });
+    mockedApi.mockResolvedValueOnce(archived);
+
+    await useChatStore.getState().updateConversation(original.id, {
+      status: "archived",
+    });
+
+    expect(useChatStore.getState().conversations).toEqual([archived]);
+  });
+
+  it("closes the current chat when archiving removes it from the active list", async () => {
+    const messageRequest = createDeferred<ReturnType<typeof createMessagePage>>();
+    const original = createConversation("conv-current", "active");
+    const archived = { ...original, status: "archived" };
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, "abort");
+    mockedApi
+      .mockReturnValueOnce(messageRequest.promise)
+      .mockResolvedValueOnce(archived);
+    useChatStore.setState({
+      conversations: [original],
+      conversationStatusFilter: "active",
+      currentConversationId: original.id,
+      abortController: controller,
+      sending: true,
+      streamingMessageId: "msg-streaming",
+      streamingContent: "partial",
+      streamingThinking: "thinking",
+    });
+
+    const load = useChatStore.getState().loadMessages(original.id);
+    await useChatStore.getState().updateConversation(original.id, {
+      status: "archived",
+    });
+
+    expect(abortSpy).toHaveBeenCalledOnce();
+    expect(useChatStore.getState()).toMatchObject({
+      conversations: [],
+      currentConversationId: null,
+      messages: [],
+      abortController: null,
+      sending: false,
+      streamingMessageId: null,
+      streamingContent: "",
+      streamingThinking: "",
+      loading: false,
+    });
+
+    messageRequest.resolve(createMessagePage([
+      createMessage("msg-stale", original.id, "Archived conversation message"),
+    ]));
+    await load;
+    expect(useChatStore.getState().currentConversationId).toBeNull();
+    expect(useChatStore.getState().messages).toEqual([]);
+  });
+
+  it("keeps the current chat when archiving within an all-status list", async () => {
+    const original = createConversation("conv-current", "active");
+    const archived = { ...original, status: "archived" };
+    const message = createMessage("msg-current", original.id, "Current message");
+    mockedApi.mockResolvedValueOnce(archived);
+    useChatStore.setState({
+      conversations: [original],
+      conversationStatusFilter: "all",
+      currentConversationId: original.id,
+      messages: [message],
+    });
+
+    await useChatStore.getState().updateConversation(original.id, {
+      status: "archived",
+    });
+
+    expect(useChatStore.getState()).toMatchObject({
+      conversations: [archived],
+      currentConversationId: original.id,
+      messages: [message],
+    });
+  });
+
+  it("does not add a created active conversation to an applied archived list", async () => {
+    const archived = createConversation("conv-archived", "archived");
+    const created = createConversation("conv-created", "active");
+    useChatStore.setState({
+      conversations: [archived],
+      conversationStatusFilter: "archived",
+    });
+    mockedApi.mockResolvedValueOnce(created);
+
+    await useChatStore.getState().createConversation(
+      "char-1",
+      "Created",
+      "profile-1",
+    );
+
+    expect(useChatStore.getState().conversations).toEqual([archived]);
   });
 
   it.each([

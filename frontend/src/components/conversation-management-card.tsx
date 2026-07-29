@@ -74,7 +74,10 @@ export function ConversationManagementCard({
   const tc = useTranslations("common");
   const tProfile = useTranslations("userProfile");
   const router = useRouter();
+  const createConversation = useChatStore((s) => s.createConversation);
   const selectConversation = useChatStore((s) => s.selectConversation);
+  const updateConversation = useChatStore((s) => s.updateConversation);
+  const deleteConversation = useChatStore((s) => s.deleteConversation);
   const { profiles } = useUserProfiles();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -206,14 +209,11 @@ export function ConversationManagementCard({
     setActionError(null);
     setCreatingConversation(true);
     try {
-      const conv = await api<Conversation>("/v1/conversations", {
-        method: "POST",
-        body: JSON.stringify({
-          character_id: requestCharacterId,
-          title,
-          user_profile_id: defaultProfile.id,
-        }),
-      });
+      const conv = await createConversation(
+        requestCharacterId,
+        title,
+        defaultProfile.id,
+      );
       if (!isCurrentCreateRequest()) return;
 
       setConversations((prev) => [conv, ...prev]);
@@ -258,10 +258,7 @@ export function ConversationManagementCard({
     setActionError(null);
     setSavingRenameId(id);
     try {
-      const updated = await api<Conversation>(`/v1/conversations/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ title: trimmedTitle }),
-      });
+      const updated = await updateConversation(id, { title: trimmedTitle });
       if (!isCurrentRenameRequest()) return;
 
       setConversations((prev) =>
@@ -298,10 +295,7 @@ export function ConversationManagementCard({
     setActionError(null);
     setArchivingId(conv.id);
     try {
-      const updated = await api<Conversation>(`/v1/conversations/${conv.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: newStatus }),
-      });
+      const updated = await updateConversation(conv.id, { status: newStatus });
       if (!isCurrentArchiveRequest()) return;
 
       setConversations((prev) =>
@@ -339,7 +333,7 @@ export function ConversationManagementCard({
     setDeleteError(null);
     setDeletingConversation(true);
     try {
-      await api(`/v1/conversations/${requestDeleteId}`, { method: "DELETE" });
+      await deleteConversation(requestDeleteId);
       if (!isCurrentDeleteRequest()) return;
 
       setConversations((prev) => prev.filter((c) => c.id !== requestDeleteId));

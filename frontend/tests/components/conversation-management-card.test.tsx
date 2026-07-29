@@ -9,7 +9,10 @@ import zhMessages from "../../messages/zh-CN.json";
 const apiMock = vi.hoisted(() => vi.fn());
 const toastSuccessMock = vi.hoisted(() => vi.fn());
 const toastErrorMock = vi.hoisted(() => vi.fn());
+const createConversationMock = vi.hoisted(() => vi.fn());
 const selectConversationMock = vi.hoisted(() => vi.fn());
+const updateConversationMock = vi.hoisted(() => vi.fn());
+const deleteConversationMock = vi.hoisted(() => vi.fn());
 const routerPushMock = vi.hoisted(() => vi.fn());
 
 let mockProfiles: Array<{
@@ -64,7 +67,10 @@ vi.mock("@/hooks/use-user-profiles", () => ({
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
+      createConversation: createConversationMock,
       selectConversation: selectConversationMock,
+      updateConversation: updateConversationMock,
+      deleteConversation: deleteConversationMock,
     }),
 }));
 
@@ -86,29 +92,9 @@ function cloneConversation(overrides: Partial<Conversation> = {}): Conversation 
 }
 
 function setupDefaultApi() {
-  apiMock.mockImplementation((path: string, options?: RequestInit) => {
+  apiMock.mockImplementation((path: string) => {
     if (path.startsWith("/v1/conversations?")) {
       return Promise.resolve([cloneConversation()]);
-    }
-
-    if (path === "/v1/conversations" && options?.method === "POST") {
-      return Promise.resolve(
-        cloneConversation({
-          id: "conv-new",
-          title: "Alice 2026-02-01 12:00",
-          message_count: 0,
-          last_message_content: null,
-        }),
-      );
-    }
-
-    if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
-      const body = JSON.parse(String(options.body)) as Partial<Conversation>;
-      return Promise.resolve(cloneConversation(body));
-    }
-
-    if (path === "/v1/conversations/conv-1" && options?.method === "DELETE") {
-      return Promise.resolve(undefined);
     }
 
     throw new Error(`Unexpected API call: ${path}`);
@@ -154,7 +140,20 @@ describe("ConversationManagementCard", () => {
         is_default: true,
       },
     ];
+    createConversationMock.mockResolvedValue(
+      cloneConversation({
+        id: "conv-new",
+        title: "Alice 2026-02-01 12:00",
+        message_count: 0,
+        last_message_content: null,
+      }),
+    );
     selectConversationMock.mockResolvedValue("applied");
+    updateConversationMock.mockImplementation(
+      (id: string, data: Partial<Conversation>) =>
+        Promise.resolve(cloneConversation({ id, ...data })),
+    );
+    deleteConversationMock.mockResolvedValue(undefined);
     setupDefaultApi();
   });
 
@@ -259,12 +258,10 @@ describe("ConversationManagementCard", () => {
   it("marks creation busy, blocks duplicate creates, and surfaces the concrete failure", async () => {
     const user = userEvent.setup();
     const createRequest = createDeferred<Conversation>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    createConversationMock.mockReturnValue(createRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path.startsWith("/v1/conversations?")) {
         return Promise.resolve([cloneConversation()]);
-      }
-      if (path === "/v1/conversations" && options?.method === "POST") {
-        return createRequest.promise;
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -283,9 +280,7 @@ describe("ConversationManagementCard", () => {
     expect(createButton).toBeDisabled();
     expect(createButton).toHaveAttribute("title", "creatingConversation");
     await user.click(createButton);
-    expect(
-      apiMock.mock.calls.filter((call) => call[0] === "/v1/conversations"),
-    ).toHaveLength(1);
+    expect(createConversationMock).toHaveBeenCalledTimes(1);
 
     createRequest.reject(new Error("profile quota exceeded"));
 
@@ -303,12 +298,10 @@ describe("ConversationManagementCard", () => {
     const user = userEvent.setup();
     const onBusyChange = vi.fn();
     const createRequest = createDeferred<Conversation>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    createConversationMock.mockReturnValue(createRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path.startsWith("/v1/conversations?")) {
         return Promise.resolve([cloneConversation()]);
-      }
-      if (path === "/v1/conversations" && options?.method === "POST") {
-        return createRequest.promise;
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -335,12 +328,19 @@ describe("ConversationManagementCard", () => {
     await waitFor(() => {
       expect(onBusyChange).toHaveBeenLastCalledWith(false);
     });
+    expect(createConversationMock).toHaveBeenCalledWith(
+      "char-1",
+      expect.any(String),
+      "profile-1",
+    );
+    expect(screen.getByText("Alice 2026-02-01 12:00")).toBeInTheDocument();
   });
 
   it("ignores delayed creates from a previous character", async () => {
     const user = userEvent.setup();
     const createRequest = createDeferred<Conversation>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    createConversationMock.mockReturnValue(createRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
         return Promise.resolve([cloneConversation()]);
       }
@@ -353,9 +353,6 @@ describe("ConversationManagementCard", () => {
           }),
         ]);
       }
-      if (path === "/v1/conversations" && options?.method === "POST") {
-        return createRequest.promise;
-      }
       throw new Error(`Unexpected API call: ${path}`);
     });
 
@@ -364,13 +361,11 @@ describe("ConversationManagementCard", () => {
 
     await user.click(screen.getByRole("button", { name: "newConversation" }));
 
-    const createCall = apiMock.mock.calls.find(
-      (call) => call[0] === "/v1/conversations" && call[1]?.method === "POST",
+    expect(createConversationMock).toHaveBeenCalledWith(
+      "char-1",
+      expect.any(String),
+      "profile-1",
     );
-    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
-      character_id: "char-1",
-      user_profile_id: "profile-1",
-    });
 
     rerender(
       <ConversationManagementCard
@@ -403,7 +398,8 @@ describe("ConversationManagementCard", () => {
   it("ignores delayed archive toggles from a previous character", async () => {
     const user = userEvent.setup();
     const archiveRequest = createDeferred<Conversation>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    updateConversationMock.mockReturnValue(archiveRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
         return Promise.resolve([cloneConversation()]);
       }
@@ -415,9 +411,6 @@ describe("ConversationManagementCard", () => {
             title: "Bob thread",
           }),
         ]);
-      }
-      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
-        return archiveRequest.promise;
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -463,12 +456,10 @@ describe("ConversationManagementCard", () => {
 
   it("names archive failures without clearing the conversation row", async () => {
     const user = userEvent.setup();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    updateConversationMock.mockRejectedValueOnce(new Error("archive refused"));
+    apiMock.mockImplementation((path: string) => {
       if (path.startsWith("/v1/conversations?")) {
         return Promise.resolve([cloneConversation()]);
-      }
-      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
-        return Promise.reject(new Error("archive refused"));
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -488,15 +479,36 @@ describe("ConversationManagementCard", () => {
     expect(screen.getByText("Thread One")).toBeInTheDocument();
   });
 
+  it("delegates archive changes to the chat store and updates the local row", async () => {
+    const user = userEvent.setup();
+    updateConversationMock.mockResolvedValueOnce(
+      cloneConversation({ status: "archived" }),
+    );
+    renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(
+      screen.getByRole("button", { name: "archiveConversation:Thread One" }),
+    );
+
+    await waitFor(() => {
+      expect(updateConversationMock).toHaveBeenCalledWith("conv-1", {
+        status: "archived",
+      });
+      expect(
+        screen.getByRole("button", { name: "unarchiveConversation:Thread One" }),
+      ).toBeInTheDocument();
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("archiveSuccess");
+  });
+
   it("keeps rename input open and avoids duplicate PATCH while saving", async () => {
     const user = userEvent.setup();
     const renameRequest = createDeferred<Conversation>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    updateConversationMock.mockReturnValue(renameRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path.startsWith("/v1/conversations?")) {
         return Promise.resolve([cloneConversation()]);
-      }
-      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
-        return renameRequest.promise;
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -515,13 +527,10 @@ describe("ConversationManagementCard", () => {
     await user.type(input, "Better thread{Enter}");
     await user.keyboard("{Enter}");
 
-    expect(
-      apiMock.mock.calls.filter(
-        (call) =>
-          call[0] === "/v1/conversations/conv-1" &&
-          call[1]?.method === "PATCH",
-      ),
-    ).toHaveLength(1);
+    expect(updateConversationMock).toHaveBeenCalledTimes(1);
+    expect(updateConversationMock).toHaveBeenCalledWith("conv-1", {
+      title: "Better thread",
+    });
 
     renameRequest.reject(new Error("title is locked"));
 
@@ -536,7 +545,8 @@ describe("ConversationManagementCard", () => {
   it("ignores delayed rename failures from a previous character", async () => {
     const user = userEvent.setup();
     const renameRequest = createDeferred<Conversation>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    updateConversationMock.mockReturnValue(renameRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
         return Promise.resolve([cloneConversation()]);
       }
@@ -548,9 +558,6 @@ describe("ConversationManagementCard", () => {
             title: "Bob thread",
           }),
         ]);
-      }
-      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
-        return renameRequest.promise;
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -567,13 +574,9 @@ describe("ConversationManagementCard", () => {
     await user.keyboard("{Enter}");
 
     await waitFor(() => {
-      expect(
-        apiMock.mock.calls.some(
-          (call) =>
-            call[0] === "/v1/conversations/conv-1" &&
-            call[1]?.method === "PATCH",
-        ),
-      ).toBe(true);
+      expect(updateConversationMock).toHaveBeenCalledWith("conv-1", {
+        title: "Renamed Alice thread",
+      });
     });
 
     rerender(
@@ -601,12 +604,10 @@ describe("ConversationManagementCard", () => {
 
   it("keeps the delete confirmation open when deletion fails", async () => {
     const user = userEvent.setup();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    deleteConversationMock.mockRejectedValueOnce(new Error("delete refused"));
+    apiMock.mockImplementation((path: string) => {
       if (path.startsWith("/v1/conversations?")) {
         return Promise.resolve([cloneConversation()]);
-      }
-      if (path === "/v1/conversations/conv-1" && options?.method === "DELETE") {
-        return Promise.reject(new Error("delete refused"));
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
@@ -633,10 +634,29 @@ describe("ConversationManagementCard", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it("delegates deletion to the chat store and removes the local management row", async () => {
+    const user = userEvent.setup();
+    renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteConversation:Thread One" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(deleteConversationMock).toHaveBeenCalledWith("conv-1");
+      expect(screen.queryByText("Thread One")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
   it("closes stale delete confirmations and ignores delayed deletes after character changes", async () => {
     const user = userEvent.setup();
     const deleteRequest = createDeferred<void>();
-    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    deleteConversationMock.mockReturnValue(deleteRequest.promise);
+    apiMock.mockImplementation((path: string) => {
       if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
         return Promise.resolve([cloneConversation()]);
       }
@@ -648,9 +668,6 @@ describe("ConversationManagementCard", () => {
             title: "Bob thread",
           }),
         ]);
-      }
-      if (path === "/v1/conversations/conv-1" && options?.method === "DELETE") {
-        return deleteRequest.promise;
       }
       throw new Error(`Unexpected API call: ${path}`);
     });
