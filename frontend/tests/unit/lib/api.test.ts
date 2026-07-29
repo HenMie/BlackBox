@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { api, apiBlob, ApiError } from "@/lib/api";
+import { clearTokens, setTokens } from "@/lib/auth";
 
 describe("api", () => {
   const originalFetch = globalThis.fetch;
@@ -154,6 +155,137 @@ describe("api", () => {
     expect(retryHeaders.get("Authorization")).toBe("Bearer new-access");
   });
 
+  it("does not let a previous account refresh overwrite a newly established session", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveRefresh!: (response: Response) => void;
+    const pendingRefresh = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockReturnValueOnce(pendingRefresh)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ owner: "account-a" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const previousAccountRequest = api<{ owner: string }>("/v1/protected");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveRefresh(
+      new Response(
+        JSON.stringify({
+          access_token: "late-account-a-access",
+          refresh_token: "late-account-a-refresh",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await expect(previousAccountRequest).rejects.toThrow("Authenticated session changed");
+    expect(localStorage.getItem("blackbox_access_token")).toBe("account-b-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("account-b-refresh");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not deliver a previous account response after the session changes", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveRequest!: (response: Response) => void;
+    const pendingRequest = new Promise<Response>((resolve) => {
+      resolveRequest = resolve;
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockReturnValueOnce(pendingRequest);
+
+    const previousAccountRequest = api<{ owner: string }>("/v1/account-data");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveRequest(
+      new Response(JSON.stringify({ owner: "account-a" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await expect(previousAccountRequest).rejects.toThrow("Authenticated session changed");
+  });
+
+  it("does not refresh a new session for a previous account 401 response", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveRequest!: (response: Response) => void;
+    const pendingRequest = new Promise<Response>((resolve) => {
+      resolveRequest = resolve;
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockReturnValueOnce(pendingRequest);
+
+    const previousAccountRequest = api("/v1/account-data");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveRequest(new Response(null, { status: 401 }));
+
+    await expect(previousAccountRequest).rejects.toThrow("Authenticated session changed");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("blackbox_access_token")).toBe("account-b-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("account-b-refresh");
+  });
+
+  it("keeps the session and exposes a refresh service failure", async () => {
+    setTokens("account-access", "account-refresh");
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "refresh service unavailable" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    await expect(api("/v1/protected")).rejects.toMatchObject({
+      status: 503,
+      message: "refresh service unavailable",
+    });
+    expect(localStorage.getItem("blackbox_access_token")).toBe("account-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("account-refresh");
+  });
+
+  it("does not clear a new session when an old retry returns 401", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveRetry!: (response: Response) => void;
+    const pendingRetry = new Promise<Response>((resolve) => {
+      resolveRetry = resolve;
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "refreshed-account-a-access",
+            refresh_token: "refreshed-account-a-refresh",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockReturnValueOnce(pendingRetry);
+
+    const previousAccountRequest = api("/v1/protected");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveRetry(new Response(null, { status: 401 }));
+
+    await expect(previousAccountRequest).rejects.toThrow("Authenticated session changed");
+    expect(localStorage.getItem("blackbox_access_token")).toBe("account-b-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("account-b-refresh");
+  });
+
   it("throws ApiError on non-ok response", async () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
@@ -219,6 +351,32 @@ describe("api", () => {
     });
 
     consoleError.mockRestore();
+  });
+
+  it("does not deliver or report an old account error after its body finishes parsing", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveErrorBody!: (body: { detail: string }) => void;
+    const pendingErrorBody = new Promise<{ detail: string }>((resolve) => {
+      resolveErrorBody = resolve;
+    });
+    const json = vi.fn(() => pendingErrorBody);
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      clone: () => ({ json }),
+      json,
+      text: () => Promise.resolve(""),
+    });
+
+    const previousAccountRequest = api("/v1/previous-account-error");
+    await vi.waitFor(() => expect(json).toHaveBeenCalledTimes(1));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveErrorBody({ detail: "previous account failure" });
+
+    await expect(previousAccountRequest).rejects.toThrow("Authenticated session changed");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("returns undefined on 204 response", async () => {

@@ -1,4 +1,13 @@
-import { getAccessToken, getRefreshToken, setTokens, clearTokens } from "./auth";
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  setRefreshedTokens,
+} from "./auth";
+import {
+  assertSessionEpoch,
+  getSessionEpoch,
+} from "./session-reset";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 const ERROR_REPORT_PATH = "/v1/error-reports";
@@ -45,47 +54,83 @@ interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
 }
 
-type RefreshStatus = "success" | "invalid" | "network";
+export type RefreshStatus = "success" | "invalid" | "network" | "superseded";
 
-let refreshPromise: Promise<RefreshStatus> | null = null;
+let refreshRequest: {
+  epoch: number;
+  refreshToken: string | null;
+  promise: Promise<RefreshStatus>;
+} | null = null;
 
 export async function refreshTokens(): Promise<RefreshStatus> {
-  if (refreshPromise) return refreshPromise;
+  const requestEpoch = getSessionEpoch();
+  const refreshToken = getRefreshToken();
+  if (
+    refreshRequest?.epoch === requestEpoch &&
+    refreshRequest.refreshToken === refreshToken
+  ) {
+    return refreshRequest.promise;
+  }
 
-  refreshPromise = doRefresh();
+  const promise = doRefresh(requestEpoch, refreshToken);
+  refreshRequest = { epoch: requestEpoch, refreshToken, promise };
   try {
-    return await refreshPromise;
+    return await promise;
   } finally {
-    refreshPromise = null;
+    if (refreshRequest?.promise === promise) {
+      refreshRequest = null;
+    }
   }
 }
 
-async function doRefresh(): Promise<RefreshStatus> {
-  const refreshToken = getRefreshToken();
+async function doRefresh(
+  requestEpoch: number,
+  refreshToken: string | null,
+): Promise<RefreshStatus> {
   if (!refreshToken) {
     clearTokens();
     return "invalid";
   }
 
+  let res: Response;
   try {
-    const res = await fetch(`${API_BASE}/v1/auth/refresh`, {
+    res = await fetch(`${API_BASE}/v1/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
-
-    if (!res.ok) {
-      clearTokens();
-      return "invalid";
-    }
-
-    const data = await res.json();
-    setTokens(data.access_token, data.refresh_token);
-    return "success";
   } catch {
-    // 网络错误不清除 token，可能是临时故障
+    if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
+      return "superseded";
+    }
     return "network";
   }
+
+  if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
+    return "superseded";
+  }
+
+  if (res.status === 401) {
+    clearTokens();
+    return "invalid";
+  }
+  if (!res.ok) {
+    const message = await getErrorMessage(res);
+    if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
+      return "superseded";
+    }
+    throw new ApiError(res.status, message);
+  }
+
+  const data = await res.json();
+  return setRefreshedTokens(
+    data.access_token,
+    data.refresh_token,
+    requestEpoch,
+    refreshToken,
+  )
+    ? "success"
+    : "superseded";
 }
 
 function buildHeaders(fetchOptions: RequestInit, skipAuth?: boolean) {
@@ -110,24 +155,39 @@ async function executeRequest(
   options: FetchOptions = {}
 ): Promise<Response> {
   const { skipAuth, ...fetchOptions } = options;
+  const requestEpoch = skipAuth ? null : getSessionEpoch();
   const headers = buildHeaders(fetchOptions, skipAuth);
 
   let res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
+  if (requestEpoch !== null) {
+    assertSessionEpoch(requestEpoch);
+  }
 
   if (res.status === 401 && !skipAuth) {
     const refreshStatus = await refreshTokens();
+    if (refreshStatus === "superseded") {
+      assertSessionEpoch(requestEpoch!);
+    }
     if (refreshStatus === "success") {
+      assertSessionEpoch(requestEpoch!);
       const newToken = getAccessToken();
       if (newToken) {
         headers.set("Authorization", `Bearer ${newToken}`);
       }
       res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
+      assertSessionEpoch(requestEpoch!);
       if (res.status === 401) {
         clearTokens();
+        return res;
       }
+      return res;
     }
+    if (refreshStatus === "invalid") return res;
   }
 
+  if (requestEpoch !== null) {
+    assertSessionEpoch(requestEpoch);
+  }
   return res;
 }
 
@@ -155,12 +215,16 @@ async function ensureOkResponse(
   path: string,
   fetchOptions: RequestInit,
   res: Response,
+  requestEpoch: number | null,
 ) {
   if (res.ok) {
     return res;
   }
 
   const message = await getErrorMessage(res);
+  if (requestEpoch !== null) {
+    assertSessionEpoch(requestEpoch);
+  }
 
   if (res.status >= 500 && !path.includes(ERROR_REPORT_PATH)) {
     void reportError({
@@ -179,9 +243,14 @@ export async function apiBlob(
   options: FetchOptions = {}
 ): Promise<Blob> {
   const { skipAuth, ...fetchOptions } = options;
+  const requestEpoch = skipAuth ? null : getSessionEpoch();
   const res = await executeRequest(path, { ...fetchOptions, skipAuth });
-  const okRes = await ensureOkResponse(path, fetchOptions, res);
-  return okRes.blob();
+  const okRes = await ensureOkResponse(path, fetchOptions, res, requestEpoch);
+  const blob = await okRes.blob();
+  if (requestEpoch !== null) {
+    assertSessionEpoch(requestEpoch);
+  }
+  return blob;
 }
 
 export async function api<T = unknown>(
@@ -189,14 +258,19 @@ export async function api<T = unknown>(
   options: FetchOptions = {}
 ): Promise<T> {
   const { skipAuth, ...fetchOptions } = options;
+  const requestEpoch = skipAuth ? null : getSessionEpoch();
   const res = await executeRequest(path, { ...fetchOptions, skipAuth });
-  const okRes = await ensureOkResponse(path, fetchOptions, res);
+  const okRes = await ensureOkResponse(path, fetchOptions, res, requestEpoch);
 
   if (okRes.status === 204) {
     return undefined as T;
   }
 
-  return okRes.json();
+  const data = await okRes.json();
+  if (requestEpoch !== null) {
+    assertSessionEpoch(requestEpoch);
+  }
+  return data;
 }
 
 export class ApiError extends Error {

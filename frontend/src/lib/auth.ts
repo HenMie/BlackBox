@@ -1,3 +1,5 @@
+import { advanceSessionEpoch, getSessionEpoch } from "@/lib/session-reset";
+
 const TOKEN_KEY = "blackbox_access_token";
 const REFRESH_KEY = "blackbox_refresh_token";
 export const AUTH_STATE_CHANGED_EVENT = "blackbox:auth-state-changed";
@@ -21,18 +23,52 @@ export function setTokens(access: string, refresh: string) {
   if (typeof window === "undefined") return;
   localStorage.setItem(TOKEN_KEY, access);
   localStorage.setItem(REFRESH_KEY, refresh);
+  advanceSessionEpoch();
   emitAuthStateChanged();
+}
+
+export function setRefreshedTokens(
+  access: string,
+  refresh: string,
+  expectedEpoch: number,
+  expectedRefreshToken: string,
+) {
+  if (
+    typeof window === "undefined" ||
+    getSessionEpoch() !== expectedEpoch ||
+    getRefreshToken() !== expectedRefreshToken
+  ) {
+    return false;
+  }
+  localStorage.setItem(TOKEN_KEY, access);
+  localStorage.setItem(REFRESH_KEY, refresh);
+  emitAuthStateChanged();
+  return true;
 }
 
 export function clearTokens() {
   if (typeof window === "undefined") return;
+  const hadSession = Boolean(localStorage.getItem(TOKEN_KEY) || localStorage.getItem(REFRESH_KEY));
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(REFRESH_KEY);
+  if (hadSession) {
+    advanceSessionEpoch();
+  }
   emitAuthStateChanged();
 }
 
 export function isAuthenticated(): boolean {
   return !!getAccessToken();
+}
+
+function decodeTokenPayload(token: string): Record<string, unknown> {
+  const encodedPayload = token.split(".")[1];
+  const normalizedPayload = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
+  const paddedPayload = normalizedPayload.padEnd(
+    normalizedPayload.length + ((4 - (normalizedPayload.length % 4)) % 4),
+    "=",
+  );
+  return JSON.parse(atob(paddedPayload)) as Record<string, unknown>;
 }
 
 function reportUserRoleParseError(error: unknown) {
@@ -43,8 +79,8 @@ export function getUserRole(): string | null {
   const token = getAccessToken();
   if (!token) return null;
   try {
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    return payload.role || null;
+    const payload = decodeTokenPayload(token);
+    return typeof payload.role === "string" ? payload.role : null;
   } catch (error) {
     reportUserRoleParseError(error);
     return null;
@@ -71,4 +107,31 @@ export function onAuthStateChanged(listener: () => void): () => void {
     window.removeEventListener(AUTH_STATE_CHANGED_EVENT, listener);
     window.removeEventListener("storage", handleStorage);
   };
+}
+
+function tokenSubject(token: string | null) {
+  if (!token) return null;
+  try {
+    const subject = decodeTokenPayload(token).sub;
+    return typeof subject === "string" ? subject : null;
+  } catch (error) {
+    console.warn("[auth] Unable to compare cross-tab token identity; resetting session state", error);
+    return null;
+  }
+}
+
+function isCrossTabIdentityChange(event: StorageEvent) {
+  if (event.key === null) return true;
+  if (event.key !== TOKEN_KEY || event.oldValue === event.newValue) return false;
+  const previousSubject = tokenSubject(event.oldValue);
+  const nextSubject = tokenSubject(event.newValue);
+  return !previousSubject || !nextSubject || previousSubject !== nextSubject;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (isCrossTabIdentityChange(event)) {
+      advanceSessionEpoch();
+    }
+  });
 }

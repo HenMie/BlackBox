@@ -37,6 +37,7 @@ vi.mock("eventsource-parser", () => ({
 }));
 
 import { connectSSE, subscribeSSE } from "@/lib/sse";
+import { clearTokens, setTokens } from "@/lib/auth";
 
 /**
  * Helper: build a ReadableStream from raw SSE text.
@@ -207,6 +208,183 @@ describe("connectSSE", () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].message).toBe("Internal Server Error");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("keeps the current session when token refresh has a network failure", async () => {
+    setTokens("still-valid-access", "still-valid-refresh");
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "expired access" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockRejectedValueOnce(new Error("refresh network unavailable"));
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(localStorage.getItem("blackbox_access_token")).toBe("still-valid-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("still-valid-refresh");
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "expired access" }));
+  });
+
+  it("does not clear a new session when an old stream retry returns 401", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveRetry!: (response: Response) => void;
+    const pendingRetry = new Promise<Response>((resolve) => {
+      resolveRetry = resolve;
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "refreshed-account-a-access",
+            refresh_token: "refreshed-account-a-refresh",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockReturnValueOnce(pendingRetry);
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveRetry(new Response(null, { status: 401 }));
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(localStorage.getItem("blackbox_access_token")).toBe("account-b-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("account-b-refresh");
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Authenticated session changed" }),
+    );
+  });
+
+  it("keeps the current session when subscription refresh has a network failure", async () => {
+    setTokens("still-valid-access", "still-valid-refresh");
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "expired access" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockRejectedValueOnce(new Error("refresh network unavailable"));
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await subscribeSSE("/v1/progress", { onEvent: vi.fn(), onError, onClose });
+
+    expect(localStorage.getItem("blackbox_access_token")).toBe("still-valid-access");
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("still-valid-refresh");
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "expired access" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not deliver an old stream error after its body finishes parsing", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveErrorBody!: (body: { detail: string }) => void;
+    const pendingErrorBody = new Promise<{ detail: string }>((resolve) => {
+      resolveErrorBody = resolve;
+    });
+    const json = vi.fn(() => pendingErrorBody);
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      clone: () => ({ json }),
+      json,
+      text: () => Promise.resolve(""),
+    });
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
+    await vi.waitFor(() => expect(json).toHaveBeenCalledTimes(1));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveErrorBody({ detail: "previous account stream failure" });
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Authenticated session changed" }),
+    );
+    expect(onError).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: "previous account stream failure" }),
+    );
+  });
+
+  it("does not deliver an old subscription error after its body finishes parsing", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    let resolveErrorBody!: (body: { detail: string }) => void;
+    const pendingErrorBody = new Promise<{ detail: string }>((resolve) => {
+      resolveErrorBody = resolve;
+    });
+    const json = vi.fn(() => pendingErrorBody);
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      clone: () => ({ json }),
+      json,
+      text: () => Promise.resolve(""),
+    });
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    const subscription = subscribeSSE("/v1/progress", {
+      onEvent: vi.fn(),
+      onError,
+      onClose,
+    });
+    await vi.waitFor(() => expect(json).toHaveBeenCalledTimes(1));
+
+    clearTokens();
+    setTokens("account-b-access", "account-b-refresh");
+    resolveErrorBody({ detail: "previous account subscription failure" });
+    await subscription;
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Authenticated session changed" }),
+    );
+    expect(onError).not.toHaveBeenCalledWith(
+      expect.objectContaining({ message: "previous account subscription failure" }),
+    );
+  });
+
+  it("terminates an old stream when refresh proves the session invalid", async () => {
+    setTokens("expired-access", "invalid-refresh");
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "expired access" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "invalid refresh" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Authenticated session changed" }),
+    );
+    expect(localStorage.getItem("blackbox_access_token")).toBeNull();
+    expect(localStorage.getItem("blackbox_refresh_token")).toBeNull();
   });
 
   it("preserves plain text stream error responses", async () => {

@@ -2,6 +2,11 @@
 
 import { getAccessToken, clearTokens } from "@/lib/auth";
 import { refreshTokens } from "@/lib/api";
+import {
+  assertSessionEpoch,
+  AuthSessionChangedError,
+  getSessionEpoch,
+} from "@/lib/session-reset";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -47,6 +52,7 @@ export async function connectSSE(
   options: SSEClientOptions,
 ): Promise<AbortController> {
   const controller = new AbortController();
+  const requestEpoch = getSessionEpoch();
 
   const buildHeaders = (): Record<string, string> => {
     const h: Record<string, string> = {
@@ -67,24 +73,33 @@ export async function connectSSE(
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      assertSessionEpoch(requestEpoch);
 
       // 401 时自动刷新 token 并重试一次
       if (res.status === 401) {
         const status = await refreshTokens();
         if (status === "success") {
+          assertSessionEpoch(requestEpoch);
           res = await fetch(`${API_BASE}${path}`, {
             method: "POST",
             headers: buildHeaders(),
             body: JSON.stringify(body),
             signal: controller.signal,
           });
-        } else {
-          clearTokens();
+          assertSessionEpoch(requestEpoch);
+          if (res.status === 401) {
+            clearTokens();
+          }
+        } else if (status === "superseded") {
+          throw new AuthSessionChangedError();
+        } else if (status === "invalid") {
+          throw new AuthSessionChangedError();
         }
       }
 
       if (!res.ok) {
         const detail = await getSSEErrorDetail(res, "Stream request failed");
+        assertSessionEpoch(requestEpoch);
         throw new Error(detail || `HTTP ${res.status}`);
       }
 
@@ -114,6 +129,7 @@ export async function connectSSE(
 
       while (true) {
         const { done, value } = await reader.read();
+        assertSessionEpoch(requestEpoch);
         if (done) break;
         parser.feed(decoder.decode(value, { stream: true }));
       }
@@ -139,6 +155,7 @@ export async function subscribeSSE(
   options: SSEClientOptions,
 ): Promise<AbortController> {
   const controller = new AbortController();
+  const requestEpoch = getSessionEpoch();
 
   const buildHeaders = (): Record<string, string> => {
     const h: Record<string, string> = {
@@ -155,22 +172,31 @@ export async function subscribeSSE(
       headers: buildHeaders(),
       signal: controller.signal,
     });
+    assertSessionEpoch(requestEpoch);
 
     if (res.status === 401) {
       const status = await refreshTokens();
       if (status === "success") {
+        assertSessionEpoch(requestEpoch);
         res = await fetch(`${API_BASE}${path}`, {
           method: "GET",
           headers: buildHeaders(),
           signal: controller.signal,
         });
-      } else {
-        clearTokens();
+        assertSessionEpoch(requestEpoch);
+        if (res.status === 401) {
+          clearTokens();
+        }
+      } else if (status === "superseded") {
+        throw new AuthSessionChangedError();
+      } else if (status === "invalid") {
+        throw new AuthSessionChangedError();
       }
     }
 
     if (!res.ok) {
       const detail = await getSSEErrorDetail(res, "SSE subscribe failed");
+      assertSessionEpoch(requestEpoch);
       throw new Error(detail || `HTTP ${res.status}`);
     }
 
@@ -203,6 +229,7 @@ export async function subscribeSSE(
       try {
         while (true) {
           const { done, value } = await reader.read();
+          assertSessionEpoch(requestEpoch);
           if (done) break;
           parser.feed(decoder.decode(value, { stream: true }));
         }
