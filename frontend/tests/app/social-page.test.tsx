@@ -8,6 +8,22 @@ const pushMock = vi.hoisted(() => vi.fn());
 const momentsFeedMountMock = vi.hoisted(() => vi.fn());
 const toastSuccessMock = vi.hoisted(() => vi.fn());
 const toastErrorMock = vi.hoisted(() => vi.fn());
+const characterHookState = vi.hoisted(() => ({
+  characters: [
+    {
+      id: "char-1",
+      name: "Alice",
+      avatar_url: null,
+      festivals_enabled: true,
+    },
+    {
+      id: "char-2",
+      name: "Bob",
+      avatar_url: null,
+      festivals_enabled: true,
+    },
+  ],
+}));
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
@@ -29,20 +45,7 @@ vi.mock("@/hooks/use-auth-guard", () => ({
 
 vi.mock("@/hooks/use-characters", () => ({
   useCharacters: () => ({
-    characters: [
-      {
-        id: "char-1",
-        name: "Alice",
-        avatar_url: null,
-        festivals_enabled: true,
-      },
-      {
-        id: "char-2",
-        name: "Bob",
-        avatar_url: null,
-        festivals_enabled: true,
-      },
-    ],
+    characters: characterHookState.characters,
     refresh: refreshCharacters,
   }),
 }));
@@ -127,6 +130,20 @@ function createDeferred<T>() {
 
 describe("SocialPage", () => {
   beforeEach(() => {
+    characterHookState.characters = [
+      {
+        id: "char-1",
+        name: "Alice",
+        avatar_url: null,
+        festivals_enabled: true,
+      },
+      {
+        id: "char-2",
+        name: "Bob",
+        avatar_url: null,
+        festivals_enabled: true,
+      },
+    ];
     apiMock.mockReset();
     refreshCharacters.mockReset();
     pushMock.mockReset();
@@ -200,6 +217,38 @@ describe("SocialPage", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(momentsFeedMountMock).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("moments-feed")).toHaveAttribute("data-character-id", "char-2");
+  });
+
+  it("clears a selected timeline when that character disappears", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<SocialPage />);
+
+    await user.click(screen.getByRole("button", { name: "Alice" }));
+    expect(screen.getByTestId("moments-feed")).toHaveAttribute("data-character-id", "char-1");
+    expect(screen.getByRole("button", { name: "social.generateMoment" })).toBeInTheDocument();
+
+    characterHookState.characters = [
+      {
+        id: "char-2",
+        name: "Bob",
+        avatar_url: null,
+        festivals_enabled: true,
+      },
+    ];
+    rerender(<SocialPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("moments-feed")).toHaveAttribute("data-character-id", "all");
+    });
+    expect(screen.getByRole("button", { name: "social.allCharacters" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "social.generateMoment" }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
 

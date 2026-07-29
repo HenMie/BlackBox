@@ -36,11 +36,14 @@ export default function SocialPage() {
     return map;
   }, [characters]);
 
-  const selectedCharacter = selectedCharacterId ? characterMap.get(selectedCharacterId) : null;
+  const activeCharacterId = selectedCharacterId && characterMap.has(selectedCharacterId)
+    ? selectedCharacterId
+    : null;
+  const selectedCharacter = activeCharacterId ? characterMap.get(activeCharacterId) : null;
 
   useEffect(() => {
-    selectedCharacterIdRef.current = selectedCharacterId;
-  }, [selectedCharacterId]);
+    selectedCharacterIdRef.current = activeCharacterId;
+  }, [activeCharacterId]);
 
   const handleCharacterSelect = useCallback(
     (id: string | null) => {
@@ -117,7 +120,7 @@ export default function SocialPage() {
             <div className="theme-social-stories-surface social-stories-surface rounded-[28px] px-1 py-2 backdrop-blur-sm">
               <StoriesBar
                 characters={characters}
-                selectedCharacterId={selectedCharacterId}
+                selectedCharacterId={activeCharacterId}
                 onSelect={handleCharacterSelect}
               />
             </div>
@@ -126,12 +129,12 @@ export default function SocialPage() {
 
         <MomentsFeed
           key={feedKey}
-          characterId={selectedCharacterId}
+          characterId={activeCharacterId}
           characterMap={characterMap}
         />
 
         <GenerateMomentButton
-          characterId={selectedCharacterId}
+          characterId={activeCharacterId}
           onGenerated={handleGenerated}
         />
       </div>
