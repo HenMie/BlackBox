@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export interface MomentInteraction {
   id: string;
@@ -66,14 +68,18 @@ export function useMomentsFeed(characterId?: string | null) {
   const hasMoreRef = useRef(true);
   const requestVersionRef = useRef(0);
 
-  useEffect(() => {
+  const resetFeedState = useCallback(() => {
     requestVersionRef.current += 1;
     cursorRef.current = null;
     hasMoreRef.current = true;
     setMoments([]);
     setError(null);
     setLoading(false);
-  }, [characterId]);
+  }, []);
+
+  useEffect(() => {
+    resetFeedState();
+  }, [characterId, resetFeedState]);
 
   const loadMore = useCallback(async () => {
     if (loading || !hasMoreRef.current) return;
@@ -131,6 +137,17 @@ export function useMomentsFeed(characterId?: string | null) {
       }
     }
   }, [characterId]);
+
+  useEffect(
+    () =>
+      registerSessionReset(() => {
+        resetFeedState();
+        if (getAccessToken()) {
+          void refresh();
+        }
+      }),
+    [refresh, resetFeedState],
+  );
 
   const hasMore = hasMoreRef.current;
 

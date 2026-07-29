@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useMomentsFeed, type Moment } from "@/hooks/use-moments";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
+import { clearTokens, setTokens } from "@/lib/auth";
 import { server } from "../../mocks/server";
 
 const createMoment = (id: string, characterId: string, content: string): Moment => ({
@@ -18,6 +20,14 @@ const createMoment = (id: string, characterId: string, content: string): Moment 
   comment_count: 0,
   user_liked: false,
 });
+
+function createDeferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((promiseResolve) => {
+    resolve = promiseResolve;
+  });
+  return { promise, resolve };
+}
 
 describe("useMomentsFeed", () => {
   beforeEach(() => {
@@ -256,5 +266,128 @@ describe("useMomentsFeed", () => {
     expect(result.current.moments).toEqual([]);
     expect(result.current.error).toBeNull();
     expect(result.current.loading).toBe(false);
+  });
+
+  it("clears the default feed and reloads it when the account changes", async () => {
+    let account = "account-a";
+    const currentResponse = createDeferred();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/moments/feed", async () => {
+        requestCount += 1;
+        if (account === "account-b") await currentResponse.promise;
+        return HttpResponse.json({
+          moments: [createMoment(`${account}-moment`, `${account}-character`, account)],
+          next_cursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useMomentsFeed(), {
+      wrapper: SessionResetBoundary,
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.moments[0]?.id).toBe("account-a-moment");
+
+    account = "account-b";
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+
+    expect(result.current.moments).toEqual([]);
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      currentResponse.resolve();
+      await currentResponse.promise;
+    });
+    await waitFor(() => {
+      expect(result.current.moments[0]?.id).toBe("account-b-moment");
+      expect(result.current.loading).toBe(false);
+    });
+  });
+
+  it("ignores a delayed default-feed response from the previous account", async () => {
+    const previousResponse = createDeferred();
+    const currentResponse = createDeferred();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/moments/feed", async () => {
+        requestCount += 1;
+        const isPreviousRequest = requestCount === 1;
+        await (isPreviousRequest ? previousResponse.promise : currentResponse.promise);
+        const account = isPreviousRequest ? "account-a" : "account-b";
+        return HttpResponse.json({
+          moments: [createMoment(`${account}-moment`, `${account}-character`, account)],
+          next_cursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useMomentsFeed(), {
+      wrapper: SessionResetBoundary,
+    });
+    let previousRefresh!: Promise<void>;
+    act(() => {
+      previousRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    currentResponse.resolve();
+    await waitFor(() => {
+      expect(result.current.moments[0]?.id).toBe("account-b-moment");
+    });
+
+    await act(async () => {
+      previousResponse.resolve();
+      await previousRefresh;
+    });
+    expect(result.current.moments[0]?.id).toBe("account-b-moment");
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("clears the default feed on logout without reloading", async () => {
+    const responseGate = createDeferred();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/moments/feed", async () => {
+        requestCount += 1;
+        await responseGate.promise;
+        return HttpResponse.json({
+          moments: [createMoment("account-a-moment", "account-a-character", "account-a")],
+          next_cursor: null,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useMomentsFeed(), {
+      wrapper: SessionResetBoundary,
+    });
+    let previousRefresh!: Promise<void>;
+    act(() => {
+      previousRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => clearTokens());
+
+    expect(result.current.moments).toEqual([]);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(requestCount).toBe(1);
+
+    await act(async () => {
+      responseGate.resolve();
+      await previousRefresh;
+    });
+    expect(result.current.moments).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(requestCount).toBe(1);
   });
 });
