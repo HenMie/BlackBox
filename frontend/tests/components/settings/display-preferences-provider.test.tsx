@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
@@ -26,6 +26,8 @@ import {
   DisplayPreferencesProvider,
   useDisplayPreferences,
 } from "@/components/settings/display-preferences-provider";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
+import { advanceSessionEpoch } from "@/lib/session-reset";
 
 function Harness() {
   const {
@@ -61,6 +63,27 @@ function Harness() {
   );
 }
 
+function renderProvider() {
+  return render(
+    <SessionResetBoundary>
+      <DisplayPreferencesProvider>
+        <Harness />
+      </DisplayPreferencesProvider>
+    </SessionResetBoundary>,
+  );
+}
+
+function emitSessionChange(accessToken: string | null) {
+  mocks.getAccessToken.mockReturnValue(accessToken);
+  advanceSessionEpoch();
+  const listeners = mocks.onAuthStateChanged.mock.calls.map(
+    ([listener]) => listener as () => void,
+  );
+  act(() => {
+    listeners.forEach((listener) => listener());
+  });
+}
+
 describe("DisplayPreferencesProvider", () => {
   beforeEach(() => {
     mocks.api.mockReset();
@@ -72,6 +95,10 @@ describe("DisplayPreferencesProvider", () => {
     document.documentElement.style.removeProperty("--chat-avatar-size");
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("bootstraps from /v1/auth/me and applies font tokens", async () => {
     mocks.api.mockResolvedValueOnce({
       display_settings: {
@@ -81,11 +108,7 @@ describe("DisplayPreferencesProvider", () => {
       },
     });
 
-    render(
-      <DisplayPreferencesProvider>
-        <Harness />
-      </DisplayPreferencesProvider>,
-    );
+    renderProvider();
 
     await waitFor(() => {
       expect(screen.getByTestId("font-scale")).toHaveTextContent("lg");
@@ -106,11 +129,7 @@ describe("DisplayPreferencesProvider", () => {
       },
     });
     mocks.api.mockResolvedValueOnce({});
-    render(
-      <DisplayPreferencesProvider>
-        <Harness />
-      </DisplayPreferencesProvider>,
-    );
+    renderProvider();
 
     await waitFor(() => {
       expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
@@ -135,5 +154,115 @@ describe("DisplayPreferencesProvider", () => {
       },
       { timeout: 2000 },
     );
+  });
+
+  it("cancels a pending debounced save when the session logs out", async () => {
+    mocks.api.mockResolvedValueOnce({
+      display_settings: {
+        font_scale: "md",
+        chat_timestamp_format: "time_only",
+        theme_preset: "warm_gold",
+      },
+    });
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
+    });
+    vi.useFakeTimers();
+
+    fireEvent.click(screen.getByRole("button", { name: "update" }));
+    expect(screen.getByTestId("sync-state")).toHaveTextContent("dirty_previewing");
+    emitSessionChange(null);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+
+    expect(mocks.api).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("font-scale")).toHaveTextContent("md");
+    expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
+  });
+
+  it("ignores a bootstrap response that resolves after logout", async () => {
+    let resolveBootstrap!: (value: unknown) => void;
+    mocks.api.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveBootstrap = resolve;
+      }),
+    );
+    renderProvider();
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledWith("/v1/auth/me"));
+
+    emitSessionChange(null);
+    await act(async () => {
+      resolveBootstrap({
+        display_settings: {
+          font_scale: "xl",
+          chat_timestamp_format: "relative",
+          theme_preset: "moss_jade",
+        },
+      });
+    });
+
+    expect(screen.getByTestId("font-scale")).toHaveTextContent("md");
+    expect(screen.getByTestId("timestamp-format")).toHaveTextContent("time_only");
+    expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
+  });
+
+  it("ignores a save failure that resolves after logout", async () => {
+    mocks.api.mockResolvedValueOnce({
+      display_settings: {
+        font_scale: "md",
+        chat_timestamp_format: "time_only",
+        theme_preset: "warm_gold",
+      },
+    });
+    let rejectSave!: (error: Error) => void;
+    mocks.api.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectSave = reject;
+      }),
+    );
+    renderProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
+    });
+    vi.useFakeTimers();
+
+    fireEvent.click(screen.getByRole("button", { name: "update" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+
+    emitSessionChange(null);
+    await act(async () => {
+      rejectSave(new Error("previous account save failed"));
+    });
+
+    expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
+    expect(screen.getByTestId("error-message")).toHaveTextContent("");
+    expect(screen.getByTestId("font-scale")).toHaveTextContent("md");
+  });
+
+  it("bootstraps display settings when a new session logs in", async () => {
+    mocks.getAccessToken.mockReturnValue(null);
+    renderProvider();
+    expect(mocks.api).not.toHaveBeenCalled();
+
+    mocks.api.mockResolvedValueOnce({
+      display_settings: {
+        font_scale: "lg",
+        chat_timestamp_format: "time_with_date",
+        theme_preset: "ink_amber",
+      },
+    });
+    emitSessionChange("account-b-token");
+
+    await waitFor(() => {
+      expect(mocks.api).toHaveBeenCalledWith("/v1/auth/me");
+      expect(screen.getByTestId("font-scale")).toHaveTextContent("lg");
+      expect(screen.getByTestId("timestamp-format")).toHaveTextContent("time_with_date");
+      expect(screen.getByTestId("sync-state")).toHaveTextContent("idle_synced");
+    });
   });
 });

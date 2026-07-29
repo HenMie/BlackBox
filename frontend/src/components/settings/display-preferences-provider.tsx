@@ -10,7 +10,8 @@ import {
   useState,
 } from "react";
 import { ApiError, api } from "@/lib/api";
-import { getAccessToken, onAuthStateChanged } from "@/lib/auth";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export const FONT_SCALE_OPTIONS = ["sm", "md", "lg", "xl"] as const;
 export const CHAT_TIMESTAMP_FORMAT_OPTIONS = [
@@ -153,10 +154,11 @@ export function DisplayPreferencesProvider({
   const [lastError, setLastError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState<boolean>(() => !shouldBootstrapFromAccount());
   const latestDraftRef = useRef<DisplaySettings>(DEFAULT_DISPLAY_SETTINGS);
-  const requestIdRef = useRef(0);
-  const acceptedRequestIdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bootstrappedRef = useRef(false);
+  const sessionGenerationRef = useRef(0);
+  const bootstrapRunRef = useRef(0);
+  const saveRunRef = useRef(0);
 
   useEffect(() => {
     applyFontScale(displaySettings.font_scale);
@@ -166,9 +168,15 @@ export function DisplayPreferencesProvider({
     applyThemePreset(displaySettings.theme_preset);
   }, [displaySettings.theme_preset]);
 
-  const saveSnapshot = useCallback(async (snapshot: DisplaySettings) => {
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
+  const saveSnapshot = useCallback(async (
+    snapshot: DisplaySettings,
+    sessionGeneration: number,
+    saveRun: number,
+  ) => {
+    if (
+      sessionGeneration !== sessionGenerationRef.current ||
+      saveRun !== saveRunRef.current
+    ) return;
     setStatus("saving");
     setLastError(null);
 
@@ -177,12 +185,16 @@ export function DisplayPreferencesProvider({
         method: "PATCH",
         body: JSON.stringify({ display_settings: snapshot }),
       });
-      if (requestId < acceptedRequestIdRef.current) return;
-      acceptedRequestIdRef.current = requestId;
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        saveRun !== saveRunRef.current
+      ) return;
       setStatus("idle_synced");
     } catch (error) {
-      if (requestId < acceptedRequestIdRef.current) return;
-      acceptedRequestIdRef.current = requestId;
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        saveRun !== saveRunRef.current
+      ) return;
       setLastError(
         error instanceof ApiError
           ? error.message
@@ -194,13 +206,17 @@ export function DisplayPreferencesProvider({
 
   const scheduleSave = useCallback(
     (snapshot: DisplaySettings) => {
+      const sessionGeneration = sessionGenerationRef.current;
+      const saveRun = saveRunRef.current + 1;
+      saveRunRef.current = saveRun;
       latestDraftRef.current = snapshot;
       setStatus("dirty_previewing");
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
       timerRef.current = setTimeout(() => {
-        void saveSnapshot(snapshot);
+        timerRef.current = null;
+        void saveSnapshot(snapshot, sessionGeneration, saveRun);
       }, SAVE_DEBOUNCE_MS);
     },
     [saveSnapshot],
@@ -221,63 +237,95 @@ export function DisplayPreferencesProvider({
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    void saveSnapshot(latestDraftRef.current);
+    const saveRun = saveRunRef.current + 1;
+    saveRunRef.current = saveRun;
+    void saveSnapshot(
+      latestDraftRef.current,
+      sessionGenerationRef.current,
+      saveRun,
+    );
   }, [saveSnapshot]);
 
-  useEffect(() => {
-    if (!shouldBootstrapFromAccount()) {
-      bootstrappedRef.current = false;
+  const bootstrapSession = useCallback(async (sessionGeneration: number) => {
+    const bootstrapRun = bootstrapRunRef.current + 1;
+    bootstrapRunRef.current = bootstrapRun;
+    try {
+      const me = await api<AuthMeResponse>("/v1/auth/me");
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        bootstrapRun !== bootstrapRunRef.current
+      ) return;
+      if (!isDisplaySettings(me.display_settings)) {
+        throw new Error("display_settings missing or invalid in /v1/auth/me response");
+      }
+      bootstrappedRef.current = true;
+      latestDraftRef.current = me.display_settings;
+      setDisplaySettings(me.display_settings);
+      setStatus("idle_synced");
+      setLastError(null);
+    } catch (error) {
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        bootstrapRun !== bootstrapRunRef.current
+      ) return;
+      bootstrappedRef.current = true;
+      setLastError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load appearance settings",
+      );
+      setStatus("save_error_unsynced");
+    } finally {
+      if (
+        sessionGeneration === sessionGenerationRef.current &&
+        bootstrapRun === bootstrapRunRef.current
+      ) {
+        setIsReady(true);
+      }
+    }
+  }, []);
+
+  const resetSession = useCallback(() => {
+    const sessionGeneration = sessionGenerationRef.current + 1;
+    sessionGenerationRef.current = sessionGeneration;
+    bootstrapRunRef.current += 1;
+    saveRunRef.current += 1;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    bootstrappedRef.current = false;
+    latestDraftRef.current = DEFAULT_DISPLAY_SETTINGS;
+    setDisplaySettings(DEFAULT_DISPLAY_SETTINGS);
+    setLastError(null);
+
+    if (getAccessToken()) {
+      setStatus("bootstrapping");
+      setIsReady(false);
+      void bootstrapSession(sessionGeneration);
       return;
     }
 
-    let cancelled = false;
+    setStatus("idle_synced");
+    setIsReady(true);
+  }, [bootstrapSession]);
 
-    void (async () => {
-      try {
-        const me = await api<AuthMeResponse>("/v1/auth/me");
-        if (cancelled) return;
-        if (!isDisplaySettings(me.display_settings)) {
-          throw new Error("display_settings missing or invalid in /v1/auth/me response");
-        }
-        bootstrappedRef.current = true;
-        latestDraftRef.current = me.display_settings;
-        setDisplaySettings(me.display_settings);
-        setStatus("idle_synced");
-        setLastError(null);
-      } catch (error) {
-        if (cancelled) return;
-        bootstrappedRef.current = true;
-        setLastError(
-          error instanceof Error
-            ? error.message
-            : "Failed to load appearance settings",
-        );
-        setStatus("save_error_unsynced");
-      } finally {
-        if (!cancelled) {
-          setIsReady(true);
-        }
-      }
-    })();
-
-    const unsubscribe = onAuthStateChanged(() => {
-      if (getAccessToken()) return;
-      bootstrappedRef.current = false;
-      latestDraftRef.current = DEFAULT_DISPLAY_SETTINGS;
-      setDisplaySettings(DEFAULT_DISPLAY_SETTINGS);
-      setStatus("idle_synced");
-      setLastError(null);
-      setIsReady(true);
-    });
+  useEffect(() => {
+    const unregisterSessionReset = registerSessionReset(resetSession);
+    if (shouldBootstrapFromAccount()) {
+      void bootstrapSession(sessionGenerationRef.current);
+    }
 
     return () => {
-      cancelled = true;
-      unsubscribe();
+      unregisterSessionReset();
+      sessionGenerationRef.current += 1;
+      bootstrapRunRef.current += 1;
+      saveRunRef.current += 1;
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
     };
-  }, []);
+  }, [bootstrapSession, resetSession]);
 
   const value = useMemo<DisplayPreferencesContextValue>(
     () => ({
