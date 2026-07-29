@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -89,6 +91,10 @@ export function useAdminErrorLogs(params: {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
+    } catch (error) {
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
+      throw error;
     } finally {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
@@ -105,7 +111,24 @@ export function useAdminErrorLogs(params: {
     paramsKey,
   ]);
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => {
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      if (getAccessToken()) {
+        void fetch();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [fetch]);
 
   return { data, loading, refetch: fetch };
 }
@@ -116,7 +139,7 @@ export function useAdminErrorLogDetail(id: string | null) {
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
 
-  useEffect(() => {
+  const fetch = useCallback(async () => {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     if (!id) {
@@ -129,23 +152,43 @@ export function useAdminErrorLogDetail(id: string | null) {
     setData(null);
     setError(null);
     setLoading(true);
-    (async () => {
-      try {
-        const res = await api<ErrorLog>(`/v1/admin/error-logs/${id}`);
-        if (requestSeqRef.current !== requestSeq) return;
+    try {
+      const res = await api<ErrorLog>(`/v1/admin/error-logs/${id}`);
+      if (requestSeqRef.current !== requestSeq) return;
 
-        if (res) setData(res);
-      } catch (error) {
-        if (requestSeqRef.current !== requestSeq) return;
+      if (res) setData(res);
+    } catch (error) {
+      if (requestSeqRef.current !== requestSeq) return;
 
-        setError(resolveAdminErrorLogError(error, "Failed to load error detail"));
-      } finally {
-        if (requestSeqRef.current !== requestSeq) return;
+      setError(resolveAdminErrorLogError(error, "Failed to load error detail"));
+    } finally {
+      if (requestSeqRef.current !== requestSeq) return;
 
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+    };
+  }, [fetch]);
+
+  useEffect(() => {
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      setError(null);
+      if (getAccessToken() && id) {
+        void fetch();
+      } else {
         setLoading(false);
       }
-    })();
-  }, [id]);
+    };
+    return registerSessionReset(reset);
+  }, [fetch, id]);
 
   return { data, loading, error };
 }
@@ -153,17 +196,46 @@ export function useAdminErrorLogDetail(id: string | null) {
 export function useAdminErrorStats() {
   const [data, setData] = useState<ErrorLogStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const requestSeqRef = useRef(0);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api<ErrorLogStats>("/v1/admin/error-logs/stats");
-        if (res) setData(res);
-      } finally {
+  const fetch = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    setLoading(true);
+    try {
+      const res = await api<ErrorLogStats>("/v1/admin/error-logs/stats");
+      if (requestSeqRef.current !== requestSeq) return;
+
+      if (res) setData(res);
+    } catch (error) {
+      if (requestSeqRef.current !== requestSeq) return;
+
+      throw error;
+    } finally {
+      if (requestSeqRef.current === requestSeq) {
         setLoading(false);
       }
-    })();
+    }
   }, []);
+
+  useEffect(() => {
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      if (getAccessToken()) {
+        void fetch();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [fetch]);
 
   return { data, loading };
 }

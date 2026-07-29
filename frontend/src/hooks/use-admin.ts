@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -95,6 +97,10 @@ export function useAdminUsers(params: {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
+    } catch (error) {
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
+      throw error;
     } finally {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
@@ -102,7 +108,24 @@ export function useAdminUsers(params: {
     }
   }, [params.page, params.per_page, params.search, params.role, params.status, paramsKey]);
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => {
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      if (getAccessToken()) {
+        void fetch();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [fetch]);
 
   return { data, loading, refetch: fetch };
 }
@@ -137,6 +160,10 @@ export function useAdminAuditLogs(params: {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
+    } catch (error) {
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
+      throw error;
     } finally {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
@@ -144,7 +171,24 @@ export function useAdminAuditLogs(params: {
     }
   }, [params.page, params.per_page, params.action, paramsKey]);
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => {
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      if (getAccessToken()) {
+        void fetch();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [fetch]);
 
   return { data, loading, refetch: fetch };
 }
@@ -152,17 +196,46 @@ export function useAdminAuditLogs(params: {
 export function useAdminStats() {
   const [data, setData] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const requestSeqRef = useRef(0);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await api<AdminStats>("/v1/admin/stats");
-        if (res) setData(res);
-      } finally {
+  const fetch = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    setLoading(true);
+    try {
+      const res = await api<AdminStats>("/v1/admin/stats");
+      if (requestSeqRef.current !== requestSeq) return;
+
+      if (res) setData(res);
+    } catch (error) {
+      if (requestSeqRef.current !== requestSeq) return;
+
+      throw error;
+    } finally {
+      if (requestSeqRef.current === requestSeq) {
         setLoading(false);
       }
-    })();
+    }
   }, []);
+
+  useEffect(() => {
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      if (getAccessToken()) {
+        void fetch();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [fetch]);
 
   return { data, loading };
 }
@@ -171,17 +244,24 @@ export function useAdminSystemSettings() {
   const [data, setData] = useState<AdminSystemSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestSeqRef = useRef(0);
 
   const fetch = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     setLoading(true);
     setError("");
 
     try {
       const res = await api<AdminSystemSettings>("/v1/admin/system-settings");
+      if (requestSeqRef.current !== requestSeq) return;
+
       if (res) {
         setData(res);
       }
     } catch (err) {
+      if (requestSeqRef.current !== requestSeq) return;
+
       setData(null);
       if (err instanceof ApiError) {
         setError(err.message || "Request failed");
@@ -189,12 +269,30 @@ export function useAdminSystemSettings() {
         setError("Request failed");
       }
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === requestSeq) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetch();
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setData(null);
+      setError("");
+      if (getAccessToken()) {
+        void fetch();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void fetch();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
   }, [fetch]);
 
   return { data, loading, error, refetch: fetch };
