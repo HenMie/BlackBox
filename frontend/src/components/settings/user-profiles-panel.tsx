@@ -91,6 +91,9 @@ export function UserProfilesPanel() {
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
   const defaultingRef = useRef<string | null>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const addProfileButtonRef = useRef<HTMLButtonElement | null>(null);
+  const profileSelectButtonRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const conversationLoadFallback = t("conversationLoadFailed");
   const loadConversationBindings = useCallback(async () => {
@@ -344,10 +347,11 @@ export function UserProfilesPanel() {
     }
   }
 
-  function openDelete(profile: UserProfile) {
+  function openDelete(profile: UserProfile, trigger: HTMLButtonElement) {
     if (!canDeleteProfile(profile.id)) return;
     deleteRequestSeqRef.current += 1;
     deletingRef.current = false;
+    deleteTriggerRef.current = trigger;
     setDeleting(false);
     setDeleteError("");
     setDeleteTargetId(profile.id);
@@ -374,7 +378,12 @@ export function UserProfilesPanel() {
         title={ts("userProfiles")}
         description={ts("userProfilesDesc")}
         action={
-          <Button onClick={openCreate} className="rounded-lg px-4" title={t("addProfile")}>
+          <Button
+            ref={addProfileButtonRef}
+            onClick={openCreate}
+            className="rounded-lg px-4"
+            title={t("addProfile")}
+          >
             <Plus aria-hidden="true" className="mr-1 size-4" />
             {t("addProfile")}
           </Button>
@@ -479,9 +488,16 @@ export function UserProfilesPanel() {
                 isSelected={profile.id === selectedProfile?.id}
                 profile={profile}
                 profilesCount={profiles.length}
-                onDelete={() => openDelete(profile)}
+                onDelete={(trigger) => openDelete(profile, trigger)}
                 onEdit={() => openEdit(profile)}
                 onSelect={() => setSelectedProfileId(profile.id)}
+                selectButtonRef={(element) => {
+                  if (element) {
+                    profileSelectButtonRefs.current.set(profile.id, element);
+                  } else {
+                    profileSelectButtonRefs.current.delete(profile.id);
+                  }
+                }}
                 onSetDefault={() => handleSetDefault(profile.id)}
               />
             ))}
@@ -494,7 +510,7 @@ export function UserProfilesPanel() {
               defaultingId={defaultingId}
               profile={selectedProfile}
               profilesCount={profiles.length}
-              onDelete={() => openDelete(selectedProfile)}
+              onDelete={(trigger) => openDelete(selectedProfile, trigger)}
               onEdit={() => openEdit(selectedProfile)}
               onSetDefault={() => handleSetDefault(selectedProfile.id)}
             />
@@ -525,7 +541,20 @@ export function UserProfilesPanel() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const originalTrigger = deleteTriggerRef.current;
+            const fallback = selectedProfile
+              ? profileSelectButtonRefs.current.get(selectedProfile.id)
+              : addProfileButtonRef.current;
+            const focusTarget = originalTrigger?.isConnected && !originalTrigger.disabled
+              ? originalTrigger
+              : fallback ?? addProfileButtonRef.current;
+            focusTarget?.focus();
+            deleteTriggerRef.current = null;
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteProfile")}</AlertDialogTitle>
             <AlertDialogDescription>
@@ -572,6 +601,7 @@ function ProfileCard({
   isSelected,
   onEdit,
   onSelect,
+  selectButtonRef,
   onSetDefault,
   onDelete,
 }: {
@@ -583,8 +613,9 @@ function ProfileCard({
   isSelected: boolean;
   onEdit: () => void;
   onSelect: () => void;
+  selectButtonRef: (element: HTMLButtonElement | null) => void;
   onSetDefault: () => void;
-  onDelete: () => void;
+  onDelete: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("userProfile");
   const profileName = profile.username.trim() || t("notProvided");
@@ -595,6 +626,7 @@ function ProfileCard({
     && profilesCount > 1
     && bindCount === 0;
   const editTitle = t("editProfileFor", { name: profileName });
+  const selectTitle = t("selectProfileFor", { name: profileName });
   const setDefaultTitle = t("setDefaultFor", { name: profileName });
   const isDefaulting = defaultingId === profile.id;
   const defaultActionTitle = isDefaulting
@@ -616,21 +648,18 @@ function ProfileCard({
         isSelected && "border-border/70 bg-background/96",
       )}
     >
-      <CardContent
-        className="relative p-5"
-        role="button"
-        tabIndex={0}
-        aria-pressed={isSelected}
-        onClick={onSelect}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            onSelect();
-          }
-        }}
-      >
+      <CardContent className="relative p-5">
+        <button
+          ref={selectButtonRef}
+          type="button"
+          className="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          aria-label={selectTitle}
+          title={selectTitle}
+          aria-pressed={isSelected}
+          onClick={onSelect}
+        />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(148,163,184,0.08),transparent_58%)]" />
-        <div className="relative space-y-5">
+        <div className="pointer-events-none relative z-10 space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-1 items-start gap-4">
               <Avatar className="size-14 rounded-xl border border-border/70">
@@ -667,7 +696,7 @@ function ProfileCard({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
@@ -701,8 +730,8 @@ function ProfileCard({
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8 rounded-full text-destructive hover:text-destructive"
-                  onClick={() => {
-                    if (canDelete) onDelete();
+                  onClick={(event) => {
+                    if (canDelete) onDelete(event.currentTarget);
                   }}
                   disabled={!canDelete}
                   title={deleteTitle}
@@ -736,7 +765,7 @@ function SelectedProfileWorkbench({
   defaultingId: string | null;
   onEdit: () => void;
   onSetDefault: () => void;
-  onDelete: () => void;
+  onDelete: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("userProfile");
   const defaultChangePending = defaultingId !== null;
@@ -830,7 +859,7 @@ function SelectedProfileWorkbench({
           {!profile.is_default && profilesCount > 1 ? (
             <Button
               variant="outline"
-              onClick={onDelete}
+              onClick={(event) => onDelete(event.currentTarget)}
               disabled={!canDelete}
               title={deleteTitle}
               aria-label={deleteTitle}

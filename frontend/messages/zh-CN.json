@@ -1458,6 +1458,7 @@
     "addProfile": "新增人设",
     "editProfile": "编辑人设",
     "editProfileFor": "编辑人设 {name}",
+    "selectProfileFor": "查看人设 {name} 的详情",
     "name": "角色名",
     "namePlaceholder": "例如：小明、项目经理、冒险家",
     "username": "角色名",

@@ -114,6 +114,29 @@ function setDeletableProfileFixtures() {
   ];
 }
 
+function setSelectableProfileFixtures() {
+  mocks.profiles = [
+    {
+      id: "profile-1",
+      username: "Avery",
+      avatar_url: null,
+      persona: null,
+      signature: null,
+      birthday: "2024-02-03",
+      is_default: true,
+    },
+    {
+      id: "profile-2",
+      username: "Morgan",
+      avatar_url: null,
+      persona: null,
+      signature: null,
+      birthday: "2025-04-05",
+      is_default: false,
+    },
+  ];
+}
+
 describe("UserProfilesPanel", () => {
   beforeEach(() => {
     mocks.profiles = [];
@@ -484,6 +507,115 @@ describe("UserProfilesPanel", () => {
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("keeps profile selection unchanged when a card action is opened", async () => {
+    const user = userEvent.setup();
+    setSelectableProfileFixtures();
+
+    render(<UserProfilesPanel />);
+
+    expect(screen.getByText("2024-02-03")).toBeInTheDocument();
+    expect(screen.getByRole("button", {
+      name: "userProfile.selectProfileFor.Avery",
+    })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", {
+      name: "userProfile.selectProfileFor.Morgan",
+    })).toHaveAttribute("aria-pressed", "false");
+    await user.click(await screen.findByRole("button", {
+      name: "userProfile.deleteProfileFor.Morgan",
+    }));
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText("2024-02-03")).toBeInTheDocument();
+    expect(screen.queryByText("2025-04-05")).not.toBeInTheDocument();
+  });
+
+  it("moves focus into delete confirmation and restores it on cancel", async () => {
+    const user = userEvent.setup();
+    setSelectableProfileFixtures();
+
+    render(<UserProfilesPanel />);
+
+    const deleteMorgan = await screen.findByRole("button", {
+      name: "userProfile.deleteProfileFor.Morgan",
+    });
+    await user.click(deleteMorgan);
+
+    const cancel = screen.getByRole("button", { name: "common.cancel" });
+    expect(cancel).toHaveFocus();
+    await user.click(cancel);
+
+    await waitFor(() => expect(deleteMorgan).toHaveFocus());
+  });
+
+  it("restores focus to the selected profile after deletion removes the trigger", async () => {
+    const user = userEvent.setup();
+    setSelectableProfileFixtures();
+    mocks.remove.mockImplementationOnce(async () => {
+      mocks.profiles = [mocks.profiles[0]];
+    });
+
+    render(<UserProfilesPanel />);
+
+    await user.click(await screen.findByRole("button", {
+      name: "userProfile.deleteProfileFor.Morgan",
+    }));
+    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", {
+      name: "userProfile.selectProfileFor.Avery",
+    })).toHaveFocus();
+  });
+
+  it("activates a card action from the keyboard without selecting its profile", async () => {
+    const user = userEvent.setup();
+    setSelectableProfileFixtures();
+
+    render(<UserProfilesPanel />);
+
+    const editMorgan = screen.getByRole("button", {
+      name: "userProfile.editProfileFor.Morgan",
+    });
+    editMorgan.focus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("2024-02-03")).toBeInTheDocument();
+    expect(screen.queryByText("2025-04-05")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {
+      name: "userProfile.selectProfileFor.Avery",
+    })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it.each(["pointer", "keyboard"])(
+    "selects a profile through the dedicated card button with %s input",
+    async (input) => {
+      const user = userEvent.setup();
+      setSelectableProfileFixtures();
+
+      render(<UserProfilesPanel />);
+
+      const selectMorgan = screen.getByRole("button", {
+        name: "userProfile.selectProfileFor.Morgan",
+      });
+      if (input === "pointer") {
+        await user.click(selectMorgan);
+      } else {
+        selectMorgan.focus();
+        await user.keyboard("{Enter}");
+      }
+
+      expect(screen.getByText("2025-04-05")).toBeInTheDocument();
+      expect(screen.queryByText("2024-02-03")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", {
+        name: "userProfile.selectProfileFor.Avery",
+      })).toHaveAttribute("aria-pressed", "false");
+      expect(selectMorgan).toHaveAttribute("aria-pressed", "true");
+    },
+  );
 
   it("does not submit the profile editor again while a save is pending", async () => {
     const user = userEvent.setup();

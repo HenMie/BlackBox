@@ -1458,6 +1458,7 @@
     "addProfile": "New Profile",
     "editProfile": "Edit Profile",
     "editProfileFor": "Edit profile {name}",
+    "selectProfileFor": "Show details for profile {name}",
     "name": "Role Name",
     "namePlaceholder": "e.g., Xiaoming, Project Manager, Adventurer",
     "username": "Role Name",
