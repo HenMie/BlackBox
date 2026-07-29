@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { ApiError, api } from "@/lib/api";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export interface MomentFixedTimeConfig {
   time: string;
@@ -77,12 +78,22 @@ export interface Character {
 // Request dedup cache
 let _cache: Character[] | null = null;
 let _cacheTime = 0;
+let _sessionGeneration = 0;
+const _sessionResetListeners = new Set<() => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
 
 export function invalidateCharacterCache() {
   _cache = null;
   _cacheTime = 0;
 }
+
+export function resetCharacterSession() {
+  _sessionGeneration += 1;
+  invalidateCharacterCache();
+  _sessionResetListeners.forEach((listener) => listener());
+}
+
+registerSessionReset(resetCharacterSession);
 
 function resolveCharacterErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
@@ -103,18 +114,36 @@ export function useCharacters() {
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    const requestGeneration = _sessionGeneration;
     try {
       setLoading(true);
       const data = await api<Character[]>("/v1/characters");
+      if (requestGeneration !== _sessionGeneration) return "superseded";
       _cache = data;
       _cacheTime = Date.now();
       setCharacters(data);
       setError(null);
+      return "applied";
     } catch (error) {
+      if (requestGeneration !== _sessionGeneration) return "superseded";
       setError(resolveCharacterErrorMessage(error, "Failed to load characters"));
     } finally {
-      setLoading(false);
+      if (requestGeneration === _sessionGeneration) {
+        setLoading(false);
+      }
     }
+  }, []);
+
+  useEffect(() => {
+    const reset = () => {
+      setCharacters([]);
+      setLoading(false);
+      setError(null);
+    };
+    _sessionResetListeners.add(reset);
+    return () => {
+      _sessionResetListeners.delete(reset);
+    };
   }, []);
 
   useEffect(() => {

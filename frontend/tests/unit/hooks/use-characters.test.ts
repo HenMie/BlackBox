@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useCharacters, invalidateCharacterCache } from "@/hooks/use-characters";
+import { clearTokens } from "@/lib/auth";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { server } from "../../mocks/server";
 
 describe("useCharacters", () => {
@@ -116,5 +118,45 @@ describe("useCharacters", () => {
 
     expect(result.current.characters[0]?.name).toBe("Test Character");
     expect(result.current.error).toBe("character refresh unavailable");
+  });
+
+  it("clears characters on logout and ignores the previous account response", async () => {
+    let releaseResponse!: () => void;
+    const responseGate = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    const requestStarted = vi.fn();
+    server.use(
+      http.get("/api/v1/characters", async () => {
+        requestStarted();
+        await responseGate;
+        return HttpResponse.json([
+          {
+            id: "previous-account-character",
+            name: "Previous account",
+          },
+        ]);
+      }),
+    );
+
+    const { result } = renderHook(() => useCharacters(), {
+      wrapper: SessionResetBoundary,
+    });
+    await waitFor(() => expect(requestStarted).toHaveBeenCalledTimes(1));
+
+    act(() => clearTokens());
+
+    expect(result.current.characters).toEqual([]);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      releaseResponse();
+      await responseGate;
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.characters).toEqual([]);
+    expect(result.current.error).toBeNull();
   });
 });

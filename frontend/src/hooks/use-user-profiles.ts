@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { ApiError, api } from "@/lib/api";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export interface UserProfile {
   id: string;
@@ -17,7 +18,11 @@ export interface UserProfile {
 
 let _cache: UserProfile[] | null = null;
 let _cacheTime = 0;
-let _inFlight: Promise<UserProfile[]> | null = null;
+let _sessionGeneration = 0;
+type UserProfileFetchResult =
+  | { status: "applied"; profiles: UserProfile[] }
+  | { status: "superseded" };
+let _inFlight: { generation: number; promise: Promise<UserProfileFetchResult> } | null = null;
 const _listeners = new Set<(profiles: UserProfile[]) => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
 
@@ -44,30 +49,46 @@ function resolveUserProfileErrorMessage(error: unknown, fallback: string) {
 
 async function fetchUserProfiles(force = false) {
   if (!force && hasFreshCache()) {
-    return _cache ?? [];
+    return { status: "applied", profiles: _cache ?? [] } as const;
   }
 
-  if (_inFlight) {
-    return _inFlight;
+  const requestGeneration = _sessionGeneration;
+  if (_inFlight?.generation === requestGeneration) {
+    return _inFlight.promise;
   }
 
-  _inFlight = api<UserProfile[]>("/v1/user-profiles")
+  const promise = api<UserProfile[]>("/v1/user-profiles")
     .then((data) => {
+      if (requestGeneration !== _sessionGeneration) {
+        return { status: "superseded" } as const;
+      }
       _cache = data;
       _cacheTime = Date.now();
-      return data;
+      return { status: "applied", profiles: data } as const;
     })
     .finally(() => {
-      _inFlight = null;
+      if (_inFlight?.promise === promise) {
+        _inFlight = null;
+      }
     });
+  _inFlight = { generation: requestGeneration, promise };
 
-  return _inFlight;
+  return promise;
 }
 
 export function invalidateUserProfileCache() {
   _cache = null;
   _cacheTime = 0;
 }
+
+export function resetUserProfileSession() {
+  _sessionGeneration += 1;
+  _inFlight = null;
+  invalidateUserProfileCache();
+  notifyListeners([]);
+}
+
+registerSessionReset(resetUserProfileSession);
 
 export function useUserProfiles() {
   const [profiles, setProfiles] = useState<UserProfile[]>(() =>
@@ -78,17 +99,23 @@ export function useUserProfiles() {
 
   const refresh = useCallback(async (options?: { force?: boolean }) => {
     const force = options?.force ?? true;
+    const requestGeneration = _sessionGeneration;
 
     try {
       setLoading(true);
-      const data = await fetchUserProfiles(force);
-      setProfiles(data);
-      notifyListeners(data);
+      const result = await fetchUserProfiles(force);
+      if (result.status === "superseded") return "superseded";
+      setProfiles(result.profiles);
+      notifyListeners(result.profiles);
       setError(null);
+      return "applied";
     } catch (error) {
+      if (requestGeneration !== _sessionGeneration) return "superseded";
       setError(resolveUserProfileErrorMessage(error, "Failed to load user profiles"));
     } finally {
-      setLoading(false);
+      if (requestGeneration === _sessionGeneration) {
+        setLoading(false);
+      }
     }
   }, []);
 

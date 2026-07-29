@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import { connectSSE, type SSEEvent } from "@/lib/sse";
 import type { FillInstruction } from "@/hooks/use-table-fill";
+import { registerSessionReset } from "@/lib/session-reset";
 
 const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
 const ERROR_LOAD_MESSAGES = "Failed to load messages";
@@ -964,6 +965,46 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return data;
   },
 }));
+
+export function resetChatSession() {
+  const state = useChatStore.getState();
+  state.stopStreaming();
+  conversationListRequestSeq += 1;
+  invalidateMessageRequests();
+  _memoryVersion = 0;
+  useChatStore.setState({
+    conversations: [],
+    currentConversationId: null,
+    messages: [],
+    streamingMessageId: null,
+    streamingContent: "",
+    streamingThinking: "",
+    imageJobs: {},
+    pendingTableEdits: {},
+    promptInspectData: {},
+    lastTokenUsage: null,
+    memoryStatus: { recall: { steps: [], is_complete: false }, updatedAt: null },
+    memoryVisibility: { recallVisible: true, writeVisible: true },
+    memoryVersion: 0,
+    branchCache: {},
+    branchCacheEpoch: state.branchCacheEpoch + 1,
+    branchCacheKeyVersions: {},
+    loading: false,
+    messageLoadError: null,
+    conversationsLoading: false,
+    conversationsError: null,
+    sending: false,
+    error: null,
+    lastEventId: null,
+    abortController: null,
+    hasOlderMessages: false,
+    olderCursor: null,
+    loadingOlder: false,
+    olderMessagesError: null,
+  });
+}
+
+registerSessionReset(resetChatSession);
 
 // ---- SSE 事件处理 ----
 

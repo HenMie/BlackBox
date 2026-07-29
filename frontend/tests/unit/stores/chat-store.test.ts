@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useChatStore, type Conversation, type Message } from "@/stores/chat-store";
+import { clearTokens } from "@/lib/auth";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
 // We need to access handleSSEEvent indirectly through the store.
 // The store's sendMessage calls connectSSE which calls handleSSEEvent internally.
 // For direct testing of handleSSEEvent, we'll simulate state changes.
@@ -149,6 +151,59 @@ describe("useChatStore", () => {
     expect(state.loading).toBe(false);
     expect(state.error).toBe("message stream warning");
     expect(state.conversationsError).toBeNull();
+  });
+
+  it("clears account-scoped chat state on logout and supersedes delayed loads", async () => {
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, "abort");
+    const listRequest = createDeferred<Conversation[]>();
+    mockedApi.mockReturnValueOnce(listRequest.promise);
+    const boundary = renderHook(() => null, { wrapper: SessionResetBoundary });
+
+    useChatStore.setState({
+      conversations: [createConversation("previous-conversation", "active")],
+      currentConversationId: "previous-conversation",
+      messages: [createMessage("previous-message", "previous-conversation", "private")],
+      pendingTableEdits: { "previous-message": [] },
+      promptInspectData: {
+        "previous-message": {
+          model_info: {
+            provider: "previous-provider",
+            model: "previous-model",
+            temperature: 1,
+            max_tokens: 100,
+            top_p: 1,
+          },
+          sections: [],
+          messages: [],
+          total_token_estimate: 1,
+        },
+      },
+      lastTokenUsage: { provider: "previous-provider", model: "previous-model" },
+      branchCache: { previous: [] },
+      sending: true,
+      abortController: controller,
+    });
+    const load = useChatStore.getState().loadConversations("all");
+
+    act(() => clearTokens());
+
+    const stateAfterLogout = useChatStore.getState();
+    expect(abortSpy).toHaveBeenCalledTimes(1);
+    expect(stateAfterLogout.conversations).toEqual([]);
+    expect(stateAfterLogout.currentConversationId).toBeNull();
+    expect(stateAfterLogout.messages).toEqual([]);
+    expect(stateAfterLogout.pendingTableEdits).toEqual({});
+    expect(stateAfterLogout.promptInspectData).toEqual({});
+    expect(stateAfterLogout.lastTokenUsage).toBeNull();
+    expect(stateAfterLogout.branchCache).toEqual({});
+    expect(stateAfterLogout.sending).toBe(false);
+    expect(stateAfterLogout.abortController).toBeNull();
+
+    listRequest.resolve([createConversation("late-previous-conversation", "active")]);
+    await expect(load).resolves.toBe("superseded");
+    expect(useChatStore.getState().conversations).toEqual([]);
+    boundary.unmount();
   });
 
   it("loadConversations owns its loading state independently", async () => {

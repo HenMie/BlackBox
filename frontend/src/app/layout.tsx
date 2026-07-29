@@ -6,6 +6,7 @@ import { DisplayPreferencesProvider } from "@/components/settings/display-prefer
 import { ThemeProvider } from "@/components/theme-provider";
 import { ServiceWorkerRegistrar } from "@/components/sw-registrar";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { Toaster } from "sonner";
 import "./globals.css";
 
@@ -61,29 +62,31 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased selection:bg-primary/20 selection:text-foreground`}
       >
         <NextIntlClientProvider messages={messages}>
-          <DisplayPreferencesProvider>
-            <ThemeProvider>
-              <ServiceWorkerRegistrar />
-              <ErrorBoundary>
-                <div className="relative min-h-dvh">
-                  <div className="theme-root-ambient-surface pointer-events-none absolute inset-0" />
-                  <div className="relative z-10">{children}</div>
-                </div>
-              </ErrorBoundary>
-              <Toaster
-                richColors
-                position="top-center"
-                toastOptions={{
-                  classNames: {
-                    toast: "ui-paper-card theme-toast-surface text-foreground",
-                    description: "text-muted-foreground",
-                    actionButton: "ui-paper-button text-primary-foreground",
-                    cancelButton: "ui-paper-button-outline",
-                  },
-                }}
-              />
-            </ThemeProvider>
-          </DisplayPreferencesProvider>
+          <SessionResetBoundary>
+            <DisplayPreferencesProvider>
+              <ThemeProvider>
+                <ServiceWorkerRegistrar />
+                <ErrorBoundary>
+                  <div className="relative min-h-dvh">
+                    <div className="theme-root-ambient-surface pointer-events-none absolute inset-0" />
+                    <div className="relative z-10">{children}</div>
+                  </div>
+                </ErrorBoundary>
+                <Toaster
+                  richColors
+                  position="top-center"
+                  toastOptions={{
+                    classNames: {
+                      toast: "ui-paper-card theme-toast-surface text-foreground",
+                      description: "text-muted-foreground",
+                      actionButton: "ui-paper-button text-primary-foreground",
+                      cancelButton: "ui-paper-button-outline",
+                    },
+                  }}
+                />
+              </ThemeProvider>
+            </DisplayPreferencesProvider>
+          </SessionResetBoundary>
         </NextIntlClientProvider>
       </body>
     </html>

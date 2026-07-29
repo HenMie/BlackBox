@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { useUserProfiles, invalidateUserProfileCache } from "@/hooks/use-user-profiles";
+import { clearTokens } from "@/lib/auth";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { server } from "../../mocks/server";
 
 describe("useUserProfiles", () => {
@@ -183,5 +185,48 @@ describe("useUserProfiles", () => {
 
     expect(result.current.profiles[0]?.username).toBe("TestUser");
     expect(result.current.error).toBe("refresh unavailable");
+  });
+
+  it("clears profiles on logout and ignores an in-flight previous account response", async () => {
+    let releaseResponse!: () => void;
+    const responseGate = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
+    const requestStarted = vi.fn();
+    server.use(
+      http.get("/api/v1/user-profiles", async () => {
+        requestStarted();
+        await responseGate;
+        return HttpResponse.json([
+          {
+            id: "previous-account-profile",
+            username: "Previous account",
+          },
+        ]);
+      }),
+    );
+
+    const { result } = renderHook(() => [useUserProfiles(), useUserProfiles()] as const, {
+      wrapper: SessionResetBoundary,
+    });
+    await waitFor(() => expect(requestStarted).toHaveBeenCalledTimes(1));
+
+    act(() => clearTokens());
+
+    expect(result.current[0].profiles).toEqual([]);
+    expect(result.current[1].profiles).toEqual([]);
+    expect(result.current[0].loading).toBe(false);
+    expect(result.current[1].loading).toBe(false);
+
+    await act(async () => {
+      releaseResponse();
+      await responseGate;
+    });
+
+    await waitFor(() => expect(result.current[0].loading).toBe(false));
+    expect(result.current[0].profiles).toEqual([]);
+    expect(result.current[1].profiles).toEqual([]);
+    expect(result.current[0].error).toBeNull();
+    expect(result.current[1].error).toBeNull();
   });
 });
