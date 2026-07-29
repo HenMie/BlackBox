@@ -8,6 +8,7 @@ import {
   type PromptTemplate,
   type TemplateWithBlocks,
 } from "@/hooks/use-prompts";
+import { runSessionResets } from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
 const promptTemplate: PromptTemplate = {
@@ -327,5 +328,71 @@ describe("useTemplate", () => {
     });
 
     expect(result.current.template?.id).toBe("tpl-2");
+  });
+
+  it("reloads account-level templates but waits for a new detail id after session reset", async () => {
+    let account = "account-a";
+    let listRequests = 0;
+    let detailRequests = 0;
+    server.use(
+      http.get("/api/v1/prompts/templates", () => {
+        listRequests += 1;
+        return HttpResponse.json([{
+          ...promptTemplate,
+          id: `${account}-list`,
+          user_id: account,
+        }]);
+      }),
+      http.get("/api/v1/prompts/templates/:id", ({ params }) => {
+        detailRequests += 1;
+        return HttpResponse.json({
+          ...templateWithBlocks,
+          id: String(params.id),
+          user_id: account,
+        });
+      }),
+    );
+
+    const views = renderHook(
+      ({ templateId }) => ({
+        list: useTemplates("chat"),
+        detail: useTemplate(templateId),
+      }),
+      { initialProps: { templateId: "account-a-detail" } },
+    );
+    await waitFor(() => {
+      expect(views.result.current.list.templates[0]?.id).toBe("account-a-list");
+      expect(views.result.current.detail.template?.id).toBe("account-a-detail");
+    });
+
+    account = "account-b";
+    act(() => runSessionResets());
+    expect(views.result.current.list.templates).toEqual([]);
+    expect(views.result.current.detail.template).toBeNull();
+    expect(views.result.current.detail.loading).toBe(false);
+    expect(detailRequests).toBe(1);
+
+    await waitFor(() => {
+      expect(views.result.current.list.templates[0]?.id).toBe("account-b-list");
+    });
+    expect(listRequests).toBe(2);
+    expect(detailRequests).toBe(1);
+
+    views.rerender({ templateId: "account-b-detail" });
+    await waitFor(() => {
+      expect(views.result.current.detail.template?.id).toBe("account-b-detail");
+    });
+
+    const requestsBeforeLogout = { listRequests, detailRequests };
+    localStorage.removeItem("blackbox_access_token");
+    act(() => runSessionResets());
+    expect(views.result.current.list.templates).toEqual([]);
+    expect(views.result.current.list.loading).toBe(false);
+    expect(views.result.current.detail.template).toBeNull();
+    expect(views.result.current.detail.loading).toBe(false);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect({ listRequests, detailRequests }).toEqual(requestsBeforeLogout);
   });
 });

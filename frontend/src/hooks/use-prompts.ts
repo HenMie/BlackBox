@@ -2,17 +2,37 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 // Request dedup cache – not a data source. Call invalidateTemplateCache() after writes.
 let _cache: PromptTemplate[] | null = null;
 let _cacheTime = 0;
 let _cacheScope: string | undefined = undefined;
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+const promptSessionListeners = new Set<(hasSession: boolean) => void>();
 
 export function invalidateTemplateCache() {
   _cache = null;
   _cacheTime = 0;
   _cacheScope = undefined;
+}
+
+export function resetPromptSession() {
+  invalidateTemplateCache();
+  const hasSession = Boolean(getAccessToken());
+  promptSessionListeners.forEach((listener) => listener(hasSession));
+}
+
+registerSessionReset(resetPromptSession);
+
+function usePromptSessionReset(listener: (hasSession: boolean) => void) {
+  useEffect(() => {
+    promptSessionListeners.add(listener);
+    return () => {
+      promptSessionListeners.delete(listener);
+    };
+  }, [listener]);
 }
 
 // --- Types ---
@@ -140,6 +160,20 @@ export function useTemplates(scope?: string) {
     }
   }, [scope, scopeKey]);
 
+  const resetSession = useCallback((hasSession: boolean) => {
+    requestSeqRef.current += 1;
+    loadedScopeKeyRef.current = null;
+    setTemplates([]);
+    setError(null);
+    if (hasSession) {
+      void refresh();
+    } else {
+      setLoading(false);
+    }
+  }, [refresh]);
+
+  usePromptSessionReset(resetSession);
+
   useEffect(() => {
     if (_cache && Date.now() - _cacheTime < STALE_MS && _cacheScope === scope) {
       setTemplates(_cache);
@@ -207,6 +241,16 @@ export function useTemplate(templateId: string | null) {
       if (!silent) setLoading(false);
     }
   }, [templateId, templateKey]);
+
+  const resetSession = useCallback(() => {
+    requestSeqRef.current += 1;
+    loadedTemplateKeyRef.current = null;
+    setTemplate(null);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  usePromptSessionReset(resetSession);
 
   useEffect(() => {
     refresh();

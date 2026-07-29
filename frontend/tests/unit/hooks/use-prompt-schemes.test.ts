@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { invalidatePromptSchemeCache, usePromptSchemes } from "@/hooks/use-prompt-schemes";
+import { runSessionResets } from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
 const promptScheme = {
@@ -162,5 +163,42 @@ describe("usePromptSchemes", () => {
 
     expect(result.current.schemes[0]?.name).toBe("Default Diary");
     expect(result.current.schemes[0]?.scope).toBe("diary");
+  });
+
+  it("reloads prompt schemes for a new session and clears them on logout", async () => {
+    let account = "account-a";
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/prompt-schemes", () => {
+        requestCount += 1;
+        return HttpResponse.json([{
+          ...promptScheme,
+          id: `${account}-scheme`,
+          user_id: account,
+        }]);
+      }),
+    );
+
+    const view = renderHook(() => usePromptSchemes("chat"));
+    await waitFor(() => {
+      expect(view.result.current.schemes[0]?.id).toBe("account-a-scheme");
+    });
+
+    account = "account-b";
+    act(() => runSessionResets());
+    expect(view.result.current.schemes).toEqual([]);
+    await waitFor(() => {
+      expect(view.result.current.schemes[0]?.id).toBe("account-b-scheme");
+    });
+    expect(requestCount).toBe(2);
+
+    localStorage.removeItem("blackbox_access_token");
+    act(() => runSessionResets());
+    expect(view.result.current.schemes).toEqual([]);
+    expect(view.result.current.loading).toBe(false);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestCount).toBe(2);
   });
 });

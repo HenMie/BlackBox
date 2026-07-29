@@ -2,18 +2,29 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 // Request dedup cache – not a data source. Call invalidatePromptSchemeCache() after writes.
 let _cache: PromptScheme[] | null = null;
 let _cacheTime = 0;
 let _cacheScope: string | undefined = undefined;
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+const promptSchemeSessionListeners = new Set<(hasSession: boolean) => void>();
 
 export function invalidatePromptSchemeCache() {
   _cache = null;
   _cacheTime = 0;
   _cacheScope = undefined;
 }
+
+export function resetPromptSchemeSession() {
+  invalidatePromptSchemeCache();
+  const hasSession = Boolean(getAccessToken());
+  promptSchemeSessionListeners.forEach((listener) => listener(hasSession));
+}
+
+registerSessionReset(resetPromptSchemeSession);
 
 export interface PromptScheme {
   id: string;
@@ -122,6 +133,25 @@ export function usePromptSchemes(scope?: "chat" | "diary" | "moment") {
       setLoading(false);
     }
   }, [scope, scopeKey]);
+
+  const resetSession = useCallback((hasSession: boolean) => {
+    requestSeqRef.current += 1;
+    loadedScopeKeyRef.current = null;
+    setSchemes([]);
+    setError(null);
+    if (hasSession) {
+      void refresh();
+    } else {
+      setLoading(false);
+    }
+  }, [refresh]);
+
+  useEffect(() => {
+    promptSchemeSessionListeners.add(resetSession);
+    return () => {
+      promptSchemeSessionListeners.delete(resetSession);
+    };
+  }, [resetSession]);
 
   useEffect(() => {
     if (_cache && Date.now() - _cacheTime < STALE_MS && _cacheScope === scope) {
