@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiBlob } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export interface BackupInfo {
   filename: string;
@@ -53,28 +55,54 @@ export function useBackups() {
   const [exports, setExports] = useState<ExportHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshError, setRefreshError] = useState<BackupRefreshError | null>(null);
+  const requestSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     setLoading(true);
     try {
       const [backupData, exportData] = await Promise.all([
         api<BackupListResponse>("/v1/data/backups"),
         api<ExportHistoryResponse>("/v1/data/exports"),
       ]);
+      if (requestSeqRef.current !== requestSeq) return;
+
       setBackups(backupData.backups);
       setExports(exportData.exports);
       setRefreshError(null);
     } catch (error) {
+      if (requestSeqRef.current !== requestSeq) return;
+
       setRefreshError({
         message: error instanceof Error ? error.message : "Failed to load backups",
       });
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === requestSeq) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    refresh();
+    const reset = () => {
+      requestSeqRef.current += 1;
+      setBackups([]);
+      setExports([]);
+      setRefreshError(null);
+      if (getAccessToken()) {
+        void refresh();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+    void refresh();
+
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
   }, [refresh]);
 
   const restore = useCallback(async (filename: string): Promise<JobResponse> => {

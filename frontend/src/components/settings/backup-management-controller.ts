@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { useBackups, type ExportHistoryItem } from "@/hooks/use-backup";
+import { getSessionEpoch, registerSessionReset } from "@/lib/session-reset";
 
 export const EXPORT_POLL_INTERVAL_MS = 1500;
 
@@ -11,6 +12,25 @@ export type BackupActionMessage = Readonly<{
   title?: string;
   text: string;
 }>;
+
+export type BackupConfirmAction = Readonly<{
+  type: "restore" | "import";
+  filename?: string;
+  sessionEpoch: number;
+}>;
+
+function createOperationLifetime() {
+  let active = true;
+  return {
+    activate: () => {
+      active = true;
+    },
+    deactivate: () => {
+      active = false;
+    },
+    isActive: () => active,
+  };
+}
 
 export function useBackupManagementController() {
   const {
@@ -29,13 +49,38 @@ export function useBackupManagementController() {
   const [busy, setBusy] = useState(false);
   const [downloadBusyId, setDownloadBusyId] = useState<string | null>(null);
   const [activeExportJobId, setActiveExportJobId] = useState<string | null>(null);
-  const [confirmAction, setConfirmAction] = useState<{
-    type: "restore" | "import";
-    filename?: string;
-  } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<BackupConfirmAction | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [pendingImport, setPendingImport] = useState<File | null>(null);
+  const [lifetime] = useState(createOperationLifetime);
+  const isOperationCurrent = useCallback(
+    (sessionEpoch: number) => (
+      lifetime.isActive() && getSessionEpoch() === sessionEpoch
+    ),
+    [lifetime],
+  );
   const t = useTranslations("settings");
+
+  useEffect(() => {
+    lifetime.activate();
+    const unregister = registerSessionReset(() => {
+      setActionMsg(null);
+      setBusy(false);
+      setDownloadBusyId(null);
+      setActiveExportJobId(null);
+      setConfirmAction(null);
+      setPendingImport(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    });
+
+    return () => {
+      lifetime.deactivate();
+      unregister();
+    };
+  }, [lifetime]);
+
   const controller = createBackupController({
     downloadExport,
     importData,
@@ -50,6 +95,8 @@ export function useBackupManagementController() {
     setPendingImport,
     startExport,
     t,
+    getOperationEpoch: getSessionEpoch,
+    isOperationCurrent,
   });
 
   useExportPolling({
@@ -57,6 +104,8 @@ export function useBackupManagementController() {
     getJobStatus,
     onCompleted: controller.handleExportCompleted,
     onFailed: controller.handleExportFailed,
+    getOperationEpoch: getSessionEpoch,
+    isOperationCurrent,
   });
 
   return {
@@ -94,6 +143,8 @@ function createBackupController({
   setPendingImport,
   startExport,
   t,
+  getOperationEpoch,
+  isOperationCurrent,
 }: {
   downloadExport: (jobId: string, filename?: string | null) => Promise<void>;
   importData: (file: File) => Promise<{ message: string }>;
@@ -102,12 +153,14 @@ function createBackupController({
   restore: (filename: string) => Promise<{ message: string }>;
   setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
-  setConfirmAction: (value: { type: "restore" | "import"; filename?: string } | null) => void;
+  setConfirmAction: (value: BackupConfirmAction | null) => void;
   setDownloadBusyId: (value: string | null) => void;
   setActiveExportJobId: (value: string | null) => void;
   setPendingImport: (file: File | null) => void;
   startExport: () => Promise<{ job_id: string }>;
   t: ReturnType<typeof useTranslations>;
+  getOperationEpoch: () => number;
+  isOperationCurrent: (sessionEpoch: number) => boolean;
 }) {
   const exportActions = createExportActions({
     downloadExport,
@@ -118,6 +171,8 @@ function createBackupController({
     setActiveExportJobId,
     startExport,
     t,
+    getOperationEpoch,
+    isOperationCurrent,
   });
   const importActions = createImportRestoreActions({
     importData,
@@ -129,6 +184,8 @@ function createBackupController({
     setConfirmAction,
     setPendingImport,
     t,
+    getOperationEpoch,
+    isOperationCurrent,
   });
 
   return {
@@ -146,6 +203,8 @@ function createExportActions({
   setActiveExportJobId,
   startExport,
   t,
+  getOperationEpoch,
+  isOperationCurrent,
 }: {
   downloadExport: (jobId: string, filename?: string | null) => Promise<void>;
   refresh: () => Promise<void>;
@@ -155,13 +214,18 @@ function createExportActions({
   setActiveExportJobId: (value: string | null) => void;
   startExport: () => Promise<{ job_id: string }>;
   t: ReturnType<typeof useTranslations>;
+  getOperationEpoch: () => number;
+  isOperationCurrent: (sessionEpoch: number) => boolean;
 }) {
   return {
     async handleExport() {
+      const operationEpoch = getOperationEpoch();
       setBusy(true);
       setActionMsg(null);
       try {
         const result = await startExport();
+        if (!isOperationCurrent(operationEpoch)) return;
+
         setActionMsg({
           type: "success",
           text: t("exportStarted", { jobId: result.job_id }),
@@ -169,29 +233,40 @@ function createExportActions({
         setActiveExportJobId(result.job_id);
         await refresh();
       } catch (error) {
+        if (!isOperationCurrent(operationEpoch)) return;
+
         setActionMsg({
           type: "error",
           title: t("exportFailed"),
           text: resolveBackupActionError(error, t("exportFailed")),
         });
       } finally {
-        setBusy(false);
+        if (isOperationCurrent(operationEpoch)) {
+          setBusy(false);
+        }
       }
     },
     async handleDownload(item: ExportHistoryItem) {
+      const operationEpoch = getOperationEpoch();
       setDownloadBusyId(item.job_id);
       setActionMsg(null);
       try {
         await downloadExport(item.job_id, item.filename);
+        if (!isOperationCurrent(operationEpoch)) return;
+
         setActionMsg({ type: "success", text: t("downloadStarted") });
       } catch (error) {
+        if (!isOperationCurrent(operationEpoch)) return;
+
         setActionMsg({
           type: "error",
           title: t("downloadFailed"),
           text: resolveBackupActionError(error, t("downloadFailed")),
         });
       } finally {
-        setDownloadBusyId(null);
+        if (isOperationCurrent(operationEpoch)) {
+          setDownloadBusyId(null);
+        }
       }
     },
     async handleExportCompleted() {
@@ -221,6 +296,8 @@ function createImportRestoreActions({
   setConfirmAction,
   setPendingImport,
   t,
+  getOperationEpoch,
+  isOperationCurrent,
 }: {
   importData: (file: File) => Promise<{ message: string; warnings?: string[] }>;
   pendingImport: File | null;
@@ -228,34 +305,50 @@ function createImportRestoreActions({
   restore: (filename: string) => Promise<{ message: string }>;
   setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
-  setConfirmAction: (value: { type: "restore" | "import"; filename?: string } | null) => void;
+  setConfirmAction: (value: BackupConfirmAction | null) => void;
   setPendingImport: (file: File | null) => void;
   t: ReturnType<typeof useTranslations>;
+  getOperationEpoch: () => number;
+  isOperationCurrent: (sessionEpoch: number) => boolean;
 }) {
   return {
     handleRestore(filename: string) {
-      setConfirmAction({ type: "restore", filename });
+      setConfirmAction({
+        type: "restore",
+        filename,
+        sessionEpoch: getOperationEpoch(),
+      });
     },
     handleImport(event: ChangeEvent<HTMLInputElement>) {
       const file = event.target.files?.[0];
       if (!file) return;
       setPendingImport(file);
-      setConfirmAction({ type: "import" });
+      setConfirmAction({ type: "import", sessionEpoch: getOperationEpoch() });
       event.target.value = "";
     },
-    async handleConfirm(confirmAction: { type: "restore" | "import"; filename?: string } | null) {
+    async handleConfirm(confirmAction: BackupConfirmAction | null) {
       if (!confirmAction) return;
+      const operationEpoch = confirmAction.sessionEpoch;
+      if (!isOperationCurrent(operationEpoch)) {
+        setConfirmAction(null);
+        setPendingImport(null);
+        return;
+      }
       setBusy(true);
       setActionMsg(null);
       setConfirmAction(null);
       try {
         if (confirmAction.type === "restore" && confirmAction.filename) {
           const result = await restore(confirmAction.filename);
+          if (!isOperationCurrent(operationEpoch)) return;
+
           setActionMsg({ type: "success", text: result.message });
           await refresh();
         } else {
           if (!pendingImport) return;
           const result = await importData(pendingImport);
+          if (!isOperationCurrent(operationEpoch)) return;
+
           setActionMsg({
             type: "success",
             text: formatImportMessage(result.message, result.warnings),
@@ -264,6 +357,8 @@ function createImportRestoreActions({
           await refresh();
         }
       } catch (error) {
+        if (!isOperationCurrent(operationEpoch)) return;
+
         const fallback = confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed");
         setActionMsg({
           type: "error",
@@ -271,7 +366,9 @@ function createImportRestoreActions({
           text: resolveBackupActionError(error, fallback),
         });
       } finally {
-        setBusy(false);
+        if (isOperationCurrent(operationEpoch)) {
+          setBusy(false);
+        }
       }
     },
   };
@@ -289,6 +386,8 @@ function useExportPolling({
   getJobStatus,
   onCompleted,
   onFailed,
+  getOperationEpoch,
+  isOperationCurrent,
 }: {
   activeExportJobId: string | null;
   getJobStatus: (jobId: string) => Promise<{
@@ -297,23 +396,34 @@ function useExportPolling({
   }>;
   onCompleted: () => Promise<void>;
   onFailed: (message: string | null) => Promise<void>;
+  getOperationEpoch: () => number;
+  isOperationCurrent: (sessionEpoch: number) => boolean;
 }) {
+  const pollingInFlightJobRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!activeExportJobId) return;
 
     let cancelled = false;
+    const operationEpoch = getOperationEpoch();
     const timer = window.setInterval(async () => {
+      if (pollingInFlightJobRef.current === activeExportJobId) return;
+      pollingInFlightJobRef.current = activeExportJobId;
       try {
         const job = await getJobStatus(activeExportJobId);
-        if (cancelled) return;
+        if (cancelled || !isOperationCurrent(operationEpoch)) return;
         if (job.status === "completed") {
           await onCompleted();
         } else if (job.status === "failed") {
           await onFailed(job.error_message);
         }
       } catch (error) {
-        if (!cancelled) {
+        if (!cancelled && isOperationCurrent(operationEpoch)) {
           await onFailed(resolveUnknownErrorMessage(error));
+        }
+      } finally {
+        if (pollingInFlightJobRef.current === activeExportJobId) {
+          pollingInFlightJobRef.current = null;
         }
       }
     }, EXPORT_POLL_INTERVAL_MS);
@@ -322,7 +432,14 @@ function useExportPolling({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeExportJobId, getJobStatus, onCompleted, onFailed]);
+  }, [
+    activeExportJobId,
+    getJobStatus,
+    getOperationEpoch,
+    isOperationCurrent,
+    onCompleted,
+    onFailed,
+  ]);
 }
 
 function resolveBackupActionError(error: unknown, fallback: string) {

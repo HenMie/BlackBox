@@ -13,7 +13,10 @@ import {
   Upload,
 } from "lucide-react";
 import type { BackupInfo, ExportHistoryItem } from "@/hooks/use-backup";
-import type { BackupActionMessage } from "@/components/settings/backup-management-controller";
+import type {
+  BackupActionMessage,
+  BackupConfirmAction,
+} from "@/components/settings/backup-management-controller";
 import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -69,7 +72,7 @@ export interface BackupManagementViewProps {
   activeExportJobId: string | null;
   backups: BackupInfo[];
   busy: boolean;
-  confirmAction: { type: "restore" | "import"; filename?: string } | null;
+  confirmAction: BackupConfirmAction | null;
   downloadBusyId: string | null;
   exports: ExportHistoryItem[];
   fileInputRef: RefObject<HTMLInputElement | null>;
@@ -80,7 +83,7 @@ export interface BackupManagementViewProps {
   handleRestore: (filename: string) => void;
   loading: boolean;
   refreshError: { message: string } | null;
-  setConfirmAction: (value: { type: "restore" | "import"; filename?: string } | null) => void;
+  setConfirmAction: (value: BackupConfirmAction | null) => void;
   title: string;
   description: string;
 }
@@ -177,9 +180,9 @@ function ConfirmDialog({
   onConfirm,
   onOpenChange,
 }: {
-  confirmAction: { type: "restore" | "import"; filename?: string } | null;
+  confirmAction: BackupConfirmAction | null;
   onConfirm: () => void;
-  onOpenChange: (value: { type: "restore" | "import"; filename?: string } | null) => void;
+  onOpenChange: (value: BackupConfirmAction | null) => void;
 }) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");

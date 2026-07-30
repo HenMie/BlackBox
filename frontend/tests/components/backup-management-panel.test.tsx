@@ -6,6 +6,8 @@ import {
   BackupManagementPanel,
   EXPORT_POLL_INTERVAL_MS,
 } from "@/components/settings/backup-management-panel";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
+import { setTokens } from "@/lib/auth";
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => {
@@ -101,6 +103,58 @@ describe("BackupManagementPanel", () => {
       expect(getJobStatus).toHaveBeenCalledWith("job-1");
       expect(refresh).toHaveBeenCalled();
     }, { timeout: EXPORT_POLL_INTERVAL_MS + 1500 });
+  });
+
+  it("does not overlap slow export status requests", async () => {
+    startExport.mockResolvedValue({
+      job_id: "job-slow",
+      status: "pending",
+      message: "started",
+    });
+    const pollRequest = createDeferred<{
+      id: string;
+      job_type: string;
+      status: string;
+      result: null;
+      error_message: null;
+      created_at: string;
+      updated_at: string;
+    }>();
+    getJobStatus.mockReturnValue(pollRequest.promise);
+    const { rerender } = render(<BackupManagementPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.exportData" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(1);
+
+    rerender(<BackupManagementPanel />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS * 2);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pollRequest.resolve({
+        id: "job-slow",
+        job_type: "export",
+        status: "processing",
+        result: null,
+        error_message: null,
+        created_at: "2026-03-11T00:00:00Z",
+        updated_at: "2026-03-11T00:00:01Z",
+      });
+      await pollRequest.promise;
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(2);
   });
 
   it("does not enable download button for failed export", () => {
@@ -367,6 +421,59 @@ describe("BackupManagementPanel", () => {
 
     expect(screen.getByRole("alert", { name: "common.error" })).toHaveAccessibleDescription("request failed");
     expect(screen.queryByText("settings.noExports")).not.toBeInTheDocument();
+  });
+
+  it("discards an account A replace-import confirmation when the session changes to B", () => {
+    vi.useRealTimers();
+    setTokens("account-a-access", "account-a-refresh");
+    const { container } = render(
+      <SessionResetBoundary>
+        <BackupManagementPanel />
+      </SessionResetBoundary>,
+    );
+    const input = container.querySelector('input[type="file"]');
+    const file = new File(["account-a"], "account-a.tgz", {
+      type: "application/gzip",
+    });
+    fireEvent.change(input!, { target: { files: [file] } });
+    expect(screen.getByText("settings.importConfirm")).toBeInTheDocument();
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+
+    expect(screen.queryByText("settings.importConfirm")).not.toBeInTheDocument();
+    expect(importData).not.toHaveBeenCalled();
+  });
+
+  it("ignores an account A export response that completes after switching to B", async () => {
+    vi.useRealTimers();
+    setTokens("account-a-access", "account-a-refresh");
+    const exportRequest = createDeferred<{
+      job_id: string;
+      status: string;
+      message: string;
+    }>();
+    startExport.mockReturnValueOnce(exportRequest.promise);
+    const user = userEvent.setup();
+    render(
+      <SessionResetBoundary>
+        <BackupManagementPanel />
+      </SessionResetBoundary>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "settings.exportData" }));
+    expect(screen.getByRole("button", { name: "settings.exporting" })).toBeDisabled();
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+    expect(screen.getByRole("button", { name: "settings.exportData" })).toBeEnabled();
+
+    await act(async () => {
+      exportRequest.resolve({ job_id: "account-a-job", status: "pending", message: "started" });
+      await exportRequest.promise;
+    });
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
+    expect(screen.queryByText(/account-a-job/)).not.toBeInTheDocument();
   });
 
 });
