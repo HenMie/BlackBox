@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Eye, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAdminErrorLogs, useAdminErrorLogDetail, adminDeleteErrorLogs, adminCleanupErrorLogs, type ErrorLog } from "@/hooks/use-admin-error-logs";
+import { registerSessionReset } from "@/lib/session-reset";
 import { toast } from "sonner";
 
 const LEVEL_COLORS: Record<string, string> = {
@@ -36,6 +37,7 @@ export default function AdminErrorLogsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [cleanupDays, setCleanupDays] = useState(30);
+  const sessionGenerationRef = useRef(0);
 
   const { data, loading, refetch } = useAdminErrorLogs({
     page,
@@ -48,6 +50,21 @@ export default function AdminErrorLogsPage() {
   const { data: detail, loading: detailLoading, error: detailError } = useAdminErrorLogDetail(selectedId);
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
 
+  useEffect(
+    () =>
+      registerSessionReset(() => {
+        sessionGenerationRef.current += 1;
+        setPage(1);
+        setLevelFilter("");
+        setSourceFilter("");
+        setPathFilter("");
+        setSelectedId(null);
+        setSelectedIds(new Set());
+        setCleanupDays(30);
+      }),
+    [],
+  );
+
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -59,21 +76,31 @@ export default function AdminErrorLogsPage() {
 
   const handleDeleteSelected = async () => {
     if (selectedIds.size === 0) return;
+    const sessionGeneration = sessionGenerationRef.current;
     try {
       const res = await adminDeleteErrorLogs({ ids: Array.from(selectedIds) });
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.success(`${res.deleted} deleted`);
       setSelectedIds(new Set());
-      refetch();
+      void refetch();
     } catch (error) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.error(resolveAdminErrorActionError(error, "Delete failed"));
     }
   };
 
   const handleCleanup = async () => {
+    const sessionGeneration = sessionGenerationRef.current;
     try {
       await adminCleanupErrorLogs(cleanupDays);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.success(tErr("cleanupSuccess"));
     } catch (error) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.error(resolveAdminErrorActionError(error, "Cleanup failed"));
     }
   };

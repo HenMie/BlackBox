@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
@@ -16,6 +16,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useAdminUsers, adminCreateUser, adminUpdateUser, adminDeleteUser, useAdminSystemSettings, updateAdminSystemSettings, type AdminUser } from "@/hooks/use-admin";
+import { registerSessionReset } from "@/lib/session-reset";
+
+const EMPTY_CREATE_FORM = { email: "", password: "", username: "", role: "user" };
 
 function AdminUserInlineAlert({
   title,
@@ -87,7 +90,7 @@ export default function AdminUsersPage() {
   const { data: systemSettings, loading: systemSettingsLoading, error: systemSettingsError, refetch: refetchSystemSettings } = useAdminSystemSettings();
 
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ email: "", password: "", username: "", role: "user" });
+  const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM);
   const [createError, setCreateError] = useState("");
   const [creating, setCreating] = useState(false);
   const [savingRegistration, setSavingRegistration] = useState(false);
@@ -97,79 +100,138 @@ export default function AdminUsersPage() {
   const [pendingUserActions, setPendingUserActions] = useState<
     Readonly<Record<string, PendingUserAction>>
   >({});
+  const sessionGenerationRef = useRef(0);
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
   const createSubmitLabel = creating ? tCommon("creating") : tCommon("create");
   const deleteSubmitLabel = deleting ? tCommon("deleting") : tCommon("delete");
 
+  useEffect(
+    () =>
+      registerSessionReset(() => {
+        sessionGenerationRef.current += 1;
+        setSearch("");
+        setRoleFilter("");
+        setStatusFilter("");
+        setPage(1);
+        setShowCreate(false);
+        setCreateForm(EMPTY_CREATE_FORM);
+        setCreateError("");
+        setCreating(false);
+        setSavingRegistration(false);
+        setDeleteTarget(null);
+        setDeleteError("");
+        setDeleting(false);
+        setPendingUserActions({});
+      }),
+    [],
+  );
+
   async function handleCreate() {
+    const sessionGeneration = sessionGenerationRef.current;
     setCreating(true);
     setCreateError("");
     try {
       await adminCreateUser(createForm);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       setShowCreate(false);
-      setCreateForm({ email: "", password: "", username: "", role: "user" });
-      refetch();
+      setCreateForm(EMPTY_CREATE_FORM);
+      void refetch();
       toast.success(tCommon("save"));
     } catch (error) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       const message = resolveAdminUserActionError(error, tCommon("createFailed"));
       setCreateError(message);
       toast.error(message);
     } finally {
-      setCreating(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setCreating(false);
+      }
     }
   }
 
   async function handleToggleRole(user: AdminUser) {
+    const sessionGeneration = sessionGenerationRef.current;
     setPendingUserActions((current) => ({ ...current, [user.id]: "role" }));
     try {
       const newRole = user.role === "admin" ? "user" : "admin";
       await adminUpdateUser(user.id, { role: newRole });
-      refetch();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
+      void refetch();
     } catch (error: unknown) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     } finally {
-      setPendingUserActions((current) => removePendingUserAction(current, user.id));
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setPendingUserActions((current) => removePendingUserAction(current, user.id));
+      }
     }
   }
 
   async function handleToggleStatus(user: AdminUser) {
+    const sessionGeneration = sessionGenerationRef.current;
     setPendingUserActions((current) => ({ ...current, [user.id]: "status" }));
     try {
       const newStatus = user.status === "active" ? "disabled" : "active";
       await adminUpdateUser(user.id, { status: newStatus });
-      refetch();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
+      void refetch();
     } catch (error: unknown) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     } finally {
-      setPendingUserActions((current) => removePendingUserAction(current, user.id));
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setPendingUserActions((current) => removePendingUserAction(current, user.id));
+      }
     }
   }
 
   async function handleDelete() {
     if (!deleteTarget) return;
+    const sessionGeneration = sessionGenerationRef.current;
     setDeleting(true);
     setDeleteError("");
     try {
       await adminDeleteUser(deleteTarget.id);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       setDeleteTarget(null);
-      refetch();
+      void refetch();
     } catch (error: unknown) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       setDeleteError(resolveAdminUserActionError(error, tCommon("deleteFailed")));
     } finally {
-      setDeleting(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setDeleting(false);
+      }
     }
   }
 
   async function handleTogglePublicRegistration(checked: boolean) {
+    const sessionGeneration = sessionGenerationRef.current;
     setSavingRegistration(true);
     try {
       await updateAdminSystemSettings({ allow_public_registration: checked });
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       await refetchSystemSettings();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.success(tCommon("save"));
     } catch (error: unknown) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+
       toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     } finally {
-      setSavingRegistration(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setSavingRegistration(false);
+      }
     }
   }
 

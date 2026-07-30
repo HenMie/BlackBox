@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminLogsPage from "@/app/admin/logs/page";
 import AdminErrorLogsPage from "@/app/admin/errors/page";
+import { runSessionResets } from "@/lib/session-reset";
 
 const useAdminAuditLogsMock = vi.fn();
 const useAdminErrorLogsMock = vi.fn();
@@ -226,6 +227,46 @@ describe("Admin observability pages", () => {
     await user.click(within(table).getByRole("button", { name: "admin.errorTable.viewDetail" }));
     expect(await screen.findByRole("heading", { name: "admin.errorTable.detail" })).toBeInTheDocument();
     expect(screen.getByText("Traceback")).toBeInTheDocument();
+  });
+
+  it("clears selected logs, detail, and filters when the session changes", async () => {
+    const user = userEvent.setup();
+    render(<AdminErrorLogsPage />);
+
+    const table = screen.getByRole("table");
+    await user.type(screen.getByRole("textbox", { name: "admin.errorTable.path" }), "/sensitive-path");
+    await user.click(within(table).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
+    await user.click(within(table).getByRole("button", { name: "admin.errorTable.viewDetail" }));
+    await screen.findByRole("heading", { name: "admin.errorTable.detail" });
+
+    act(() => runSessionResets());
+
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "admin.errorTable.detail" })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /admin.errorTable.deleteSelected/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "admin.errorTable.path" })).toHaveValue("");
+  });
+
+  it("does not apply a completed error deletion to a newer session", async () => {
+    const user = userEvent.setup();
+    let resolveDelete!: (value: { deleted: number }) => void;
+    deleteErrorLogsMock.mockImplementationOnce(
+      () => new Promise<{ deleted: number }>((resolve) => { resolveDelete = resolve; }),
+    );
+
+    render(<AdminErrorLogsPage />);
+
+    await user.click(within(screen.getByRole("table")).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
+    await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
+    expect(deleteErrorLogsMock).toHaveBeenCalledWith({ ids: ["err-1"] });
+
+    act(() => runSessionResets());
+    await act(async () => {
+      resolveDelete({ deleted: 1 });
+    });
+
+    expect(toastSuccessMock).not.toHaveBeenCalled();
   });
 
   it("shows the concrete error-log detail load failure", async () => {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminUsersPage from "@/app/admin/users/page";
 import type { AdminUser } from "@/hooks/use-admin";
+import { runSessionResets } from "@/lib/session-reset";
 
 const mocks = vi.hoisted(() => ({
   createUser: vi.fn(),
@@ -226,6 +227,52 @@ describe("AdminUsersPage", () => {
     await waitFor(() => {
       expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("clears an open create form, including its password, when the session changes", async () => {
+    const user = userEvent.setup();
+
+    render(<AdminUsersPage />);
+
+    await user.click(screen.getByRole("button", { name: "createUser" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("password"), "secret123");
+
+    act(() => runSessionResets());
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "createUser" }));
+    const resetDialog = await screen.findByRole("dialog");
+    expect(within(resetDialog).getByLabelText("password")).toHaveValue("");
+  });
+
+  it("does not apply a completed create action to a newer session", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<void>();
+    mocks.createUser.mockReturnValueOnce(createRequest.promise);
+
+    render(<AdminUsersPage />);
+
+    await user.click(screen.getByRole("button", { name: "createUser" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("email"), "new@example.test");
+    await user.type(within(dialog).getByLabelText("username"), "new-user");
+    await user.type(within(dialog).getByLabelText("password"), "secret123");
+    await user.click(within(dialog).getByRole("button", { name: "create" }));
+    await within(dialog).findByRole("button", { name: "creating" });
+
+    act(() => runSessionResets());
+    await act(async () => {
+      createRequest.resolve();
+      await createRequest.promise;
+    });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.refetchUsers).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 
   it("keeps the delete confirmation open and shows the concrete delete failure", async () => {

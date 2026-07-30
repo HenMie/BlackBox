@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { FileText, ChevronLeft, ChevronRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
 import { formatAuditActionLabel, formatAuditDetail, formatAuditTarget, type AuditDisplayOptions } from "@/lib/admin-audit-log";
+import { registerSessionReset } from "@/lib/session-reset";
 
 const ACTION_TYPES = [
   "user.create",
@@ -55,6 +56,15 @@ export default function AdminLogsPage() {
   const [page, setPage] = useState(1);
   const { data, loading } = useAdminAuditLogs({ page, per_page: 20, action: actionFilter || undefined });
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
+
+  useEffect(
+    () =>
+      registerSessionReset(() => {
+        setActionFilter("");
+        setPage(1);
+      }),
+    [],
+  );
 
   const auditOptions = useMemo<AuditDisplayOptions>(() => ({
     labels: {
