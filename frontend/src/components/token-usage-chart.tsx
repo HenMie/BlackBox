@@ -1,14 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useTokenSummary } from "@/hooks/use-token-usage";
+import type { TokenUsageSummary } from "@/hooks/use-token-usage";
 import { sumTokenUsageBreakdowns } from "@/lib/token-usage-breakdown";
 
-export function TokenUsageChart() {
-  const { summary, loading, error, fetch } = useTokenSummary();
+export interface TokenUsageChartProps {
+  summary: TokenUsageSummary[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}
+
+export function TokenUsageChart({
+  summary,
+  loading,
+  error,
+  onRetry,
+}: TokenUsageChartProps) {
   const t = useTranslations("settings.tokenChart");
   const tTask = useTranslations("settings.taskTypes");
   const tc = useTranslations("common");
@@ -36,20 +47,6 @@ export function TokenUsageChart() {
         return taskType;
     }
   };
-
-  const fetchLast30Days = useCallback(() => {
-    const to = new Date();
-    const from = new Date();
-    from.setDate(from.getDate() - 30);
-    void fetch({
-      from_date: from.toISOString().slice(0, 10),
-      to_date: to.toISOString().slice(0, 10),
-    });
-  }, [fetch]);
-
-  useEffect(() => {
-    fetchLast30Days();
-  }, [fetchLast30Days]);
 
   const dailyData = useMemo(() => {
     const map = new Map<
@@ -99,8 +96,10 @@ export function TokenUsageChart() {
       <CardHeader>
         <CardTitle className="text-sm">{t("title")}</CardTitle>
         <CardDescription className="text-xs">
-          {t("total", { tokens: totals.total.toLocaleString(locale) })}
-          {totals.cost > 0 && ` / $${totals.cost.toFixed(4)}`}
+          {error && summary.length === 0
+            ? t("unavailable")
+            : t("total", { tokens: totals.total.toLocaleString(locale) })}
+          {!error && totals.cost > 0 && ` / $${totals.cost.toFixed(4)}`}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -124,7 +123,7 @@ export function TokenUsageChart() {
             <Button
               variant="outline"
               size="sm"
-              onClick={fetchLast30Days}
+              onClick={onRetry}
               aria-label={t("retryLoad")}
               title={t("retryLoad")}
             >

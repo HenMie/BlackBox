@@ -14,50 +14,52 @@ vi.mock("next-intl", () => ({
   },
 }));
 
-let mockSummary: TokenUsageSummary[] = [];
-let mockLoading = false;
-let mockError: string | null = null;
-const mockFetch = vi.fn();
+const mockRetry = vi.fn();
 
-vi.mock("@/hooks/use-token-usage", () => ({
-  useTokenSummary: () => ({
-    summary: mockSummary,
-    loading: mockLoading,
-    error: mockError,
-    fetch: mockFetch,
-  }),
-}));
+function renderChart({
+  summary = [],
+  loading = false,
+  error = null,
+}: {
+  summary?: TokenUsageSummary[];
+  loading?: boolean;
+  error?: string | null;
+} = {}) {
+  return render(
+    <TokenUsageChart
+      summary={summary}
+      loading={loading}
+      error={error}
+      onRetry={mockRetry}
+    />,
+  );
+}
 
 describe("TokenUsageChart", () => {
   beforeEach(() => {
-    mockSummary = [];
-    mockLoading = false;
-    mockError = null;
-    mockFetch.mockReset();
+    mockRetry.mockReset();
   });
 
   it("renders chart container", () => {
-    render(<TokenUsageChart />);
+    renderChart();
 
     expect(screen.getByText("title")).toBeInTheDocument();
   });
 
   it("shows no data state when empty and not loading", () => {
-    render(<TokenUsageChart />);
+    renderChart();
 
     expect(screen.getByRole("status")).toHaveTextContent("noData");
   });
 
   it("shows loading state", () => {
-    mockLoading = true;
-
-    render(<TokenUsageChart />);
+    renderChart({ loading: true });
 
     expect(screen.getByRole("status")).toHaveTextContent("loading");
   });
 
   it("renders bar chart when data is present", () => {
-    mockSummary = [
+    const summary: TokenUsageSummary[] = [
       {
         date: "2026-02-01",
         task_type: "main_chat",
@@ -80,7 +82,7 @@ describe("TokenUsageChart", () => {
       },
     ];
 
-    render(<TokenUsageChart />);
+    renderChart({ summary });
 
     expect(screen.getByText("2026-02-01")).toBeInTheDocument();
     expect(screen.getByText("2026-02-02")).toBeInTheDocument();
@@ -101,17 +103,9 @@ describe("TokenUsageChart", () => {
     expect(screen.queryByText("noData")).not.toBeInTheDocument();
   });
 
-  it("calls fetch on mount", () => {
-    render(<TokenUsageChart />);
-
-    expect(mockFetch).toHaveBeenCalled();
-  });
-
   it("shows concrete load errors with retry instead of the empty state", async () => {
     const user = userEvent.setup();
-    mockError = "summary store offline";
-
-    render(<TokenUsageChart />);
+    renderChart({ error: "summary store offline" });
 
     expect(
       screen.getByRole("alert", { name: "loadFailed" }),
@@ -121,11 +115,12 @@ describe("TokenUsageChart", () => {
       "assertive",
     );
     expect(screen.queryByText("noData")).not.toBeInTheDocument();
+    expect(screen.getByText("unavailable")).toBeInTheDocument();
 
     const retryButton = screen.getByRole("button", { name: "retryLoad" });
     expect(retryButton).toHaveAttribute("title", "retryLoad");
     await user.click(retryButton);
 
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockRetry).toHaveBeenCalledTimes(1);
   });
 });

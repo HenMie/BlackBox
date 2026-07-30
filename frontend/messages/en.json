@@ -1217,8 +1217,9 @@
     "tokenUsage": "Usage & token cost",
     "tokenUsageDesc": "Review recent AI usage, compare cost across workflows, and inspect the ledger when you need to see where tokens are going.",
     "tokenChart": {
-      "title": "Token Usage (Last 30 Days)",
+      "title": "Token Usage",
       "total": "Total: {tokens} tokens",
+      "unavailable": "Usage summary unavailable",
       "noData": "No usage data yet.",
       "loadFailed": "Failed to load token usage. Please try again later.",
       "retryLoad": "Reload",
@@ -1235,7 +1236,8 @@
         "totalTokens": "Total Tokens",
         "totalCost": "Total Cost",
         "promptTokens": "Total Input Tokens",
-        "completionTokens": "Completion Tokens"
+        "completionTokens": "Completion Tokens",
+        "unavailable": "Unavailable"
       },
       "filters": {
         "dateRange": "Date Range",

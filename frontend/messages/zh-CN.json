@@ -1217,8 +1217,9 @@
     "tokenUsage": "用量与 Token 成本",
     "tokenUsageDesc": "查看近期 AI 用量与成本分布，需要时还能下钻流水，确认 Token 到底花在了哪些工作流上。",
     "tokenChart": {
-      "title": "Token 用量（近 30 天）",
+      "title": "Token 用量",
       "total": "总计：{tokens} tokens",
+      "unavailable": "用量汇总暂不可用",
       "noData": "暂无用量数据。",
       "loadFailed": "加载 Token 用量失败，请稍后重试",
       "retryLoad": "重新加载",
@@ -1235,7 +1236,8 @@
         "totalTokens": "总 Token",
         "totalCost": "总费用",
         "promptTokens": "总输入 Token",
-        "completionTokens": "补全 Token"
+        "completionTokens": "补全 Token",
+        "unavailable": "暂不可用"
       },
       "filters": {
         "dateRange": "时间范围",

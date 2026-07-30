@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { TokenLedgerTable } from "@/components/token-ledger-table";
 import { TokenStatsCards } from "@/components/token-stats-cards";
@@ -31,16 +31,21 @@ export function TokenUsagePanel() {
   const [dateRange, setDateRange] = useState<"7d" | "30d" | "90d">("30d");
   const [taskTypeFilter, setTaskTypeFilter] = useState("all");
   const [page, setPage] = useState(0);
-  const summaryErrorTitleId = useId();
-  const summaryErrorDetailId = useId();
   const historyErrorTitleId = useId();
   const historyErrorDetailId = useId();
-  const { summary, error: summaryError, fetch: fetchSummary } = useTokenSummary();
+  const {
+    summary,
+    error: summaryError,
+    loading: summaryLoading,
+    fetch: fetchSummary,
+    isCurrentQuery: isSummaryQueryCurrent,
+  } = useTokenSummary();
   const {
     entries,
     error: historyError,
     loading: historyLoading,
     fetch: fetchHistory,
+    isCurrentQuery: isHistoryQueryCurrent,
   } = useTokenHistory();
 
   const { fromDate, toDate } = useMemo(() => {
@@ -54,25 +59,47 @@ export function TokenUsagePanel() {
     };
   }, [dateRange]);
 
-  useEffect(() => {
-    fetchSummary({ from_date: fromDate, to_date: toDate });
-  }, [fetchSummary, fromDate, toDate]);
-
-  useEffect(() => {
-    fetchHistory({
+  const summaryQuery = useMemo(
+    () => ({ from_date: fromDate, to_date: toDate }),
+    [fromDate, toDate],
+  );
+  const historyQuery = useMemo(
+    () => ({
       from_date: fromDate,
       to_date: toDate,
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
-    });
-  }, [fetchHistory, fromDate, page, toDate]);
+    }),
+    [fromDate, page, toDate],
+  );
+
+  const loadSummary = useCallback(() => {
+    void fetchSummary(summaryQuery);
+  }, [fetchSummary, summaryQuery]);
+
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    void fetchHistory(historyQuery);
+  }, [fetchHistory, historyQuery]);
+
+  const summaryQueryCurrent = isSummaryQueryCurrent(summaryQuery);
+  const historyQueryCurrent = isHistoryQueryCurrent(historyQuery);
+  const visibleSummary = summaryQueryCurrent ? summary : [];
+  const visibleSummaryError = summaryQueryCurrent ? summaryError : null;
+  const visibleSummaryLoading = summaryLoading || !summaryQueryCurrent;
+  const visibleHistoryError = historyQueryCurrent ? historyError : null;
+  const visibleHistoryLoading = historyLoading || !historyQueryCurrent;
 
   const filteredEntries = useMemo(() => {
+    const visibleEntries = historyQueryCurrent ? entries : [];
     if (taskTypeFilter === "all") {
-      return entries;
+      return visibleEntries;
     }
-    return entries.filter((entry) => entry.task_type === taskTypeFilter);
-  }, [entries, taskTypeFilter]);
+    return visibleEntries.filter((entry) => entry.task_type === taskTypeFilter);
+  }, [entries, historyQueryCurrent, taskTypeFilter]);
 
   return (
     <div className="space-y-6">
@@ -81,8 +108,17 @@ export function TokenUsagePanel() {
         description={t("tokenUsageDesc")}
       />
 
-      <TokenStatsCards summary={summary} />
-      <TokenUsageChart />
+      <TokenStatsCards
+        summary={visibleSummary}
+        loading={visibleSummaryLoading}
+        error={visibleSummaryError}
+      />
+      <TokenUsageChart
+        summary={visibleSummary}
+        loading={visibleSummaryLoading}
+        error={visibleSummaryError}
+        onRetry={loadSummary}
+      />
 
       <SettingsPanelCard title={t("tokenDetail.ledger.title")}>
         <div className="space-y-4">
@@ -133,20 +169,7 @@ export function TokenUsagePanel() {
             </Select>
           </div>
 
-          {summaryError ? (
-            <div
-              role="alert"
-              aria-labelledby={summaryErrorTitleId}
-              aria-describedby={summaryErrorDetailId}
-              className="text-xs text-destructive"
-            >
-              <p id={summaryErrorTitleId} className="sr-only">
-                {t("tokenDetail.summaryLoadFailed")}
-              </p>
-              <p id={summaryErrorDetailId}>{summaryError}</p>
-            </div>
-          ) : null}
-          {historyError ? (
+          {visibleHistoryError ? (
             <div
               role="alert"
               aria-labelledby={historyErrorTitleId}
@@ -156,13 +179,13 @@ export function TokenUsagePanel() {
               <p id={historyErrorTitleId} className="sr-only">
                 {t("tokenDetail.historyLoadFailed")}
               </p>
-              <p id={historyErrorDetailId}>{historyError}</p>
+              <p id={historyErrorDetailId}>{visibleHistoryError}</p>
             </div>
           ) : null}
 
           <TokenLedgerTable
             entries={filteredEntries}
-            loading={historyLoading}
+            loading={visibleHistoryLoading}
             page={page}
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
