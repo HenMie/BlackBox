@@ -228,6 +228,40 @@ describe("useBackups", () => {
     expect(typeof result.current.refreshExports).toBe("function");
   });
 
+  it("starts restore through the authenticated async job endpoint", async () => {
+    let requestBody: unknown;
+    let authorization: string | null = null;
+    server.use(
+      http.post("/api/v1/data/restore", async ({ request }) => {
+        requestBody = await request.json();
+        authorization = request.headers.get("authorization");
+        return HttpResponse.json({
+          job_id: "restore-job-1",
+          status: "pending",
+          message: "Restore job started",
+        });
+      }),
+    );
+    const { result } = renderHook(() => useBackups());
+    await waitFor(() => {
+      expect(result.current.backupsLoading).toBe(false);
+      expect(result.current.exportsLoading).toBe(false);
+    });
+
+    let response: Awaited<ReturnType<typeof result.current.restore>> | undefined;
+    await act(async () => {
+      response = await result.current.restore("2026-03-11.tar.gz");
+    });
+
+    expect(requestBody).toEqual({ filename: "2026-03-11.tar.gz" });
+    expect(authorization).toBe("Bearer test-token");
+    expect(response).toEqual({
+      job_id: "restore-job-1",
+      status: "pending",
+      message: "Restore job started",
+    });
+  });
+
   it("downloadExport requests blob with auth header", async () => {
     const blob = new Blob(["hello"], { type: "application/gzip" });
     const fetchMock = vi.fn((input: RequestInfo | URL) => {

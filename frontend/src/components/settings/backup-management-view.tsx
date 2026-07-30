@@ -17,6 +17,7 @@ import type { BackupInfo, ExportHistoryItem } from "@/hooks/use-backup";
 import type {
   BackupActionMessage,
   BackupConfirmAction,
+  BackupOperationViewModel,
 } from "@/components/settings/backup-management-controller";
 import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
@@ -71,7 +72,13 @@ function BackupInlineAlert({
   );
 }
 
-function BackupActionFeedback({ message }: { message: BackupActionMessage | null }) {
+function BackupActionFeedback({
+  message,
+  onRetry,
+}: {
+  message: BackupActionMessage | null;
+  onRetry?: () => void;
+}) {
   const tc = useTranslations("common");
 
   if (!message) return null;
@@ -81,6 +88,18 @@ function BackupActionFeedback({ message }: { message: BackupActionMessage | null
       <BackupInlineAlert
         title={message.title ?? tc("error")}
         detail={message.text}
+        action={onRetry ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onRetry}
+            aria-label={tc("retry")}
+            title={tc("retry")}
+          >
+            <RefreshCw className="size-4" aria-hidden="true" />
+            {tc("retry")}
+          </Button>
+        ) : undefined}
       />
     );
   }
@@ -99,13 +118,11 @@ function BackupActionFeedback({ message }: { message: BackupActionMessage | null
 export interface BackupManagementViewProps {
   exportActionMsg: BackupActionMessage | null;
   backupActionMsg: BackupActionMessage | null;
-  activeExportJobId: string | null;
+  operation: BackupOperationViewModel | null;
   backups: BackupInfo[];
   backupsError: { message: string } | null;
   backupsLoading: boolean;
-  busy: boolean;
   confirmAction: BackupConfirmAction | null;
-  downloadBusyId: string | null;
   exports: ExportHistoryItem[];
   exportsError: { message: string } | null;
   exportsLoading: boolean;
@@ -114,6 +131,7 @@ export interface BackupManagementViewProps {
   handleDownload: (item: ExportHistoryItem) => void;
   handleExport: () => void;
   handleImport: (event: ChangeEvent<HTMLInputElement>) => void;
+  handleRetryJobStatus: () => void;
   handleRefreshBackups: () => Promise<void>;
   handleRefreshExports: () => Promise<void>;
   handleRestore: (filename: string) => void;
@@ -125,13 +143,11 @@ export interface BackupManagementViewProps {
 export function BackupManagementView({
   exportActionMsg,
   backupActionMsg,
-  activeExportJobId,
+  operation,
   backups,
   backupsError,
   backupsLoading,
-  busy,
   confirmAction,
-  downloadBusyId,
   exports,
   exportsError,
   exportsLoading,
@@ -140,6 +156,7 @@ export function BackupManagementView({
   handleDownload,
   handleExport,
   handleImport,
+  handleRetryJobStatus,
   handleRefreshBackups,
   handleRefreshExports,
   handleRestore,
@@ -148,6 +165,7 @@ export function BackupManagementView({
   description,
 }: BackupManagementViewProps) {
   const t = useTranslations("settings");
+  const activeExportJobId = operation?.kind === "export" ? operation.jobId : null;
 
   return (
     <div className="space-y-6" data-module="memory-vault">
@@ -186,15 +204,14 @@ export function BackupManagementView({
 
       <ManualExportSection
         actionMsg={exportActionMsg}
-        activeExportJobId={activeExportJobId}
-        busy={busy}
-        downloadBusyId={downloadBusyId}
+        operation={operation}
         exports={exports}
         exportsError={exportsError}
         exportsLoading={exportsLoading}
         onDownload={handleDownload}
         onExport={handleExport}
         onRefresh={handleRefreshExports}
+        onRetryJobStatus={handleRetryJobStatus}
       />
 
       <AutomaticBackupSection
@@ -202,11 +219,12 @@ export function BackupManagementView({
         backups={backups}
         backupsError={backupsError}
         backupsLoading={backupsLoading}
-        busy={busy}
+        operation={operation}
         fileInputRef={fileInputRef}
         onImport={handleImport}
         onRefresh={handleRefreshBackups}
         onRestore={handleRestore}
+        onRetryJobStatus={handleRetryJobStatus}
       />
 
       <ConfirmDialog
@@ -269,30 +287,35 @@ function ConfirmDialog({
 
 function ManualExportSection({
   actionMsg,
-  activeExportJobId,
-  busy,
-  downloadBusyId,
+  operation,
   exports,
   exportsError,
   exportsLoading,
   onDownload,
   onExport,
   onRefresh,
+  onRetryJobStatus,
 }: {
   actionMsg: BackupActionMessage | null;
-  activeExportJobId: string | null;
-  busy: boolean;
-  downloadBusyId: string | null;
+  operation: BackupOperationViewModel | null;
   exports: ExportHistoryItem[];
   exportsError: { message: string } | null;
   exportsLoading: boolean;
   onDownload: (item: ExportHistoryItem) => void;
   onExport: () => void;
   onRefresh: () => Promise<void>;
+  onRetryJobStatus: () => void;
 }) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
-  const exportLabel = busy || activeExportJobId ? t("exporting") : t("exportData");
+  const busy = operation !== null;
+  const exportInProgress = operation?.kind === "export";
+  const activeExportJobId = exportInProgress ? operation.jobId : null;
+  const downloadBusyId = operation?.kind === "download" ? operation.itemId : null;
+  const retryJobStatus = exportInProgress && operation.phase === "poll_error"
+    ? onRetryJobStatus
+    : undefined;
+  const exportLabel = exportInProgress ? t("exporting") : t("exportData");
 
   return (
     <SettingsPanelCard
@@ -307,7 +330,7 @@ function ManualExportSection({
             size="sm"
             onClick={onExport}
             disabled={busy}
-            aria-busy={busy}
+            aria-busy={exportInProgress}
             aria-label={exportLabel}
             title={exportLabel}
           >
@@ -318,7 +341,7 @@ function ManualExportSection({
         </div>
       }
     >
-      <BackupActionFeedback message={actionMsg} />
+      <BackupActionFeedback message={actionMsg} onRetry={retryJobStatus} />
 
       {activeExportJobId ? (
         <div
@@ -374,6 +397,7 @@ function ManualExportSection({
               key={item.job_id}
               item={item}
               downloading={downloadBusyId === item.job_id}
+              disabled={busy}
               onDownload={() => onDownload(item)}
             />
           ))}
@@ -388,24 +412,31 @@ function AutomaticBackupSection({
   backups,
   backupsError,
   backupsLoading,
-  busy,
+  operation,
   fileInputRef,
   onImport,
   onRefresh,
   onRestore,
+  onRetryJobStatus,
 }: {
   actionMsg: BackupActionMessage | null;
   backups: BackupInfo[];
   backupsError: { message: string } | null;
   backupsLoading: boolean;
-  busy: boolean;
+  operation: BackupOperationViewModel | null;
   fileInputRef: RefObject<HTMLInputElement | null>;
   onImport: (event: ChangeEvent<HTMLInputElement>) => void;
   onRefresh: () => Promise<void>;
   onRestore: (filename: string) => void;
+  onRetryJobStatus: () => void;
 }) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
+  const busy = operation !== null;
+  const restoreInProgress = operation?.kind === "restore";
+  const retryJobStatus = restoreInProgress && operation.phase === "poll_error"
+    ? onRetryJobStatus
+    : undefined;
   const importLabel = t("importData");
 
   return (
@@ -414,8 +445,9 @@ function AutomaticBackupSection({
       description={t("autoBackupsDesc")}
       className="rounded-xl"
       contentClassName="space-y-4"
+      action={restoreInProgress ? <Badge>{t("restorePolling")}</Badge> : undefined}
     >
-      <BackupActionFeedback message={actionMsg} />
+      <BackupActionFeedback message={actionMsg} onRetry={retryJobStatus} />
 
       <div className="rounded-xl border border-border/60 bg-background px-4 py-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -444,6 +476,7 @@ function AutomaticBackupSection({
           aria-label={importLabel}
           title={importLabel}
           className="hidden"
+          disabled={busy}
           onChange={onImport}
         />
       </div>
@@ -523,10 +556,12 @@ function BackupHistorySkeleton() {
 function ExportRow({
   item,
   downloading,
+  disabled,
   onDownload,
 }: {
   item: ExportHistoryItem;
   downloading: boolean;
+  disabled: boolean;
   onDownload: () => void;
 }) {
   const t = useTranslations("settings");
@@ -568,7 +603,7 @@ function ExportRow({
           variant="outline"
           size="sm"
           onClick={onDownload}
-          disabled={!item.download_ready || downloading}
+          disabled={!item.download_ready || disabled}
           aria-busy={downloading}
           aria-label={downloadLabel}
           title={downloadLabel}

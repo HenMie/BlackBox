@@ -10,13 +10,11 @@ export function BackupManagementPanel() {
     <BackupManagementView
       exportActionMsg={controller.exportActionMsg}
       backupActionMsg={controller.backupActionMsg}
-      activeExportJobId={controller.activeExportJobId}
+      operation={controller.operation}
       backups={controller.backups}
       backupsError={controller.backupsError}
       backupsLoading={controller.backupsLoading}
-      busy={controller.busy}
       confirmAction={controller.confirmAction}
-      downloadBusyId={controller.downloadBusyId}
       exports={controller.exports}
       exportsError={controller.exportsError}
       exportsLoading={controller.exportsLoading}
@@ -25,6 +23,7 @@ export function BackupManagementPanel() {
       handleDownload={controller.handleDownload}
       handleExport={controller.handleExport}
       handleImport={controller.handleImport}
+      handleRetryJobStatus={controller.handleRetryJobStatus}
       handleRefreshBackups={controller.refreshBackups}
       handleRefreshExports={controller.refreshExports}
       handleRestore={controller.handleRestore}

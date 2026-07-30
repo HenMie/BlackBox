@@ -156,6 +156,95 @@ describe("BackupManagementPanel", () => {
     expect(alert).toHaveAccessibleDescription("export worker failed");
     expectFeedbackInCard(alert, "settings.manualExportTitle");
     expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS * 2);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(1);
+    expect(refreshExports).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the export job after a polling error and retries status explicitly", async () => {
+    startExport.mockResolvedValue({
+      job_id: "export-retry",
+      status: "pending",
+      message: "started",
+    });
+    getJobStatus
+      .mockRejectedValueOnce(new Error("export status unavailable"))
+      .mockResolvedValueOnce({
+        id: "export-retry",
+        job_type: "export",
+        status: "completed",
+        result: { filename: "export-retry.tar.gz", download_ready: true },
+        error_message: null,
+        created_at: "2026-03-11T00:00:00Z",
+        updated_at: "2026-03-11T00:00:01Z",
+      });
+
+    render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.exportData" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    const alert = screen.getByRole("alert", { name: "settings.exportStatusReadFailed" });
+    expect(alert).toHaveAccessibleDescription(
+      /export status unavailable.*settings.jobStatusRetryHint/,
+    );
+    expectFeedbackInCard(alert, "settings.manualExportTitle");
+    expect(screen.getByRole("button", { name: "settings.exporting" })).toBeDisabled();
+    expect(refreshExports).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    expect(startExport).toHaveBeenCalledTimes(1);
+    expect(getJobStatus).toHaveBeenCalledTimes(2);
+    expect(refreshExports).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status")).toHaveTextContent("settings.exportReady");
+  });
+
+  it("rejects an unknown export job status without ending job tracking", async () => {
+    startExport.mockResolvedValue({
+      job_id: "export-unknown-status",
+      status: "pending",
+      message: "started",
+    });
+    getJobStatus.mockResolvedValue({
+      id: "export-unknown-status",
+      job_type: "export",
+      status: "processing",
+      result: null,
+      error_message: null,
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+    });
+
+    render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.exportData" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    const alert = screen.getByRole("alert", { name: "settings.exportStatusReadFailed" });
+    expect(alert).toHaveAccessibleDescription(
+      /settings.jobStatusReadFailed: processing.*settings.jobStatusRetryHint/,
+    );
+    expect(screen.getByRole("button", { name: "common.retry" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "settings.exporting" })).toBeDisabled();
+    expect(startExport).toHaveBeenCalledTimes(1);
   });
 
   it("does not overlap slow export status requests", async () => {
@@ -180,6 +269,9 @@ describe("BackupManagementPanel", () => {
     await act(async () => {
       await Promise.resolve();
     });
+    expect(screen.getByRole("button", { name: "settings.exporting" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.importData" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" })).toBeDisabled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
     });
@@ -195,7 +287,7 @@ describe("BackupManagementPanel", () => {
       pollRequest.resolve({
         id: "job-slow",
         job_type: "export",
-        status: "processing",
+        status: "running",
         result: null,
         error_message: null,
         created_at: "2026-03-11T00:00:00Z",
@@ -274,16 +366,27 @@ describe("BackupManagementPanel", () => {
     expect(refreshExports).not.toHaveBeenCalled();
   });
 
-  it("confirms restore actions before calling restore", async () => {
-    vi.useRealTimers();
-    restore.mockResolvedValue({ message: "restored ok" });
+  it("polls a restore job to completion before reporting success", async () => {
+    restore.mockResolvedValue({
+      job_id: "restore-completed",
+      status: "pending",
+      message: "restore queued",
+    });
+    getJobStatus.mockResolvedValue({
+      id: "restore-completed",
+      job_type: "restore",
+      status: "completed",
+      result: { message: "restore complete", warnings: ["rebuild queued"] },
+      error_message: null,
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+    });
 
-    const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
     const restoreButton = screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" });
     expect(restoreButton).toHaveAttribute("title", "settings.restore 2026-03-11.tar.gz");
-    await user.click(restoreButton);
+    fireEvent.click(restoreButton);
 
     expect(screen.getByText("settings.restoreConfirm")).toBeInTheDocument();
     expect(restore).not.toHaveBeenCalled();
@@ -291,15 +394,62 @@ describe("BackupManagementPanel", () => {
     expect(screen.getByRole("button", { name: "common.cancel" })).toHaveAttribute("title", "common.cancel");
     const confirmButton = screen.getByRole("button", { name: "common.confirm" });
     expect(confirmButton).toHaveAttribute("title", "common.confirm");
-    await user.click(confirmButton);
+    fireEvent.click(confirmButton);
 
-    await waitFor(() => {
-      expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
-      expect(refresh).toHaveBeenCalled();
+    await act(async () => {
+      await Promise.resolve();
     });
+    expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByText("settings.restorePolling")).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    expect(getJobStatus).toHaveBeenCalledWith("restore-completed");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("restored ok");
+    expect(status).toHaveTextContent("settings.restoreReady rebuild queued");
     expectFeedbackInCard(status, "settings.autoBackupsTitle");
+    expect(screen.queryByText("settings.restorePolling")).not.toBeInTheDocument();
+  });
+
+  it("keeps a pending restore visible without reporting completion", async () => {
+    restore.mockResolvedValue({
+      job_id: "restore-pending",
+      status: "pending",
+      message: "restore queued",
+    });
+    getJobStatus.mockResolvedValue({
+      id: "restore-pending",
+      job_type: "restore",
+      status: "pending",
+      result: null,
+      error_message: null,
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+    });
+
+    render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    expect(getJobStatus).toHaveBeenCalledWith("restore-pending");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
+    expect(screen.getByText("settings.restorePolling")).toBeInTheDocument();
+    expect(screen.queryByText("settings.restoreReady")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "settings.restoreFailed" })).not.toBeInTheDocument();
   });
 
   it("shows the concrete restore failure after confirmation", async () => {
@@ -321,6 +471,166 @@ describe("BackupManagementPanel", () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refreshExports).not.toHaveBeenCalled();
+  });
+
+  it("shows the concrete restore worker failure and stops polling", async () => {
+    restore.mockResolvedValue({
+      job_id: "restore-failed",
+      status: "pending",
+      message: "restore queued",
+    });
+    getJobStatus.mockResolvedValue({
+      id: "restore-failed",
+      job_type: "restore",
+      status: "failed",
+      result: null,
+      error_message: "restore worker failed",
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+    });
+
+    render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    const alert = screen.getByRole("alert", { name: "settings.restoreFailed" });
+    expect(alert).toHaveAccessibleDescription("restore worker failed");
+    expectFeedbackInCard(alert, "settings.autoBackupsTitle");
+    expect(screen.queryByText("settings.restorePolling")).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
+  });
+
+  it("keeps the restore job after a polling error and retries status explicitly", async () => {
+    restore.mockResolvedValue({
+      job_id: "restore-retry",
+      status: "pending",
+      message: "restore queued",
+    });
+    getJobStatus
+      .mockRejectedValueOnce(new Error("restore status unavailable"))
+      .mockResolvedValueOnce({
+        id: "restore-retry",
+        job_type: "restore",
+        status: "completed",
+        result: { warnings: [] },
+        error_message: null,
+        created_at: "2026-03-11T00:00:00Z",
+        updated_at: "2026-03-11T00:00:01Z",
+      });
+
+    render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    const alert = screen.getByRole("alert", { name: "settings.restoreStatusReadFailed" });
+    expect(alert).toHaveAccessibleDescription(
+      /restore status unavailable.*settings.jobStatusRetryHint/,
+    );
+    expect(screen.getByText("settings.restorePolling")).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(restore).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    expect(getJobStatus).toHaveBeenCalledTimes(2);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status")).toHaveTextContent("settings.restoreReady");
+  });
+
+  it("does not overlap slow restore status requests", async () => {
+    restore.mockResolvedValue({
+      job_id: "restore-slow",
+      status: "pending",
+      message: "restore queued",
+    });
+    const pollRequest = createDeferred<{
+      id: string;
+      job_type: string;
+      status: string;
+      result: null;
+      error_message: null;
+      created_at: string;
+      updated_at: string;
+    }>();
+    getJobStatus.mockReturnValue(pollRequest.promise);
+    const { rerender } = render(<BackupManagementPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(1);
+
+    rerender(<BackupManagementPanel />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS * 2);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pollRequest.resolve({
+        id: "restore-slow",
+        job_type: "restore",
+        status: "running",
+        result: null,
+        error_message: null,
+        created_at: "2026-03-11T00:00:00Z",
+        updated_at: "2026-03-11T00:00:01Z",
+      });
+      await pollRequest.promise;
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+    expect(getJobStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("locks conflicting data actions while restore remains active", async () => {
+    restore.mockResolvedValue({
+      job_id: "restore-active",
+      status: "pending",
+      message: "restore queued",
+    });
+
+    const { container } = render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "settings.exportData" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.importData" })).toBeDisabled();
+    expect(container.querySelector('input[type="file"]')).toBeDisabled();
+    expect(startExport).not.toHaveBeenCalled();
+    expect(importData).not.toHaveBeenCalled();
   });
 
   it("confirms imports before calling importData and shows warning text", async () => {
@@ -475,6 +785,59 @@ describe("BackupManagementPanel", () => {
     expectFeedbackInCard(alert, "settings.manualExportTitle");
   });
 
+  it("locks every data action while an export download is in flight", async () => {
+    vi.useRealTimers();
+    const downloadRequest = createDeferred<void>();
+    downloadExport.mockReturnValueOnce(downloadRequest.promise);
+    const exportItem = (jobId: string) => ({
+      job_id: jobId,
+      status: "completed",
+      filename: `${jobId}.tar.gz`,
+      size_bytes: 123,
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+      error_message: null,
+      download_ready: true,
+    });
+    mockHook.mockReturnValue({
+      backups: [{
+        filename: "2026-03-11.tar.gz",
+        date: "2026-03-11",
+        size_bytes: 1024,
+        size_human: "1.0 KB",
+      }],
+      exports: [exportItem("download-a"), exportItem("download-b")],
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: null,
+      exportsError: null,
+      refresh,
+      refreshBackups,
+      refreshExports,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+    await user.click(screen.getByRole("button", { name: "settings.downloadExport download-a.tar.gz" }));
+
+    expect(screen.getByRole("button", { name: "common.downloading download-a.tar.gz" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.downloadExport download-b.tar.gz" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.exportData" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "settings.importData" })).toBeDisabled();
+
+    await act(async () => {
+      downloadRequest.resolve();
+      await downloadRequest.promise;
+    });
+
+    expect(screen.getByRole("button", { name: "settings.downloadExport download-b.tar.gz" })).toBeEnabled();
+  });
+
   it("keeps backups visible when export history fails and retries only exports", async () => {
     vi.useRealTimers();
     mockHook.mockReturnValue({
@@ -612,6 +975,100 @@ describe("BackupManagementPanel", () => {
     expect(refreshExports).not.toHaveBeenCalled();
     expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
     expect(screen.queryByText(/account-a-job/)).not.toBeInTheDocument();
+  });
+
+  it("ignores an account A restore response that completes after switching to B", async () => {
+    vi.useRealTimers();
+    setTokens("account-a-access", "account-a-refresh");
+    const restoreRequest = createDeferred<{
+      job_id: string;
+      status: string;
+      message: string;
+    }>();
+    restore.mockReturnValueOnce(restoreRequest.promise);
+    const user = userEvent.setup();
+    render(
+      <SessionResetBoundary>
+        <BackupManagementPanel />
+      </SessionResetBoundary>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+    expect(screen.getByRole("button", { name: "settings.exportData" })).toBeDisabled();
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+    expect(screen.getByRole("button", { name: "settings.exportData" })).toBeEnabled();
+
+    await act(async () => {
+      restoreRequest.resolve({
+        job_id: "account-a-restore",
+        status: "pending",
+        message: "restore queued",
+      });
+      await restoreRequest.promise;
+    });
+
+    expect(getJobStatus).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
+    expect(screen.queryByText("settings.restorePolling")).not.toBeInTheDocument();
+    expect(screen.queryByText(/account-a-restore/)).not.toBeInTheDocument();
+  });
+
+  it("ignores an account A restore poll that completes after switching to B", async () => {
+    setTokens("account-a-access", "account-a-refresh");
+    restore.mockResolvedValue({
+      job_id: "account-a-restore-poll",
+      status: "pending",
+      message: "restore queued",
+    });
+    const pollRequest = createDeferred<{
+      id: string;
+      job_type: string;
+      status: string;
+      result: Record<string, unknown>;
+      error_message: null;
+    }>();
+    getJobStatus.mockReturnValueOnce(pollRequest.promise);
+    render(
+      <SessionResetBoundary>
+        <BackupManagementPanel />
+      </SessionResetBoundary>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByText("settings.restorePolling")).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+    expect(getJobStatus).toHaveBeenCalledWith("account-a-restore-poll");
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+    expect(screen.getByRole("button", { name: "settings.exportData" })).toBeEnabled();
+
+    await act(async () => {
+      pollRequest.resolve({
+        id: "account-a-restore-poll",
+        job_type: "restore",
+        status: "completed",
+        result: { warnings: ["account A warning"] },
+        error_message: null,
+      });
+      await pollRequest.promise;
+    });
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
+    expect(screen.queryByText("settings.restoreReady")).not.toBeInTheDocument();
+    expect(screen.queryByText(/account A warning/)).not.toBeInTheDocument();
   });
 
 });
