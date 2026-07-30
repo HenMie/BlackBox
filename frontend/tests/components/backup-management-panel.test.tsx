@@ -107,8 +107,47 @@ describe("BackupManagementPanel", () => {
 
     await waitFor(() => {
       expect(getJobStatus).toHaveBeenCalledWith("job-1");
-      expect(refresh).toHaveBeenCalled();
+      expect(refreshExports).toHaveBeenCalledTimes(2);
     }, { timeout: EXPORT_POLL_INTERVAL_MS + 1500 });
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("settings.exportReady");
+  });
+
+  it("refreshes only export history when export polling fails", async () => {
+    startExport.mockResolvedValue({
+      job_id: "job-failed",
+      status: "pending",
+      message: "started",
+    });
+    getJobStatus.mockResolvedValue({
+      id: "job-failed",
+      job_type: "export",
+      status: "failed",
+      result: null,
+      error_message: "export worker failed",
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+    });
+
+    render(<BackupManagementPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "settings.exportData" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(refreshExports).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPORT_POLL_INTERVAL_MS);
+    });
+
+    expect(refreshExports).toHaveBeenCalledTimes(2);
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert", { name: "settings.exportFailed" })).toHaveAccessibleDescription(
+      "export worker failed",
+    );
+    expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
   });
 
   it("does not overlap slow export status requests", async () => {
@@ -223,6 +262,8 @@ describe("BackupManagementPanel", () => {
       "export queue offline",
     );
     expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
   });
 
   it("confirms restore actions before calling restore", async () => {
@@ -268,6 +309,8 @@ describe("BackupManagementPanel", () => {
       "restore staging failed",
     );
     expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
   });
 
   it("confirms imports before calling importData and shows warning text", async () => {
@@ -553,6 +596,8 @@ describe("BackupManagementPanel", () => {
     });
 
     expect(refresh).not.toHaveBeenCalled();
+    expect(refreshBackups).not.toHaveBeenCalled();
+    expect(refreshExports).not.toHaveBeenCalled();
     expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
     expect(screen.queryByText(/account-a-job/)).not.toBeInTheDocument();
   });

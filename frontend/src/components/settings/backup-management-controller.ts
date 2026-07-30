@@ -90,6 +90,7 @@ export function useBackupManagementController() {
     importData,
     pendingImport,
     refresh,
+    refreshExports,
     restore,
     setActionMsg,
     setBusy,
@@ -142,6 +143,7 @@ function createBackupController({
   importData,
   pendingImport,
   refresh,
+  refreshExports,
   restore,
   setActionMsg,
   setBusy,
@@ -158,6 +160,7 @@ function createBackupController({
   importData: (file: File) => Promise<{ message: string }>;
   pendingImport: File | null;
   refresh: () => Promise<void>;
+  refreshExports: () => Promise<void>;
   restore: (filename: string) => Promise<{ message: string }>;
   setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
@@ -172,7 +175,7 @@ function createBackupController({
 }) {
   const exportActions = createExportActions({
     downloadExport,
-    refresh,
+    refreshExports,
     setActionMsg,
     setBusy,
     setDownloadBusyId,
@@ -204,7 +207,7 @@ function createBackupController({
 
 function createExportActions({
   downloadExport,
-  refresh,
+  refreshExports,
   setActionMsg,
   setBusy,
   setDownloadBusyId,
@@ -215,7 +218,7 @@ function createExportActions({
   isOperationCurrent,
 }: {
   downloadExport: (jobId: string, filename?: string | null) => Promise<void>;
-  refresh: () => Promise<void>;
+  refreshExports: () => Promise<void>;
   setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
   setDownloadBusyId: (value: string | null) => void;
@@ -239,7 +242,7 @@ function createExportActions({
           text: t("exportStarted", { jobId: result.job_id }),
         });
         setActiveExportJobId(result.job_id);
-        await refresh();
+        await refreshExports();
       } catch (error) {
         if (!isOperationCurrent(operationEpoch)) return;
 
@@ -280,7 +283,7 @@ function createExportActions({
     async handleExportCompleted() {
       setActionMsg({ type: "success", text: t("exportReady") });
       setActiveExportJobId(null);
-      await refresh();
+      await refreshExports();
     },
     async handleExportFailed(message: string | null) {
       setActionMsg({
@@ -289,7 +292,7 @@ function createExportActions({
         text: message || t("exportFailed"),
       });
       setActiveExportJobId(null);
-      await refresh();
+      await refreshExports();
     },
   };
 }
