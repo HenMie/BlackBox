@@ -71,8 +71,34 @@ function BackupInlineAlert({
   );
 }
 
+function BackupActionFeedback({ message }: { message: BackupActionMessage | null }) {
+  const tc = useTranslations("common");
+
+  if (!message) return null;
+
+  if (message.type === "error") {
+    return (
+      <BackupInlineAlert
+        title={message.title ?? tc("error")}
+        detail={message.text}
+      />
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="rounded-lg border border-border/60 bg-background/92 px-4 py-3 text-sm leading-6 text-muted-foreground"
+    >
+      {message.text}
+    </div>
+  );
+}
+
 export interface BackupManagementViewProps {
-  actionMsg: BackupActionMessage | null;
+  exportActionMsg: BackupActionMessage | null;
+  backupActionMsg: BackupActionMessage | null;
   activeExportJobId: string | null;
   backups: BackupInfo[];
   backupsError: { message: string } | null;
@@ -97,7 +123,8 @@ export interface BackupManagementViewProps {
 }
 
 export function BackupManagementView({
-  actionMsg,
+  exportActionMsg,
+  backupActionMsg,
   activeExportJobId,
   backups,
   backupsError,
@@ -158,7 +185,7 @@ export function BackupManagementView({
       </section>
 
       <ManualExportSection
-        actionMsg={actionMsg}
+        actionMsg={exportActionMsg}
         activeExportJobId={activeExportJobId}
         busy={busy}
         downloadBusyId={downloadBusyId}
@@ -171,6 +198,7 @@ export function BackupManagementView({
       />
 
       <AutomaticBackupSection
+        actionMsg={backupActionMsg}
         backups={backups}
         backupsError={backupsError}
         backupsLoading={backupsLoading}
@@ -290,20 +318,7 @@ function ManualExportSection({
         </div>
       }
     >
-      {actionMsg?.type === "error" ? (
-        <BackupInlineAlert
-          title={actionMsg.title ?? tc("error")}
-          detail={actionMsg.text}
-        />
-      ) : actionMsg ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-lg border border-border/60 bg-background/92 px-4 py-3 text-sm leading-6 text-muted-foreground"
-        >
-          {actionMsg.text}
-        </div>
-      ) : null}
+      <BackupActionFeedback message={actionMsg} />
 
       {activeExportJobId ? (
         <div
@@ -369,6 +384,7 @@ function ManualExportSection({
 }
 
 function AutomaticBackupSection({
+  actionMsg,
   backups,
   backupsError,
   backupsLoading,
@@ -378,6 +394,7 @@ function AutomaticBackupSection({
   onRefresh,
   onRestore,
 }: {
+  actionMsg: BackupActionMessage | null;
   backups: BackupInfo[];
   backupsError: { message: string } | null;
   backupsLoading: boolean;
@@ -398,7 +415,9 @@ function AutomaticBackupSection({
       className="rounded-xl"
       contentClassName="space-y-4"
     >
-        <div className="rounded-xl border border-border/60 bg-background px-4 py-4">
+      <BackupActionFeedback message={actionMsg} />
+
+      <div className="rounded-xl border border-border/60 bg-background px-4 py-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <p className="text-sm font-medium text-foreground">{importLabel}</p>

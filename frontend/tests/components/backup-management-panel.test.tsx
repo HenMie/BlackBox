@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,12 @@ function createDeferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+function expectFeedbackInCard(element: HTMLElement, title: string) {
+  const card = element.closest<HTMLElement>('[data-slot="card"]');
+  expect(card).not.toBeNull();
+  expect(within(card!).getByText(title)).toBeInTheDocument();
 }
 
 describe("BackupManagementPanel", () => {
@@ -111,7 +117,9 @@ describe("BackupManagementPanel", () => {
     }, { timeout: EXPORT_POLL_INTERVAL_MS + 1500 });
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent("settings.exportReady");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("settings.exportReady");
+    expectFeedbackInCard(status, "settings.manualExportTitle");
   });
 
   it("refreshes only export history when export polling fails", async () => {
@@ -144,9 +152,9 @@ describe("BackupManagementPanel", () => {
     expect(refreshExports).toHaveBeenCalledTimes(2);
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert", { name: "settings.exportFailed" })).toHaveAccessibleDescription(
-      "export worker failed",
-    );
+    const alert = screen.getByRole("alert", { name: "settings.exportFailed" });
+    expect(alert).toHaveAccessibleDescription("export worker failed");
+    expectFeedbackInCard(alert, "settings.manualExportTitle");
     expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
   });
 
@@ -258,9 +266,9 @@ describe("BackupManagementPanel", () => {
 
     exportRequest.reject(new Error("export queue offline"));
 
-    expect(await screen.findByRole("alert", { name: "settings.exportFailed" })).toHaveAccessibleDescription(
-      "export queue offline",
-    );
+    const alert = await screen.findByRole("alert", { name: "settings.exportFailed" });
+    expect(alert).toHaveAccessibleDescription("export queue offline");
+    expectFeedbackInCard(alert, "settings.manualExportTitle");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refreshExports).not.toHaveBeenCalled();
@@ -289,7 +297,9 @@ describe("BackupManagementPanel", () => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
       expect(refresh).toHaveBeenCalled();
     });
-    expect(screen.getByRole("status")).toHaveTextContent("restored ok");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("restored ok");
+    expectFeedbackInCard(status, "settings.autoBackupsTitle");
   });
 
   it("shows the concrete restore failure after confirmation", async () => {
@@ -305,9 +315,9 @@ describe("BackupManagementPanel", () => {
     await waitFor(() => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
     });
-    expect(await screen.findByRole("alert", { name: "settings.restoreFailed" })).toHaveAccessibleDescription(
-      "restore staging failed",
-    );
+    const alert = await screen.findByRole("alert", { name: "settings.restoreFailed" });
+    expect(alert).toHaveAccessibleDescription("restore staging failed");
+    expectFeedbackInCard(alert, "settings.autoBackupsTitle");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refreshExports).not.toHaveBeenCalled();
@@ -343,9 +353,9 @@ describe("BackupManagementPanel", () => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
       expect(refresh).toHaveBeenCalled();
     });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "imported ok warn one warn two",
-    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("imported ok warn one warn two");
+    expectFeedbackInCard(status, "settings.autoBackupsTitle");
   });
 
   it("shows the concrete import failure after confirmation", async () => {
@@ -364,9 +374,9 @@ describe("BackupManagementPanel", () => {
     await waitFor(() => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
     });
-    expect(await screen.findByRole("alert", { name: "settings.importFailed" })).toHaveAccessibleDescription(
-      "import archive rejected",
-    );
+    const alert = await screen.findByRole("alert", { name: "settings.importFailed" });
+    expect(alert).toHaveAccessibleDescription("import archive rejected");
+    expectFeedbackInCard(alert, "settings.autoBackupsTitle");
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -419,7 +429,9 @@ describe("BackupManagementPanel", () => {
     });
 
     expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
-    expect(screen.getByRole("status")).toHaveTextContent("settings.downloadStarted");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("settings.downloadStarted");
+    expectFeedbackInCard(status, "settings.manualExportTitle");
   });
 
   it("shows the concrete download failure by action", async () => {
@@ -458,9 +470,9 @@ describe("BackupManagementPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "settings.downloadExport job-ok.tar.gz" }));
 
-    expect(await screen.findByRole("alert", { name: "settings.downloadFailed" })).toHaveAccessibleDescription(
-      "download token expired",
-    );
+    const alert = await screen.findByRole("alert", { name: "settings.downloadFailed" });
+    expect(alert).toHaveAccessibleDescription("download token expired");
+    expectFeedbackInCard(alert, "settings.manualExportTitle");
   });
 
   it("keeps backups visible when export history fails and retries only exports", async () => {

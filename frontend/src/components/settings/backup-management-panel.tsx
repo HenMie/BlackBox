@@ -8,7 +8,8 @@ export function BackupManagementPanel() {
 
   return (
     <BackupManagementView
-      actionMsg={controller.actionMsg}
+      exportActionMsg={controller.exportActionMsg}
+      backupActionMsg={controller.backupActionMsg}
       activeExportJobId={controller.activeExportJobId}
       backups={controller.backups}
       backupsError={controller.backupsError}
