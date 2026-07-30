@@ -34,6 +34,8 @@ function createDeferred<T>() {
 
 describe("BackupManagementPanel", () => {
   const refresh = vi.fn();
+  const refreshBackups = vi.fn();
+  const refreshExports = vi.fn();
   const restore = vi.fn();
   const startExport = vi.fn();
   const getJobStatus = vi.fn();
@@ -53,9 +55,13 @@ describe("BackupManagementPanel", () => {
         },
       ],
       exports: [],
-      loading: false,
-      refreshError: null,
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: null,
+      exportsError: null,
       refresh,
+      refreshBackups,
+      refreshExports,
       restore,
       startExport,
       getJobStatus,
@@ -173,9 +179,13 @@ describe("BackupManagementPanel", () => {
           download_ready: false,
         },
       ],
-      loading: false,
-      refreshError: null,
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: null,
+      exportsError: null,
       refresh,
+      refreshBackups,
+      refreshExports,
       restore,
       startExport,
       getJobStatus,
@@ -335,9 +345,13 @@ describe("BackupManagementPanel", () => {
           download_ready: true,
         },
       ],
-      loading: false,
-      refreshError: null,
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: null,
+      exportsError: null,
       refresh,
+      refreshBackups,
+      refreshExports,
       restore,
       startExport,
       getJobStatus,
@@ -382,9 +396,13 @@ describe("BackupManagementPanel", () => {
           download_ready: true,
         },
       ],
-      loading: false,
-      refreshError: null,
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: null,
+      exportsError: null,
       refresh,
+      refreshBackups,
+      refreshExports,
       restore,
       startExport,
       getJobStatus,
@@ -402,14 +420,25 @@ describe("BackupManagementPanel", () => {
     );
   });
 
-  it("shows an explicit alert when refresh fails instead of empty-state fallback", () => {
+  it("keeps backups visible when export history fails and retries only exports", async () => {
     vi.useRealTimers();
     mockHook.mockReturnValue({
-      backups: [],
+      backups: [
+        {
+          filename: "healthy-backup.tar.gz",
+          date: "2026-03-12",
+          size_bytes: 1024,
+          size_human: "1.0 KB",
+        },
+      ],
       exports: [],
-      loading: false,
-      refreshError: { message: "request failed" },
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: null,
+      exportsError: { message: "export history unavailable" },
       refresh,
+      refreshBackups,
+      refreshExports,
       restore,
       startExport,
       getJobStatus,
@@ -419,8 +448,60 @@ describe("BackupManagementPanel", () => {
 
     render(<BackupManagementPanel />);
 
-    expect(screen.getByRole("alert", { name: "common.error" })).toHaveAccessibleDescription("request failed");
+    expect(screen.getByText("healthy-backup.tar.gz")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "common.error" })).toHaveAccessibleDescription(
+      "export history unavailable",
+    );
     expect(screen.queryByText("settings.noExports")).not.toBeInTheDocument();
+    expect(screen.queryByText("settings.noBackups")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(refreshExports).toHaveBeenCalledTimes(1);
+    expect(refreshBackups).not.toHaveBeenCalled();
+  });
+
+  it("keeps export history visible when backups fail and retries only backups", async () => {
+    vi.useRealTimers();
+    mockHook.mockReturnValue({
+      backups: [],
+      exports: [
+        {
+          job_id: "healthy-export",
+          status: "completed",
+          filename: "healthy-export.tar.gz",
+          size_bytes: 123,
+          created_at: "2026-03-12T00:00:00Z",
+          updated_at: "2026-03-12T00:00:01Z",
+          error_message: null,
+          download_ready: true,
+        },
+      ],
+      backupsLoading: false,
+      exportsLoading: false,
+      backupsError: { message: "backup list unavailable" },
+      exportsError: null,
+      refresh,
+      refreshBackups,
+      refreshExports,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+
+    render(<BackupManagementPanel />);
+
+    expect(screen.getByText("healthy-export.tar.gz")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "common.error" })).toHaveAccessibleDescription(
+      "backup list unavailable",
+    );
+    expect(screen.queryByText("settings.noExports")).not.toBeInTheDocument();
+    expect(screen.queryByText("settings.noBackups")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(refreshBackups).toHaveBeenCalledTimes(1);
+    expect(refreshExports).not.toHaveBeenCalled();
   });
 
   it("discards an account A replace-import confirmation when the session changes to B", () => {

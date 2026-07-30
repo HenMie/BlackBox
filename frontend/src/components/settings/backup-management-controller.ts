@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useBackups, type ExportHistoryItem } from "@/hooks/use-backup";
 import { getSessionEpoch, registerSessionReset } from "@/lib/session-reset";
@@ -36,9 +36,13 @@ export function useBackupManagementController() {
   const {
     backups,
     exports,
-    loading,
-    refreshError,
+    backupsLoading,
+    exportsLoading,
+    backupsError,
+    exportsError,
     refresh,
+    refreshBackups,
+    refreshExports,
     restore,
     startExport,
     getJobStatus,
@@ -122,8 +126,12 @@ export function useBackupManagementController() {
     handleExport: controller.handleExport,
     handleImport: controller.handleImport,
     handleRestore: controller.handleRestore,
-    loading,
-    refreshError,
+    backupsLoading,
+    exportsLoading,
+    backupsError,
+    exportsError,
+    refreshBackups,
+    refreshExports,
     setConfirmAction,
     t,
   };
@@ -454,18 +462,4 @@ function resolveUnknownErrorMessage(error: unknown) {
     return error.trim();
   }
   return null;
-}
-
-export interface AutomaticBackupProps {
-  backups: {
-    filename: string;
-    date: string;
-    size_bytes: number;
-    size_human: string;
-  }[];
-  busy: boolean;
-  fileInputRef: RefObject<HTMLInputElement | null>;
-  loading: boolean;
-  onImport: (event: ChangeEvent<HTMLInputElement>) => void;
-  onRestore: (filename: string) => void;
 }

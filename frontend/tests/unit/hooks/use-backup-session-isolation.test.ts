@@ -105,8 +105,10 @@ describe("useBackups session isolation", () => {
 
     expect(result.current.backups).toEqual([]);
     expect(result.current.exports).toEqual([]);
-    expect(result.current.loading).toBe(true);
-    expect(result.current.refreshError).toBeNull();
+    expect(result.current.backupsLoading).toBe(true);
+    expect(result.current.exportsLoading).toBe(true);
+    expect(result.current.backupsError).toBeNull();
+    expect(result.current.exportsError).toBeNull();
     await waitFor(() => {
       expect(accountBBackupRequests).toBe(1);
       expect(accountBExportRequests).toBe(1);
@@ -120,14 +122,17 @@ describe("useBackups session isolation", () => {
     });
     expect(result.current.backups).toEqual([]);
     expect(result.current.exports).toEqual([]);
-    expect(result.current.loading).toBe(true);
-    expect(result.current.refreshError).toBeNull();
+    expect(result.current.backupsLoading).toBe(true);
+    expect(result.current.exportsLoading).toBe(true);
+    expect(result.current.backupsError).toBeNull();
+    expect(result.current.exportsError).toBeNull();
 
     delayedBBackups.resolve({ backups: [accountBBackup] });
     delayedBExports.resolve({ exports: [] });
     await waitFor(() => expect(result.current.backups).toEqual([accountBBackup]));
     expect(result.current.exports).toEqual([]);
-    expect(result.current.loading).toBe(false);
+    expect(result.current.backupsLoading).toBe(false);
+    expect(result.current.exportsLoading).toBe(false);
   });
 
   it("clears account A data on logout without reloading or accepting delayed responses", async () => {
@@ -168,8 +173,10 @@ describe("useBackups session isolation", () => {
 
     expect(result.current.backups).toEqual([]);
     expect(result.current.exports).toEqual([]);
-    expect(result.current.loading).toBe(false);
-    expect(result.current.refreshError).toBeNull();
+    expect(result.current.backupsLoading).toBe(false);
+    expect(result.current.exportsLoading).toBe(false);
+    expect(result.current.backupsError).toBeNull();
+    expect(result.current.exportsError).toBeNull();
     expect(backupRequests).toBe(2);
     expect(exportRequests).toBe(2);
 
@@ -182,7 +189,9 @@ describe("useBackups session isolation", () => {
 
     expect(result.current.backups).toEqual([]);
     expect(result.current.exports).toEqual([]);
-    expect(result.current.loading).toBe(false);
-    expect(result.current.refreshError).toBeNull();
+    expect(result.current.backupsLoading).toBe(false);
+    expect(result.current.exportsLoading).toBe(false);
+    expect(result.current.backupsError).toBeNull();
+    expect(result.current.exportsError).toBeNull();
   });
 });

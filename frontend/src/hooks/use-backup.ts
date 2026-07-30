@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiBlob } from "@/lib/api";
 import { getAccessToken } from "@/lib/auth";
-import { registerSessionReset } from "@/lib/session-reset";
+import { getSessionEpoch, registerSessionReset } from "@/lib/session-reset";
 
 export interface BackupInfo {
   filename: string;
@@ -53,54 +53,104 @@ export interface BackupRefreshError {
 export function useBackups() {
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [exports, setExports] = useState<ExportHistoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshError, setRefreshError] = useState<BackupRefreshError | null>(null);
-  const requestSeqRef = useRef(0);
+  const [backupsLoading, setBackupsLoading] = useState(true);
+  const [exportsLoading, setExportsLoading] = useState(true);
+  const [backupsError, setBackupsError] = useState<BackupRefreshError | null>(null);
+  const [exportsError, setExportsError] = useState<BackupRefreshError | null>(null);
+  const backupsRequestSeqRef = useRef(0);
+  const exportsRequestSeqRef = useRef(0);
 
-  const refresh = useCallback(async () => {
-    const requestSeq = requestSeqRef.current + 1;
-    requestSeqRef.current = requestSeq;
-    setLoading(true);
+  const refreshBackups = useCallback(async () => {
+    const requestSeq = backupsRequestSeqRef.current + 1;
+    const sessionEpoch = getSessionEpoch();
+    backupsRequestSeqRef.current = requestSeq;
+    setBackupsLoading(true);
     try {
-      const [backupData, exportData] = await Promise.all([
-        api<BackupListResponse>("/v1/data/backups"),
-        api<ExportHistoryResponse>("/v1/data/exports"),
-      ]);
-      if (requestSeqRef.current !== requestSeq) return;
+      const backupData = await api<BackupListResponse>("/v1/data/backups");
+      if (
+        getSessionEpoch() !== sessionEpoch ||
+        backupsRequestSeqRef.current !== requestSeq
+      ) return;
 
       setBackups(backupData.backups);
-      setExports(exportData.exports);
-      setRefreshError(null);
+      setBackupsError(null);
     } catch (error) {
-      if (requestSeqRef.current !== requestSeq) return;
+      if (
+        getSessionEpoch() !== sessionEpoch ||
+        backupsRequestSeqRef.current !== requestSeq
+      ) return;
 
-      setRefreshError({
+      setBackupsError({
         message: error instanceof Error ? error.message : "Failed to load backups",
       });
     } finally {
-      if (requestSeqRef.current === requestSeq) {
-        setLoading(false);
+      if (
+        getSessionEpoch() === sessionEpoch &&
+        backupsRequestSeqRef.current === requestSeq
+      ) {
+        setBackupsLoading(false);
       }
     }
   }, []);
 
+  const refreshExports = useCallback(async () => {
+    const requestSeq = exportsRequestSeqRef.current + 1;
+    const sessionEpoch = getSessionEpoch();
+    exportsRequestSeqRef.current = requestSeq;
+    setExportsLoading(true);
+    try {
+      const exportData = await api<ExportHistoryResponse>("/v1/data/exports");
+      if (
+        getSessionEpoch() !== sessionEpoch ||
+        exportsRequestSeqRef.current !== requestSeq
+      ) return;
+
+      setExports(exportData.exports);
+      setExportsError(null);
+    } catch (error) {
+      if (
+        getSessionEpoch() !== sessionEpoch ||
+        exportsRequestSeqRef.current !== requestSeq
+      ) return;
+
+      setExportsError({
+        message: error instanceof Error ? error.message : "Failed to load export history",
+      });
+    } finally {
+      if (
+        getSessionEpoch() === sessionEpoch &&
+        exportsRequestSeqRef.current === requestSeq
+      ) {
+        setExportsLoading(false);
+      }
+    }
+  }, []);
+
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshBackups(), refreshExports()]);
+  }, [refreshBackups, refreshExports]);
+
   useEffect(() => {
     const reset = () => {
-      requestSeqRef.current += 1;
+      backupsRequestSeqRef.current += 1;
+      exportsRequestSeqRef.current += 1;
       setBackups([]);
       setExports([]);
-      setRefreshError(null);
+      setBackupsError(null);
+      setExportsError(null);
       if (getAccessToken()) {
         void refresh();
       } else {
-        setLoading(false);
+        setBackupsLoading(false);
+        setExportsLoading(false);
       }
     };
     const unregister = registerSessionReset(reset);
     void refresh();
 
     return () => {
-      requestSeqRef.current += 1;
+      backupsRequestSeqRef.current += 1;
+      exportsRequestSeqRef.current += 1;
       unregister();
     };
   }, [refresh]);
@@ -144,9 +194,13 @@ export function useBackups() {
   return {
     backups,
     exports,
-    loading,
-    refreshError,
+    backupsLoading,
+    exportsLoading,
+    backupsError,
+    exportsError,
     refresh,
+    refreshBackups,
+    refreshExports,
     restore,
     startExport,
     getJobStatus,

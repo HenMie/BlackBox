@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ChangeEvent, type RefObject } from "react";
+import { useId, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import {
   Archive,
@@ -9,6 +9,7 @@ import {
   FileUp,
   History,
   PackageCheck,
+  RefreshCw,
   ShieldAlert,
   Upload,
 } from "lucide-react";
@@ -37,10 +38,12 @@ import {
 function BackupInlineAlert({
   title,
   detail,
+  action,
   className,
 }: {
   title: string;
   detail: string;
+  action?: ReactNode;
   className?: string;
 }) {
   const titleId = useId();
@@ -58,10 +61,11 @@ function BackupInlineAlert({
     >
       <div className="flex items-start gap-2.5">
         <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <div>
+        <div className="min-w-0 flex-1">
           <p id={titleId} className="font-medium">{title}</p>
           <p id={detailId}>{detail}</p>
         </div>
+        {action}
       </div>
     </div>
   );
@@ -71,18 +75,22 @@ export interface BackupManagementViewProps {
   actionMsg: BackupActionMessage | null;
   activeExportJobId: string | null;
   backups: BackupInfo[];
+  backupsError: { message: string } | null;
+  backupsLoading: boolean;
   busy: boolean;
   confirmAction: BackupConfirmAction | null;
   downloadBusyId: string | null;
   exports: ExportHistoryItem[];
+  exportsError: { message: string } | null;
+  exportsLoading: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
   handleConfirm: () => void;
   handleDownload: (item: ExportHistoryItem) => void;
   handleExport: () => void;
   handleImport: (event: ChangeEvent<HTMLInputElement>) => void;
+  handleRefreshBackups: () => Promise<void>;
+  handleRefreshExports: () => Promise<void>;
   handleRestore: (filename: string) => void;
-  loading: boolean;
-  refreshError: { message: string } | null;
   setConfirmAction: (value: BackupConfirmAction | null) => void;
   title: string;
   description: string;
@@ -92,18 +100,22 @@ export function BackupManagementView({
   actionMsg,
   activeExportJobId,
   backups,
+  backupsError,
+  backupsLoading,
   busy,
   confirmAction,
   downloadBusyId,
   exports,
+  exportsError,
+  exportsLoading,
   fileInputRef,
   handleConfirm,
   handleDownload,
   handleExport,
   handleImport,
+  handleRefreshBackups,
+  handleRefreshExports,
   handleRestore,
-  loading,
-  refreshError,
   setConfirmAction,
   title,
   description,
@@ -151,18 +163,21 @@ export function BackupManagementView({
         busy={busy}
         downloadBusyId={downloadBusyId}
         exports={exports}
-        loading={loading}
+        exportsError={exportsError}
+        exportsLoading={exportsLoading}
         onDownload={handleDownload}
         onExport={handleExport}
-        refreshError={refreshError}
+        onRefresh={handleRefreshExports}
       />
 
       <AutomaticBackupSection
         backups={backups}
+        backupsError={backupsError}
+        backupsLoading={backupsLoading}
         busy={busy}
         fileInputRef={fileInputRef}
-        loading={loading}
         onImport={handleImport}
+        onRefresh={handleRefreshBackups}
         onRestore={handleRestore}
       />
 
@@ -230,20 +245,22 @@ function ManualExportSection({
   busy,
   downloadBusyId,
   exports,
-  loading,
+  exportsError,
+  exportsLoading,
   onDownload,
   onExport,
-  refreshError,
+  onRefresh,
 }: {
   actionMsg: BackupActionMessage | null;
   activeExportJobId: string | null;
   busy: boolean;
   downloadBusyId: string | null;
   exports: ExportHistoryItem[];
-  loading: boolean;
+  exportsError: { message: string } | null;
+  exportsLoading: boolean;
   onDownload: (item: ExportHistoryItem) => void;
   onExport: () => void;
-  refreshError: { message: string } | null;
+  onRefresh: () => Promise<void>;
 }) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
@@ -306,15 +323,31 @@ function ManualExportSection({
         </div>
       ) : null}
 
-      {refreshError ? (
-        <BackupInlineAlert title={tc("error")} detail={refreshError.message} />
+      {exportsError ? (
+        <BackupInlineAlert
+          title={tc("error")}
+          detail={exportsError.message}
+          action={(
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void onRefresh()}
+              disabled={exportsLoading}
+              aria-label={tc("retry")}
+              title={tc("retry")}
+            >
+              <RefreshCw className="size-4" aria-hidden="true" />
+              {tc("retry")}
+            </Button>
+          )}
+        />
       ) : null}
 
-      {loading ? (
+      {exportsLoading ? (
         <ExportHistorySkeleton />
-      ) : !refreshError && exports.length === 0 ? (
+      ) : !exportsError && exports.length === 0 ? (
         <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-4 text-sm text-muted-foreground">{t("noExports")}</div>
-      ) : (
+      ) : exports.length > 0 ? (
         <div className="space-y-3">
           <div className="grid gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:grid-cols-[minmax(0,1.4fr)_minmax(0,0.7fr)_auto] sm:px-2">
             <span>归档记录</span>
@@ -330,27 +363,32 @@ function ManualExportSection({
             />
           ))}
         </div>
-      )}
+      ) : null}
     </SettingsPanelCard>
   );
 }
 
 function AutomaticBackupSection({
   backups,
+  backupsError,
+  backupsLoading,
   busy,
   fileInputRef,
-  loading,
   onImport,
+  onRefresh,
   onRestore,
 }: {
   backups: BackupInfo[];
+  backupsError: { message: string } | null;
+  backupsLoading: boolean;
   busy: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
-  loading: boolean;
   onImport: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRefresh: () => Promise<void>;
   onRestore: (filename: string) => void;
 }) {
   const t = useTranslations("settings");
+  const tc = useTranslations("common");
   const importLabel = t("importData");
 
   return (
@@ -391,11 +429,31 @@ function AutomaticBackupSection({
         />
       </div>
 
-      {loading ? (
+      {backupsError ? (
+        <BackupInlineAlert
+          title={tc("error")}
+          detail={backupsError.message}
+          action={(
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void onRefresh()}
+              disabled={backupsLoading}
+              aria-label={tc("retry")}
+              title={tc("retry")}
+            >
+              <RefreshCw className="size-4" aria-hidden="true" />
+              {tc("retry")}
+            </Button>
+          )}
+        />
+      ) : null}
+
+      {backupsLoading ? (
         <BackupHistorySkeleton />
-      ) : backups.length === 0 ? (
+      ) : !backupsError && backups.length === 0 ? (
         <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-4 text-sm text-muted-foreground">{t("noBackups")}</div>
-      ) : (
+      ) : backups.length > 0 ? (
         <div className="space-y-3">
           {backups.map((backup) => (
             <BackupRow
@@ -406,7 +464,7 @@ function AutomaticBackupSection({
             />
           ))}
         </div>
-      )}
+      ) : null}
     </SettingsPanelCard>
   );
 }
