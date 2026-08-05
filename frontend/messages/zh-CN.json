@@ -1295,6 +1295,8 @@
     "exportPolling": "正在生成归档",
     "exportReady": "导出已完成，可从下方历史记录下载。",
     "importData": "导入数据",
+    "importArchiveFormatHint": "请选择 .tar.gz 或 .tgz 备份归档。",
+    "importArchiveInvalidTitle": "不支持的备份归档",
     "downloadExport": "下载",
     "downloadStarted": "下载已开始。",
     "downloadFailed": "下载失败",

@@ -11,6 +11,7 @@ import { getSessionEpoch, registerSessionReset } from "@/lib/session-reset";
 
 export const JOB_POLL_INTERVAL_MS = 1500;
 export const EXPORT_POLL_INTERVAL_MS = JOB_POLL_INTERVAL_MS;
+const SUPPORTED_BACKUP_ARCHIVE_SUFFIXES = [".tar.gz", ".tgz"] as const;
 
 export type BackupActionMessage = Readonly<{
   type: "status" | "success" | "error";
@@ -469,9 +470,25 @@ function createImportRestoreActions({
       if (!isOperationIdle()) return;
       const file = event.target.files?.[0];
       if (!file) return;
+      event.target.value = "";
+
+      const isSupportedArchive = SUPPORTED_BACKUP_ARCHIVE_SUFFIXES.some(
+        (suffix) => file.name.endsWith(suffix),
+      );
+      if (!isSupportedArchive) {
+        setPendingImport(null);
+        setConfirmAction(null);
+        setBackupActionMsg({
+          type: "error",
+          title: t("importArchiveInvalidTitle"),
+          text: t("importArchiveFormatHint"),
+        });
+        return;
+      }
+
+      setBackupActionMsg(null);
       setPendingImport(file);
       setConfirmAction({ type: "import", sessionEpoch: getSessionEpoch() });
-      event.target.value = "";
     },
     async handleConfirm(confirmAction: BackupConfirmAction | null) {
       if (!confirmAction) return;

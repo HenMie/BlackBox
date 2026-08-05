@@ -453,7 +453,9 @@ function AutomaticBackupSection({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <p className="text-sm font-medium text-foreground">{importLabel}</p>
-            <p className="text-xs leading-5 text-muted-foreground">支持 .tar.gz / .tgz</p>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t("importArchiveFormatHint")}
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button

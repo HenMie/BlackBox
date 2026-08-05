@@ -668,6 +668,22 @@ describe("BackupManagementPanel", () => {
     expectFeedbackInCard(status, "settings.autoBackupsTitle");
   });
 
+  it("rejects unsupported backup archives before opening confirmation", () => {
+    vi.useRealTimers();
+    const { container } = render(<BackupManagementPanel />);
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input).not.toBeNull();
+
+    const file = new File(["backup"], "archive.zip", { type: "application/zip" });
+    fireEvent.change(input!, { target: { files: [file] } });
+
+    const alert = screen.getByRole("alert", { name: "settings.importArchiveInvalidTitle" });
+    expect(alert).toHaveAccessibleDescription("settings.importArchiveFormatHint");
+    expect(screen.queryByText("settings.importConfirm")).not.toBeInTheDocument();
+    expect(importData).not.toHaveBeenCalled();
+    expect(input).toHaveValue("");
+  });
+
   it("shows the concrete import failure after confirmation", async () => {
     vi.useRealTimers();
     importData.mockRejectedValue(new Error("import archive rejected"));

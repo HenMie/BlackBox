@@ -1295,6 +1295,8 @@
     "exportPolling": "Preparing archive",
     "exportReady": "Export is ready. Download it from the history below.",
     "importData": "Import Data",
+    "importArchiveFormatHint": "Choose a .tar.gz or .tgz backup archive.",
+    "importArchiveInvalidTitle": "Unsupported backup archive",
     "downloadExport": "Download",
     "downloadStarted": "Download started.",
     "downloadFailed": "Download failed",
