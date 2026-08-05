@@ -7,7 +7,6 @@ export class SocialPage {
   readonly allCharactersButton: Locator;
   readonly diaryEntryButton: Locator;
   readonly calendarEntryButton: Locator;
-  readonly composeButton: Locator;
   readonly generateMomentButton: Locator;
   readonly momentsFeed: Locator;
   readonly momentCards: Locator;
@@ -17,18 +16,19 @@ export class SocialPage {
   constructor(page: Page) {
     this.page = page;
     this.heading = page.getByRole("heading", { level: 1 });
-    this.storiesBar = page.locator('[data-module="social"] header');
-    this.allCharactersButton = page.getByRole("button", { name: /all characters|全部角色|全部/i });
+    this.storiesBar = page.locator('[data-module="social"] .social-stories-surface');
+    this.allCharactersButton = this.storiesBar.getByRole("button", {
+      name: /^(all|全部)$/i,
+    });
     this.diaryEntryButton = page.getByRole("button", { name: /diary|日记/i });
     this.calendarEntryButton = page.getByRole("button", { name: /calendar|日历/i });
-    this.composeButton = page.getByRole("button", { name: /compose|创建|发布/i });
     this.generateMomentButton = page.getByRole("button", { name: /generate|生成/i });
     this.momentsFeed = page.locator('[data-module="social"] main, [data-module="social"] > div').last();
     this.momentCards = page.locator("article");
     this.emptyMomentsText = page.getByText(/no moments|暂无动态|empty|等待新记录|动态广场/i).first();
     this.characterAvatarButtons = page
       .locator('[data-module="social"] .social-stories-surface button[aria-pressed]')
-      .filter({ hasNotText: /^全部$/ });
+      .filter({ hasNotText: /^(all|全部)$/i });
   }
 
   async goto() {

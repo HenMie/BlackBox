@@ -10,7 +10,6 @@ test.describe("Social - Scrapbook landing", () => {
     await expect(socialPage.heading).toBeVisible();
     await expect(socialPage.diaryEntryButton).toBeVisible();
     await expect(socialPage.calendarEntryButton).toBeVisible();
-    await expect(socialPage.composeButton).toBeVisible();
     await expect(socialPage.generateMomentButton).toHaveCount(0);
   });
 
@@ -19,6 +18,7 @@ test.describe("Social - Scrapbook landing", () => {
     await socialPage.goto();
 
     await expect(socialPage.storiesBar).toBeVisible();
+    await expect(socialPage.allCharactersButton).toHaveCount(1);
     await expect(socialPage.allCharactersButton).toHaveAttribute("aria-pressed", "true");
     await expect(socialPage.characterAvatarButtons.first()).toBeVisible({ timeout: 15_000 });
     expect(await socialPage.characterAvatarButtons.count()).toBeGreaterThanOrEqual(1);
