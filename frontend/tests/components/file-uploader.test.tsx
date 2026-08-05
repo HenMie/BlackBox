@@ -110,6 +110,57 @@ describe("FileUploader", () => {
     expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
+  it("removes an image preview when the upload fails", async () => {
+    const user = userEvent.setup();
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const createObjectURL = vi.fn().mockReturnValue("blob:failed-preview");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+
+    server.use(
+      http.post("/api/v1/media/upload", () =>
+        HttpResponse.json(
+          { detail: "image upload rejected" },
+          { status: 422 },
+        ),
+      ),
+    );
+
+    try {
+      const { container } = render(<FileUploader accept="image/*" />);
+      const input = container.querySelector("input[type='file']") as HTMLInputElement;
+      const file = new File(["image"], "portrait.png", { type: "image/png" });
+
+      await user.upload(input, file);
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert", { name: "uploadFailed" })).toHaveTextContent(
+          "image upload rejected",
+        );
+      });
+      expect(screen.queryByRole("img", { name: "previewAlt" })).not.toBeInTheDocument();
+      expect(createObjectURL).toHaveBeenCalledWith(file);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:failed-preview");
+    } finally {
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        value: originalCreateObjectURL,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        value: originalRevokeObjectURL,
+      });
+    }
+  });
+
   it("announces file uploads while the request is pending", async () => {
     const user = userEvent.setup();
     const pendingUpload = createDeferred();

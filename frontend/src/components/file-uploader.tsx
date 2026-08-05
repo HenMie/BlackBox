@@ -48,15 +48,14 @@ export function FileUploader({
       if (!files?.length) return;
       const file = files[0];
       setLocalError(null);
+      setPreview(null);
 
       if (!fileMatchesAccept(file, accept)) {
-        setPreview(null);
         setLocalError(t("unsupportedType"));
         return;
       }
 
       if (file.size > maxSizeMB * 1024 * 1024) {
-        setPreview(null);
         setLocalError(t("tooLarge", { size: maxSizeMB }));
         return;
       }
@@ -65,9 +64,12 @@ export function FileUploader({
         setPreview(URL.createObjectURL(file));
       }
 
-      const asset = await upload(file);
-      if (asset) {
-        onUploaded?.(asset);
+      try {
+        const asset = await upload(file);
+        if (asset) {
+          onUploaded?.(asset);
+        }
+      } finally {
         setPreview(null);
       }
     },
