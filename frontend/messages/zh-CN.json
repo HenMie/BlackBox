@@ -983,6 +983,7 @@
     "characterTimeline": "生活时光",
     "allCharacters": "全部",
     "generateMoment": "生成动态",
+    "chooseCharacterToGenerate": "选择角色生成动态",
     "generating": "生成中...",
     "generateSuccess": "动态已生成",
     "generateFailed": "生成失败",

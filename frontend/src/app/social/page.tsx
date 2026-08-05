@@ -53,7 +53,8 @@ export default function SocialPage() {
   );
 
   const handleGenerated = useCallback((generatedCharacterId: string) => {
-    if (selectedCharacterIdRef.current !== generatedCharacterId) return;
+    const currentCharacterId = selectedCharacterIdRef.current;
+    if (currentCharacterId !== null && currentCharacterId !== generatedCharacterId) return;
     setFeedKey((k) => k + 1);
   }, []);
 
@@ -135,6 +136,7 @@ export default function SocialPage() {
 
         <GenerateMomentButton
           characterId={activeCharacterId}
+          characters={characters}
           onGenerated={handleGenerated}
         />
       </div>

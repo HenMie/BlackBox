@@ -68,16 +68,56 @@ function createDeferred<T>() {
 }
 
 describe("GenerateMomentButton", () => {
+  const characters = [
+    { id: "character-1", name: "Alice", avatar_url: null },
+    { id: "character-2", name: "Bob", avatar_url: null },
+  ] as const;
+
   beforeEach(() => {
     apiMock.mockReset();
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
   });
 
-  it("stays hidden until a character is selected", () => {
-    render(<GenerateMomentButton characterId={null} onGenerated={vi.fn()} />);
+  it("stays hidden when there are no characters", () => {
+    render(
+      <GenerateMomentButton
+        characterId={null}
+        characters={[]}
+        onGenerated={vi.fn()}
+      />,
+    );
 
     expect(screen.queryByRole("button", { name: "generateMoment" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "chooseCharacterToGenerate" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("chooses a character before generating from the mixed feed", async () => {
+    const user = userEvent.setup();
+    const onGenerated = vi.fn();
+    apiMock.mockResolvedValueOnce({});
+
+    render(
+      <GenerateMomentButton
+        characterId={null}
+        characters={characters}
+        onGenerated={onGenerated}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "chooseCharacterToGenerate" }));
+    await user.click(screen.getByRole("menuitem", { name: "Alice" }));
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith("/v1/moments/generate", {
+        method: "POST",
+        body: JSON.stringify({ character_id: "character-1" }),
+      });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("generateSuccess");
+    expect(onGenerated).toHaveBeenCalledWith("character-1");
   });
 
   it("generates a moment for the selected character", async () => {
@@ -85,7 +125,13 @@ describe("GenerateMomentButton", () => {
     const onGenerated = vi.fn();
     apiMock.mockResolvedValueOnce({});
 
-    render(<GenerateMomentButton characterId="character-1" onGenerated={onGenerated} />);
+    render(
+      <GenerateMomentButton
+        characterId="character-1"
+        characters={characters}
+        onGenerated={onGenerated}
+      />,
+    );
 
     await user.click(screen.getByRole("button", { name: "generateMoment" }));
 
@@ -104,7 +150,13 @@ describe("GenerateMomentButton", () => {
     const pendingGenerate = createDeferred<unknown>();
     apiMock.mockReturnValueOnce(pendingGenerate.promise);
 
-    render(<GenerateMomentButton characterId="character-1" onGenerated={vi.fn()} />);
+    render(
+      <GenerateMomentButton
+        characterId="character-1"
+        characters={characters}
+        onGenerated={vi.fn()}
+      />,
+    );
 
     await user.click(screen.getByRole("button", { name: "generateMoment" }));
 
@@ -132,7 +184,11 @@ describe("GenerateMomentButton", () => {
     apiMock.mockReturnValueOnce(pendingGenerate.promise);
 
     const { rerender } = render(
-      <GenerateMomentButton characterId="character-1" onGenerated={onGenerated} />,
+      <GenerateMomentButton
+        characterId="character-1"
+        characters={characters}
+        onGenerated={onGenerated}
+      />,
     );
 
     await user.click(screen.getByRole("button", { name: "generateMoment" }));
@@ -141,7 +197,13 @@ describe("GenerateMomentButton", () => {
       expect(screen.getByRole("button", { name: "generating" })).toBeDisabled();
     });
 
-    rerender(<GenerateMomentButton characterId="character-2" onGenerated={onGenerated} />);
+    rerender(
+      <GenerateMomentButton
+        characterId="character-2"
+        characters={characters}
+        onGenerated={onGenerated}
+      />,
+    );
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "generateMoment" })).not.toBeDisabled();
@@ -162,7 +224,13 @@ describe("GenerateMomentButton", () => {
     const onGenerated = vi.fn();
     apiMock.mockRejectedValueOnce(new ApiError(422, "No available memories"));
 
-    render(<GenerateMomentButton characterId="character-1" onGenerated={onGenerated} />);
+    render(
+      <GenerateMomentButton
+        characterId="character-1"
+        characters={characters}
+        onGenerated={onGenerated}
+      />,
+    );
 
     await user.click(screen.getByRole("button", { name: "generateMoment" }));
 

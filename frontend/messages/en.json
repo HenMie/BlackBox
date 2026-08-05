@@ -983,6 +983,7 @@
     "characterTimeline": "Life Timeline",
     "allCharacters": "All",
     "generateMoment": "Generate Moment",
+    "chooseCharacterToGenerate": "Choose a character to generate a moment",
     "generating": "Generating...",
     "generateSuccess": "Moment generated",
     "generateFailed": "Generation failed",

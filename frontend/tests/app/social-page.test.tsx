@@ -163,7 +163,9 @@ describe("SocialPage", () => {
     expect(screen.getByText("social.headerDescAll")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "social.allCharacters" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Alice" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByRole("button", { name: "social.generateMoment" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "social.chooseCharacterToGenerate" }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Alice" }));
     expect(screen.getByRole("button", { name: "Alice" })).toHaveAttribute("aria-pressed", "true");
@@ -180,6 +182,38 @@ describe("SocialPage", () => {
 
     expect(pushMock).toHaveBeenNthCalledWith(1, "/social/diary");
     expect(pushMock).toHaveBeenNthCalledWith(2, "/social/calendar");
+  });
+
+  it("generates from the mixed feed without changing its filter", async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValueOnce({});
+
+    render(<SocialPage />);
+
+    await waitFor(() => {
+      expect(momentsFeedMountMock).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "social.chooseCharacterToGenerate" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Alice" }));
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith("/v1/moments/generate", {
+        method: "POST",
+        body: JSON.stringify({ character_id: "char-1" }),
+      });
+      expect(momentsFeedMountMock).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByTestId("moments-feed")).toHaveAttribute(
+      "data-character-id",
+      "all",
+    );
+    expect(screen.getByRole("button", { name: "social.allCharacters" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("does not toast or refresh when a previous character generation finishes", async () => {
@@ -246,8 +280,8 @@ describe("SocialPage", () => {
     );
     await waitFor(() => {
       expect(
-        screen.queryByRole("button", { name: "social.generateMoment" }),
-      ).not.toBeInTheDocument();
+        screen.getByRole("button", { name: "social.chooseCharacterToGenerate" }),
+      ).toBeInTheDocument();
     });
   });
 });
