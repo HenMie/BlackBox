@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MomentsFeed } from "@/components/moments-feed";
 import type { Moment } from "@/hooks/use-moments";
 
@@ -194,6 +195,27 @@ describe("MomentsFeed", () => {
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(retryButton).toHaveAttribute("type", "button");
     expect(retryButton).toHaveAttribute("title", "retry");
+  });
+
+  it("keeps loaded moments visible and retries only the failed page", async () => {
+    const user = userEvent.setup();
+    mockFeedState = {
+      moments: [makeMoment("m1", "Already loaded moment")],
+      loading: false,
+      error: "The next page is temporarily unavailable",
+      hasMore: true,
+    };
+
+    render(<MomentsFeed characterMap={characterMap} />);
+
+    expect(screen.getByText("Already loaded moment")).toBeInTheDocument();
+    const alert = screen.getByRole("alert", { name: "loadFailed" });
+    expect(alert).toHaveTextContent("The next page is temporarily unavailable");
+
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    expect(mockLoadMore).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("uses a feed-loading label when loading more moments", () => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useCallback, useId, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { MomentCard } from "@/components/moment-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -79,7 +79,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!sentinel) return;
+    if (!sentinel || error) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -92,7 +92,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMore, loading, loadMore]);
+  }, [error, hasMore, loading, loadMore]);
 
   const renderContextHeader = () => (
     <section className="social-feed-context mx-auto w-full max-w-2xl px-4 pt-4 md:px-6 md:pt-5">
@@ -119,7 +119,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     </section>
   );
 
-  if (error) {
+  if (error && moments.length === 0) {
     return (
       <div className="flex flex-1 flex-col overflow-y-auto">
         {renderContextHeader()}
@@ -237,6 +237,37 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
                 <Loader2 className="size-4 animate-spin text-[color:var(--theme-shell-accent)]" />
                 <span>{t("loadingMore")}</span>
               </div>
+            </div>
+          ) : null}
+
+          {error && moments.length > 0 ? (
+            <div
+              role="alert"
+              aria-labelledby={errorTitleId}
+              aria-describedby={errorMessage ? errorDetailId : undefined}
+              className="flex flex-col gap-3 rounded-2xl border border-destructive/20 bg-destructive/8 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p id={errorTitleId} className="text-sm font-medium text-foreground">
+                  {t("loadFailed")}
+                </p>
+                {errorMessage ? (
+                  <p id={errorDetailId} className="mt-1 text-sm leading-5 text-destructive">
+                    {t("errorDetail", { message: errorMessage })}
+                  </p>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                title={ts("retry")}
+                className="shrink-0 rounded-full"
+                variant="outline"
+                size="sm"
+                onClick={() => void loadMore()}
+              >
+                <RefreshCw aria-hidden="true" className="size-3.5" />
+                {ts("retry")}
+              </Button>
             </div>
           ) : null}
         </div>
