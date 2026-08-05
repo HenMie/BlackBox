@@ -389,11 +389,15 @@ describe("BackupManagementPanel", () => {
     fireEvent.click(restoreButton);
 
     expect(screen.getByText("settings.restoreConfirm")).toBeInTheDocument();
+    expect(
+      screen.getByRole("alertdialog", { name: "settings.restoreConfirmTitle" }),
+    ).toBeInTheDocument();
     expect(restore).not.toHaveBeenCalled();
 
     expect(screen.getByRole("button", { name: "common.cancel" })).toHaveAttribute("title", "common.cancel");
-    const confirmButton = screen.getByRole("button", { name: "common.confirm" });
-    expect(confirmButton).toHaveAttribute("title", "common.confirm");
+    const confirmButton = screen.getByRole("button", { name: "settings.restoreConfirmAction" });
+    expect(confirmButton).toHaveAttribute("title", "settings.restoreConfirmAction");
+    expect(confirmButton).toHaveAttribute("data-variant", "destructive");
     fireEvent.click(confirmButton);
 
     await act(async () => {
@@ -435,7 +439,7 @@ describe("BackupManagementPanel", () => {
 
     render(<BackupManagementPanel />);
     fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -460,7 +464,7 @@ describe("BackupManagementPanel", () => {
     render(<BackupManagementPanel />);
 
     await user.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+    await user.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
 
     await waitFor(() => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
@@ -491,7 +495,7 @@ describe("BackupManagementPanel", () => {
 
     render(<BackupManagementPanel />);
     fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -528,7 +532,7 @@ describe("BackupManagementPanel", () => {
 
     render(<BackupManagementPanel />);
     fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -577,7 +581,7 @@ describe("BackupManagementPanel", () => {
     const { rerender } = render(<BackupManagementPanel />);
 
     fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -620,7 +624,7 @@ describe("BackupManagementPanel", () => {
 
     const { container } = render(<BackupManagementPanel />);
     fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -655,9 +659,16 @@ describe("BackupManagementPanel", () => {
     fireEvent.change(input!, { target: { files: [file] } });
 
     expect(screen.getByText("settings.importConfirm")).toBeInTheDocument();
+    expect(
+      screen.getByRole("alertdialog", { name: "settings.importConfirmTitle" }),
+    ).toBeInTheDocument();
     expect(importData).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+    const importConfirmButton = screen.getByRole("button", {
+      name: "settings.importConfirmAction",
+    });
+    expect(importConfirmButton).toHaveAttribute("data-variant", "destructive");
+    await user.click(importConfirmButton);
 
     await waitFor(() => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
@@ -695,7 +706,7 @@ describe("BackupManagementPanel", () => {
 
     const file = new File(["backup"], "archive.tgz", { type: "application/gzip" });
     fireEvent.change(input!, { target: { files: [file] } });
-    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+    await user.click(screen.getByRole("button", { name: "settings.importConfirmAction" }));
 
     await waitFor(() => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
@@ -1010,7 +1021,7 @@ describe("BackupManagementPanel", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
-    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+    await user.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
     expect(screen.getByRole("button", { name: "settings.exportData" })).toBeDisabled();
 
     act(() => setTokens("account-b-access", "account-b-refresh"));
@@ -1056,7 +1067,7 @@ describe("BackupManagementPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "common.confirm" }));
+      fireEvent.click(screen.getByRole("button", { name: "settings.restoreConfirmAction" }));
       await Promise.resolve();
     });
     expect(screen.getByText("settings.restorePolling")).toBeInTheDocument();

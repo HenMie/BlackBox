@@ -248,7 +248,13 @@ function ConfirmDialog({
   const t = useTranslations("settings");
   const tc = useTranslations("common");
   const cancelLabel = tc("cancel");
-  const confirmLabel = tc("confirm");
+  const isRestore = confirmAction?.type === "restore";
+  const confirmLabel = isRestore
+    ? t("restoreConfirmAction")
+    : t("importConfirmAction");
+  const confirmTitle = isRestore
+    ? t("restoreConfirmTitle")
+    : t("importConfirmTitle");
 
   return (
     <AlertDialog
@@ -261,9 +267,9 @@ function ConfirmDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
+          <AlertDialogTitle>{confirmTitle}</AlertDialogTitle>
           <AlertDialogDescription>
-            {confirmAction?.type === "restore"
+            {isRestore
               ? t("restoreConfirm", { filename: confirmAction.filename ?? "" })
               : t("importConfirm")}
           </AlertDialogDescription>
@@ -273,6 +279,7 @@ function ConfirmDialog({
             {cancelLabel}
           </AlertDialogCancel>
           <AlertDialogAction
+            variant="destructive"
             onClick={onConfirm}
             aria-label={confirmLabel}
             title={confirmLabel}
