@@ -1201,6 +1201,7 @@
     "modelAssignmentPresetsLoadErrorLabel": "模型方案",
     "modelAssignmentSaveErrorTitle": "保存分配失败",
     "modelAssignmentSaveErrorDesc": "未保存的改动仍会保留，你可以调整后再次保存。",
+    "modelAssignmentPartialSaveErrorDesc": "已成功的分配已从本批次移除；失败的改动仍会保留，便于单独重试。",
     "modelAssignmentMobileSaveErrorTitle": "{task} 保存失败",
     "selectPreset": "模型方案",
     "loadingModelConfig": "加载模型配置中...",

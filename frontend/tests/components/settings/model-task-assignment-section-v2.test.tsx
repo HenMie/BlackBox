@@ -263,6 +263,73 @@ describe("ModelTaskAssignmentSectionV2", () => {
     );
   });
 
+  it("keeps only failed assignments dirty after a partial bulk save", async () => {
+    const user = userEvent.setup();
+    const mainChatRequest = createDeferred<unknown>();
+    let embeddingAttempts = 0;
+    mocks.api.mockImplementation((url: string) => {
+      if (url.endsWith("/main_chat")) {
+        return mainChatRequest.promise;
+      }
+      if (url.endsWith("/embedding")) {
+        embeddingAttempts += 1;
+        return embeddingAttempts === 1
+          ? Promise.reject(new Error("embedding route denied"))
+          : Promise.resolve(undefined);
+      }
+      throw new Error(`Unexpected assignment URL: ${url}`);
+    });
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
+    await user.click(
+      within(desktopRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
+    await user.click(
+      within(desktopRegion).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(within(desktopRegion).getByRole("button", { name: "save (2)" }));
+
+    await waitFor(() => expect(embeddingAttempts).toBe(1));
+    expect(within(desktopRegion).getByRole("button", { name: "saving" })).toBeDisabled();
+
+    await act(async () => {
+      mainChatRequest.resolve(undefined);
+      await mainChatRequest.promise;
+    });
+
+    const alert = await within(desktopRegion).findByRole("alert", {
+      name: "modelAssignmentSaveErrorTitle",
+    });
+    expect(alert).toHaveAccessibleDescription(
+      "modelAssignmentPartialSaveErrorDesc taskTypes.embedding: embedding route denied",
+    );
+    expect(within(desktopRegion).getByRole("button", { name: "save (1)" })).toBeEnabled();
+    expect(mocks.refreshProfiles).toHaveBeenCalledTimes(1);
+
+    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
+
+    await waitFor(() => {
+      expect(embeddingAttempts).toBe(2);
+      expect(mocks.refreshProfiles).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/main_chat")),
+    ).toHaveLength(1);
+    expect(
+      mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/embedding")),
+    ).toHaveLength(2);
+    expect(within(desktopRegion).getByRole("button", { name: "save" })).toBeDisabled();
+    expect(within(desktopRegion).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("preserves a mobile row edit made while an earlier save refreshes", async () => {
     const user = userEvent.setup();
     const saveRequest = createDeferred<unknown>();

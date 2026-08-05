@@ -90,6 +90,11 @@ interface ModelTaskAssignmentSectionProps {
   presetsVersion: number;
 }
 
+type ModelAssignmentSaveError = Readonly<{
+  message: string;
+  partial: boolean;
+}>;
+
 function ModelAssignmentAlert({
   title,
   message,
@@ -272,7 +277,7 @@ function DesktopTableView({
   const tc = useTranslations("common");
   const [changes, setChanges] = useState<Map<string, string>>(new Map());
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState<ModelAssignmentSaveError | null>(null);
 
   const handleChange = (taskType: string, presetId: string, currentValue: string) => {
     setChanges((prev) => {
@@ -289,32 +294,59 @@ function DesktopTableView({
   const handleSaveAll = async () => {
     if (changes.size === 0) return;
     const submittedChanges = new Map(changes);
+    const submittedEntries = Array.from(submittedChanges.entries());
     setSaving(true);
-    setError("");
+    setSaveError(null);
     try {
-      await Promise.all(
-        Array.from(submittedChanges.entries()).map(([taskType, presetId]) => {
+      const results = await Promise.allSettled(
+        submittedEntries.map(async ([taskType, presetId]) => {
           const body = presetId === FOLLOW_ADMIN_VALUE
             ? { assignment_mode: "follow_admin" }
             : { assignment_mode: "custom", model_preset_id: presetId };
-          return api(`/v1/settings/models/${taskType}`, {
+          await api(`/v1/settings/models/${taskType}`, {
             method: "PATCH",
             body: JSON.stringify(body),
           });
         }),
       );
-      setChanges((prev) => {
-        const next = new Map(prev);
-        submittedChanges.forEach((presetId, taskType) => {
-          if (next.get(taskType) === presetId) {
-            next.delete(taskType);
-          }
-        });
-        return next;
+
+      const successfulEntries = submittedEntries.filter(
+        (_, index) => results[index]?.status === "fulfilled",
+      );
+      const failedEntries = submittedEntries.flatMap(([taskType], index) => {
+        const result = results[index];
+        return result?.status === "rejected" ? [[taskType, result.reason] as const] : [];
       });
-      onSaved();
-    } catch (err) {
-      setError(resolveModelAssignmentSaveError(err, tc("saveFailed")));
+
+      if (successfulEntries.length > 0) {
+        setChanges((prev) => {
+          const next = new Map(prev);
+          successfulEntries.forEach(([taskType, presetId]) => {
+            if (next.get(taskType) === presetId) {
+              next.delete(taskType);
+            }
+          });
+          return next;
+        });
+        onSaved();
+      }
+
+      if (failedEntries.length > 0) {
+        const failures = failedEntries.map(([taskType, reason]) => {
+          const task = taskTypes.find((candidate) => candidate.key === taskType);
+          return {
+            label: task ? t(`taskTypes.${task.translationKey}`) : taskType,
+            message: resolveModelAssignmentSaveError(reason, tc("saveFailed")),
+          };
+        });
+        const message = submittedEntries.length === 1
+          ? failures[0].message
+          : failures.map((failure) => `${failure.label}: ${failure.message}`).join("; ");
+        setSaveError({
+          message,
+          partial: successfulEntries.length > 0,
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -394,11 +426,15 @@ function DesktopTableView({
         })}
       </div>
 
-      {error ? (
+      {saveError ? (
         <ModelAssignmentAlert
           title={t("modelAssignmentSaveErrorTitle")}
-          message={error}
-          description={t("modelAssignmentSaveErrorDesc")}
+          message={saveError.message}
+          description={t(
+            saveError.partial
+              ? "modelAssignmentPartialSaveErrorDesc"
+              : "modelAssignmentSaveErrorDesc",
+          )}
           className="mx-4 mb-4 mt-3"
         />
       ) : null}

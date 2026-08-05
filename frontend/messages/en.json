@@ -1201,6 +1201,7 @@
     "modelAssignmentPresetsLoadErrorLabel": "Model presets",
     "modelAssignmentSaveErrorTitle": "Could not save assignments",
     "modelAssignmentSaveErrorDesc": "Unsaved changes stay selected, so you can adjust them and save again.",
+    "modelAssignmentPartialSaveErrorDesc": "Saved assignments were removed from this batch. Failed changes stay selected so you can retry them.",
     "modelAssignmentMobileSaveErrorTitle": "{task} save failed",
     "selectPreset": "Model Preset",
     "loadingModelConfig": "Loading model config...",
