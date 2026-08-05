@@ -296,6 +296,34 @@ describe("MessageList", () => {
     expect(screen.getByText("Hi there")).toBeInTheDocument();
   });
 
+  it("keeps streaming updates out of the live log and announces the completed reply", async () => {
+    mockMessages = [makeMessage("msg-1", "user", "Hello")];
+    mockStreamingMessageId = "msg-2";
+    mockStreamingContent = "Partial reply";
+
+    const { container, rerender } = render(<MessageList conversationId="conv-1" />);
+
+    const messageLog = screen.getByRole("log");
+    const completionStatus = container.querySelector<HTMLElement>(
+      '[role="status"][aria-atomic="true"]',
+    );
+    expect(messageLog).toHaveAttribute("aria-live", "off");
+    expect(completionStatus).toBeEmptyDOMElement();
+
+    mockMessages = [
+      makeMessage("msg-1", "user", "Hello"),
+      makeMessage("msg-2", "assistant", "Completed reply"),
+    ];
+    mockStreamingMessageId = null;
+    mockStreamingContent = "";
+    rerender(<MessageList conversationId="conv-1" />);
+
+    await waitFor(() => {
+      expect(completionStatus).toHaveTextContent("aiReplied");
+    });
+    expect(messageLog).toHaveAttribute("aria-live", "off");
+  });
+
   it("keeps message load recovery available when existing messages remain", async () => {
     const user = userEvent.setup();
     mockMessages = [makeMessage("msg-1", "assistant", "Previously loaded")];

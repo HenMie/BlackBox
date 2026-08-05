@@ -447,8 +447,7 @@ export function MessageList({
         data-testid="message-list-scroll"
         className="flex-1 overflow-y-auto bg-transparent"
         role="log"
-        aria-live="polite"
-        aria-relevant="additions text"
+        aria-live="off"
         onScroll={handleScroll}
       >
         {/* Loading older messages indicator */}
