@@ -379,17 +379,8 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
             <div className="space-y-3">
               {selectedItems.map((item) => {
                 const isAnniversary = item.type === "anniversary";
-                return (
-                  <button
-                    key={item.code}
-                    type="button"
-                    className="paper-note w-full rounded-[1.3rem] border-transparent px-4 py-3 text-left transition-colors hover:bg-paper-strong/90"
-                    onClick={() => {
-                      if (isAnniversary) {
-                        openEditDialog(item);
-                      }
-                    }}
-                  >
+                const content = (
+                  <>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium">{item.title}</span>
                       <span className="paper-chip rounded-full px-2.5 py-1 text-[11px]">
@@ -397,6 +388,29 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
                       </span>
                     </div>
                     {item.note ? <p className="mt-2 text-xs leading-6 text-muted-foreground">{item.note}</p> : null}
+                  </>
+                );
+
+                if (!isAnniversary) {
+                  return (
+                    <article
+                      key={item.code}
+                      aria-label={item.title}
+                      className="paper-note w-full rounded-[1.3rem] border-transparent px-4 py-3 text-left"
+                    >
+                      {content}
+                    </article>
+                  );
+                }
+
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    className="paper-note w-full rounded-[1.3rem] border-transparent px-4 py-3 text-left transition-colors hover:bg-paper-strong/90"
+                    onClick={() => openEditDialog(item)}
+                  >
+                    {content}
                   </button>
                 );
               })}

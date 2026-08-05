@@ -38,6 +38,14 @@ const calendarItem = {
   note: "第一次约会",
 };
 
+const festivalItem = {
+  type: "festival" as const,
+  code: "festival:mid-autumn",
+  title: "中秋节",
+  date: toLocalDateString(new Date()),
+  note: "传统节日",
+};
+
 function toLocalDateString(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -122,6 +130,20 @@ describe("AnniversaryCalendar", () => {
     await user.click(retryButton);
 
     expect(refreshMonth).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders festivals as read-only entries while anniversaries remain editable", async () => {
+    const user = userEvent.setup();
+    renderCalendar({
+      items: [calendarItem, festivalItem],
+      festivals: [festivalItem],
+    });
+
+    expect(screen.getByRole("article", { name: "中秋节" })).toHaveTextContent("传统节日");
+    expect(screen.queryByRole("button", { name: /中秋节/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /相识纪念/ }));
+    expect(screen.getByRole("dialog", { name: "editAnniversary" })).toBeInTheDocument();
   });
 
   it("keeps the anniversary dialog open and shows concrete save failures", async () => {
