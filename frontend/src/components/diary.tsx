@@ -53,6 +53,7 @@ export function DiaryCalendar({
   const firstDay = getFirstDayOfWeek(year, month);
 
   const gridRef = useRef<HTMLDivElement>(null);
+  const pendingFocusDateRef = useRef<string | null>(null);
 
   const initialFocusedDay = useMemo(() => {
     if (selectedDate) {
@@ -67,11 +68,13 @@ export function DiaryCalendar({
     return 1;
   }, [year, month, selectedDate, daysInMonth, today]);
 
-  const [focusedDay, setFocusedDay] = useState(initialFocusedDay);
-
-  useEffect(() => {
-    setFocusedDay(initialFocusedDay);
-  }, [initialFocusedDay]);
+  const [focusedDate, setFocusedDate] = useState(
+    formatDate(year, month, initialFocusedDay),
+  );
+  const [focusedYear, focusedMonth, storedFocusedDay] = focusedDate.split("-").map(Number);
+  const focusedDay = focusedYear === year && focusedMonth === month
+    ? storedFocusedDay
+    : initialFocusedDay;
 
   const focusDayButton = useCallback(
     (day: number) => {
@@ -82,34 +85,56 @@ export function DiaryCalendar({
     [year, month],
   );
 
+  useEffect(() => {
+    const pendingFocusDate = pendingFocusDateRef.current;
+    if (!pendingFocusDate) return;
+
+    const [targetYear, targetMonth, targetDay] = pendingFocusDate.split("-").map(Number);
+    if (targetYear !== year || targetMonth !== month) return;
+
+    pendingFocusDateRef.current = null;
+    focusDayButton(targetDay);
+  }, [focusDayButton, month, year]);
+
   const handleDayKeyDown = useCallback(
     (e: React.KeyboardEvent, day: number) => {
-      let nextDay: number | null = null;
+      let dayOffset: number;
 
       switch (e.key) {
         case "ArrowRight":
-          if (day < daysInMonth) nextDay = day + 1;
+          dayOffset = 1;
           break;
         case "ArrowLeft":
-          if (day > 1) nextDay = day - 1;
+          dayOffset = -1;
           break;
         case "ArrowDown":
-          if (day + 7 <= daysInMonth) nextDay = day + 7;
+          dayOffset = 7;
           break;
         case "ArrowUp":
-          if (day - 7 >= 1) nextDay = day - 7;
+          dayOffset = -7;
           break;
         default:
           return;
       }
 
-      if (nextDay !== null) {
-        e.preventDefault();
-        setFocusedDay(nextDay);
-        focusDayButton(nextDay);
+      e.preventDefault();
+      const targetDate = new Date(year, month - 1, day + dayOffset);
+      const targetYear = targetDate.getFullYear();
+      const targetMonth = targetDate.getMonth() + 1;
+      const targetDay = targetDate.getDate();
+      const targetDateString = formatDate(targetYear, targetMonth, targetDay);
+      setFocusedDate(targetDateString);
+
+      if (targetYear === year && targetMonth === month) {
+        focusDayButton(targetDay);
+        return;
       }
+
+      pendingFocusDateRef.current = targetDateString;
+      setYear(targetYear);
+      setMonth(targetMonth);
     },
-    [daysInMonth, focusDayButton],
+    [focusDayButton, month, year],
   );
 
   useEffect(() => {
@@ -137,6 +162,11 @@ export function DiaryCalendar({
   const cells: (number | null)[] = [];
   for (let i = 0; i < firstDay; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  const weeks = Array.from(
+    { length: cells.length / 7 },
+    (_, index) => cells.slice(index * 7, index * 7 + 7),
+  );
 
   const todayStr = formatDate(today.getFullYear(), today.getMonth() + 1, today.getDate());
 
@@ -203,52 +233,77 @@ export function DiaryCalendar({
         ) : null}
       </div>
 
-      <div className="mb-3 grid grid-cols-7 gap-1 text-center text-[11px] font-medium tracking-[0.08em] text-muted-foreground/90" aria-busy={loading}>
-        {weekdays.map((w: string) => (
-          <div key={w} className="py-1">
-            {w}
+      <div
+        ref={gridRef}
+        role="grid"
+        aria-busy={loading}
+        aria-colcount={7}
+        aria-rowcount={weeks.length + 1}
+        className="grid grid-cols-7 gap-1.5"
+      >
+        <div role="row" className="contents">
+          {weekdays.map((weekday: string) => (
+            <div
+              key={weekday}
+              role="columnheader"
+              className="pb-2 text-center text-[11px] font-medium tracking-[0.08em] text-muted-foreground/90"
+            >
+              {weekday}
+            </div>
+          ))}
+        </div>
+
+        {weeks.map((week, weekIndex) => (
+          <div key={`week-${weekIndex}`} role="row" className="contents">
+            {week.map((day, dayIndex) => {
+              if (day === null) {
+                return (
+                  <div
+                    key={`empty-${weekIndex}-${dayIndex}`}
+                    role="gridcell"
+                    className="h-11"
+                  />
+                );
+              }
+              const dateStr = formatDate(year, month, day);
+              const hasDiary = dateSet.has(dateStr);
+              const isSelected = selectedDate === dateStr;
+              const isToday = dateStr === todayStr;
+
+              return (
+                <div key={dateStr} role="gridcell" className="h-11">
+                  <button
+                    type="button"
+                    data-day={dateStr}
+                    tabIndex={day === focusedDay ? 0 : -1}
+                    onClick={() => {
+                      setFocusedDate(dateStr);
+                      onSelectDate(dateStr);
+                    }}
+                    onKeyDown={(e) => handleDayKeyDown(e, day)}
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? "date" : undefined}
+                    aria-label={dateStr}
+                    className={cn(
+                      "relative flex h-11 w-full cursor-pointer items-center justify-center rounded-[1rem] border border-transparent text-sm transition-all",
+                      isSelected
+                        ? "bg-primary text-primary-foreground"
+                        : hasDiary
+                          ? "bg-primary/8 text-foreground hover:bg-gold-soft/75"
+                          : "text-foreground hover:bg-paper-muted/60",
+                      isToday && !isSelected && "bg-paper-strong font-semibold",
+                    )}
+                  >
+                    <span>{day}</span>
+                    {hasDiary && !isSelected && (
+                      <span className="absolute bottom-1.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-primary/75" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ))}
-      </div>
-
-      <div ref={gridRef} role="grid" className="grid grid-cols-7 gap-1.5">
-        {cells.map((day, i) => {
-          if (day === null) {
-            return <div key={`empty-${i}`} className="h-11" />;
-          }
-          const dateStr = formatDate(year, month, day);
-          const hasDiary = dateSet.has(dateStr);
-          const isSelected = selectedDate === dateStr;
-          const isToday = dateStr === todayStr;
-
-          return (
-            <button
-              type="button"
-              key={dateStr}
-              data-day={dateStr}
-              tabIndex={day === focusedDay ? 0 : -1}
-              onClick={() => onSelectDate(dateStr)}
-              onKeyDown={(e) => handleDayKeyDown(e, day)}
-              aria-pressed={isSelected}
-              aria-current={isToday ? "date" : undefined}
-              aria-label={dateStr}
-              className={cn(
-                "relative flex h-11 w-full items-center justify-center rounded-[1rem] border border-transparent text-sm transition-all cursor-pointer",
-                isSelected
-                  ? "bg-primary text-primary-foreground"
-                  : hasDiary
-                    ? "bg-primary/8 text-foreground hover:bg-gold-soft/75"
-                    : "text-foreground hover:bg-paper-muted/60",
-                isToday && !isSelected && "bg-paper-strong font-semibold",
-              )}
-            >
-              <span>{day}</span>
-              {hasDiary && !isSelected && (
-                <span className="absolute bottom-1.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full bg-primary/75" />
-              )}
-            </button>
-          );
-        })}
       </div>
     </section>
   );

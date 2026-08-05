@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // Override next-intl mock for DiaryCalendar since it uses t.raw("weekdays")
@@ -96,6 +96,42 @@ describe("DiaryCalendar", () => {
     await user.click(day10Button);
 
     expect(onSelectDate).toHaveBeenCalledWith("2026-02-10");
+  });
+
+  it("moves keyboard focus across month boundaries", async () => {
+    const user = userEvent.setup();
+    const onMonthChange = vi.fn();
+    render(<DiaryCalendar {...defaultProps} onMonthChange={onMonthChange} />);
+
+    const februaryLastDay = screen.getByRole("button", { name: "2026-02-28" });
+    februaryLastDay.focus();
+    await user.keyboard("{ArrowRight}");
+
+    const marchFirstDay = await screen.findByRole("button", { name: "2026-03-01" });
+    await waitFor(() => expect(marchFirstDay).toHaveFocus());
+    expect(marchFirstDay).toHaveAttribute("tabindex", "0");
+    expect(onMonthChange).toHaveBeenCalledWith(2026, 3);
+
+    await user.keyboard("{ArrowLeft}");
+
+    const restoredFebruaryLastDay = await screen.findByRole("button", {
+      name: "2026-02-28",
+    });
+    await waitFor(() => expect(restoredFebruaryLastDay).toHaveFocus());
+    expect(restoredFebruaryLastDay).toHaveAttribute("tabindex", "0");
+    expect(onMonthChange).toHaveBeenCalledWith(2026, 2);
+  });
+
+  it("exposes a complete ARIA grid hierarchy", () => {
+    render(<DiaryCalendar {...defaultProps} />);
+
+    const grid = screen.getByRole("grid");
+    expect(within(grid).getAllByRole("columnheader")).toHaveLength(7);
+    expect(within(grid).getAllByRole("row")).toHaveLength(5);
+    expect(within(grid).getAllByRole("gridcell")).toHaveLength(28);
+    expect(
+      screen.getByRole("button", { name: "2026-02-15" }).closest('[role="gridcell"]'),
+    ).not.toBeNull();
   });
 
   it("shows a retryable month-load error without hiding existing diary dates", async () => {
