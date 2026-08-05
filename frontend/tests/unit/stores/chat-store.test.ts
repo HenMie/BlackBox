@@ -1522,6 +1522,26 @@ describe("useChatStore", () => {
     expect(state.messageLoadError).toBe("selected conversation unavailable");
   });
 
+  it("clears token usage as soon as another conversation is selected", async () => {
+    const messagePage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockReturnValueOnce(messagePage.promise);
+    useChatStore.setState({
+      currentConversationId: "conv-previous",
+      lastTokenUsage: {
+        provider: "previous-provider",
+        model: "previous-model",
+        completion_tokens: 42,
+      },
+    });
+
+    const selection = useChatStore.getState().selectConversation("conv-next");
+
+    expect(useChatStore.getState().lastTokenUsage).toBeNull();
+
+    messagePage.resolve(createMessagePage([]));
+    await expect(selection).resolves.toBe("applied");
+  });
+
   it("keeps an out-of-filter selected conversation as current metadata", async () => {
     const activeConversation = createConversation("conv-active", "active");
     const archivedConversation = createConversation("conv-archived", "archived");

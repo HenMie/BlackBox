@@ -554,6 +554,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingThinking: "",
       imageJobs: {},
       promptInspectData: {},
+      lastTokenUsage: null,
       memoryStatus: { recall: { steps: [], is_complete: false }, updatedAt: null },
       ...invalidateAllBranchCache(s),
       error: null,
