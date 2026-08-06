@@ -252,6 +252,7 @@ function resolvedSendMessageReceipt(acceptance: SendMessageAcceptance): SendMess
 
 function createPendingSendMessageReceipt() {
   let settled = false;
+  let settledResult: SendMessageAcceptance | null = null;
   let resolveAcceptance!: (acceptance: SendMessageAcceptance) => void;
   const acceptance = new Promise<SendMessageAcceptance>((resolve) => {
     resolveAcceptance = resolve;
@@ -260,9 +261,11 @@ function createPendingSendMessageReceipt() {
   return {
     receipt: { acceptance } satisfies SendMessageReceipt,
     isSettled: () => settled,
+    isAccepted: () => settledResult?.status === "accepted",
     settle: (result: SendMessageAcceptance) => {
       if (settled) return;
       settled = true;
+      settledResult = result;
       resolveAcceptance(result);
     },
   };
@@ -785,6 +788,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       media: [],
       created_at: new Date().toISOString(),
     };
+    const removeUnacceptedOptimisticMessage = () => {
+      if (acceptance.isSettled() && !acceptance.isAccepted()) {
+        set((state) => ({
+          messages: state.messages.filter((message) => message.id !== optimisticUserMsg.id),
+        }));
+      }
+    };
     set((s) => ({
       messages: [...s.messages, optimisticUserMsg],
       sending: true,
@@ -828,6 +838,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             if (safetyTimer) clearTimeout(safetyTimer);
             terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
             acceptance.settle({ status: "rejected", error: terminalError });
+            removeUnacceptedOptimisticMessage();
             set({
               sending: false,
               error: terminalError,
@@ -843,6 +854,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               terminalError ??= ERROR_STREAM_CLOSED_BEFORE_ACCEPTANCE;
               acceptance.settle({ status: "rejected", error: terminalError });
             }
+            removeUnacceptedOptimisticMessage();
             discardPendingStreamChunks(sessionId);
             const reloadSessionId = ++streamSessionId;
             set({ sending: false, streamingMessageId: null, abortController: null });
@@ -854,6 +866,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     } catch (error) {
       const sendError = resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
       acceptance.settle({ status: "rejected", error: sendError });
+      removeUnacceptedOptimisticMessage();
       if (isCurrentStreamSession(sessionId, convId, get)) {
         set({ sending: false, error: sendError, abortController: null });
       }
@@ -872,7 +885,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     controller.signal.addEventListener(
       "abort",
-      () => acceptance.settle({ status: "cancelled" }),
+      () => {
+        acceptance.settle({ status: "cancelled" });
+        removeUnacceptedOptimisticMessage();
+      },
       { once: true },
     );
     set({ abortController: controller });
@@ -883,6 +899,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         const timeoutError = terminalError ?? ERROR_STREAM_TIMEOUT;
         acceptance.settle({ status: "rejected", error: timeoutError });
+        removeUnacceptedOptimisticMessage();
         get().stopStreaming();
         const reloadSessionId = streamSessionId;
         set({ sending: false, streamingMessageId: null, error: timeoutError });

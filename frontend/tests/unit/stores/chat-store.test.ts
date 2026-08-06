@@ -890,6 +890,7 @@ describe("useChatStore", () => {
     const state = useChatStore.getState();
     expect(state.sending).toBe(false);
     expect(state.error).toBe("provider stream rejected");
+    expect(state.messages).toEqual([]);
     await expect(receipt.acceptance).resolves.toEqual({
       status: "rejected",
       error: "provider stream rejected",
@@ -911,6 +912,7 @@ describe("useChatStore", () => {
 
     await expect(receipt.acceptance).resolves.toEqual({ status: "cancelled" });
     expect(controller.signal.aborted).toBe(true);
+    expect(useChatStore.getState().messages).toEqual([]);
   });
 
   it("sendMessage preserves its terminal stream error after close reconciliation succeeds", async () => {
@@ -984,7 +986,35 @@ describe("useChatStore", () => {
     await vi.waitFor(() => {
       expect(mockedApi).toHaveBeenCalledOnce();
       expect(useChatStore.getState().error).toBe("message reconciliation unavailable");
+      expect(useChatStore.getState().messages).toEqual([]);
     });
+  });
+
+  it("keeps the accepted optimistic message when reconciliation fails", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    mockedApi.mockRejectedValueOnce(new Error("message reconciliation unavailable"));
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    const receipt = await useChatStore.getState().sendMessage({ content: "Persisted hello" });
+    streamOptions?.onOpen?.();
+    streamOptions?.onError?.(new Error("provider stream rejected"));
+    streamOptions?.onClose?.();
+
+    await expect(receipt.acceptance).resolves.toEqual({ status: "accepted" });
+    await vi.waitFor(() => {
+      expect(useChatStore.getState().error).toBe("message reconciliation unavailable");
+    });
+    expect(useChatStore.getState().messages).toEqual([
+      expect.objectContaining({
+        id: expect.stringMatching(/^temp-/),
+        content: "Persisted hello",
+      }),
+    ]);
   });
 
   it("sendMessage preserves an SSE error event after close reconciliation succeeds", async () => {
