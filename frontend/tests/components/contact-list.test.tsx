@@ -427,9 +427,21 @@ describe("ContactList", () => {
     await renderContactList();
 
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(screen.getByRole("combobox", { name: "selectProfile" }));
+    const profileSelector = screen.getByRole("combobox", { name: "selectProfile" });
+    await user.click(profileSelector);
     await user.click(screen.getByRole("option", { name: "Archive" }));
-    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+    await waitFor(() => {
+      expect(profileSelector).toHaveTextContent("Archive");
+    });
+    const preparationRow = profileSelector.parentElement;
+    expect(preparationRow).not.toBeNull();
+    const createButton = within(preparationRow as HTMLElement).getByRole("button", {
+      name: "newChat",
+    });
+    await waitFor(() => {
+      expect(createButton).toBeEnabled();
+    });
+    await user.click(createButton);
 
     await waitFor(() => {
       expect(mockCreateConversation).toHaveBeenCalledWith(
