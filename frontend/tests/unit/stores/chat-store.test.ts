@@ -851,13 +851,17 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().conversations).toEqual([created]);
   });
 
-  it("sendMessage sets sending state and calls connectSSE", async () => {
+  it("sendMessage exposes server acceptance separately from assistant completion", async () => {
     const controller = new AbortController();
-    mockedConnectSSE.mockResolvedValueOnce(controller);
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
 
     useChatStore.setState({ currentConversationId: "conv-1" });
 
-    await useChatStore.getState().sendMessage({ content: "Hello" });
+    const receipt = await useChatStore.getState().sendMessage({ content: "Hello" });
 
     expect(mockedConnectSSE).toHaveBeenCalledTimes(1);
     const state = useChatStore.getState();
@@ -866,6 +870,10 @@ describe("useChatStore", () => {
     expect(state.messages.length).toBeGreaterThanOrEqual(1);
     expect(state.messages[state.messages.length - 1].role).toBe("user");
     expect(state.messages[state.messages.length - 1].content).toBe("Hello");
+
+    streamOptions?.onOpen?.();
+    await expect(receipt.acceptance).resolves.toEqual({ status: "accepted" });
+    expect(useChatStore.getState().sending).toBe(true);
   });
 
   it("sendMessage exposes concrete stream failures", async () => {
@@ -877,11 +885,32 @@ describe("useChatStore", () => {
 
     useChatStore.setState({ currentConversationId: "conv-1" });
 
-    await useChatStore.getState().sendMessage({ content: "Hello" });
+    const receipt = await useChatStore.getState().sendMessage({ content: "Hello" });
 
     const state = useChatStore.getState();
     expect(state.sending).toBe(false);
     expect(state.error).toBe("provider stream rejected");
+    await expect(receipt.acceptance).resolves.toEqual({
+      status: "rejected",
+      error: "provider stream rejected",
+    });
+  });
+
+  it("sendMessage reports cancellation before server acceptance", async () => {
+    const controller = new AbortController();
+    let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      streamOptions = options;
+      return controller;
+    });
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    const receipt = await useChatStore.getState().sendMessage({ content: "Hello" });
+    useChatStore.getState().cancelGeneration();
+    streamOptions?.onOpen?.();
+
+    await expect(receipt.acceptance).resolves.toEqual({ status: "cancelled" });
+    expect(controller.signal.aborted).toBe(true);
   });
 
   it("sendMessage preserves its terminal stream error after close reconciliation succeeds", async () => {
@@ -899,9 +928,12 @@ describe("useChatStore", () => {
       messageLoadError: "stale conversation load failure",
     });
 
-    await useChatStore.getState().sendMessage({ content: "Hello" });
+    const receipt = await useChatStore.getState().sendMessage({ content: "Hello" });
+    streamOptions?.onOpen?.();
     streamOptions?.onError?.(new Error("provider stream rejected"));
     streamOptions?.onClose?.();
+
+    await expect(receipt.acceptance).resolves.toEqual({ status: "accepted" });
 
     await vi.waitFor(() => {
       expect(mockedApi).toHaveBeenCalledOnce();
@@ -1025,6 +1057,7 @@ describe("useChatStore", () => {
 
     await useChatStore.getState().sendMessage({ content: "Hello" });
     useChatStore.setState({ error: "unrelated stale error" });
+    streamOptions?.onOpen?.();
     streamOptions?.onClose?.();
 
     await vi.waitFor(() => {
@@ -1039,9 +1072,13 @@ describe("useChatStore", () => {
   it("sendMessage does nothing when no conversation is selected", async () => {
     useChatStore.setState({ currentConversationId: null });
 
-    await useChatStore.getState().sendMessage({ content: "Hello" });
+    const receipt = await useChatStore.getState().sendMessage({ content: "Hello" });
 
     expect(mockedConnectSSE).not.toHaveBeenCalled();
+    await expect(receipt.acceptance).resolves.toEqual({
+      status: "not_started",
+      reason: "no_conversation",
+    });
   });
 
   it("sendMessage ignores a delayed stream after switching conversations", async () => {
@@ -1071,7 +1108,9 @@ describe("useChatStore", () => {
     streamOptions?.onError?.(new Error("stale stream failure"));
     streamOptions?.onClose?.();
     connection.resolve(delayedController);
-    await send;
+    const receipt = await send;
+
+    await expect(receipt.acceptance).resolves.toEqual({ status: "superseded" });
 
     const state = useChatStore.getState();
     expect(state.currentConversationId).toBe("conv-b");

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import React from "react";
 import { ChatInput } from "@/components/chat/chat-input";
 
 type EditorOptions = {
+  onUpdate?: (args: { editor: { getText: () => string } }) => void;
   editorProps?: {
     handlePaste?: (view: unknown, event: ClipboardEvent) => boolean;
   };
@@ -13,6 +15,9 @@ const mockUpload = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
 const mockMediaUploadState = vi.hoisted(() => ({ uploading: false }));
 let latestEditorOptions: EditorOptions | null = null;
+let mockEditorText = "";
+const mockClearContent = vi.hoisted(() => vi.fn());
+const mockSetEditable = vi.hoisted(() => vi.fn());
 type ClipboardItemMock = {
   kind: "file" | "string";
   getAsFile: () => File | null;
@@ -23,8 +28,14 @@ vi.mock("@tiptap/react", () => ({
   useEditor: (options: EditorOptions) => {
     latestEditorOptions = options;
     return {
-      getText: () => "",
-      commands: { clearContent: vi.fn() },
+      getText: () => mockEditorText,
+      commands: {
+        clearContent: () => {
+          mockEditorText = "";
+          mockClearContent();
+        },
+      },
+      setEditable: mockSetEditable,
     };
   },
   EditorContent: () => (
@@ -162,12 +173,82 @@ async function triggerPaste(event: ClipboardEvent) {
   return handled;
 }
 
+function setComposerText(value: string) {
+  mockEditorText = value;
+  act(() => {
+    latestEditorOptions?.onUpdate?.({
+      editor: { getText: () => mockEditorText },
+    });
+  });
+}
+
 describe("ChatInput", () => {
   beforeEach(() => {
     latestEditorOptions = null;
+    mockEditorText = "";
+    mockClearContent.mockReset();
+    mockSetEditable.mockReset();
     mockUpload.mockReset();
     mockToastError.mockReset();
     mockMediaUploadState.uploading = false;
+  });
+
+  it("clears the submitted draft only after the server accepts it", async () => {
+    const user = userEvent.setup();
+    const acceptance = createDeferred<{ status: "accepted" }>();
+    const onSend = vi.fn().mockResolvedValue({ acceptance: acceptance.promise });
+    render(<ChatInput onSend={onSend} />);
+    setComposerText("Hello Alice");
+
+    await user.click(screen.getByRole("button", { name: "send" }));
+
+    expect(onSend).toHaveBeenCalledWith({ content: "Hello Alice" });
+    await user.click(screen.getByRole("button", { name: "sendingMessage" }));
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(mockClearContent).not.toHaveBeenCalled();
+    expect(mockSetEditable).toHaveBeenCalledWith(false);
+    expect(screen.getByRole("button", { name: "sendingMessage" })).toBeDisabled();
+
+    acceptance.resolve({ status: "accepted" });
+
+    await waitFor(() => {
+      expect(mockClearContent).toHaveBeenCalledOnce();
+      expect(mockSetEditable).toHaveBeenLastCalledWith(true);
+    });
+  });
+
+  it("keeps the draft and attachments when the server rejects the send", async () => {
+    const user = userEvent.setup();
+    const acceptance = createDeferred<{
+      status: "rejected";
+      error: string;
+    }>();
+    const onSend = vi.fn().mockResolvedValue({ acceptance: acceptance.promise });
+    mockUpload.mockResolvedValueOnce(
+      createMediaAsset("asset-draft", "draft.txt", "text/plain"),
+    );
+    render(<ChatInput onSend={onSend} />);
+    setComposerText("Keep this draft");
+    const file = new File(["draft"], "draft.txt", { type: "text/plain" });
+    await triggerPaste({
+      clipboardData: createClipboardData({ items: [createFileItem(file)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+    expect(await screen.findByText("draft.txt")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "send" }));
+    acceptance.resolve({ status: "rejected", error: "network unavailable" });
+
+    await waitFor(() => {
+      expect(mockSetEditable).toHaveBeenLastCalledWith(true);
+      expect(screen.getByRole("button", { name: "send" })).toBeEnabled();
+    });
+    expect(mockClearContent).not.toHaveBeenCalled();
+    expect(screen.getByText("draft.txt")).toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledWith({
+      content: "Keep this draft",
+      media_asset_ids: ["asset-draft"],
+    });
   });
 
   it("renders the Tiptap editor area", () => {

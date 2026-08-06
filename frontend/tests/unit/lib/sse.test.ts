@@ -92,9 +92,11 @@ describe("connectSSE", () => {
     });
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockReturnValueOnce(pendingResponse);
     const onClose = vi.fn();
+    const onOpen = vi.fn();
 
     const controller = await connectSSE("/v1/pending", {}, {
       onEvent: vi.fn(),
+      onOpen,
       onClose,
     });
 
@@ -106,6 +108,7 @@ describe("connectSSE", () => {
     await vi.waitFor(() => {
       expect(onClose).toHaveBeenCalledOnce();
     });
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("calls onEvent for each parsed SSE event", async () => {
@@ -143,6 +146,28 @@ describe("connectSSE", () => {
       event: "done",
       data: { finished: true },
       id: undefined,
+    });
+  });
+
+  it("signals an accepted response before consuming stream events", async () => {
+    const stream = buildSSEStream([
+      "event: done\ndata: {\"finished\":true}\n\n",
+    ]);
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      body: stream,
+    });
+    const lifecycle: string[] = [];
+
+    await connectSSE("/v1/stream", {}, {
+      onOpen: () => lifecycle.push("open"),
+      onEvent: () => lifecycle.push("event"),
+      onClose: () => lifecycle.push("close"),
+    });
+
+    await vi.waitFor(() => {
+      expect(lifecycle).toEqual(["open", "event", "close"]);
     });
   });
 
@@ -199,14 +224,16 @@ describe("connectSSE", () => {
 
     const onError = vi.fn();
     const onClose = vi.fn();
+    const onOpen = vi.fn();
 
-    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
+    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onOpen, onError, onClose });
 
     await vi.waitFor(() => {
       expect(onClose).toHaveBeenCalled();
     });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].message).toBe("Internal Server Error");
+    expect(onOpen).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
 

@@ -10,7 +10,7 @@ import { MemoryHealthNotice } from "@/components/chat/memory-health-notice";
 import { TokenDisplay } from "@/components/token-display";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { MessageList } from "@/components/chat/message-list";
-import type { SendMessagePayload } from "@/stores/chat-store";
+import type { SendMessagePayload, SendMessageReceipt } from "@/stores/chat-store";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
@@ -27,7 +27,7 @@ export interface ChatViewProps {
   character: ReturnType<typeof useCharacters>["characters"][0] | undefined;
   currentProfileName?: string | null;
   ChatInputComponent: ComponentType<{
-    onSend: (payload: SendMessagePayload) => void;
+    onSend: (payload: SendMessagePayload) => Promise<SendMessageReceipt>;
     onStop?: () => void;
     generating?: boolean;
     stopDisabled?: boolean;

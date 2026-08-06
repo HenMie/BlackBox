@@ -18,6 +18,7 @@ export interface SSEEvent {
 
 export interface SSEClientOptions {
   onEvent: (event: SSEEvent) => void;
+  onOpen?: () => void;
   onError?: (error: Error) => void;
   onClose?: () => void;
   lastEventId?: string;
@@ -105,6 +106,8 @@ export async function connectSSE(
 
       const reader = res.body?.getReader();
       if (!reader) throw new Error("No response body");
+      if (controller.signal.aborted) return;
+      options.onOpen?.();
 
       const decoder = new TextDecoder();
       const { createParser } = await import("eventsource-parser");
@@ -202,6 +205,8 @@ export async function subscribeSSE(
 
     const reader = res.body?.getReader();
     if (!reader) throw new Error("No response body");
+    if (controller.signal.aborted) return controller;
+    options.onOpen?.();
 
     const decoder = new TextDecoder();
 

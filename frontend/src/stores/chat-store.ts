@@ -10,6 +10,8 @@ const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
 const ERROR_LOAD_MESSAGES = "Failed to load messages";
 const ERROR_LOAD_OLDER_MESSAGES = "Failed to load older messages";
 const ERROR_SEND_MESSAGE = "Message send failed";
+const ERROR_STREAM_CLOSED_BEFORE_ACCEPTANCE =
+  "Message stream closed before the request was accepted";
 const ERROR_REFRESH_MESSAGES = "Failed to refresh messages";
 const ERROR_STREAM_TIMEOUT = "Message stream timed out after 240 seconds";
 const INITIAL_MESSAGES_LIMIT = 10;
@@ -61,6 +63,17 @@ export interface SendMessagePayload {
   parent_id?: string | null;
   sticker_id?: string | null;
   media_asset_ids?: string[];
+}
+
+export type SendMessageAcceptance =
+  | { readonly status: "accepted" }
+  | { readonly status: "rejected"; readonly error: string }
+  | { readonly status: "not_started"; readonly reason: "busy" | "no_conversation" }
+  | { readonly status: "cancelled" }
+  | { readonly status: "superseded" };
+
+export interface SendMessageReceipt {
+  readonly acceptance: Promise<SendMessageAcceptance>;
 }
 
 interface MessagePageResponse {
@@ -233,6 +246,28 @@ function reportBranchPreloadFailure(scope: "loadMessages" | "reloadLatestMessage
   console.warn(`[chat-store] Branch preload failed during ${scope}:`, error);
 }
 
+function resolvedSendMessageReceipt(acceptance: SendMessageAcceptance): SendMessageReceipt {
+  return { acceptance: Promise.resolve(acceptance) };
+}
+
+function createPendingSendMessageReceipt() {
+  let settled = false;
+  let resolveAcceptance!: (acceptance: SendMessageAcceptance) => void;
+  const acceptance = new Promise<SendMessageAcceptance>((resolve) => {
+    resolveAcceptance = resolve;
+  });
+
+  return {
+    receipt: { acceptance } satisfies SendMessageReceipt,
+    isSettled: () => settled,
+    settle: (result: SendMessageAcceptance) => {
+      if (settled) return;
+      settled = true;
+      resolveAcceptance(result);
+    },
+  };
+}
+
 interface ChatState {
   // 会话列表
   conversations: Conversation[];
@@ -297,7 +332,7 @@ interface ChatState {
     conversation?: Conversation,
   ) => Promise<MessageLoadResult>;
   loadMessages: (conversationId: string) => Promise<MessageLoadResult>;
-  sendMessage: (payload: SendMessagePayload) => Promise<void>;
+  sendMessage: (payload: SendMessagePayload) => Promise<SendMessageReceipt>;
   regenerateMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
@@ -722,11 +757,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage: async (payload) => {
-    if (get().sending) return;
+    if (get().sending) {
+      return resolvedSendMessageReceipt({ status: "not_started", reason: "busy" });
+    }
     const convId = get().currentConversationId;
-    if (!convId) return;
+    if (!convId) {
+      return resolvedSendMessageReceipt({
+        status: "not_started",
+        reason: "no_conversation",
+      });
+    }
     discardPendingStreamChunks();
     const sessionId = ++streamSessionId;
+    const acceptance = createPendingSendMessageReceipt();
 
     // 乐观添加用户消息到列表
     const optimisticUserMsg: Message = {
@@ -760,43 +803,78 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let safetyTimer: ReturnType<typeof setTimeout> | null = null;
     let terminalError: string | undefined;
 
-    const controller = await connectSSE(
-      `/v1/conversations/${convId}/messages`,
-      body,
-      {
-        lastEventId: get().lastEventId || undefined,
-        onEvent: (event) => {
-          if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          if (event.event === "error" && typeof event.data.error === "string") {
-            terminalError ??= event.data.error;
-          }
-          handleSSEEvent(event, set, get, sessionId);
+    let controller: AbortController;
+    try {
+      controller = await connectSSE(
+        `/v1/conversations/${convId}/messages`,
+        body,
+        {
+          lastEventId: get().lastEventId || undefined,
+          onOpen: () => {
+            acceptance.settle({ status: "accepted" });
+          },
+          onEvent: (event) => {
+            if (!isCurrentStreamSession(sessionId, convId, get)) return;
+            if (event.event === "error" && typeof event.data.error === "string") {
+              terminalError ??= event.data.error;
+            }
+            handleSSEEvent(event, set, get, sessionId);
+          },
+          onError: (error) => {
+            if (!isCurrentStreamSession(sessionId, convId, get)) {
+              acceptance.settle({ status: "superseded" });
+              return;
+            }
+            if (safetyTimer) clearTimeout(safetyTimer);
+            terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
+            acceptance.settle({ status: "rejected", error: terminalError });
+            set({
+              sending: false,
+              error: terminalError,
+            });
+          },
+          onClose: () => {
+            if (safetyTimer) clearTimeout(safetyTimer);
+            if (!isCurrentStreamSession(sessionId, convId, get)) {
+              acceptance.settle({ status: "superseded" });
+              return;
+            }
+            if (!acceptance.isSettled()) {
+              terminalError ??= ERROR_STREAM_CLOSED_BEFORE_ACCEPTANCE;
+              acceptance.settle({ status: "rejected", error: terminalError });
+            }
+            discardPendingStreamChunks(sessionId);
+            const reloadSessionId = ++streamSessionId;
+            set({ sending: false, streamingMessageId: null, abortController: null });
+            // 重新加载消息确保一致性
+            get().reloadLatestMessages(convId, reloadSessionId, terminalError);
+          },
         },
-        onError: (error) => {
-          if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          if (safetyTimer) clearTimeout(safetyTimer);
-          terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
-          set({
-            sending: false,
-            error: terminalError,
-          });
-        },
-        onClose: () => {
-          if (safetyTimer) clearTimeout(safetyTimer);
-          if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          discardPendingStreamChunks(sessionId);
-          const reloadSessionId = ++streamSessionId;
-          set({ sending: false, streamingMessageId: null, abortController: null });
-          // 重新加载消息确保一致性
-          get().reloadLatestMessages(convId, reloadSessionId, terminalError);
-        },
-      },
-    );
+      );
+    } catch (error) {
+      const sendError = resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
+      acceptance.settle({ status: "rejected", error: sendError });
+      if (isCurrentStreamSession(sessionId, convId, get)) {
+        set({ sending: false, error: sendError, abortController: null });
+      }
+      return acceptance.receipt;
+    }
 
     if (!isCurrentStreamSession(sessionId, convId, get)) {
+      acceptance.settle({ status: "superseded" });
       controller.abort();
-      return;
+      return acceptance.receipt;
     }
+    if (acceptance.isSettled() && !get().sending) {
+      controller.abort();
+      set({ abortController: null });
+      return acceptance.receipt;
+    }
+    controller.signal.addEventListener(
+      "abort",
+      () => acceptance.settle({ status: "cancelled" }),
+      { once: true },
+    );
     set({ abortController: controller });
 
     // Safety timeout: force-reset if sending stays true for >240s
@@ -804,12 +882,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         const timeoutError = terminalError ?? ERROR_STREAM_TIMEOUT;
+        acceptance.settle({ status: "rejected", error: timeoutError });
         get().stopStreaming();
         const reloadSessionId = streamSessionId;
         set({ sending: false, streamingMessageId: null, error: timeoutError });
         get().reloadLatestMessages(convId, reloadSessionId, timeoutError);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
+    return acceptance.receipt;
   },
 
   regenerateMessage: async (messageId) => {

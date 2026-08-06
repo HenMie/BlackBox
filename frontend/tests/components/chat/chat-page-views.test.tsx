@@ -10,7 +10,11 @@ import {
 } from "@/components/chat/chat-page-views";
 import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import type { Character } from "@/hooks/use-characters";
-import type { Conversation, SendMessagePayload } from "@/stores/chat-store";
+import type {
+  Conversation,
+  SendMessagePayload,
+  SendMessageReceipt,
+} from "@/stores/chat-store";
 
 const mockMessageList = vi.fn();
 const mockConversationProfileSelector = vi.fn();
@@ -131,9 +135,13 @@ const mockConversation: Conversation = {
   updated_at: "2026-02-01T12:00:00Z",
 };
 
-function ChatInputStub({ onSend }: { onSend: (payload: SendMessagePayload) => void }) {
+function ChatInputStub({
+  onSend,
+}: {
+  onSend: (payload: SendMessagePayload) => Promise<SendMessageReceipt>;
+}) {
   return (
-    <button type="button" onClick={() => onSend({ content: "hello" })}>
+    <button type="button" onClick={() => void onSend({ content: "hello" })}>
       send
     </button>
   );

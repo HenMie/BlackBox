@@ -26,10 +26,10 @@ const StickerPicker = dynamic(
   { ssr: false, loading: () => <span className="inline-flex size-8" /> }
 );
 import type { Sticker } from "@/hooks/use-stickers";
-import type { SendMessagePayload } from "@/stores/chat-store";
+import type { SendMessagePayload, SendMessageReceipt } from "@/stores/chat-store";
 
 interface ChatInputProps {
-  onSend: (payload: SendMessagePayload) => void;
+  onSend: (payload: SendMessagePayload) => Promise<SendMessageReceipt>;
   onStop?: () => void;
   generating?: boolean;
   stopDisabled?: boolean;
@@ -153,6 +153,7 @@ export function ChatInput({
   const [queuedUploadBatches, setQueuedUploadBatches] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
   const [sendBurst, setSendBurst] = useState(0);
+  const [sendPending, setSendPending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -164,6 +165,7 @@ export function ChatInput({
   const uploadStatusId = useId();
   const { uploadWithResult, uploading } = useMediaUpload();
   const sendRef = useRef<() => void>(() => {});
+  const sendPendingRef = useRef(false);
   const systemReduceMotion = Boolean(useReducedMotion());
   const shouldReduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const t = useTranslations("chat");
@@ -208,7 +210,7 @@ export function ChatInput({
 
   const enqueueUpload = useCallback(
     (files: File[]) => {
-      if (disabled || files.length === 0) return;
+      if (disabled || sendPendingRef.current || files.length === 0) return;
 
       const context = uploadContextRef.current;
       setQueuedUploadBatches((prev) => prev + 1);
@@ -298,10 +300,13 @@ export function ChatInput({
       generation: uploadContextRef.current.generation + 1,
     };
     uploadQueueRef.current = Promise.resolve();
-  }, [normalizedConversationId]);
+    sendPendingRef.current = false;
+    setSendPending(false);
+    editor?.setEditable(true);
+  }, [editor, normalizedConversationId]);
 
-  const handleSend = useCallback(() => {
-    if (disabled || isUploadingFiles) return;
+  const handleSend = useCallback(async () => {
+    if (disabled || isUploadingFiles || sendPendingRef.current) return;
 
     const text = editor?.getText().trim() || "";
     const hasAttachments = attachments.length > 0;
@@ -323,17 +328,51 @@ export function ChatInput({
       payload.media_asset_ids = mediaIds;
     }
 
-    onSend(payload);
-    if (!shouldReduceMotion) {
-      setSendBurst((prev) => prev + 1);
+    const sendContext = uploadContextRef.current;
+    const sentAttachments = new Set(attachments);
+    sendPendingRef.current = true;
+    setSendPending(true);
+    editor?.setEditable(false);
+
+    try {
+      const receipt = await onSend(payload);
+      const acceptance = await receipt.acceptance;
+      if (!isCurrentUploadContext(sendContext) || acceptance.status !== "accepted") return;
+
+      if (!shouldReduceMotion) {
+        setSendBurst((prev) => prev + 1);
+      }
+      editor?.commands.clearContent();
+      setHasText(false);
+      setAttachments((current) =>
+        current.filter((attachment) => !sentAttachments.has(attachment)),
+      );
+    } catch (error) {
+      if (isCurrentUploadContext(sendContext)) {
+        toast.error(resolveAttachmentUploadErrorMessage(error, t("sendFailed")));
+      }
+    } finally {
+      if (isCurrentUploadContext(sendContext)) {
+        sendPendingRef.current = false;
+        setSendPending(false);
+        editor?.setEditable(true);
+      }
     }
-    editor?.commands.clearContent();
-    setHasText(false);
-    setAttachments([]);
-  }, [editor, attachments, disabled, isUploadingFiles, onSend, shouldReduceMotion]);
+  }, [
+    attachments,
+    disabled,
+    editor,
+    isCurrentUploadContext,
+    isUploadingFiles,
+    onSend,
+    shouldReduceMotion,
+    t,
+  ]);
 
   useEffect(() => {
-    sendRef.current = handleSend;
+    sendRef.current = () => {
+      void handleSend();
+    };
   }, [handleSend]);
 
   const handleFileSelect = useCallback(
@@ -345,6 +384,7 @@ export function ChatInput({
   );
 
   const handleStickerSelect = useCallback((sticker: Sticker) => {
+    if (sendPendingRef.current) return;
     setAttachments((prev) => [
       ...prev,
       {
@@ -365,10 +405,12 @@ export function ChatInput({
   }, []);
 
   const removeAttachment = useCallback((index: number) => {
+    if (sendPendingRef.current) return;
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
   const hasContent = hasText || attachments.length > 0;
+  const sendButtonLabel = sendPending ? t("sendingMessage") : t("send");
   const composerMotionState = getComposerMotionState({
     isFocused,
     shouldReduceMotion,
@@ -437,6 +479,7 @@ export function ChatInput({
                         <button
                           type="button"
                           onClick={() => removeAttachment(i)}
+                          disabled={sendPending}
                           aria-label={removeAttachmentLabel}
                           title={removeAttachmentLabel}
                           className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
@@ -474,7 +517,7 @@ export function ChatInput({
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    disabled={disabled || isUploadingFiles}
+                    disabled={disabled || isUploadingFiles || sendPending}
                     aria-label={isUploadingFiles ? t("uploadingAttachments") : t("uploadFile")}
                     aria-busy={isUploadingFiles}
                     aria-describedby={isUploadingFiles ? uploadStatusId : undefined}
@@ -586,9 +629,10 @@ export function ChatInput({
               key={sendBurst}
               type="button"
               onClick={handleSend}
-              disabled={disabled || isUploadingFiles || !hasContent}
-              aria-label={t("send")}
-              title={t("send")}
+              disabled={disabled || isUploadingFiles || sendPending || !hasContent}
+              aria-label={sendButtonLabel}
+              title={sendButtonLabel}
+              aria-busy={sendPending}
               aria-describedby={isUploadingFiles ? uploadStatusId : undefined}
               animate={
                 shouldReduceMotion
@@ -619,7 +663,7 @@ export function ChatInput({
                 transition={{ duration: 0.28, ease: MOTION_EASE }}
                 className="hidden sm:inline"
               >
-                {t("send")}
+                {sendButtonLabel}
               </motion.span>
               <motion.span
                 animate={
