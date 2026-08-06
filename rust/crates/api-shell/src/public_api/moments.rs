@@ -83,6 +83,13 @@ pub struct MomentFeedResponse {
     pub next_cursor: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct MomentFeedCursor {
+    published_at: DateTime<Utc>,
+    id: Uuid,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct MomentCommentCreate {
     pub content: String,
@@ -166,14 +173,17 @@ fn validate_moments_limit(limit: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn parse_cursor(cursor: Option<&str>) -> Result<Option<DateTime<Utc>>, ApiError> {
+fn parse_cursor(cursor: Option<&str>) -> Result<Option<MomentFeedCursor>, ApiError> {
     cursor
         .map(|value| {
-            DateTime::parse_from_rfc3339(value)
-                .map(|timestamp| timestamp.with_timezone(&Utc))
-                .map_err(|_| ApiError::bad_request("Invalid cursor format"))
+            serde_json::from_str(value).map_err(|_| ApiError::bad_request("Invalid cursor format"))
         })
         .transpose()
+}
+
+fn serialize_cursor(cursor: &MomentFeedCursor) -> Result<String, ApiError> {
+    serde_json::to_string(cursor)
+        .map_err(|_| ApiError::internal("Failed to encode moments feed cursor"))
 }
 
 fn moment_row_from_pg(row: sqlx::postgres::PgRow) -> MomentRow {
@@ -227,6 +237,35 @@ fn response_from_media(row: MomentMediaRow) -> MomentMediaResponse {
         media_asset_id: row.media_asset_id,
         display_order: row.display_order,
     }
+}
+
+fn character_moments_feed_after_cursor_query() -> &'static str {
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+     FROM ai_moments \
+     WHERE user_id = $1 AND character_id = $2 \
+       AND (published_at < $3 OR (published_at = $3 AND id < $4)) \
+     ORDER BY published_at DESC, id DESC LIMIT $5"
+}
+
+fn character_moments_feed_query() -> &'static str {
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+     FROM ai_moments \
+     WHERE user_id = $1 AND character_id = $2 \
+     ORDER BY published_at DESC, id DESC LIMIT $3"
+}
+
+fn moments_feed_after_cursor_query() -> &'static str {
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+     FROM ai_moments \
+     WHERE user_id = $1 \
+       AND (published_at < $2 OR (published_at = $2 AND id < $3)) \
+     ORDER BY published_at DESC, id DESC LIMIT $4"
+}
+
+fn moments_feed_query() -> &'static str {
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+     FROM ai_moments \
+     WHERE user_id = $1 ORDER BY published_at DESC, id DESC LIMIT $2"
 }
 
 fn owned_moment_query() -> &'static str {
@@ -950,53 +989,43 @@ pub async fn get_moments_feed(
     let pool = db_pool(&state)?;
     let fetch_limit = limit + 1;
 
-    let rows =
-        match (query.character_id, cursor) {
-            (Some(character_id), Some(cursor)) => sqlx::query(
-                "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
-             FROM ai_moments \
-             WHERE user_id = $1 AND character_id = $2 AND published_at < $3 \
-             ORDER BY published_at DESC LIMIT $4",
-            )
-            .bind(user.id)
-            .bind(character_id)
-            .bind(cursor)
-            .bind(fetch_limit)
-            .fetch_all(pool)
-            .await,
-            (Some(character_id), None) => sqlx::query(
-                "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
-             FROM ai_moments \
-             WHERE user_id = $1 AND character_id = $2 \
-             ORDER BY published_at DESC LIMIT $3",
-            )
-            .bind(user.id)
-            .bind(character_id)
-            .bind(fetch_limit)
-            .fetch_all(pool)
-            .await,
-            (None, Some(cursor)) => sqlx::query(
-                "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
-             FROM ai_moments \
-             WHERE user_id = $1 AND published_at < $2 \
-             ORDER BY published_at DESC LIMIT $3",
-            )
-            .bind(user.id)
-            .bind(cursor)
-            .bind(fetch_limit)
-            .fetch_all(pool)
-            .await,
-            (None, None) => sqlx::query(
-                "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
-             FROM ai_moments \
-             WHERE user_id = $1 ORDER BY published_at DESC LIMIT $2",
-            )
-            .bind(user.id)
-            .bind(fetch_limit)
-            .fetch_all(pool)
-            .await,
+    let rows = match (query.character_id, cursor) {
+        (Some(character_id), Some(cursor)) => {
+            sqlx::query(character_moments_feed_after_cursor_query())
+                .bind(user.id)
+                .bind(character_id)
+                .bind(cursor.published_at)
+                .bind(cursor.id)
+                .bind(fetch_limit)
+                .fetch_all(pool)
+                .await
         }
-        .map_err(|_| ApiError::internal("Failed to load moments feed"))?;
+        (Some(character_id), None) => {
+            sqlx::query(character_moments_feed_query())
+                .bind(user.id)
+                .bind(character_id)
+                .bind(fetch_limit)
+                .fetch_all(pool)
+                .await
+        }
+        (None, Some(cursor)) => {
+            sqlx::query(moments_feed_after_cursor_query())
+                .bind(user.id)
+                .bind(cursor.published_at)
+                .bind(cursor.id)
+                .bind(fetch_limit)
+                .fetch_all(pool)
+                .await
+        }
+        (None, None) => {
+            sqlx::query(moments_feed_query())
+                .bind(user.id)
+                .bind(fetch_limit)
+                .fetch_all(pool)
+                .await
+        }
+    }
+    .map_err(|_| ApiError::internal("Failed to load moments feed"))?;
 
     let mut moments: Vec<MomentRow> = rows.into_iter().map(moment_row_from_pg).collect();
     let has_more = moments.len() as i64 > limit;
@@ -1009,7 +1038,13 @@ pub async fn get_moments_feed(
     let next_cursor = if has_more {
         moments
             .last()
-            .map(|moment| moment.published_at.to_rfc3339())
+            .map(|moment| {
+                serialize_cursor(&MomentFeedCursor {
+                    published_at: moment.published_at,
+                    id: moment.id,
+                })
+            })
+            .transpose()?
     } else {
         None
     };
@@ -1119,13 +1154,16 @@ mod tests {
 
     use super::{
         DEFAULT_MOMENT_PROMPT, DEFAULT_REPLY_PROMPT, MOMENT_AI_REPLY_MAX_TOKENS,
-        MOMENT_AI_REPLY_TEMPERATURE, MomentGenerateRequest, MomentInteractionRow, MomentMediaRow,
-        MomentRow, MomentsFeedQuery, build_moment_ai_reply_prompt, build_moment_generation_prompt,
-        comment_on_moment, delete_like_query, deterministic_ai_reply_id, enrich_moment_rows,
-        ensure_character_owned_query, generate_moment, get_moments_feed, insert_ai_reply_query,
-        insert_comment_query, insert_like_query, insert_moment_query, like_moment,
-        list_interactions, moment_interactions_query, owned_character_moment_query,
-        owned_moment_query, parse_cursor, recent_memory_context_query, source_user_comment_query,
+        MOMENT_AI_REPLY_TEMPERATURE, MomentFeedCursor, MomentGenerateRequest, MomentInteractionRow,
+        MomentMediaRow, MomentRow, MomentsFeedQuery, build_moment_ai_reply_prompt,
+        build_moment_generation_prompt, character_moments_feed_after_cursor_query,
+        character_moments_feed_query, comment_on_moment, delete_like_query,
+        deterministic_ai_reply_id, enrich_moment_rows, ensure_character_owned_query,
+        generate_moment, get_moments_feed, insert_ai_reply_query, insert_comment_query,
+        insert_like_query, insert_moment_query, like_moment, list_interactions,
+        moment_interactions_query, moments_feed_after_cursor_query, moments_feed_query,
+        owned_character_moment_query, owned_moment_query, parse_cursor,
+        recent_memory_context_query, serialize_cursor, source_user_comment_query,
         split_text_for_memory, user_like_query, validate_comment_content,
         validate_moment_trigger_type, validate_moments_limit,
     };
@@ -1215,6 +1253,61 @@ mod tests {
         let err = parse_cursor(Some("not-a-date")).expect_err("bad cursor should fail");
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert_eq!(err.detail, "Invalid cursor format");
+    }
+
+    #[test]
+    fn moments_public_handler_prep_round_trips_python_composite_cursor() {
+        let id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse");
+        let cursor = MomentFeedCursor {
+            published_at: ts("2026-02-09T12:00:00Z"),
+            id,
+        };
+
+        let encoded = serialize_cursor(&cursor).expect("cursor should serialize");
+        let decoded = parse_cursor(Some(&encoded))
+            .expect("cursor should parse")
+            .expect("cursor should be present");
+
+        assert_eq!(decoded, cursor);
+        assert_eq!(
+            parse_cursor(Some(
+                r#"{"published_at":"2026-02-09T12:00:00+00:00","id":"00000000-0000-0000-0000-000000001013"}"#,
+            ))
+            .expect("Python cursor should parse"),
+            Some(cursor),
+        );
+    }
+
+    #[test]
+    fn moments_public_handler_prep_rejects_legacy_or_extended_cursor() {
+        for cursor in [
+            "2026-02-09T12:00:00+00:00",
+            r#"{"published_at":"2026-02-09T12:00:00","id":"00000000-0000-0000-0000-000000001013"}"#,
+            r#"{"published_at":"2026-02-09T12:00:00Z","id":"00000000-0000-0000-0000-000000001013","extra":true}"#,
+        ] {
+            let err = parse_cursor(Some(cursor)).expect_err("invalid cursor should fail");
+            assert_eq!(err.status, StatusCode::BAD_REQUEST);
+            assert_eq!(err.detail, "Invalid cursor format");
+        }
+    }
+
+    #[test]
+    fn moments_feed_queries_use_composite_cursor_and_stable_ordering() {
+        let cursor_queries = [
+            character_moments_feed_after_cursor_query(),
+            moments_feed_after_cursor_query(),
+        ];
+        for query in cursor_queries {
+            assert!(query.contains("published_at <"));
+            assert!(query.contains("published_at ="));
+            assert!(query.contains("id <"));
+            assert!(query.contains("ORDER BY published_at DESC, id DESC"));
+        }
+
+        for query in [character_moments_feed_query(), moments_feed_query()] {
+            assert!(query.contains("ORDER BY published_at DESC, id DESC"));
+        }
     }
 
     #[test]
