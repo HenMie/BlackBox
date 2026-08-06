@@ -6,6 +6,28 @@ import { clearTokens } from "@/lib/auth";
 import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { server } from "../../mocks/server";
 
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function buildProfile(username: string) {
+  return {
+    id: "00000000-0000-0000-0000-000000000020",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-03-24T16:00:00Z",
+    username,
+    avatar_url: null,
+    persona: null,
+    signature: null,
+    birthday: null,
+    is_default: true,
+  };
+}
+
 describe("useUserProfiles", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -143,6 +165,114 @@ describe("useUserProfiles", () => {
     });
   });
 
+  it("does not let an older revalidation overwrite a later concurrent mutation", async () => {
+    const staleRefreshStarted = createDeferred();
+    const releaseStaleRefresh = createDeferred();
+    let username = "Initial";
+    let getCount = 0;
+
+    server.use(
+      http.get("/api/v1/user-profiles", async () => {
+        getCount += 1;
+        const snapshot = [buildProfile(username)];
+        if (getCount === 2) {
+          staleRefreshStarted.resolve();
+          await releaseStaleRefresh.promise;
+        }
+        return HttpResponse.json(snapshot);
+      }),
+      http.patch("/api/v1/user-profiles/:id", async ({ request }) => {
+        const body = await request.json() as { username: string };
+        username = body.username;
+        return HttpResponse.json(buildProfile(username));
+      }),
+    );
+
+    const first = renderHook(() => useUserProfiles());
+    const second = renderHook(() => useUserProfiles());
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+
+    let firstMutation!: ReturnType<typeof first.result.current.update>;
+    await act(async () => {
+      firstMutation = first.result.current.update(
+        "00000000-0000-0000-0000-000000000020",
+        { username: "First mutation" },
+      );
+      await staleRefreshStarted.promise;
+    });
+
+    let secondMutation!: ReturnType<typeof second.result.current.update>;
+    act(() => {
+      secondMutation = second.result.current.update(
+        "00000000-0000-0000-0000-000000000020",
+        { username: "Second mutation" },
+      );
+    });
+
+    await waitFor(() => expect(getCount).toBe(3));
+    releaseStaleRefresh.resolve();
+    await act(async () => {
+      await Promise.all([firstMutation, secondMutation]);
+    });
+
+    expect(first.result.current.profiles[0]?.username).toBe("Second mutation");
+    expect(second.result.current.profiles[0]?.username).toBe("Second mutation");
+    expect(first.result.current.loading).toBe(false);
+    expect(second.result.current.loading).toBe(false);
+  });
+
+  it("does not surface an error from an invalidated revalidation", async () => {
+    const staleRefreshStarted = createDeferred();
+    const releaseStaleRefresh = createDeferred();
+    let getCount = 0;
+
+    server.use(
+      http.get("/api/v1/user-profiles", async () => {
+        getCount += 1;
+        if (getCount === 2) {
+          staleRefreshStarted.resolve();
+          await releaseStaleRefresh.promise;
+          return HttpResponse.json(
+            { detail: "invalidated refresh failed" },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json([
+          buildProfile(getCount === 1 ? "Initial" : "Latest profile"),
+        ]);
+      }),
+    );
+
+    const first = renderHook(() => useUserProfiles());
+    const second = renderHook(() => useUserProfiles());
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+
+    let staleRefresh!: ReturnType<typeof first.result.current.refresh>;
+    await act(async () => {
+      staleRefresh = first.result.current.refresh({ force: true });
+      await staleRefreshStarted.promise;
+    });
+
+    invalidateUserProfileCache();
+    await act(async () => {
+      await second.result.current.refresh({ force: true });
+    });
+    expect(getCount).toBe(3);
+    expect(first.result.current.profiles[0]?.username).toBe("Latest profile");
+
+    releaseStaleRefresh.resolve();
+    await act(async () => {
+      await staleRefresh;
+    });
+
+    expect(first.result.current.error).toBeNull();
+    expect(second.result.current.error).toBeNull();
+    expect(first.result.current.profiles[0]?.username).toBe("Latest profile");
+    expect(second.result.current.profiles[0]?.username).toBe("Latest profile");
+  });
+
   it("keeps the concrete API error when initial load fails", async () => {
     server.use(
       http.get("/api/v1/user-profiles", () =>
@@ -229,4 +359,5 @@ describe("useUserProfiles", () => {
     expect(result.current[0].error).toBeNull();
     expect(result.current[1].error).toBeNull();
   });
+
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ApiError, api } from "@/lib/api";
 import { registerSessionReset } from "@/lib/session-reset";
 
@@ -18,11 +18,16 @@ export interface UserProfile {
 
 let _cache: UserProfile[] | null = null;
 let _cacheTime = 0;
+let _cacheEpoch = 0;
 let _sessionGeneration = 0;
 type UserProfileFetchResult =
-  | { status: "applied"; profiles: UserProfile[] }
+  | { status: "applied"; profiles: UserProfile[]; cacheEpoch: number }
   | { status: "superseded" };
-let _inFlight: { generation: number; promise: Promise<UserProfileFetchResult> } | null = null;
+let _inFlight: {
+  sessionGeneration: number;
+  cacheEpoch: number;
+  promise: Promise<UserProfileFetchResult>;
+} | null = null;
 const _listeners = new Set<(profiles: UserProfile[]) => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
 
@@ -49,34 +54,46 @@ function resolveUserProfileErrorMessage(error: unknown, fallback: string) {
 
 async function fetchUserProfiles(force = false) {
   if (!force && hasFreshCache()) {
-    return { status: "applied", profiles: _cache ?? [] } as const;
+    return { status: "applied", profiles: _cache ?? [], cacheEpoch: _cacheEpoch } as const;
   }
 
-  const requestGeneration = _sessionGeneration;
-  if (_inFlight?.generation === requestGeneration) {
+  const requestSessionGeneration = _sessionGeneration;
+  const requestCacheEpoch = _cacheEpoch;
+  if (
+    _inFlight?.sessionGeneration === requestSessionGeneration
+    && _inFlight.cacheEpoch === requestCacheEpoch
+  ) {
     return _inFlight.promise;
   }
 
   const promise = api<UserProfile[]>("/v1/user-profiles")
     .then((data) => {
-      if (requestGeneration !== _sessionGeneration) {
+      if (
+        requestSessionGeneration !== _sessionGeneration
+        || requestCacheEpoch !== _cacheEpoch
+      ) {
         return { status: "superseded" } as const;
       }
       _cache = data;
       _cacheTime = Date.now();
-      return { status: "applied", profiles: data } as const;
+      return { status: "applied", profiles: data, cacheEpoch: requestCacheEpoch } as const;
     })
     .finally(() => {
       if (_inFlight?.promise === promise) {
         _inFlight = null;
       }
     });
-  _inFlight = { generation: requestGeneration, promise };
+  _inFlight = {
+    sessionGeneration: requestSessionGeneration,
+    cacheEpoch: requestCacheEpoch,
+    promise,
+  };
 
   return promise;
 }
 
 export function invalidateUserProfileCache() {
+  _cacheEpoch += 1;
   _cache = null;
   _cacheTime = 0;
 }
@@ -96,28 +113,57 @@ export function useUserProfiles() {
   );
   const [loading, setLoading] = useState(() => !hasFreshCache());
   const [error, setError] = useState<string | null>(null);
+  const refreshSequenceRef = useRef(0);
 
   const refresh = useCallback(async (options?: { force?: boolean }) => {
     const force = options?.force ?? true;
     const requestGeneration = _sessionGeneration;
+    const requestCacheEpoch = _cacheEpoch;
+    const refreshSequence = refreshSequenceRef.current + 1;
+    refreshSequenceRef.current = refreshSequence;
 
     try {
       setLoading(true);
       const result = await fetchUserProfiles(force);
-      if (result.status === "superseded") return "superseded";
+      if (
+        result.status === "superseded"
+        || requestGeneration !== _sessionGeneration
+        || result.cacheEpoch !== _cacheEpoch
+        || refreshSequence !== refreshSequenceRef.current
+      ) {
+        return "superseded";
+      }
       setProfiles(result.profiles);
       notifyListeners(result.profiles);
       setError(null);
       return "applied";
     } catch (error) {
-      if (requestGeneration !== _sessionGeneration) return "superseded";
+      if (
+        requestGeneration !== _sessionGeneration
+        || requestCacheEpoch !== _cacheEpoch
+        || refreshSequence !== refreshSequenceRef.current
+      ) {
+        return "superseded";
+      }
       setError(resolveUserProfileErrorMessage(error, "Failed to load user profiles"));
     } finally {
-      if (requestGeneration === _sessionGeneration) {
+      if (
+        requestGeneration === _sessionGeneration
+        && refreshSequence === refreshSequenceRef.current
+      ) {
         setLoading(false);
       }
     }
   }, []);
+
+  const mutate = useCallback(
+    async (request: () => Promise<unknown>) => {
+      await request();
+      invalidateUserProfileCache();
+      return refresh();
+    },
+    [refresh],
+  );
 
   useEffect(() => {
     const syncProfiles = (nextProfiles: UserProfile[]) => {
@@ -144,39 +190,31 @@ export function useUserProfiles() {
   }, [refresh]);
 
   const create = useCallback(
-    async (data: Partial<UserProfile>) => {
-      await api("/v1/user-profiles", { method: "POST", body: JSON.stringify(data) });
-      invalidateUserProfileCache();
-      await refresh();
-    },
-    [refresh]
+    (data: Partial<UserProfile>) => mutate(() =>
+      api("/v1/user-profiles", { method: "POST", body: JSON.stringify(data) })
+    ),
+    [mutate],
   );
 
   const update = useCallback(
-    async (id: string, data: Partial<UserProfile>) => {
-      await api(`/v1/user-profiles/${id}`, { method: "PATCH", body: JSON.stringify(data) });
-      invalidateUserProfileCache();
-      await refresh();
-    },
-    [refresh]
+    (id: string, data: Partial<UserProfile>) => mutate(() =>
+      api(`/v1/user-profiles/${id}`, { method: "PATCH", body: JSON.stringify(data) })
+    ),
+    [mutate],
   );
 
   const remove = useCallback(
-    async (id: string) => {
-      await api(`/v1/user-profiles/${id}`, { method: "DELETE" });
-      invalidateUserProfileCache();
-      await refresh();
-    },
-    [refresh]
+    (id: string) => mutate(() =>
+      api(`/v1/user-profiles/${id}`, { method: "DELETE" })
+    ),
+    [mutate],
   );
 
   const setDefault = useCallback(
-    async (id: string) => {
-      await api(`/v1/user-profiles/${id}/set-default`, { method: "POST" });
-      invalidateUserProfileCache();
-      await refresh();
-    },
-    [refresh]
+    (id: string) => mutate(() =>
+      api(`/v1/user-profiles/${id}/set-default`, { method: "POST" })
+    ),
+    [mutate],
   );
 
   return { profiles, loading, error, refresh, create, update, remove, setDefault };
