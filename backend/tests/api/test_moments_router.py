@@ -5,13 +5,16 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.models.social import AIMoment, AIMomentInteraction
+from app.schemas.moments import MomentFeedCursor
 from tests.conftest import USER_ID, CHAR_ID
 
 
 MOMENT_ID = uuid.UUID("00000000-0000-0000-0000-000000000060")
 INTERACTION_ID = uuid.UUID("00000000-0000-0000-0000-000000000061")
+NEWER_MOMENT_ID = uuid.UUID("00000000-0000-0000-0000-000000000062")
 
 
 def _make_moment(**overrides) -> AIMoment:
@@ -70,6 +73,85 @@ async def test_get_moments_feed(client, mock_db):
     data = resp.json()
     assert "moments" in data
     assert "next_cursor" in data
+
+
+@pytest.mark.asyncio
+async def test_get_moments_feed_uses_id_to_page_across_equal_timestamps(client, mock_db):
+    published_at = datetime(2026, 2, 9, 12, 0, tzinfo=timezone.utc)
+    newer = _make_moment(id=NEWER_MOMENT_ID, published_at=published_at)
+    older = _make_moment(id=MOMENT_ID, published_at=published_at)
+
+    first_feed_result = MagicMock()
+    first_feed_result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=[newer, older]))
+    )
+    second_feed_result = MagicMock()
+    second_feed_result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=[older]))
+    )
+    enrich_result = MagicMock()
+    enrich_result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=[]))
+    )
+
+    mock_db.execute = AsyncMock(
+        side_effect=[first_feed_result, enrich_result, enrich_result]
+    )
+    first_response = await client.get("/api/v1/moments/feed", params={"limit": 1})
+
+    assert first_response.status_code == 200
+    first_data = first_response.json()
+    assert [moment["id"] for moment in first_data["moments"]] == [str(NEWER_MOMENT_ID)]
+    cursor = MomentFeedCursor.model_validate_json(first_data["next_cursor"])
+    assert cursor.published_at == published_at
+    assert cursor.id == NEWER_MOMENT_ID
+
+    mock_db.execute = AsyncMock(
+        side_effect=[second_feed_result, enrich_result, enrich_result]
+    )
+    second_response = await client.get(
+        "/api/v1/moments/feed",
+        params={"limit": 1, "cursor": first_data["next_cursor"]},
+    )
+
+    assert second_response.status_code == 200
+    second_data = second_response.json()
+    assert [moment["id"] for moment in second_data["moments"]] == [str(MOMENT_ID)]
+    assert second_data["next_cursor"] is None
+
+    statement = mock_db.execute.await_args_list[0].args[0]
+    sql = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "ai_moments.published_at <" in sql
+    assert "ai_moments.published_at =" in sql
+    assert "ai_moments.id <" in sql
+    assert "ORDER BY ai_moments.published_at DESC, ai_moments.id DESC" in sql
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        "2026-02-09T12:00:00+00:00",
+        (
+            '{"published_at":"2026-02-09T12:00:00",'
+            f'"id":"{NEWER_MOMENT_ID}"}}'
+        ),
+    ],
+)
+async def test_get_moments_feed_rejects_invalid_cursor(client, mock_db, cursor):
+    response = await client.get(
+        "/api/v1/moments/feed",
+        params={"cursor": cursor},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid cursor format"
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

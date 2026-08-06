@@ -100,6 +100,45 @@ describe("useMomentsFeed", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it("passes an opaque composite cursor unchanged to the next page", async () => {
+    const cursor = JSON.stringify({
+      published_at: "2026-01-15T10:00:00Z",
+      id: "00000000-0000-0000-0000-000000000201",
+    });
+    const receivedCursors: Array<string | null> = [];
+    server.use(
+      http.get("/api/v1/moments/feed", ({ request }) => {
+        const requestCursor = new URL(request.url).searchParams.get("cursor");
+        receivedCursors.push(requestCursor);
+        return HttpResponse.json({
+          moments: [
+            createMoment(
+              requestCursor ? "second-page" : "first-page",
+              "character-1",
+              requestCursor ? "Second page" : "First page",
+            ),
+          ],
+          next_cursor: requestCursor ? null : cursor,
+        });
+      }),
+    );
+    const { result } = renderHook(() => useMomentsFeed());
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    expect(receivedCursors).toEqual([null, cursor]);
+    expect(result.current.moments.map((moment) => moment.id)).toEqual([
+      "first-page",
+      "second-page",
+    ]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it("refresh resets and reloads moments", async () => {
     const { result } = renderHook(() => useMomentsFeed());
 

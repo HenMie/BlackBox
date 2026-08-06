@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.base import OrmBase
 
@@ -42,6 +42,20 @@ class MomentResponse(OrmBase):
 class MomentFeedResponse(BaseModel):
     moments: list[MomentResponse]
     next_cursor: str | None = None
+
+
+class MomentFeedCursor(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    published_at: datetime
+    id: uuid.UUID
+
+    @field_validator("published_at")
+    @classmethod
+    def require_timezone(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("published_at must include a timezone")
+        return value
 
 
 class MomentCommentCreate(BaseModel):

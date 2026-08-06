@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -14,6 +14,7 @@ from app.models.user import User
 from app.shortcuts import get_or_404
 from app.schemas.moments import (
     MomentCommentCreate,
+    MomentFeedCursor,
     MomentFeedResponse,
     MomentGenerateRequest,
     MomentInteractionResponse,
@@ -111,12 +112,12 @@ async def get_moments_feed(
 ):
     """Get moments feed with cursor-based pagination.
 
-    Cursor is the published_at ISO timestamp of the last item.
+    Cursor contains the published_at and id of the last item.
     """
     query = (
         select(AIMoment)
         .where(AIMoment.user_id == user.id)
-        .order_by(AIMoment.published_at.desc())
+        .order_by(AIMoment.published_at.desc(), AIMoment.id.desc())
     )
 
     if character_id:
@@ -124,10 +125,21 @@ async def get_moments_feed(
 
     if cursor:
         try:
-            cursor_dt = datetime.fromisoformat(cursor)
-        except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid cursor format")
-        query = query.where(AIMoment.published_at < cursor_dt)
+            cursor_value = MomentFeedCursor.model_validate_json(cursor)
+        except ValidationError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid cursor format",
+            ) from None
+        query = query.where(
+            or_(
+                AIMoment.published_at < cursor_value.published_at,
+                and_(
+                    AIMoment.published_at == cursor_value.published_at,
+                    AIMoment.id < cursor_value.id,
+                ),
+            )
+        )
 
     query = query.limit(limit + 1)  # Fetch one extra to determine if there's a next page
 
@@ -140,7 +152,14 @@ async def get_moments_feed(
 
     enriched = await _enrich_moments(db, moments, user.id)
 
-    next_cursor = moments[-1].published_at.isoformat() if has_more and moments else None
+    next_cursor = (
+        MomentFeedCursor(
+            published_at=moments[-1].published_at,
+            id=moments[-1].id,
+        ).model_dump_json()
+        if has_more and moments
+        else None
+    )
 
     return MomentFeedResponse(moments=enriched, next_cursor=next_cursor)
 
