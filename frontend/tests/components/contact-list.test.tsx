@@ -431,12 +431,14 @@ describe("ContactList", () => {
     await user.click(screen.getByRole("option", { name: "Archive" }));
     await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
 
-    expect(mockCreateConversation).toHaveBeenCalledWith(
-      "char-1",
-      expect.stringMatching(/^Alice \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
-      "profile-2",
-    );
-    expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    await waitFor(() => {
+      expect(mockCreateConversation).toHaveBeenCalledWith(
+        "char-1",
+        expect.stringMatching(/^Alice \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
+        "profile-2",
+      );
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    });
   });
 
   it("keeps the profile selector open and shows the concrete create failure", async () => {
