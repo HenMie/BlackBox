@@ -59,6 +59,7 @@ export function SettingsSidebarNavButton({
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "flex w-full items-start gap-3 rounded-xl border px-3 py-3 text-left transition",
         active
@@ -151,6 +152,7 @@ export function SettingsPanelChip({
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition",
         active

@@ -110,6 +110,9 @@ describe("SettingsWorkspace", () => {
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
     expect(screen.getAllByText("settings.overviewHeroTitle").length).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("button", { name: /settings\.overviewTitle/i }),
+    ).toHaveAttribute("aria-current", "page");
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
     expect(mocks.profileMounted).not.toHaveBeenCalled();
   });
@@ -159,6 +162,21 @@ describe("SettingsWorkspace", () => {
       "settings.dataBackups",
     ]) {
       expect(within(switcher).getByRole("button", { name: label })).toBeInTheDocument();
+    }
+
+    expect(
+      within(switcher).getByRole("button", { name: "settings.modelAssignment" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(switcher).getByRole("button", { name: "settings.userProfiles" }),
+    ).not.toHaveAttribute("aria-current");
+
+    const modelNavigationButtons = screen.getAllByRole("button", {
+      name: /settings\.modelAssignment/i,
+    });
+    expect(modelNavigationButtons).toHaveLength(2);
+    for (const button of modelNavigationButtons) {
+      expect(button).toHaveAttribute("aria-current", "page");
     }
   });
 

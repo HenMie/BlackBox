@@ -233,6 +233,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                   <button
                     type="button"
                     onClick={() => handleSelectPanel("overview")}
+                    aria-current={activePanel === "overview" ? "page" : undefined}
                     className={cn(
                       "w-full rounded-[26px] border px-4 py-4 text-left transition",
                       activePanel === "overview"
