@@ -167,24 +167,33 @@ describe("useMomentsFeed", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("does not load more when already loading", async () => {
+  it("does not issue duplicate requests when loadMore reenters before render commit", async () => {
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/moments/feed", () => {
+        requestCount += 1;
+        return HttpResponse.json({
+          moments: [createMoment("moment-1", "character-1", "First page")],
+          next_cursor: null,
+        });
+      }),
+    );
     const { result } = renderHook(() => useMomentsFeed());
 
-    // Load once to set hasMore = false
+    let firstRequest!: Promise<void>;
+    let secondRequest!: Promise<void>;
+    act(() => {
+      firstRequest = result.current.loadMore();
+      secondRequest = result.current.loadMore();
+    });
+
     await act(async () => {
-      await result.current.loadMore();
+      await Promise.all([firstRequest, secondRequest]);
     });
 
-    await waitFor(() => {
-      expect(result.current.loading).toBe(false);
-    });
-
-    // loadMore again should not add duplicates because hasMore is false
-    await act(async () => {
-      await result.current.loadMore();
-    });
-
+    expect(requestCount).toBe(1);
     expect(result.current.moments).toHaveLength(1);
+    expect(result.current.loading).toBe(false);
   });
 
   it("accepts characterId filter", async () => {

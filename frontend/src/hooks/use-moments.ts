@@ -67,9 +67,11 @@ export function useMomentsFeed(characterId?: string | null) {
   const cursorRef = useRef<string | null>(null);
   const hasMoreRef = useRef(true);
   const requestVersionRef = useRef(0);
+  const inFlightRequestVersionRef = useRef<number | null>(null);
 
   const resetFeedState = useCallback(() => {
     requestVersionRef.current += 1;
+    inFlightRequestVersionRef.current = null;
     cursorRef.current = null;
     hasMoreRef.current = true;
     setMoments([]);
@@ -82,9 +84,10 @@ export function useMomentsFeed(characterId?: string | null) {
   }, [characterId, resetFeedState]);
 
   const loadMore = useCallback(async () => {
-    if (loading || !hasMoreRef.current) return;
+    if (inFlightRequestVersionRef.current !== null || !hasMoreRef.current) return;
     const requestVersion = requestVersionRef.current + 1;
     requestVersionRef.current = requestVersion;
+    inFlightRequestVersionRef.current = requestVersion;
     setLoading(true);
     setError(null);
 
@@ -103,15 +106,19 @@ export function useMomentsFeed(characterId?: string | null) {
       if (requestVersion !== requestVersionRef.current) return;
       setError(resolveMomentErrorMessage(error));
     } finally {
+      if (inFlightRequestVersionRef.current === requestVersion) {
+        inFlightRequestVersionRef.current = null;
+      }
       if (requestVersion === requestVersionRef.current) {
         setLoading(false);
       }
     }
-  }, [characterId, loading]);
+  }, [characterId]);
 
   const refresh = useCallback(async () => {
     const requestVersion = requestVersionRef.current + 1;
     requestVersionRef.current = requestVersion;
+    inFlightRequestVersionRef.current = requestVersion;
     cursorRef.current = null;
     hasMoreRef.current = true;
     setMoments([]);
@@ -132,6 +139,9 @@ export function useMomentsFeed(characterId?: string | null) {
       if (requestVersion !== requestVersionRef.current) return;
       setError(resolveMomentErrorMessage(error));
     } finally {
+      if (inFlightRequestVersionRef.current === requestVersion) {
+        inFlightRequestVersionRef.current = null;
+      }
       if (requestVersion === requestVersionRef.current) {
         setLoading(false);
       }
