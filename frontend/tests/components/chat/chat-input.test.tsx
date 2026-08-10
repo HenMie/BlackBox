@@ -434,7 +434,14 @@ describe("ChatInput", () => {
     expect(await screen.findByText("first.txt")).toBeInTheDocument();
     expect(await screen.findByText("second.txt")).toBeInTheDocument();
 
-    expect(screen.getByRole("button", { name: "removeAttachment:first.txt" })).toBeInTheDocument();
+    const firstRemoveButton = screen.getByRole("button", {
+      name: "removeAttachment:first.txt",
+    });
+    expect(firstRemoveButton).toBeInTheDocument();
+    expect(firstRemoveButton).toHaveClass("size-6", "focus-visible:opacity-100");
+    firstRemoveButton.focus();
+    expect(document.activeElement).toBe(firstRemoveButton);
+
     fireEvent.click(screen.getByRole("button", { name: "removeAttachment:second.txt" }));
 
     expect(screen.getByText("first.txt")).toBeInTheDocument();

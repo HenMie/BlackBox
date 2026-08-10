@@ -482,7 +482,7 @@ export function ChatInput({
                           disabled={sendPending}
                           aria-label={removeAttachmentLabel}
                           title={removeAttachmentLabel}
-                          className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                          className="absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:opacity-0 md:group-hover:opacity-100"
                         >
                           <X className="size-3" />
                         </button>
