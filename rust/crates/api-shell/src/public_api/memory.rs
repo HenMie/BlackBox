@@ -4175,6 +4175,7 @@ pub async fn get_rebuild_status(
     let job = lookup
         .load_memory_rebuild_job_status(&MemoryRebuildStatusLookupRequest {
             user_id: user.id,
+            character_id: path.character_id,
             job_id: path.job_id,
         })
         .await

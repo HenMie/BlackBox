@@ -2466,6 +2466,10 @@ async fn memory_rebuild_control_plane_status_lookup(
         .memory_rebuild_lookup
         .clone()
         .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    service
+        .ensure_character_owned(request.user_id, request.character_id)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
     let job = service
         .load_memory_rebuild_job_status(&request)
         .await
@@ -15017,6 +15021,7 @@ mod tests {
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
             "job_id": "00000000-0000-0000-0000-000000000333"
         });
         let ok_response = app
@@ -15043,6 +15048,7 @@ mod tests {
 
         let missing_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
             "job_id": "00000000-0000-0000-0000-000000000000"
         });
         let missing_response = app
@@ -15067,6 +15073,33 @@ mod tests {
             missing_json,
             serde_json::json!({ "error": "Job not found" })
         );
+    }
+
+    #[tokio::test]
+    async fn router_requires_character_scope_for_internal_memory_rebuild_status() {
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "job_id": "00000000-0000-0000-0000-000000000333"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/status")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[tokio::test]

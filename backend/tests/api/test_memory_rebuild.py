@@ -239,6 +239,28 @@ async def test_get_rebuild_status_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_rebuild_status_rejects_job_for_another_character(client, mock_db):
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "running"
+    job.payload = {"mode": "vectors", "character_id": str(uuid.uuid4())}
+    job.result = {"stage": "vectorizing", "processed": 3, "total": 10}
+    job.error_message = None
+    job.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = job
+    mock_db.execute = AsyncMock(return_value=result_mock)
+
+    with patch("app.routers.memory.rust_candidate_write_enabled", return_value=False):
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/status/{JOB_ID}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Job not found"
+
+
+@pytest.mark.asyncio
 async def test_cancel_rebuild(client, mock_db):
     """POST /api/v1/memory/rebuild/{character_id}/cancel/{job_id} returns 200."""
     job = MagicMock()
@@ -607,7 +629,11 @@ async def test_get_rebuild_status_uses_rust_control_plane_when_candidate_write_e
 
     assert resp.status_code == 200
     assert resp.json() == payload
-    mock_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+    mock_status.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        job_id=JOB_ID,
+    )
 
 
 @pytest.mark.asyncio
@@ -636,7 +662,11 @@ async def test_get_rebuild_status_not_found_materializes_rust_helper_when_candid
 
     assert resp.status_code == HTTP_ERROR_FIXTURE["status_not_found"]["status_code"]
     assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["status_not_found"]["detail"]
-    mock_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+    mock_status.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        job_id=JOB_ID,
+    )
     mock_materialize.assert_awaited_once_with()
 
 

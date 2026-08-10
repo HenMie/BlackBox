@@ -3320,13 +3320,18 @@ async def test_memory_rebuild_status_calls_generic_control_plane_upstream():
     ):
         payload = await get_candidate_memory_rebuild_status(
             user_id=USER_ID,
+            character_id=CHAR_ID,
             job_id=JOB_ID,
         )
 
     assert payload == {"job_id": str(JOB_ID), "status": "completed"}
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/status",
-        json={"user_id": str(USER_ID), "job_id": str(JOB_ID)},
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "job_id": str(JOB_ID),
+        },
     )
 
 
@@ -5491,6 +5496,7 @@ async def test_memory_rebuild_status_wraps_request_error_as_bad_gateway():
         with pytest.raises(CandidateWriteClientError) as excinfo:
             await get_candidate_memory_rebuild_status(
                 user_id=USER_ID,
+                character_id=CHAR_ID,
                 job_id=JOB_ID,
             )
 

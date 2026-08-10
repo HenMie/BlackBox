@@ -20,6 +20,7 @@ pub struct MemoryRebuildActiveLookupRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRebuildStatusLookupRequest {
     pub user_id: Uuid,
+    pub character_id: Uuid,
     pub job_id: Uuid,
 }
 
@@ -132,6 +133,16 @@ impl SqlxMemoryRebuildLookupService {
     }
 }
 
+fn memory_rebuild_status_lookup_query() -> &'static str {
+    "SELECT id, status, payload, result, error_message, created_at, updated_at
+     FROM async_jobs
+     WHERE id = $1
+       AND user_id = $2
+       AND job_type = 'memory_rebuild'
+       AND payload->>'character_id' = $3
+     LIMIT 1"
+}
+
 #[async_trait]
 impl MemoryRebuildLookupPort for SqlxMemoryRebuildLookupService {
     async fn ensure_character_owned(
@@ -183,19 +194,13 @@ impl MemoryRebuildLookupPort for SqlxMemoryRebuildLookupService {
         &self,
         request: &MemoryRebuildStatusLookupRequest,
     ) -> Result<MemoryRebuildControlPlaneJobContract, MemoryRebuildLookupError> {
-        let row = sqlx::query(
-            "SELECT id, status, payload, result, error_message, created_at, updated_at
-             FROM async_jobs
-             WHERE id = $1
-               AND user_id = $2
-               AND job_type = 'memory_rebuild'
-             LIMIT 1",
-        )
-        .bind(request.job_id)
-        .bind(request.user_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(MemoryRebuildLookupError::NotFound)?;
+        let row = sqlx::query(memory_rebuild_status_lookup_query())
+            .bind(request.job_id)
+            .bind(request.user_id)
+            .bind(request.character_id.to_string())
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(MemoryRebuildLookupError::NotFound)?;
 
         Self::row_to_job_contract(row)
     }
@@ -300,4 +305,18 @@ pub fn build_memory_rebuild_lookup_service(
 ) -> Result<Arc<dyn MemoryRebuildLookupPort>, MemoryRebuildLookupError> {
     let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy(database_url)?;
     Ok(Arc::new(SqlxMemoryRebuildLookupService::new(pool)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::memory_rebuild_status_lookup_query;
+
+    #[test]
+    fn status_lookup_scopes_job_to_character_payload() {
+        let query = memory_rebuild_status_lookup_query();
+
+        assert!(query.contains("id = $1"));
+        assert!(query.contains("user_id = $2"));
+        assert!(query.contains("payload->>'character_id' = $3"));
+    }
 }

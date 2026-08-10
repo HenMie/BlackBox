@@ -1156,6 +1156,7 @@ async def get_rebuild_status(
         try:
             return await get_candidate_memory_rebuild_status(
                 user_id=user.id,
+                character_id=character_id,
                 job_id=job_id,
             )
         except CandidateWriteClientError as err:
@@ -1168,15 +1169,18 @@ async def get_rebuild_status(
             _raise_memory_rebuild_control_plane_error(err)
 
     from app.models.token_usage import AsyncJob
+    from sqlalchemy import text as _text
+
     result = await db.execute(
         select(AsyncJob).where(
             AsyncJob.id == job_id,
             AsyncJob.user_id == user.id,
             AsyncJob.job_type == "memory_rebuild",
+            _text("payload->>'character_id' = :cid").bindparams(cid=str(character_id)),
         )
     )
     job = result.scalar_one_or_none()
-    if not job:
+    if not job or (job.payload or {}).get("character_id") != str(character_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
 
     payload = job.payload or {}

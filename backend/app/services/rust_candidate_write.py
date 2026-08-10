@@ -416,12 +416,14 @@ async def get_candidate_memory_rebuild_active(
 async def get_candidate_memory_rebuild_status(
     *,
     user_id: uuid.UUID,
+    character_id: uuid.UUID,
     job_id: uuid.UUID,
 ) -> dict[str, Any]:
     return await _post_internal_object_response(
         "/_internal/memory-rebuild/control-plane/status",
         {
             "user_id": str(user_id),
+            "character_id": str(character_id),
             "job_id": str(job_id),
         },
         "Rust memory rebuild status endpoint returned non-object JSON",
