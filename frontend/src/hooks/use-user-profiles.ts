@@ -113,7 +113,16 @@ export function useUserProfiles() {
   );
   const [loading, setLoading] = useState(() => !hasFreshCache());
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(false);
   const refreshSequenceRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      refreshSequenceRef.current += 1;
+    };
+  }, []);
 
   const refresh = useCallback(async (options?: { force?: boolean }) => {
     const force = options?.force ?? true;
@@ -123,10 +132,13 @@ export function useUserProfiles() {
     refreshSequenceRef.current = refreshSequence;
 
     try {
-      setLoading(true);
+      if (mountedRef.current) {
+        setLoading(true);
+      }
       const result = await fetchUserProfiles(force);
       if (
-        result.status === "superseded"
+        !mountedRef.current
+        || result.status === "superseded"
         || requestGeneration !== _sessionGeneration
         || result.cacheEpoch !== _cacheEpoch
         || refreshSequence !== refreshSequenceRef.current
@@ -139,7 +151,8 @@ export function useUserProfiles() {
       return "applied";
     } catch (error) {
       if (
-        requestGeneration !== _sessionGeneration
+        !mountedRef.current
+        || requestGeneration !== _sessionGeneration
         || requestCacheEpoch !== _cacheEpoch
         || refreshSequence !== refreshSequenceRef.current
       ) {
@@ -148,7 +161,8 @@ export function useUserProfiles() {
       setError(resolveUserProfileErrorMessage(error, "Failed to load user profiles"));
     } finally {
       if (
-        requestGeneration === _sessionGeneration
+        mountedRef.current
+        && requestGeneration === _sessionGeneration
         && refreshSequence === refreshSequenceRef.current
       ) {
         setLoading(false);
@@ -167,6 +181,7 @@ export function useUserProfiles() {
 
   useEffect(() => {
     const syncProfiles = (nextProfiles: UserProfile[]) => {
+      if (!mountedRef.current) return;
       setProfiles(nextProfiles);
       setLoading(false);
       setError(null);

@@ -360,4 +360,32 @@ describe("useUserProfiles", () => {
     expect(result.current[1].error).toBeNull();
   });
 
+  it("supersedes a refresh when the hook unmounts before the response arrives", async () => {
+    const responseGate = createDeferred<void>();
+    const requestStarted = createDeferred<void>();
+    server.use(
+      http.get("/api/v1/user-profiles", async () => {
+        requestStarted.resolve();
+        await responseGate.promise;
+        return HttpResponse.json([buildProfile("Late profile")]);
+      }),
+    );
+
+    const { result, unmount } = renderHook(() => useUserProfiles());
+    await requestStarted.promise;
+
+    let refreshPromise!: ReturnType<typeof result.current.refresh>;
+    act(() => {
+      refreshPromise = result.current.refresh({ force: true });
+    });
+    unmount();
+
+    await act(async () => {
+      responseGate.resolve();
+      await refreshPromise;
+    });
+
+    await expect(refreshPromise).resolves.toBe("superseded");
+  });
+
 });
