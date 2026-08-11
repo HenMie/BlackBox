@@ -7,6 +7,7 @@ import { useChatStore } from "@/stores/chat-store";
 import { incrementMemoryVersion } from "@/stores/chat-store";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { api } from "@/lib/api";
+import { registerSessionReset } from "@/lib/session-reset";
 import type { ApplyResult, FillResponse } from "@/hooks/use-table-fill";
 
 export interface AutoTableFillApplyIssues {
@@ -107,16 +108,25 @@ export function useAutoTableFill(characterId: string | null) {
   const { config } = useAutoFillConfig(characterId);
 
   const messageCountRef = useRef(0);
-  const runningRef = useRef(false);
+  const lifecycleVersionRef = useRef(0);
+  const runningLifecycleRef = useRef<number | null>(null);
   const pendingRef = useRef(false);
   const prevSendingRef = useRef(false);
-  const abortedCharRef = useRef<string | null>(null);
+
+  const invalidateLifecycle = useCallback(() => {
+    lifecycleVersionRef.current += 1;
+    messageCountRef.current = 0;
+    runningLifecycleRef.current = null;
+    pendingRef.current = false;
+    prevSendingRef.current = false;
+  }, []);
 
   const triggerAutoFill = useCallback(async () => {
     if (!characterId || !config?.enabled) return;
+    const lifecycleVersion = lifecycleVersionRef.current;
 
     // If already running, mark as pending so we retry after the current run
-    if (runningRef.current) {
+    if (runningLifecycleRef.current === lifecycleVersion) {
       pendingRef.current = true;
       return;
     }
@@ -135,8 +145,8 @@ export function useAutoTableFill(characterId: string | null) {
     // If no per-table configs set, pass nothing (server uses all tables)
     const tableNames = enabledTables.length > 0 ? enabledTables : undefined;
 
-    const currentChar = characterId;
-    runningRef.current = true;
+    const processedMessageCount = messageCountRef.current;
+    runningLifecycleRef.current = lifecycleVersion;
     pendingRef.current = false;
     try {
       const payload: Record<string, unknown> = {
@@ -156,8 +166,7 @@ export function useAutoTableFill(characterId: string | null) {
         body: JSON.stringify(payload),
       });
 
-      // Abort if character changed during the request
-      if (abortedCharRef.current === currentChar) return;
+      if (lifecycleVersionRef.current !== lifecycleVersion) return;
 
       notifyAutoTableFillGenerationWarning(response, {
         title: t("tableFillGenerationWarning"),
@@ -173,6 +182,8 @@ export function useAutoTableFill(characterId: string | null) {
           }),
         });
 
+        if (lifecycleVersionRef.current !== lifecycleVersion) return;
+
         const issues = collectAutoTableFillApplyIssues(applyResult);
         notifyAutoTableFillApplyIssues(issues, {
           error: t("autoTableFillPartialError"),
@@ -183,18 +194,25 @@ export function useAutoTableFill(characterId: string | null) {
         incrementMemoryVersion("auto_filled");
       }
 
-      // Only update counters if still on the same character
-      if (abortedCharRef.current !== currentChar) {
-        messageCountRef.current = 0;
-      }
+      messageCountRef.current = Math.max(
+        0,
+        messageCountRef.current - processedMessageCount,
+      );
     } catch (err) {
+      if (lifecycleVersionRef.current !== lifecycleVersion) return;
       notifyAutoTableFillFailure(err, t("autoTableFillFailed"));
     } finally {
-      runningRef.current = false;
+      if (
+        lifecycleVersionRef.current !== lifecycleVersion ||
+        runningLifecycleRef.current !== lifecycleVersion
+      ) {
+        return;
+      }
+      runningLifecycleRef.current = null;
       // If a trigger was queued while we were running, retry now
       if (pendingRef.current) {
         pendingRef.current = false;
-        triggerAutoFill();
+        void triggerAutoFill();
       }
     }
   }, [characterId, conversationId, config, t]);
@@ -212,14 +230,12 @@ export function useAutoTableFill(characterId: string | null) {
 
   // Reset counters when character changes
   useEffect(() => {
-    abortedCharRef.current = characterId;
-    messageCountRef.current = 0;
-    runningRef.current = false;
-    pendingRef.current = false;
-    // Clear abort marker after a tick so new requests for this character proceed
-    const id = setTimeout(() => {
-      abortedCharRef.current = null;
-    }, 0);
-    return () => clearTimeout(id);
-  }, [characterId]);
+    invalidateLifecycle();
+    return invalidateLifecycle;
+  }, [characterId, invalidateLifecycle]);
+
+  useEffect(
+    () => registerSessionReset(invalidateLifecycle),
+    [invalidateLifecycle],
+  );
 }
