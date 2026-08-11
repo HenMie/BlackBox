@@ -481,6 +481,20 @@ describe("MessageList", () => {
     expect(mockDeleteMessagesFrom).not.toHaveBeenCalled();
   });
 
+  it("bounds long message content in the delete confirmation", async () => {
+    const user = userEvent.setup();
+    const longContent = "A".repeat(600);
+    mockMessages = [makeMessage("msg-1", "assistant", longContent)];
+
+    render(<MessageList conversationId="conv-1" />);
+
+    await user.click(getMessageActionButton("delete"));
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText(`${"A".repeat(180)}...`)).toBeInTheDocument();
+    expect(within(dialog).queryByText(longContent)).not.toBeInTheDocument();
+  });
+
   it("keeps delete confirmation open and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
     mockMessages = [makeMessage("msg-1", "assistant", "Delete target")];

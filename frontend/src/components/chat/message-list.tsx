@@ -31,6 +31,21 @@ interface MessageListProps {
   onMemoryHealthRefresh?: () => Promise<unknown>;
 }
 
+const DELETE_MESSAGE_PREVIEW_LENGTH = 180;
+
+function buildDeleteMessagePreview(
+  content: string | null | undefined,
+  fallback: string,
+) {
+  const normalized = content?.trim().replace(/\s+/g, " ");
+  if (!normalized) return fallback;
+
+  const characters = Array.from(normalized);
+  if (characters.length <= DELETE_MESSAGE_PREVIEW_LENGTH) return normalized;
+
+  return `${characters.slice(0, DELETE_MESSAGE_PREVIEW_LENGTH).join("")}...`;
+}
+
 function resolveMessageListErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
     return error.message;
@@ -136,6 +151,9 @@ export function MessageList({
   const pendingDeleteActionLabel = deletingMessages
     ? t("deletingMessages")
     : pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete");
+  const pendingDeleteDescription = pendingDelete?.mode === "range"
+    ? `${t("deleteSelectedCount", { count: pendingDelete.count })} · ${t("deleteFromHere")}`
+    : buildDeleteMessagePreview(pendingDeleteMessage?.content, tc("delete"));
 
   const clearPendingDelete = useCallback(() => {
     setPendingDelete(null);
@@ -654,10 +672,8 @@ export function MessageList({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingDelete?.mode === "range"
-                ? `${t("deleteSelectedCount", { count: pendingDelete.count })} · ${t("deleteFromHere")}`
-                : pendingDeleteMessage?.content?.trim() || tc("delete")}
+            <AlertDialogDescription className="break-words">
+              {pendingDeleteDescription}
             </AlertDialogDescription>
             {deleteActionError ? (
               <div
