@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.constants import ActorType, InteractionType
 from app.db import get_db
 from app.deps import get_current_user
+from app.models.ai_character import AICharacter
 from app.models.social import AIMoment, AIMomentInteraction, AIMomentMedia
 from app.models.user import User
 from app.shortcuts import get_or_404
@@ -273,6 +274,7 @@ async def trigger_moment_generation(
     db: AsyncSession = Depends(get_db),
 ):
     """Manually trigger moment generation for a character."""
+    await get_or_404(db, AICharacter, id=body.character_id, user_id=user.id)
     result = await publish_moment(db, user.id, body.character_id, body.trigger_type)
 
     if result["status"] == "error":

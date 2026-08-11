@@ -278,6 +278,74 @@ async def test_list_interactions(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_generate_moment_rejects_unowned_character(client, mock_db):
+    """POST /api/v1/moments/generate rejects a character owned by another user."""
+    missing_character = MagicMock()
+    missing_character.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=missing_character)
+
+    with patch(
+        "app.routers.moments.publish_moment",
+        new_callable=AsyncMock,
+        return_value={"status": "error", "error": "generation must not start"},
+    ) as mock_publish:
+        response = await client.post(
+            "/api/v1/moments/generate",
+            json={"character_id": str(uuid.uuid4()), "trigger_type": "manual"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Ai Character not found"
+    mock_publish.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_generate_moment_checks_character_owner_before_publish(client, mock_db):
+    owned_character = MagicMock()
+    owned_character.scalar_one_or_none = MagicMock(return_value=MagicMock())
+
+    generated_moment = _make_moment(trigger_type="manual")
+    moment_result = MagicMock()
+    moment_result.scalar_one = MagicMock(return_value=generated_moment)
+
+    empty_enrichment_result = MagicMock()
+    empty_enrichment_result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=[])),
+    )
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            owned_character,
+            moment_result,
+            empty_enrichment_result,
+            empty_enrichment_result,
+        ],
+    )
+
+    with patch(
+        "app.routers.moments.publish_moment",
+        new_callable=AsyncMock,
+        return_value={"status": "ok", "moment_id": str(MOMENT_ID)},
+    ) as mock_publish:
+        response = await client.post(
+            "/api/v1/moments/generate",
+            json={"character_id": str(CHAR_ID), "trigger_type": "manual"},
+        )
+
+    assert response.status_code == 200
+    mock_publish.assert_awaited_once_with(mock_db, USER_ID, CHAR_ID, "manual")
+
+    ownership_statement = mock_db.execute.await_args_list[0].args[0]
+    ownership_sql = str(
+        ownership_statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"ai_characters.id = '{CHAR_ID}'" in ownership_sql
+    assert f"ai_characters.user_id = '{USER_ID}'" in ownership_sql
+
+
+@pytest.mark.asyncio
 async def test_moment_not_found(client, mock_db):
     """POST /api/v1/moments/{id}/like returns 404 for nonexistent moment."""
     result = MagicMock()
