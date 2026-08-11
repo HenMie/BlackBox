@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.exceptions import NotFoundError
 from app.services.rust_candidate_write import CandidateWriteClientError
@@ -20,6 +21,7 @@ from tests.conftest import USER_ID
 TPL_ID = uuid.UUID("00000000-0000-0000-0000-000000000020")
 BLOCK_ID = uuid.UUID("00000000-0000-0000-0000-000000000021")
 PRESET_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
+CHARACTER_ID = uuid.UUID("00000000-0000-0000-0000-000000000098")
 
 
 def _make_template(**overrides) -> PromptTemplate:
@@ -97,6 +99,40 @@ async def test_create_template(client, mock_db):
     assert data["name"] == "My Template"
     assert data["scope"] == "chat"
     assert data["is_default"] is False
+
+
+@pytest.mark.asyncio
+async def test_create_template_rejects_unowned_character_before_write(
+    client,
+    mock_db,
+):
+    missing_character = MagicMock()
+    missing_character.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=missing_character)
+
+    response = await client.post(
+        "/api/v1/prompts/templates",
+        json={
+            "name": "Foreign character template",
+            "scope": "chat",
+            "character_id": str(CHARACTER_ID),
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Ai Character not found"
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+    ownership_statement = mock_db.execute.await_args.args[0]
+    ownership_sql = str(
+        ownership_statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"ai_characters.id = '{CHARACTER_ID}'" in ownership_sql
+    assert f"ai_characters.user_id = '{USER_ID}'" in ownership_sql
 
 
 @pytest.mark.asyncio
@@ -442,6 +478,41 @@ async def test_update_template_rejects_inaccessible_final_model_preset_before_mu
     )
     assert tpl.name == "Test Template"
     mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_template_rejects_unowned_character_before_mutation(
+    client,
+    mock_db,
+):
+    tpl = _make_template()
+    missing_character = MagicMock()
+    missing_character.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=missing_character)
+
+    with patch(
+        "app.routers.prompts._get_owned_template_or_404",
+        new=AsyncMock(return_value=tpl),
+    ):
+        response = await client.patch(
+            f"/api/v1/prompts/templates/{TPL_ID}",
+            json={"character_id": str(CHARACTER_ID)},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Ai Character not found"
+    assert tpl.character_id is None
+    mock_db.commit.assert_not_awaited()
+
+    ownership_statement = mock_db.execute.await_args.args[0]
+    ownership_sql = str(
+        ownership_statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"ai_characters.id = '{CHARACTER_ID}'" in ownership_sql
+    assert f"ai_characters.user_id = '{USER_ID}'" in ownership_sql
 
 
 @pytest.mark.asyncio

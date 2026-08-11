@@ -275,6 +275,13 @@ async def create_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if body.character_id is not None:
+        await get_or_404(
+            db,
+            AICharacter,
+            id=body.character_id,
+            user_id=user.id,
+        )
     if body.model_preset_id is not None:
         await get_accessible_model_preset(
             db,
@@ -385,6 +392,18 @@ async def update_template(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Cannot modify default template fields: {', '.join(sorted(blocked))}",
             )
+
+    next_character_id = update_data.get(
+        "character_id",
+        tpl.character_id,
+    )
+    if next_character_id is not None:
+        await get_or_404(
+            db,
+            AICharacter,
+            id=next_character_id,
+            user_id=user.id,
+        )
 
     next_model_preset_id = update_data.get(
         "model_preset_id",

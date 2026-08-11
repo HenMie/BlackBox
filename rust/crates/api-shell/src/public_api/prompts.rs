@@ -1129,6 +1129,25 @@ const ACCESSIBLE_MODEL_PRESET_SQL: &str = "SELECT id, created_at, updated_at, us
      cache_read_input_price_per_million, output_price_per_million, is_valid \
      FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1";
 
+const CREATE_PROMPT_TEMPLATE_SQL: &str = "INSERT INTO prompt_templates \
+     (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE \
+     WHERE $3::UUID IS NULL OR EXISTS ( \
+       SELECT 1 FROM ai_characters WHERE id = $3 AND user_id = $2 \
+     ) \
+     RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+     model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking";
+
+const UPDATE_PROMPT_TEMPLATE_SQL: &str = "UPDATE prompt_templates SET \
+     name = $1, scope = $2, character_id = $3, model_preset_id = $4, temperature = $5, \
+     top_p = $6, max_tokens = $7, reasoning_effort = $8, enable_thinking = $9, updated_at = NOW() \
+     WHERE id = $10 AND user_id = $11 \
+       AND ($3::UUID IS NULL OR EXISTS ( \
+         SELECT 1 FROM ai_characters WHERE id = $3 AND user_id = $11 \
+       )) \
+     RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
+     model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking";
+
 async fn load_accessible_model_preset(
     pool: &PgPool,
     user_id: Uuid,
@@ -2778,27 +2797,22 @@ pub async fn create_template(
     validate_prompt_template_create(&body)?;
     let pool = db_pool(&state)?;
     ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;
-    let row = sqlx::query(
-        "INSERT INTO prompt_templates \
-         (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE) \
-         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking",
-    )
-    .bind(Uuid::new_v4())
-    .bind(user.id)
-    .bind(body.character_id)
-    .bind(body.name)
-    .bind(body.scope)
-    .bind(body.model_preset_id)
-    .bind(body.temperature)
-    .bind(body.top_p)
-    .bind(body.max_tokens)
-    .bind(body.reasoning_effort)
-    .bind(body.enable_thinking)
-    .fetch_one(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to create prompt template"))?;
+    let row = sqlx::query(CREATE_PROMPT_TEMPLATE_SQL)
+        .bind(Uuid::new_v4())
+        .bind(user.id)
+        .bind(body.character_id)
+        .bind(body.name)
+        .bind(body.scope)
+        .bind(body.model_preset_id)
+        .bind(body.temperature)
+        .bind(body.top_p)
+        .bind(body.max_tokens)
+        .bind(body.reasoning_effort)
+        .bind(body.enable_thinking)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create prompt template"))?
+        .ok_or_else(|| ApiError::not_found("Ai Character not found"))?;
 
     Ok((
         axum::http::StatusCode::CREATED,
@@ -2905,28 +2919,22 @@ pub async fn update_template(
         next_optional_string(existing.reasoning_effort, body.reasoning_effort);
     let next_enable_thinking = body.enable_thinking.unwrap_or(existing.enable_thinking);
 
-    let row = sqlx::query(
-        "UPDATE prompt_templates SET \
-         name = $1, scope = $2, character_id = $3, model_preset_id = $4, temperature = $5, \
-         top_p = $6, max_tokens = $7, reasoning_effort = $8, enable_thinking = $9, updated_at = NOW() \
-         WHERE id = $10 AND user_id = $11 \
-         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking",
-    )
-    .bind(next_name)
-    .bind(next_scope)
-    .bind(next_character_id)
-    .bind(next_model_preset_id)
-    .bind(next_temperature)
-    .bind(next_top_p)
-    .bind(next_max_tokens)
-    .bind(next_reasoning_effort)
-    .bind(next_enable_thinking)
-    .bind(template_id)
-    .bind(user.id)
-    .fetch_one(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to update prompt template"))?;
+    let row = sqlx::query(UPDATE_PROMPT_TEMPLATE_SQL)
+        .bind(next_name)
+        .bind(next_scope)
+        .bind(next_character_id)
+        .bind(next_model_preset_id)
+        .bind(next_temperature)
+        .bind(next_top_p)
+        .bind(next_max_tokens)
+        .bind(next_reasoning_effort)
+        .bind(next_enable_thinking)
+        .bind(template_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update prompt template"))?
+        .ok_or_else(|| ApiError::not_found("Ai Character not found"))?;
 
     Ok(Json(response_from_template(
         template_row_from_pg(row),
@@ -3841,13 +3849,14 @@ mod tests {
 
     use super::{
         ACCESSIBLE_MODEL_PRESET_SQL, AdminModelTaskDefaultRow, BoundCharacterRow,
-        CharacterTemplateBindingRow, ModelPresetCreateRequest, ModelPresetMutationRow,
-        ModelPresetRow, ModelPresetUpdateRequest, ModelPresetValidationRow, ModelPresetsQuery,
-        NullablePatchField, PromptBlockCreateRequest, PromptBlockRow, PromptBlockUpdateRequest,
-        PromptSchemeCreateRequest, PromptSchemeRow, PromptSchemeUpdateRequest, PromptSchemesQuery,
-        PromptTemplateCreateRequest, PromptTemplateRow, PromptTemplateUpdateRequest,
-        PromptTemplatesQuery, PromptVariablesQuery, RenderPreviewInputBlock, RenderPreviewRequest,
-        SettingsModelProfileRow, SettingsModelUpdateRequest, SettingsModelsPath,
+        CREATE_PROMPT_TEMPLATE_SQL, CharacterTemplateBindingRow, ModelPresetCreateRequest,
+        ModelPresetMutationRow, ModelPresetRow, ModelPresetUpdateRequest, ModelPresetValidationRow,
+        ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest, PromptBlockRow,
+        PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
+        PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
+        PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
+        RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
+        SettingsModelUpdateRequest, SettingsModelsPath, UPDATE_PROMPT_TEMPLATE_SQL,
         build_model_preset_update_plan, count_scheme_bindings_from_rows,
         count_template_bindings_from_rows, create_block, create_model_preset, create_scheme,
         create_template, default_prompt_template_definitions, default_scheme_name, delete_block,
@@ -4934,6 +4943,21 @@ mod tests {
             .join(" ");
 
         assert!(normalized.contains("WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1"));
+    }
+
+    #[test]
+    fn prompt_template_write_queries_scope_character_references_to_owner() {
+        for (query, user_bind) in [
+            (CREATE_PROMPT_TEMPLATE_SQL, "$2"),
+            (UPDATE_PROMPT_TEMPLATE_SQL, "$11"),
+        ] {
+            let normalized = query.split_whitespace().collect::<Vec<_>>().join(" ");
+
+            assert!(normalized.contains("EXISTS ("));
+            assert!(normalized.contains("SELECT 1 FROM ai_characters"));
+            assert!(normalized.contains("id = $3"));
+            assert!(normalized.contains(&format!("user_id = {user_bind}")));
+        }
     }
 
     #[tokio::test]
