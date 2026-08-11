@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.models.social import AIDiaryEntry
 from tests.conftest import USER_ID, CHAR_ID
@@ -115,3 +116,68 @@ async def test_list_diary_dates(client, mock_db):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data["dates"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_generate_diary_rejects_unowned_character(client, mock_db):
+    missing_character = MagicMock()
+    missing_character.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=missing_character)
+
+    with patch(
+        "app.routers.diary.generate_diary_for_user_character",
+        new_callable=AsyncMock,
+        return_value={"status": "error", "error": "generation must not start"},
+    ) as mock_generate:
+        response = await client.post(
+            "/api/v1/diary/generate",
+            json={
+                "character_id": str(uuid.uuid4()),
+                "target_date": "2026-02-09",
+            },
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Ai Character not found"
+    mock_generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_generate_diary_checks_character_owner_before_generation(client, mock_db):
+    owned_character = MagicMock()
+    owned_character.scalar_one_or_none = MagicMock(return_value=MagicMock())
+
+    diary_result = MagicMock()
+    diary_result.scalar_one = MagicMock(return_value=_make_diary_entry())
+    mock_db.execute = AsyncMock(side_effect=[owned_character, diary_result])
+
+    with patch(
+        "app.routers.diary.generate_diary_for_user_character",
+        new_callable=AsyncMock,
+        return_value={"status": "ok", "diary_id": str(DIARY_ID)},
+    ) as mock_generate:
+        response = await client.post(
+            "/api/v1/diary/generate",
+            json={
+                "character_id": str(CHAR_ID),
+                "target_date": "2026-02-09",
+            },
+        )
+
+    assert response.status_code == 200
+    mock_generate.assert_awaited_once_with(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        date(2026, 2, 9),
+    )
+
+    ownership_statement = mock_db.execute.await_args_list[0].args[0]
+    ownership_sql = str(
+        ownership_statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"ai_characters.id = '{CHAR_ID}'" in ownership_sql
+    assert f"ai_characters.user_id = '{USER_ID}'" in ownership_sql

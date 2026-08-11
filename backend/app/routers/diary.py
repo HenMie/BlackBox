@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_current_user
+from app.models.ai_character import AICharacter
 from app.models.social import AIDiaryEntry
 from app.models.user import User
 from app.schemas.diary import (
@@ -16,6 +17,7 @@ from app.schemas.diary import (
     DiaryListResponse,
 )
 from app.services.diary import generate_diary_for_user_character
+from app.shortcuts import get_or_404
 
 router = APIRouter(prefix="/api/v1/diary", tags=["diary"])
 
@@ -97,6 +99,7 @@ async def trigger_diary_generation(
     db: AsyncSession = Depends(get_db),
 ):
     """Manually trigger diary generation for a specific character and date."""
+    await get_or_404(db, AICharacter, id=body.character_id, user_id=user.id)
     result = await generate_diary_for_user_character(
         db, user.id, body.character_id, body.target_date,
     )
