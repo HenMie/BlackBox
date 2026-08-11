@@ -76,10 +76,6 @@ export function SchemeEditor() {
   const { schemes, loading, error, refresh } = useTableFillSchemes(locale);
   const [editingSchemeId, setEditingSchemeId] = useState<string | null>(null);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
   const editingScheme = editingSchemeId
     ? schemes.find((s) => s.id === editingSchemeId) ?? null
     : null;

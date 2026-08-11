@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { api } from "@/lib/api";
+import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 export interface FillInstruction {
   op: "insert" | "update" | "delete";
@@ -137,25 +138,23 @@ export function useTableFill(characterId: string | null) {
 
 
 export function useTableFillSchemes(locale?: string) {
-  const [schemes, setSchemes] = useState<TableFillScheme[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
-      const data = await api<TableFillScheme[]>(`/v1/memory/table-fill/schemes${query}`);
-      setSchemes(data);
-    } catch (error) {
-      setError(resolveTableFillErrorMessage(error, "Failed to load table-fill schemes"));
-    } finally {
-      setLoading(false);
-    }
+  const loadSchemes = useCallback(() => {
+    const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
+    return api<TableFillScheme[]>(`/v1/memory/table-fill/schemes${query}`);
   }, [locale]);
+  const { items, loading, error, refresh } = useSessionScopedCollection(
+    loadSchemes,
+    copyTableFillSchemes,
+  );
 
-  return { schemes, loading, error, refresh };
+  return { schemes: items, loading, error, refresh };
+}
+
+function copyTableFillSchemes(schemes: readonly TableFillScheme[]) {
+  return schemes.map((scheme) => ({
+    ...scheme,
+    blocks: scheme.blocks.map((block) => ({ ...block })),
+  }));
 }
 
 function resolveTableFillErrorMessage(error: unknown, fallback: string) {

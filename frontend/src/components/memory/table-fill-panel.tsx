@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useId, useMemo, useRef, type KeyboardEvent } from "react";
+import { useState, useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
@@ -333,13 +333,11 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     schemes,
     loading: schemesLoading,
     error: schemesError,
-    refresh: refreshSchemes,
   } = useTableFillSchemes(locale);
   const {
     schemes: tableSchemes,
     loading: tableSchemesLoading,
     error: tableSchemesError,
-    refresh: refreshTableSchemes,
   } = useTableSchemes();
   const [draft, setDraft] = useState<AutoFillConfigDraft | null>(null);
   const autoFillEnabledDescId = useId();
@@ -370,11 +368,6 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       }))
       .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
   }, [activeTableScheme]);
-
-  useEffect(() => {
-    refreshSchemes();
-    refreshTableSchemes();
-  }, [refreshSchemes, refreshTableSchemes]);
 
   function updateDraft(
     updater: (draft: AutoFillConfigDraft) => AutoFillConfigDraft,
@@ -807,13 +800,11 @@ function ManualFillTab({
     schemes,
     loading: schemesLoading,
     error: schemesError,
-    refresh: refreshSchemes,
   } = useTableFillSchemes(locale);
   const {
     schemes: tableSchemes,
     loading: tableSchemesLoading,
     error: tableSchemesError,
-    refresh: refreshTableSchemes,
   } = useTableSchemes();
 
   const [schemeId, setSchemeId] = useState<string | null>(null);
@@ -856,11 +847,6 @@ function ManualFillTab({
     }
     return map;
   }, [fillTableScheme]);
-
-  useEffect(() => {
-    refreshSchemes();
-    refreshTableSchemes();
-  }, [refreshSchemes, refreshTableSchemes]);
 
   const selectedTables = useMemo(() => {
     if (!activeTableSchemeId) return [];
