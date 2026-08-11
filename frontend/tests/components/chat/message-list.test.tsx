@@ -324,6 +324,32 @@ describe("MessageList", () => {
     expect(messageLog).toHaveAttribute("aria-live", "off");
   });
 
+  it("announces a completed reply that is loaded after the stream closes", async () => {
+    mockMessages = [makeMessage("msg-1", "user", "Hello")];
+    mockStreamingMessageId = "msg-2";
+    mockStreamingContent = "Partial reply";
+
+    const { container, rerender } = render(<MessageList conversationId="conv-1" />);
+    const completionStatus = container.querySelector<HTMLElement>(
+      '[role="status"][aria-atomic="true"]',
+    );
+
+    mockStreamingMessageId = null;
+    mockStreamingContent = "";
+    rerender(<MessageList conversationId="conv-1" />);
+    expect(completionStatus).toBeEmptyDOMElement();
+
+    mockMessages = [
+      makeMessage("msg-1", "user", "Hello"),
+      makeMessage("msg-2", "assistant", "Reloaded completed reply"),
+    ];
+    rerender(<MessageList conversationId="conv-1" />);
+
+    await waitFor(() => {
+      expect(completionStatus).toHaveTextContent("aiReplied");
+    });
+  });
+
   it("keeps message load recovery available when existing messages remain", async () => {
     const user = userEvent.setup();
     mockMessages = [makeMessage("msg-1", "assistant", "Previously loaded")];

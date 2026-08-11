@@ -363,23 +363,40 @@ export function MessageList({
 
   // ARIA live region: announce completed AI responses for screen readers
   const prevStreamingIdRef = useRef<string | null>(null);
+  const pendingAnnouncementIdRef = useRef<string | null>(null);
   const [ariaAnnouncement, setAriaAnnouncement] = useState("");
+
+  useEffect(() => {
+    prevStreamingIdRef.current = null;
+    pendingAnnouncementIdRef.current = null;
+    setAriaAnnouncement("");
+  }, [conversationId]);
 
   useEffect(() => {
     const prevId = prevStreamingIdRef.current;
     prevStreamingIdRef.current = streamingMessageId ?? null;
 
-    // When streaming just finished (had an ID, now null), announce the message
     if (prevId && !streamingMessageId) {
-      const completedMsg = displayMessages.find((m) => m.id === prevId);
-      if (completedMsg?.content) {
-        setAriaAnnouncement(t("aiReplied", { content: completedMsg.content.slice(0, 200) }));
-        // Clear after screen reader has time to read it
-        const timer = setTimeout(() => setAriaAnnouncement(""), 5000);
-        return () => clearTimeout(timer);
-      }
+      pendingAnnouncementIdRef.current = prevId;
+    }
+
+    const pendingId = pendingAnnouncementIdRef.current;
+    if (!pendingId) return;
+
+    const completedMsg = displayMessages.find(
+      (message) => message.id === pendingId && message.role === "assistant",
+    );
+    if (completedMsg?.content) {
+      pendingAnnouncementIdRef.current = null;
+      setAriaAnnouncement(t("aiReplied", { content: completedMsg.content.slice(0, 200) }));
     }
   }, [streamingMessageId, displayMessages, t]);
+
+  useEffect(() => {
+    if (!ariaAnnouncement) return;
+    const timer = window.setTimeout(() => setAriaAnnouncement(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [ariaAnnouncement]);
 
   if (displayMessages.length === 0) {
     if (loading) {
