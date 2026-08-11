@@ -227,6 +227,37 @@ describe("ContactList", () => {
     expect(screen.queryByRole("alert", { name: "selectConversationFailed" })).not.toBeInTheDocument();
   });
 
+  it("does not complete a pending conversation selection after unmount", async () => {
+    const user = userEvent.setup();
+    const selectRequest = createDeferred<"applied" | "superseded">();
+    const onSelect = vi.fn();
+    mockSelectConversation.mockReturnValueOnce(selectRequest.promise);
+
+    const view = render(
+      <ContactList
+        characters={mockCharacters}
+        refreshCharacters={mockRefreshCharacters}
+        onSelectConversation={onSelect}
+      />,
+    );
+    await waitFor(() => {
+      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByTestId("conversation-item-conv-1"));
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
+    });
+    view.unmount();
+
+    await act(async () => {
+      selectRequest.resolve("applied");
+      await selectRequest.promise;
+    });
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("shows the concrete load failure when conversations cannot be loaded", async () => {
     mockLoadConversations.mockRejectedValueOnce(new Error("Conversation index unavailable"));
 
@@ -544,6 +575,42 @@ describe("ContactList", () => {
     await waitFor(() => {
       expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
     });
+  });
+
+  it("does not continue a pending conversation creation after unmount", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<{ id: string }>();
+    const onSelect = vi.fn();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
+
+    const view = render(
+      <ContactList
+        characters={mockCharacters}
+        refreshCharacters={mockRefreshCharacters}
+        onSelectConversation={onSelect}
+      />,
+    );
+    await waitFor(() => {
+      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+    await waitFor(() => {
+      expect(mockCreateConversation).toHaveBeenCalledTimes(1);
+    });
+    view.unmount();
+
+    await act(async () => {
+      createRequest.resolve({ id: "conv-new" });
+      await createRequest.promise;
+    });
+
+    expect(mockSelectConversation).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("blocks preparing another character while conversation creation is pending", async () => {

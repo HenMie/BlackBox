@@ -83,6 +83,7 @@ export function ContactList({
   const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
   const [selectingConversationId, setSelectingConversationId] = useState<string | null>(null);
   const createRequestSeqRef = useRef(0);
+  const selectRequestSeqRef = useRef(0);
   const conversationLoadRequestSeqRef = useRef(0);
   const conversationLoadPendingRef = useRef(false);
   const animationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,6 +142,11 @@ export function ContactList({
       }
     };
   }, [loadConversationList]);
+
+  useEffect(() => () => {
+    createRequestSeqRef.current += 1;
+    selectRequestSeqRef.current += 1;
+  }, []);
 
   // Build character lookup
   const charMap = useMemo(() => {
@@ -229,19 +235,24 @@ export function ContactList({
   const handleSelectConv = useCallback(
     async (convId: string) => {
       if (selectingConversationId) return;
+      const requestSeq = selectRequestSeqRef.current + 1;
+      selectRequestSeqRef.current = requestSeq;
       setConversationError(null);
       setSelectingConversationId(convId);
       try {
         const result = await selectConversation(convId);
+        if (selectRequestSeqRef.current !== requestSeq) return;
         if (result !== "applied") return;
         onSelectConversation?.(convId);
       } catch (error) {
+        if (selectRequestSeqRef.current !== requestSeq) return;
         const fallback = t("selectConversationFailed");
         setConversationError({
           title: fallback,
           message: resolveContactErrorMessage(error, fallback),
         });
       } finally {
+        if (selectRequestSeqRef.current !== requestSeq) return;
         setSelectingConversationId(null);
       }
     },
@@ -280,6 +291,7 @@ export function ContactList({
         if (result !== "applied") return;
 
         onSelectConversation?.(conv.id);
+        if (createRequestSeqRef.current !== requestSeq) return;
         setCreatingForCharId(null);
         setSelectedProfileId(requestDefaultProfileId);
       } catch (error) {
