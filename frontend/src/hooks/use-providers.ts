@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 // --- Types ---
@@ -39,44 +38,23 @@ export interface ValidateResult {
   message: string;
 }
 
-function resolveProviderErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.message.trim()) {
-    return error.message;
-  }
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-  if (typeof error === "string" && error.trim()) {
-    return error.trim();
-  }
-  return "Request failed";
-}
-
 // --- Provider Credentials ---
 
+function loadCredentials() {
+  return api<Credential[]>("/v1/providers/credentials");
+}
+
+function copyCredentials(credentials: readonly Credential[]) {
+  return credentials.map((credential) => ({ ...credential }));
+}
+
 export function useCredentials() {
-  const [credentials, setCredentials] = useState<Credential[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { items, loading, error, refresh } = useSessionScopedCollection(
+    loadCredentials,
+    copyCredentials,
+  );
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await api<Credential[]>("/v1/providers/credentials");
-      setCredentials(data);
-    } catch (err) {
-      setError(resolveProviderErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  return { credentials, loading, error, refresh };
+  return { credentials: items, loading, error, refresh };
 }
 
 // --- Model Profiles ---

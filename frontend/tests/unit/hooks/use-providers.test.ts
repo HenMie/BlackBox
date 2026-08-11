@@ -125,6 +125,51 @@ describe("useCredentials", () => {
     expect(result.current.credentials[0]?.provider).toBe("openai");
     expect(result.current.error).toBe("credential refresh failed");
   });
+
+  it("clears old credentials and reloads them for the current session", async () => {
+    const { result } = renderHook(() => useCredentials());
+    await waitFor(() => expect(result.current.credentials).toHaveLength(1));
+    const previousCredential = result.current.credentials[0];
+
+    let releaseCurrentRequest!: () => void;
+    const currentRequest = new Promise<void>((resolve) => {
+      releaseCurrentRequest = resolve;
+    });
+    server.use(
+      http.get("/api/v1/providers/credentials", async () => {
+        await currentRequest;
+        return HttpResponse.json([{
+          ...previousCredential,
+          id: "current-account-credential",
+        }]);
+      }),
+    );
+
+    act(() => runSessionResets());
+    expect(result.current.credentials).toEqual([]);
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      releaseCurrentRequest();
+      await currentRequest;
+    });
+    await waitFor(() => {
+      expect(result.current.credentials[0]?.id).toBe("current-account-credential");
+      expect(result.current.loading).toBe(false);
+    });
+  });
+
+  it("clears credentials without reloading after logout", async () => {
+    const { result } = renderHook(() => useCredentials());
+    await waitFor(() => expect(result.current.credentials).toHaveLength(1));
+
+    localStorage.removeItem("blackbox_access_token");
+    act(() => runSessionResets());
+
+    expect(result.current.credentials).toEqual([]);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBe("");
+  });
 });
 
 describe("useModelProfiles", () => {
