@@ -1,9 +1,15 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { useMomentsFeed, type Moment } from "@/hooks/use-moments";
+import {
+  useMomentActions,
+  useMomentsFeed,
+  type Moment,
+  type MomentInteraction,
+} from "@/hooks/use-moments";
 import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { clearTokens, setTokens } from "@/lib/auth";
+import { AuthSessionChangedError } from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
 const createMoment = (id: string, characterId: string, content: string): Moment => ({
@@ -437,5 +443,156 @@ describe("useMomentsFeed", () => {
     expect(result.current.moments).toEqual([]);
     expect(result.current.error).toBeNull();
     expect(requestCount).toBe(1);
+  });
+});
+
+describe("useMomentActions", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "account-a-token");
+  });
+
+  it("rejects interactions returned after the authenticated session changes", async () => {
+    const responseGate = createDeferred();
+    let requestCount = 0;
+    const interaction: MomentInteraction = {
+      id: "account-a-interaction",
+      moment_id: "moment-1",
+      user_id: "account-a",
+      interaction_type: "comment",
+      content: "account a comment",
+      actor_type: "user",
+      created_at: "2026-08-11T00:00:00Z",
+    };
+    server.use(
+      http.get("/api/v1/moments/:momentId/interactions", async () => {
+        requestCount += 1;
+        await responseGate.promise;
+        return HttpResponse.json([interaction]);
+      }),
+    );
+
+    const view = renderHook(() => useMomentActions(), {
+      wrapper: SessionResetBoundary,
+    });
+    let interactionsRequest!: Promise<MomentInteraction[]>;
+    act(() => {
+      interactionsRequest = view.result.current.loadInteractions("moment-1");
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+
+    const staleRequestRejection = expect(interactionsRequest).rejects.toBeInstanceOf(
+      AuthSessionChangedError,
+    );
+    responseGate.resolve();
+    await act(async () => {
+      await staleRequestRejection;
+    });
+  });
+
+  it("resets acting and rejects a comment completed in another session", async () => {
+    const previousResponseGate = createDeferred();
+    const currentResponseGate = createDeferred();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/moments/:momentId/comment", async ({ params }) => {
+        requestCount += 1;
+        const isPreviousAccount = requestCount === 1;
+        await (isPreviousAccount
+          ? previousResponseGate.promise
+          : currentResponseGate.promise);
+        return HttpResponse.json({
+          id: isPreviousAccount ? "account-a-comment" : "account-b-comment",
+          moment_id: String(params.momentId),
+          user_id: isPreviousAccount ? "account-a" : "account-b",
+          interaction_type: "comment",
+          content: isPreviousAccount ? "account a comment" : "account b comment",
+          actor_type: "user",
+          created_at: "2026-08-11T00:00:00Z",
+        } satisfies MomentInteraction);
+      }),
+    );
+
+    const view = renderHook(() => useMomentActions(), {
+      wrapper: SessionResetBoundary,
+    });
+    let commentRequest!: Promise<MomentInteraction>;
+    act(() => {
+      commentRequest = view.result.current.addComment("moment-1", "account a comment");
+    });
+    await waitFor(() => {
+      expect(requestCount).toBe(1);
+      expect(view.result.current.acting).toBe(true);
+    });
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+    expect(view.result.current.acting).toBe(false);
+
+    let currentCommentRequest!: Promise<MomentInteraction>;
+    act(() => {
+      currentCommentRequest = view.result.current.addComment("moment-1", "account b comment");
+    });
+    await waitFor(() => {
+      expect(requestCount).toBe(2);
+      expect(view.result.current.acting).toBe(true);
+    });
+
+    const staleRequestRejection = expect(commentRequest).rejects.toBeInstanceOf(
+      AuthSessionChangedError,
+    );
+    previousResponseGate.resolve();
+    await act(async () => {
+      await staleRequestRejection;
+    });
+    expect(view.result.current.acting).toBe(true);
+
+    currentResponseGate.resolve();
+    let currentComment!: MomentInteraction;
+    await act(async () => {
+      currentComment = await currentCommentRequest;
+    });
+    expect(currentComment.user_id).toBe("account-b");
+    expect(view.result.current.acting).toBe(false);
+  });
+
+  it("keeps acting true until all same-session actions finish", async () => {
+    const firstResponseGate = createDeferred();
+    const secondResponseGate = createDeferred();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/moments/:momentId/like", async () => {
+        requestCount += 1;
+        await (requestCount === 1
+          ? firstResponseGate.promise
+          : secondResponseGate.promise);
+        return HttpResponse.json({ liked: true });
+      }),
+    );
+
+    const view = renderHook(() => useMomentActions());
+    let firstAction!: Promise<boolean>;
+    let secondAction!: Promise<boolean>;
+    act(() => {
+      firstAction = view.result.current.toggleLike("moment-1");
+      secondAction = view.result.current.toggleLike("moment-2");
+    });
+    await waitFor(() => {
+      expect(requestCount).toBe(2);
+      expect(view.result.current.acting).toBe(true);
+    });
+
+    firstResponseGate.resolve();
+    await act(async () => {
+      await firstAction;
+    });
+    expect(view.result.current.acting).toBe(true);
+
+    secondResponseGate.resolve();
+    await act(async () => {
+      await secondAction;
+    });
+    expect(view.result.current.acting).toBe(false);
   });
 });

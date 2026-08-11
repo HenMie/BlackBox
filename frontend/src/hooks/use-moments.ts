@@ -166,34 +166,65 @@ export function useMomentsFeed(characterId?: string | null) {
 
 export function useMomentActions() {
   const [acting, setActing] = useState(false);
+  const mountedRef = useRef(true);
+  const actionSessionRef = useRef(0);
+  const pendingActionsRef = useRef(0);
 
-  const toggleLike = useCallback(async (momentId: string) => {
-    setActing(true);
-    try {
-      const result = await api<{ liked: boolean }>(
-        `/v1/moments/${momentId}/like`,
-        { method: "POST" },
-      );
-      return result.liked;
-    } finally {
+  useEffect(() => {
+    mountedRef.current = true;
+    const reset = () => {
+      actionSessionRef.current += 1;
+      pendingActionsRef.current = 0;
       setActing(false);
+    };
+    const unregister = registerSessionReset(reset);
+
+    return () => {
+      mountedRef.current = false;
+      actionSessionRef.current += 1;
+      pendingActionsRef.current = 0;
+      unregister();
+    };
+  }, []);
+
+  const runTrackedAction = useCallback(async <T,>(request: () => Promise<T>): Promise<T> => {
+    const actionSession = actionSessionRef.current;
+    pendingActionsRef.current += 1;
+    if (mountedRef.current) {
+      setActing(true);
+    }
+
+    try {
+      return await request();
+    } finally {
+      if (mountedRef.current && actionSessionRef.current === actionSession) {
+        pendingActionsRef.current = Math.max(0, pendingActionsRef.current - 1);
+        setActing(pendingActionsRef.current > 0);
+      }
     }
   }, []);
 
+  const toggleLike = useCallback(async (momentId: string) => {
+    const result = await runTrackedAction(() =>
+      api<{ liked: boolean }>(
+        `/v1/moments/${momentId}/like`,
+        { method: "POST" },
+      ),
+    );
+    return result.liked;
+  }, [runTrackedAction]);
+
   const addComment = useCallback(async (momentId: string, content: string) => {
-    setActing(true);
-    try {
-      return await api<MomentInteraction>(
+    return runTrackedAction(() =>
+      api<MomentInteraction>(
         `/v1/moments/${momentId}/comment`,
         {
           method: "POST",
           body: JSON.stringify({ content }),
         },
-      );
-    } finally {
-      setActing(false);
-    }
-  }, []);
+      ),
+    );
+  }, [runTrackedAction]);
 
   const loadInteractions = useCallback(async (momentId: string) => {
     return api<MomentInteraction[]>(`/v1/moments/${momentId}/interactions`);
