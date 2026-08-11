@@ -921,36 +921,50 @@ export const useChatStore = create<ChatState>((set, get) => ({
     let safetyTimer: ReturnType<typeof setTimeout> | null = null;
     let terminalError: string | undefined;
 
-    const controller = await connectSSE(
-      `/v1/conversations/messages/${messageId}/regenerate`,
-      {},
-      {
-        onEvent: (event) => {
-          if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          if (event.event === "error" && typeof event.data.error === "string") {
-            terminalError ??= event.data.error;
-          }
-          handleSSEEvent(event, set, get, sessionId);
+    let controller: AbortController;
+    try {
+      controller = await connectSSE(
+        `/v1/conversations/messages/${messageId}/regenerate`,
+        {},
+        {
+          onEvent: (event) => {
+            if (!isCurrentStreamSession(sessionId, convId, get)) return;
+            if (event.event === "error" && typeof event.data.error === "string") {
+              terminalError ??= event.data.error;
+            }
+            handleSSEEvent(event, set, get, sessionId);
+          },
+          onError: (error) => {
+            if (!isCurrentStreamSession(sessionId, convId, get)) return;
+            if (safetyTimer) clearTimeout(safetyTimer);
+            terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
+            set({
+              sending: false,
+              error: terminalError,
+            });
+          },
+          onClose: () => {
+            if (safetyTimer) clearTimeout(safetyTimer);
+            if (!isCurrentStreamSession(sessionId, convId, get)) return;
+            discardPendingStreamChunks(sessionId);
+            const reloadSessionId = ++streamSessionId;
+            set({ sending: false, streamingMessageId: null, abortController: null });
+            get().reloadLatestMessages(convId, reloadSessionId, terminalError);
+          },
         },
-        onError: (error) => {
-          if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          if (safetyTimer) clearTimeout(safetyTimer);
-          terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
-          set({
-            sending: false,
-            error: terminalError,
-          });
-        },
-        onClose: () => {
-          if (safetyTimer) clearTimeout(safetyTimer);
-          if (!isCurrentStreamSession(sessionId, convId, get)) return;
-          discardPendingStreamChunks(sessionId);
-          const reloadSessionId = ++streamSessionId;
-          set({ sending: false, streamingMessageId: null, abortController: null });
-          get().reloadLatestMessages(convId, reloadSessionId, terminalError);
-        },
-      },
-    );
+      );
+    } catch (error) {
+      if (!isCurrentStreamSession(sessionId, convId, get)) return;
+      terminalError ??= resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE);
+      discardPendingStreamChunks(sessionId);
+      set({
+        sending: false,
+        streamingMessageId: null,
+        error: terminalError,
+        abortController: null,
+      });
+      return;
+    }
 
     if (!isCurrentStreamSession(sessionId, convId, get)) {
       controller.abort();

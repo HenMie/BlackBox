@@ -2629,6 +2629,25 @@ describe("useChatStore", () => {
     expect(state.error).toBe("regeneration stream rejected");
   });
 
+  it("regenerateMessage resets the stream state when connection setup rejects", async () => {
+    mockedConnectSSE.mockRejectedValueOnce(
+      new Error("regeneration connection setup failed"),
+    );
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      streamingMessageId: "stale-stream",
+      abortController: new AbortController(),
+    });
+
+    await useChatStore.getState().regenerateMessage("msg-1");
+
+    const state = useChatStore.getState();
+    expect(state.sending).toBe(false);
+    expect(state.streamingMessageId).toBeNull();
+    expect(state.abortController).toBeNull();
+    expect(state.error).toBe("regeneration connection setup failed");
+  });
+
   it("regenerateMessage preserves its terminal stream error after close reconciliation succeeds", async () => {
     const controller = new AbortController();
     let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
