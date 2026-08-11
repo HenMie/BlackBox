@@ -1399,6 +1399,15 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     assert "memory_update" not in event_names
     assert mock_redis_conn.lpush.call_count == 1
 
+    character_query = mock_db.execute.await_args_list[4].args[0]
+    character_sql = str(
+        character_query.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert f"ai_characters.user_id = '{USER_ID}'" in character_sql
+
 
 @pytest.mark.asyncio
 async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(monkeypatch, mock_db):

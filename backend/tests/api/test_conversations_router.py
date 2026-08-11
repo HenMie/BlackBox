@@ -111,6 +111,34 @@ async def test_create_conversation(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_create_conversation_rejects_unowned_character(client, mock_db):
+    missing_character = MagicMock()
+    missing_character.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=missing_character)
+
+    response = await client.post("/api/v1/conversations", json={
+        "character_id": str(uuid.uuid4()),
+        "title": "Unowned Character",
+        "user_profile_id": str(PROFILE_ID),
+    })
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Ai Character not found"
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+    ownership_statement = mock_db.execute.await_args.args[0]
+    ownership_sql = str(
+        ownership_statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+    assert "ai_characters.id" in ownership_sql
+    assert f"ai_characters.user_id = '{USER_ID}'" in ownership_sql
+
+
+@pytest.mark.asyncio
 async def test_create_conversation_candidate_write_preflights_before_python_insert(
     client,
     mock_db,
@@ -178,7 +206,7 @@ async def test_create_conversation_candidate_write_preflights_before_python_inse
         user_id=USER_ID,
         create_fields=["character_id", "title", "user_profile_id"],
     )
-    assert events[:4] == ["execute", "preflight", "add", "commit"]
+    assert events[:5] == ["execute", "execute", "preflight", "add", "commit"]
 
 
 @pytest.mark.asyncio
@@ -1717,9 +1745,13 @@ async def test_update_conversation_user_profile_id(client, mock_db):
 @pytest.mark.asyncio
 async def test_create_conversation_rejects_invalid_user_profile(client, mock_db):
     """POST /api/v1/conversations rejects non-owned profile id."""
+    owned_character_result = MagicMock()
+    owned_character_result.scalar_one_or_none = MagicMock(return_value=MagicMock())
     profile_result = MagicMock()
     profile_result.scalar_one_or_none = MagicMock(return_value=None)
-    mock_db.execute = AsyncMock(return_value=profile_result)
+    mock_db.execute = AsyncMock(
+        side_effect=[owned_character_result, profile_result]
+    )
 
     resp = await client.post("/api/v1/conversations", json={
         "character_id": str(CHAR_ID),

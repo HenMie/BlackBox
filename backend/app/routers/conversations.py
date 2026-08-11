@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.constants import ConversationStatus, MessageRole
 from app.db import get_db
 from app.deps import get_current_user
+from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message, MessageMedia
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
@@ -53,6 +54,7 @@ from app.services.rust_candidate_write import (
     preflight_candidate_conversation_update,
     rust_candidate_write_enabled,
 )
+from app.shortcuts import get_or_404
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 
@@ -278,6 +280,12 @@ async def create_conversation(
     db: AsyncSession = Depends(get_db),
 ):
     request_payload = body.model_dump(exclude_unset=True)
+    await get_or_404(
+        db,
+        AICharacter,
+        id=body.character_id,
+        user_id=user.id,
+    )
     profile = await _resolve_user_profile_for_conversation(
         db, user, body.user_profile_id
     )

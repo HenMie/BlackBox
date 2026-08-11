@@ -458,7 +458,9 @@ fn conversation_detail_query() -> String {
 fn create_conversation_query() -> &'static str {
     "WITH inserted AS ( \
        INSERT INTO conversations (id, user_id, character_id, title, status, user_profile_id) \
-       VALUES ($1, $2, $3, $4, 'active', $5) \
+       SELECT $1, $2, character.id, $4, 'active', $5 \
+       FROM ai_characters character \
+       WHERE character.id = $3 AND character.user_id = $2 \
        RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
@@ -593,7 +595,7 @@ fn conversation_stream_context_query() -> &'static str {
        COALESCE(ch.memory_write_enabled, FALSE) AS memory_write_enabled, \
        COALESCE(ch.memory_write_visible_in_chat, FALSE) AS memory_write_visible_in_chat \
      FROM conversations c \
-     LEFT JOIN ai_characters ch ON ch.id = c.character_id \
+     LEFT JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id \
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
 }
 
@@ -1763,9 +1765,10 @@ pub async fn create_conversation(
         .bind(body.character_id)
         .bind(nullable_string_value(&body.title))
         .bind(profile.id)
-        .fetch_one(pool)
+        .fetch_optional(pool)
         .await
-        .map_err(|_| ApiError::internal("Failed to create conversation"))?;
+        .map_err(|_| ApiError::internal("Failed to create conversation"))?
+        .ok_or_else(|| ApiError::not_found("Character not found"))?;
 
     response_from_conversation_row(conversation_row_from_pg(row))
         .map(|response| (StatusCode::CREATED, Json(response)))
@@ -4929,6 +4932,7 @@ mod tests {
         assert!(query.contains("memory_recall_visible_in_chat"));
         assert!(query.contains("memory_write_enabled"));
         assert!(query.contains("memory_write_visible_in_chat"));
+        assert!(query.contains("ch.user_id = c.user_id"));
     }
 
     #[test]
@@ -5464,9 +5468,10 @@ mod tests {
 
     #[test]
     fn conversation_write_queries_stay_scoped_to_conversation_create_update_only() {
+        let create_query = create_conversation_query();
         let joined = format!(
             "{} {}",
-            create_conversation_query(),
+            create_query,
             update_conversation_returning_select_suffix()
         );
 
@@ -5474,6 +5479,9 @@ mod tests {
         assert!(joined.contains("'active'"));
         assert!(joined.contains("RETURNING id, created_at, updated_at"));
         assert!(joined.contains("COUNT(*)::BIGINT FROM effective_active_messages"));
+        assert!(create_query.contains("FROM ai_characters"));
+        assert!(create_query.contains("id = $3"));
+        assert!(create_query.contains("user_id = $2"));
         assert!(!joined.contains("DELETE"));
         assert!(!joined.contains("INSERT INTO messages"));
         assert!(!joined.contains("UPDATE messages"));

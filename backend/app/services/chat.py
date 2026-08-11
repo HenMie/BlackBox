@@ -526,7 +526,10 @@ async def stream_chat_response(
 
         # Load AI character for memory toggle checks (8.8)
         char_result = await db.execute(
-            select(AICharacter).where(AICharacter.id == conversation.character_id)
+            select(AICharacter).where(
+                AICharacter.id == conversation.character_id,
+                AICharacter.user_id == user_id,
+            )
         )
         character = char_result.scalar_one_or_none()
         recall_enabled = character.memory_recall_enabled if character else False
