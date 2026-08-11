@@ -2,6 +2,13 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ApiError, api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import {
+  assertSessionEpoch,
+  AuthSessionChangedError,
+  getSessionEpoch,
+  registerSessionReset,
+} from "@/lib/session-reset";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -41,16 +48,31 @@ export function useMediaUpload() {
   const uploadSeqRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
+    const reset = () => {
+      uploadSeqRef.current += 1;
+      setUploading(false);
+      setProgress(0);
+      setError(null);
+    };
+    const unregister = registerSessionReset(reset);
+
     return () => {
       mountedRef.current = false;
       uploadSeqRef.current += 1;
+      unregister();
     };
   }, []);
 
   const uploadWithResult = useCallback(async (file: File): Promise<MediaUploadResult> => {
     const uploadSeq = uploadSeqRef.current + 1;
     uploadSeqRef.current = uploadSeq;
-    const canWriteState = () => mountedRef.current && uploadSeqRef.current === uploadSeq;
+    const sessionEpoch = getSessionEpoch();
+    const canWriteState = () => (
+      mountedRef.current
+      && uploadSeqRef.current === uploadSeq
+      && sessionEpoch === getSessionEpoch()
+    );
 
     if (canWriteState()) {
       setUploading(true);
@@ -69,13 +91,17 @@ export function useMediaUpload() {
         method: "POST",
         body: formData,
       });
+      assertSessionEpoch(sessionEpoch);
 
       if (canWriteState()) {
         setProgress(100);
       }
       return { ok: true, asset };
     } catch (error) {
-      const message = resolveMediaErrorMessage(error, "Failed to upload file");
+      const requestError = sessionEpoch === getSessionEpoch()
+        ? error
+        : new AuthSessionChangedError();
+      const message = resolveMediaErrorMessage(requestError, "Failed to upload file");
       if (canWriteState()) {
         setError(message);
       }
@@ -101,18 +127,17 @@ export function useMediaList() {
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
-
-  useEffect(() => {
-    return () => {
-      mountedRef.current = false;
-      requestSeqRef.current += 1;
-    };
-  }, []);
+  const sessionSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
-    const canWriteState = () => mountedRef.current && requestSeqRef.current === requestSeq;
+    const sessionEpoch = getSessionEpoch();
+    const canWriteState = () => (
+      mountedRef.current
+      && requestSeqRef.current === requestSeq
+      && sessionEpoch === getSessionEpoch()
+    );
 
     try {
       if (canWriteState()) {
@@ -134,13 +159,45 @@ export function useMediaList() {
     }
   }, []);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    const reset = () => {
+      requestSeqRef.current += 1;
+      sessionSeqRef.current += 1;
+      setAssets([]);
+      setError(null);
+
+      if (getAccessToken()) {
+        void refresh();
+      } else {
+        setLoading(false);
+      }
+    };
+    const unregister = registerSessionReset(reset);
+
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+      sessionSeqRef.current += 1;
+      unregister();
+    };
+  }, [refresh]);
+
   const deleteAsset = useCallback(async (id: string) => {
     requestSeqRef.current += 1;
+    const sessionSeq = sessionSeqRef.current;
+    const sessionEpoch = getSessionEpoch();
     if (mountedRef.current) {
       setLoading(false);
     }
-    await api(`/v1/media/${id}`, { method: "DELETE" });
-    if (!mountedRef.current) return;
+    try {
+      await api(`/v1/media/${id}`, { method: "DELETE" });
+    } catch (error) {
+      assertSessionEpoch(sessionEpoch);
+      throw error;
+    }
+    assertSessionEpoch(sessionEpoch);
+    if (!mountedRef.current || sessionSeqRef.current !== sessionSeq) return;
 
     setAssets((prev) => prev.filter((a) => a.id !== id));
   }, []);

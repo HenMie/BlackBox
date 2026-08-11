@@ -7,6 +7,11 @@ import {
   type MediaAsset,
   type MediaUploadResult,
 } from "@/hooks/use-media";
+import {
+  advanceSessionEpoch,
+  AuthSessionChangedError,
+  runSessionResets,
+} from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
 function createDeferred<T>() {
@@ -160,6 +165,103 @@ describe("useMediaList", () => {
 
     expect(result.current.assets).toEqual([]);
     expect(result.current.loading).toBe(false);
+  });
+
+  it("ignores a previous account list and reloads the current account", async () => {
+    const previousRelease = createDeferred<void>();
+    const currentRelease = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/media", async () => {
+        requestCount += 1;
+        const isPreviousAccount = requestCount === 1;
+        await (isPreviousAccount ? previousRelease.promise : currentRelease.promise);
+        return HttpResponse.json([
+          buildMediaAsset(
+            isPreviousAccount ? "account-a-asset" : "account-b-asset",
+            isPreviousAccount ? "account-a.jpg" : "account-b.jpg",
+          ),
+        ]);
+      }),
+    );
+
+    const view = renderHook(() => useMediaList());
+    let previousRefresh!: Promise<void>;
+    act(() => {
+      previousRefresh = view.result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    localStorage.setItem("blackbox_access_token", "account-b-token");
+    act(() => {
+      advanceSessionEpoch();
+      runSessionResets();
+    });
+
+    expect(view.result.current.assets).toEqual([]);
+    expect(view.result.current.loading).toBe(true);
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    previousRelease.resolve();
+    await act(async () => {
+      await previousRefresh;
+    });
+    expect(view.result.current.assets).toEqual([]);
+    expect(view.result.current.loading).toBe(true);
+
+    currentRelease.resolve();
+    await waitFor(() => {
+      expect(view.result.current.assets[0]?.id).toBe("account-b-asset");
+      expect(view.result.current.loading).toBe(false);
+    });
+  });
+
+  it("does not delete a current account asset when an old delete completes", async () => {
+    const deleteRelease = createDeferred<void>();
+    let listRequestCount = 0;
+    server.use(
+      http.get("/api/v1/media", () => {
+        listRequestCount += 1;
+        const account = listRequestCount === 1 ? "account-a" : "account-b";
+        return HttpResponse.json([
+          buildMediaAsset("shared-asset-id", `${account}.jpg`),
+        ]);
+      }),
+      http.delete("/api/v1/media/:id", async () => {
+        await deleteRelease.promise;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const view = renderHook(() => useMediaList());
+    await act(async () => {
+      await view.result.current.refresh();
+    });
+    expect(view.result.current.assets[0]?.filename).toBe("account-a.jpg");
+
+    let previousDelete!: Promise<void>;
+    act(() => {
+      previousDelete = view.result.current.deleteAsset("shared-asset-id");
+    });
+
+    localStorage.setItem("blackbox_access_token", "account-b-token");
+    act(() => {
+      advanceSessionEpoch();
+      runSessionResets();
+    });
+    await waitFor(() => {
+      expect(view.result.current.assets[0]?.filename).toBe("account-b.jpg");
+    });
+
+    const staleDeleteRejection = expect(previousDelete).rejects.toBeInstanceOf(
+      AuthSessionChangedError,
+    );
+    deleteRelease.resolve();
+    await act(async () => {
+      await staleDeleteRejection;
+    });
+
+    expect(view.result.current.assets[0]?.filename).toBe("account-b.jpg");
   });
 });
 
@@ -327,5 +429,51 @@ describe("useMediaUpload", () => {
     expect(result.current.uploading).toBe(false);
     expect(result.current.progress).toBe(100);
     expect(result.current.error).toBeNull();
+  });
+
+  it("returns an explicit failure when an upload completes in another session", async () => {
+    const uploadRelease = createDeferred<void>();
+    let uploadRequests = 0;
+    server.use(
+      http.post("/api/v1/media/upload", async () => {
+        uploadRequests += 1;
+        await uploadRelease.promise;
+        return HttpResponse.json(buildMediaAsset("account-a-asset", "account-a.jpg"));
+      }),
+    );
+
+    const view = renderHook(() => useMediaUpload());
+    const file = new File(["account a"], "account-a.jpg", { type: "image/jpeg" });
+    let uploadPromise!: Promise<MediaUploadResult>;
+    act(() => {
+      uploadPromise = view.result.current.uploadWithResult(file);
+    });
+    await waitFor(() => {
+      expect(uploadRequests).toBe(1);
+      expect(view.result.current.uploading).toBe(true);
+    });
+
+    localStorage.setItem("blackbox_access_token", "account-b-token");
+    act(() => {
+      advanceSessionEpoch();
+      runSessionResets();
+    });
+
+    expect(view.result.current.uploading).toBe(false);
+    expect(view.result.current.progress).toBe(0);
+    expect(view.result.current.error).toBeNull();
+
+    uploadRelease.resolve();
+    let uploadResult!: MediaUploadResult;
+    await act(async () => {
+      uploadResult = await uploadPromise;
+    });
+
+    expect(uploadResult).toEqual({
+      ok: false,
+      error: "Authenticated session changed",
+    });
+    expect(view.result.current.progress).toBe(0);
+    expect(view.result.current.error).toBeNull();
   });
 });
