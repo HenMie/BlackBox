@@ -11,7 +11,7 @@ permissions:
 env:
   IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/blackbox
   RUNTIME_TARGETS: >-
-    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime","rust-memory-rebuild-worker-runtime","rust-export-worker-runtime","rust-backup-worker-runtime","rust-backup-cron-scheduler-once-runtime","rust-backup-cron-scheduler-runtime","rust-moments-diary-cron-scheduler-preview-runtime","rust-moments-diary-cron-scheduler-enqueue-once-runtime","rust-moments-diary-cron-scheduler-duplicate-probe-runtime","rust-moments-diary-cron-scheduler-runtime","rust-moments-diary-worker-claim-once-runtime","rust-moments-diary-worker-dispose-once-runtime","rust-moments-diary-worker-runtime"]
+    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime","rust-memory-rebuild-worker-runtime","rust-export-worker-runtime","rust-backup-worker-runtime","rust-backup-cron-scheduler-once-runtime","rust-backup-cron-scheduler-runtime","rust-moments-diary-cron-scheduler-preview-runtime","rust-moments-diary-cron-scheduler-enqueue-once-runtime","rust-moments-diary-cron-scheduler-duplicate-probe-runtime","rust-moments-diary-cron-scheduler-runtime","rust-moments-diary-worker-claim-once-runtime","rust-moments-diary-worker-dispose-once-runtime","rust-moments-diary-worker-runtime","rust-restore-worker-runtime","rust-maintenance-worker-runtime"]
 
 jobs:
   # ──────────────────────────────────────────────
@@ -95,6 +95,10 @@ jobs:
             image_suffix: rust-moments-diary-worker-dispose-once
           - runtime_target: rust-moments-diary-worker-runtime
             image_suffix: rust-moments-diary-worker
+          - runtime_target: rust-restore-worker-runtime
+            image_suffix: rust-restore-worker
+          - runtime_target: rust-maintenance-worker-runtime
+            image_suffix: rust-maintenance-worker
     steps:
       - uses: actions/checkout@v5
 
