@@ -71,6 +71,16 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 describe("AppLayout mobile header", () => {
+  it("mounts a stateful left panel only once", () => {
+    render(
+      <AppLayout leftPanel={<div data-testid="left-panel-probe">contacts</div>}>
+        <div>content</div>
+      </AppLayout>,
+    );
+
+    expect(screen.getAllByTestId("left-panel-probe")).toHaveLength(1);
+  });
+
   it("does not render duplicate title bars when mobile back header is active", () => {
     mocks.pathname = "/";
     render(

@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { MOBILE_VIEWPORT_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 
 const TAB_ITEMS = [
   { id: "messages", path: "/", icon: MessageSquare, labelKey: "chat" },
@@ -74,6 +75,7 @@ export function AppLayout({
   const t = useTranslations("nav");
   const tc = useTranslations("common");
   const { canInstall, promptInstall, dismiss } = usePwaInstall();
+  const isMobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY);
 
   if (!authed) {
     return null;
@@ -103,21 +105,23 @@ export function AppLayout({
           </div>
         ) : null}
 
-        <aside
-          className={cn(
-            "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
-            isChatModule && CHAT_RAIL_LEGACY_TEST_HOOK_CLASS,
-            leftPanel && !leftPanelCollapsed ? "w-[360px]" : "w-16",
-          )}
-        >
-          {leftPanel ? (
-            <DesktopLeftPanelWithContent activeTab={activeTab} collapsed={leftPanelCollapsed} isChatModule={isChatModule}>
-              {leftPanel}
-            </DesktopLeftPanelWithContent>
-          ) : (
-            <DesktopTabSidebar activeTab={activeTab} />
-          )}
-        </aside>
+        {!isMobileViewport ? (
+          <aside
+            className={cn(
+              "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
+              isChatModule && CHAT_RAIL_LEGACY_TEST_HOOK_CLASS,
+              leftPanel && !leftPanelCollapsed ? "w-[360px]" : "w-16",
+            )}
+          >
+            {leftPanel ? (
+              <DesktopLeftPanelWithContent activeTab={activeTab} collapsed={leftPanelCollapsed} isChatModule={isChatModule}>
+                {leftPanel}
+              </DesktopLeftPanelWithContent>
+            ) : (
+              <DesktopTabSidebar activeTab={activeTab} />
+            )}
+          </aside>
+        ) : null}
 
         <main
           id="main-content"
@@ -181,7 +185,7 @@ export function AppLayout({
             </div>
           )}
 
-          {leftPanel && !mobileShowChat && (
+          {isMobileViewport && leftPanel && !mobileShowChat && (
             <div className="flex min-h-0 flex-1 flex-col md:hidden">{leftPanel}</div>
           )}
 

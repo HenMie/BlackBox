@@ -20,6 +20,12 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { AnimatePresence, motion } from "framer-motion";
 import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
 import {
+  MEDIUM_VIEWPORT_QUERY,
+  MOBILE_VIEWPORT_QUERY,
+  NARROW_DESKTOP_QUERY,
+  useMediaQuery,
+} from "@/hooks/use-media-query";
+import {
   ChatOnboardingState,
   DesktopChatView,
   MobileChatView,
@@ -87,8 +93,9 @@ export default function Home() {
     return localStorage.getItem("bb-left-collapsed") === "true";
   });
   const [autoCollapsed, setAutoCollapsed] = useState(false);
-  const [isMediumScreen, setIsMediumScreen] = useState(false);
-  const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
+  const isMobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY);
+  const isMediumScreen = useMediaQuery(MEDIUM_VIEWPORT_QUERY);
+  const isNarrowDesktop = useMediaQuery(NARROW_DESKTOP_QUERY);
   const [resumeConversationError, setResumeConversationError] = useState("");
   const [resumingLatestConversation, setResumingLatestConversation] = useState(false);
   const authed = useAuthGuard();
@@ -130,21 +137,6 @@ export default function Home() {
     if (!latestConversation) return undefined;
     return characters.find((character) => character.id === latestConversation.character_id);
   }, [characters, latestConversation]);
-
-  useEffect(() => {
-    const mqMedium = window.matchMedia("(max-width: 1023px)");
-    const mqNarrow = window.matchMedia("(max-width: 1439px)");
-    const handleMedium = (e: MediaQueryListEvent) => setIsMediumScreen(e.matches);
-    const handleNarrow = (e: MediaQueryListEvent) => setIsNarrowDesktop(e.matches);
-    setIsMediumScreen(mqMedium.matches);
-    setIsNarrowDesktop(mqNarrow.matches);
-    mqMedium.addEventListener("change", handleMedium);
-    mqNarrow.addEventListener("change", handleNarrow);
-    return () => {
-      mqMedium.removeEventListener("change", handleMedium);
-      mqNarrow.removeEventListener("change", handleNarrow);
-    };
-  }, []);
 
   useEffect(() => {
     if (showRightPanel && isNarrowDesktop) {
@@ -295,7 +287,7 @@ export default function Home() {
         }
       >
         <MobileSwipeContainer show={mobileShowChat} onSwipeBack={handleMobileBack}>
-          {mobileShowChat && currentConversationId && (
+          {isMobileViewport && mobileShowChat && currentConversationId && (
             <MobileChatView
               conversationId={currentConversationId}
               conv={currentConv ?? undefined}
@@ -320,71 +312,73 @@ export default function Home() {
           )}
         </MobileSwipeContainer>
 
-        <div className="hidden h-full md:flex">
-          <div className="flex min-w-0 flex-1 flex-col">
-            {currentConversationId ? (
-              <DesktopChatView
-                conversationId={currentConversationId}
-                conv={currentConv ?? undefined}
-                character={currentChar}
-                currentProfileName={resolvedCurrentProfileName}
-                ChatInputComponent={ChatInput}
-                sendMessage={sendMessage}
-                cancelGeneration={cancelGeneration}
-                canCancelGeneration={canCancelGeneration}
-                sending={sending}
-                lastTokenUsage={lastTokenUsage}
-                t={t}
-                onMemoryOpen={() => handleOpenMemoryDrawer()}
-                onOpenSettings={openCharacterSettings}
-                showRightPanel={showRightPanel}
-                memoryHealth={memoryHealth}
-                memoryHealthLoading={memoryHealthLoading}
-                memoryHealthError={memoryHealthError}
-                onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
-                onMemoryHealthRefresh={fetchHealth}
-                onEditProfile={openProfileEditor}
-                onToggleLeftPanel={toggleLeftPanel}
-                leftPanelCollapsed={effectiveLeftCollapsed}
-                canToggleLeftPanel={canToggleLeftPanel}
-              />
-            ) : (
-              <ChatOnboardingState
-                tc={tc}
-                hasCharacters={hasCharacters}
-                latestConversation={latestConversation}
-                latestConversationCharacter={latestConversationCharacter}
-                resumeError={resumeConversationError}
-                resumingLatestConversation={resumingLatestConversation}
-                onResumeLatestConversation={
-                  latestConversation
-                    ? handleResumeLatestConversation
-                    : undefined
-                }
-                onCreateCharacter={() => setCreateCharacterOpen(true)}
-              />
-            )}
-          </div>
-
-          <AnimatePresence>
-            {showRightPanel && editingCharacterId && !isMediumScreen && (
-              <motion.section
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 340, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
-                aria-label={t("characterSettings")}
-                className="shrink-0 overflow-hidden border-l border-paper-border/14 bg-paper/92 shadow-none"
-              >
-                <CharacterSettingsPanel
-                  characterId={editingCharacterId}
-                  onClose={closeCharacterSettings}
-                  onSaved={refreshCharacters}
+        {!isMobileViewport ? (
+          <div className="flex h-full">
+            <div className="flex min-w-0 flex-1 flex-col">
+              {currentConversationId ? (
+                <DesktopChatView
+                  conversationId={currentConversationId}
+                  conv={currentConv ?? undefined}
+                  character={currentChar}
+                  currentProfileName={resolvedCurrentProfileName}
+                  ChatInputComponent={ChatInput}
+                  sendMessage={sendMessage}
+                  cancelGeneration={cancelGeneration}
+                  canCancelGeneration={canCancelGeneration}
+                  sending={sending}
+                  lastTokenUsage={lastTokenUsage}
+                  t={t}
+                  onMemoryOpen={() => handleOpenMemoryDrawer()}
+                  onOpenSettings={openCharacterSettings}
+                  showRightPanel={showRightPanel}
+                  memoryHealth={memoryHealth}
+                  memoryHealthLoading={memoryHealthLoading}
+                  memoryHealthError={memoryHealthError}
+                  onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
+                  onMemoryHealthRefresh={fetchHealth}
+                  onEditProfile={openProfileEditor}
+                  onToggleLeftPanel={toggleLeftPanel}
+                  leftPanelCollapsed={effectiveLeftCollapsed}
+                  canToggleLeftPanel={canToggleLeftPanel}
                 />
-              </motion.section>
-            )}
-          </AnimatePresence>
-        </div>
+              ) : (
+                <ChatOnboardingState
+                  tc={tc}
+                  hasCharacters={hasCharacters}
+                  latestConversation={latestConversation}
+                  latestConversationCharacter={latestConversationCharacter}
+                  resumeError={resumeConversationError}
+                  resumingLatestConversation={resumingLatestConversation}
+                  onResumeLatestConversation={
+                    latestConversation
+                      ? handleResumeLatestConversation
+                      : undefined
+                  }
+                  onCreateCharacter={() => setCreateCharacterOpen(true)}
+                />
+              )}
+            </div>
+
+            <AnimatePresence>
+              {showRightPanel && editingCharacterId && !isMediumScreen && (
+                <motion.section
+                  initial={{ width: 0, opacity: 0 }}
+                  animate={{ width: 340, opacity: 1 }}
+                  exit={{ width: 0, opacity: 0 }}
+                  transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
+                  aria-label={t("characterSettings")}
+                  className="shrink-0 overflow-hidden border-l border-paper-border/14 bg-paper/92 shadow-none"
+                >
+                  <CharacterSettingsPanel
+                    characterId={editingCharacterId}
+                    onClose={closeCharacterSettings}
+                    onSaved={refreshCharacters}
+                  />
+                </motion.section>
+              )}
+            </AnimatePresence>
+          </div>
+        ) : null}
 
         {isMediumScreen && (
           <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>

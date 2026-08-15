@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation } from "@/stores/chat-store";
 
 const chatStoreState = {
@@ -212,6 +212,10 @@ describe("Home page archive onboarding", () => {
     chatStoreState.selectConversation.mockResolvedValue("applied");
   });
 
+  afterEach(() => {
+    vi.mocked(window.matchMedia).mockClear();
+  });
+
   it("shows continuation-first onboarding for existing users and resumes the latest conversation", async () => {
     const user = userEvent.setup();
     render(<Home />);
@@ -224,6 +228,21 @@ describe("Home page archive onboarding", () => {
 
     expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
     expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-show-chat", "true");
+  });
+
+  it("mounts only the desktop chat surface after resuming on a desktop viewport", async () => {
+    const user = userEvent.setup();
+    chatStoreState.selectConversation.mockImplementationOnce(async (conversationId: string) => {
+      chatStoreState.currentConversationId = conversationId;
+      chatStoreState.currentConversation = chatStoreState.conversations[0];
+      return "applied";
+    });
+
+    render(<Home />);
+    await user.click(screen.getByRole("button", { name: "contacts.resumeConversationAction" }));
+
+    expect(await screen.findByTestId("desktop-chat")).toBeInTheDocument();
+    expect(screen.queryByText("mobile-chat")).not.toBeInTheDocument();
   });
 
   it("shows a concrete resume failure when the latest conversation cannot be opened", async () => {
