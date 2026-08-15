@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, StrictMode, type ReactNode } from "react";
 import { http, HttpResponse } from "msw";
 import {
   useMemoryAuditLog,
@@ -22,6 +23,10 @@ function createDeferred<T>() {
   return { promise, resolve };
 }
 
+function StrictModeWrapper({ children }: { children: ReactNode }) {
+  return createElement(StrictMode, null, children);
+}
+
 describe("useMemoryTable", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -41,6 +46,39 @@ describe("useMemoryTable", () => {
     expect(result.current.records[0].id).toBe("mem-1");
     expect(result.current.records[0].content).toEqual({ key: "val" });
     expect(result.current.records[0].version).toBe(1);
+  });
+
+  it("settles the initial request when StrictMode replays effects", async () => {
+    const response = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/:table/:characterId", async () => {
+        requestCount += 1;
+        await response.promise;
+        return HttpResponse.json({
+          items: [{ id: "strict-record", content: null, version: 1 }],
+          total: 1,
+          limit: 9999,
+          offset: 0,
+        });
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useMemoryTable("world_anchor", CHARACTER_ID, 0),
+      { wrapper: StrictModeWrapper },
+    );
+
+    await waitFor(() => expect(requestCount).toBe(1));
+    await act(async () => {
+      response.resolve();
+      await response.promise;
+    });
+    await waitFor(() => {
+      expect(result.current.records[0]?.id).toBe("strict-record");
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
   });
 
   it("does not fetch when characterId is null", async () => {

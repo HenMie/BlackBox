@@ -76,6 +76,16 @@ function isCurrentMemoryRequest(
   return requestSeqRef.current === requestSeq && latestContextKeyRef.current === contextKey;
 }
 
+function syncMemoryRequestContext(
+  requestSeqRef: RefObject<number>,
+  latestContextKeyRef: RefObject<string>,
+  contextKey: string,
+) {
+  if (latestContextKeyRef.current === contextKey) return;
+  latestContextKeyRef.current = contextKey;
+  requestSeqRef.current += 1;
+}
+
 export interface MemoryRecord {
   id: string;
   user_id: string;
@@ -143,8 +153,7 @@ export function useMemoryTable(
   const loadedContextKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    latestContextKeyRef.current = contextKey;
-    requestSeqRef.current += 1;
+    syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
   const refresh = useCallback(async (options?: { force?: boolean }) => {
@@ -265,8 +274,7 @@ export function useMemorySearch(tableName: string, characterId: string | null, k
   const loadedContextKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    latestContextKeyRef.current = contextKey;
-    requestSeqRef.current += 1;
+    syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
   const search = useCallback(async () => {
@@ -334,8 +342,7 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
   const loadedContextKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    latestContextKeyRef.current = contextKey;
-    requestSeqRef.current += 1;
+    syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
   const refresh = useCallback(async () => {
@@ -457,8 +464,7 @@ export function useMemoryVectors(
   const loadedContextKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    latestContextKeyRef.current = contextKey;
-    requestSeqRef.current += 1;
+    syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
   const fetchPage = useCallback(async (offset: number, append: boolean) => {
@@ -590,8 +596,7 @@ export function useMemoryVisibility(characterId: string | null) {
   const loadedContextKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    latestContextKeyRef.current = contextKey;
-    requestSeqRef.current += 1;
+    syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
   const refresh = useCallback(async () => {
