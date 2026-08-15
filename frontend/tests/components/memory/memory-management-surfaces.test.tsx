@@ -480,6 +480,50 @@ describe("memory management surfaces", () => {
     expect(loadingStatus).toHaveTextContent("loading");
   });
 
+  it("keeps configured visibility rows usable when table schemes fail to load", async () => {
+    const user = userEvent.setup();
+    mockTableSchemes = [];
+    mockTableSchemesError = "table scheme store unavailable";
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "tableSchemesLoadFailed" }),
+    ).toHaveAccessibleDescription("table scheme store unavailable");
+    expect(screen.getByText("tasks")).toBeInTheDocument();
+
+    const taskVisibilityRow = screen.getByText("tasks").closest("div");
+    if (!taskVisibilityRow) throw new Error("Tasks visibility row missing");
+    await user.click(
+      within(taskVisibilityRow).getByRole("switch", {
+        name: "visibilityToggleFor:tasks",
+      }),
+    );
+    await user.click(
+      within(taskVisibilityRow).getByRole("button", {
+        name: "saveVisibilityFor:tasks",
+      }),
+    );
+    expect(updateVisibilityMock).toHaveBeenCalledWith("tasks", { visible: false });
+
+    await user.click(
+      screen.getByRole("button", { name: "retryTableSchemes" }),
+    );
+    expect(mockRefreshTableSchemes).toHaveBeenCalledWith({ force: true });
+  });
+
+  it("shows scheme loading without hiding configured visibility rows", () => {
+    mockTableSchemes = [];
+    mockTableSchemesLoading = true;
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    expect(screen.getByText("tasks")).toBeInTheDocument();
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveTextContent("tableSchemesLoading");
+  });
+
   it("shows the concrete visibility save failure without reverting the local row", async () => {
     const user = userEvent.setup();
     updateVisibilityMock.mockRejectedValueOnce(new Error("visibility write denied"));
@@ -488,7 +532,11 @@ describe("memory management surfaces", () => {
 
     const taskVisibilityRow = screen.getByText("Tasks").closest("div");
     if (!taskVisibilityRow) throw new Error("Tasks visibility row missing");
-    await user.click(within(taskVisibilityRow).getByRole("button", { name: "save" }));
+    await user.click(
+      within(taskVisibilityRow).getByRole("button", {
+        name: "saveVisibilityFor:Tasks",
+      }),
+    );
 
     expect(
       await screen.findByRole("alert", { name: "memorySaveFailed" }),
@@ -505,14 +553,26 @@ describe("memory management surfaces", () => {
 
     const oldTaskVisibilityRow = screen.getByText("Tasks").closest("div");
     if (!oldTaskVisibilityRow) throw new Error("Tasks visibility row missing");
-    await user.click(within(oldTaskVisibilityRow).getByRole("button", { name: "save" }));
-    expect(within(oldTaskVisibilityRow).getByRole("button", { name: "saving" })).toBeDisabled();
+    await user.click(
+      within(oldTaskVisibilityRow).getByRole("button", {
+        name: "saveVisibilityFor:Tasks",
+      }),
+    );
+    expect(
+      within(oldTaskVisibilityRow).getByRole("button", {
+        name: "savingVisibilityFor:Tasks",
+      }),
+    ).toBeDisabled();
 
     rerender(<MemoryVisibilityConfig characterId="char-2" />);
 
     const newTaskVisibilityRow = screen.getByText("Tasks").closest("div");
     if (!newTaskVisibilityRow) throw new Error("Tasks visibility row missing");
-    expect(within(newTaskVisibilityRow).getByRole("button", { name: "save" })).toBeEnabled();
+    expect(
+      within(newTaskVisibilityRow).getByRole("button", {
+        name: "saveVisibilityFor:Tasks",
+      }),
+    ).toBeEnabled();
 
     await act(async () => {
       pendingSave.reject(new Error("old visibility save failed"));
@@ -524,7 +584,11 @@ describe("memory management surfaces", () => {
     });
 
     expect(screen.queryByText("old visibility save failed")).not.toBeInTheDocument();
-    expect(within(newTaskVisibilityRow).getByRole("button", { name: "save" })).toBeEnabled();
+    expect(
+      within(newTaskVisibilityRow).getByRole("button", {
+        name: "saveVisibilityFor:Tasks",
+      }),
+    ).toBeEnabled();
   });
 
   it("keeps the drawer delete confirmation open with the concrete remove failure", async () => {
@@ -623,6 +687,21 @@ describe("memory management surfaces", () => {
       "data-character-id",
       "char-1",
     );
+  });
+
+  it("does not duplicate the table-scheme failure inside visibility config", () => {
+    mockTableSchemes = [];
+    mockTableSchemesError = "table scheme service unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="visibility" />);
+
+    expect(
+      screen.getAllByRole("alert", { name: "tableSchemesLoadFailed" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("tasks")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "retryTableSchemes" }),
+    ).toBeInTheDocument();
   });
 
   it.each([

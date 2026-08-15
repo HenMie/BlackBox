@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useMemoryVisibility } from "@/hooks/use-memory";
 import { useTableSchemes } from "@/hooks/use-table-scheme";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
+import { RefreshCw } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -38,7 +39,12 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const { configs, loading, error, updateVisibility } = useMemoryVisibility(characterId);
-  const { schemes } = useTableSchemes();
+  const {
+    schemes,
+    loading: tableSchemesLoading,
+    error: tableSchemesError,
+    refresh: refreshTableSchemes,
+  } = useTableSchemes();
   const { config: autoFillConfig } = useAutoFillConfig(characterId);
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
   const [savingTable, setSavingTable] = useState<string | null>(null);
@@ -60,17 +66,26 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
     return schemes[0] ?? null;
   }, [autoFillConfig?.table_scheme_id, schemes]);
 
-  const schemeTables = useMemo(() => {
-    if (!activeScheme) return [];
-    return Object.entries(activeScheme.tables).map(([key, def]) => ({
-      key,
-      displayName: def.display_name,
-    }));
-  }, [activeScheme]);
+  const visibilityTables = useMemo(() => {
+    const schemeTables = activeScheme
+      ? Object.entries(activeScheme.tables).map(([key, def]) => ({
+          key,
+          displayName: def.display_name,
+        }))
+      : [];
+    const schemeTableNames = new Set(schemeTables.map((table) => table.key));
+    const configuredTables = configs
+      .filter((config) => !schemeTableNames.has(config.table_name))
+      .map((config) => ({
+        key: config.table_name,
+        displayName: config.table_name,
+      }));
+    return [...schemeTables, ...configuredTables];
+  }, [activeScheme, configs]);
 
   useEffect(() => {
     const state: Record<string, RowState> = {};
-    for (const table of schemeTables) {
+    for (const table of visibilityTables) {
       state[table.key] = {
         visible: true,
       };
@@ -81,7 +96,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
       };
     }
     setLocalState(state);
-  }, [configs, schemeTables]);
+  }, [configs, visibilityTables]);
 
   function updateLocal(tableName: string, visible: boolean) {
     setLocalState((prev) => ({
@@ -120,7 +135,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
     }
   }
 
-  if (loading && schemeTables.length === 0 && configs.length === 0) {
+  if ((loading || tableSchemesLoading) && visibilityTables.length === 0) {
     return <MemoryLoadingStatus>{tc("loading")}</MemoryLoadingStatus>;
   }
 
@@ -138,15 +153,65 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
       {error && (
         <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
       )}
+      {tableSchemesError ? (
+        <div className="space-y-2">
+          <MemoryInlineError
+            title={t("tableSchemesLoadFailed")}
+            detail={tableSchemesError}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refreshTableSchemes({ force: true })}
+            disabled={tableSchemesLoading}
+            aria-label={t("retryTableSchemes")}
+            aria-busy={tableSchemesLoading}
+            title={t("retryTableSchemes")}
+          >
+            <RefreshCw
+              className={tableSchemesLoading
+                ? "h-4 w-4 animate-spin motion-reduce:animate-none"
+                : "h-4 w-4"}
+              aria-hidden="true"
+            />
+            {tableSchemesLoading
+              ? t("retryingTableSchemes")
+              : t("retryTableSchemes")}
+          </Button>
+        </div>
+      ) : null}
       {actionError && (
         <MemoryInlineError title={actionError.title} detail={actionError.detail} />
       )}
+      {tableSchemesLoading && visibilityTables.length > 0 && !tableSchemesError ? (
+        <p
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-atomic="true"
+          className="flex items-center gap-2 text-xs text-muted-foreground"
+        >
+          <RefreshCw
+            className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {t("tableSchemesLoading")}
+        </p>
+      ) : null}
 
       <div className="space-y-3">
-        {schemeTables.map((table) => {
+        {visibilityTables.map((table) => {
           const row = localState[table.key];
           if (!row) return null;
           const isSaving = savingTable === table.key;
+          const visibilityLabel = t("visibilityToggleFor", {
+            name: table.displayName,
+          });
+          const saveLabel = t(
+            isSaving ? "savingVisibilityFor" : "saveVisibilityFor",
+            { name: table.displayName },
+          );
           return (
             <div
               key={table.key}
@@ -162,6 +227,8 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
                   size="sm"
                   checked={row.visible}
                   onCheckedChange={(checked: boolean) => updateLocal(table.key, checked)}
+                  aria-label={visibilityLabel}
+                  title={visibilityLabel}
                 />
               </div>
 
@@ -171,6 +238,9 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
                 className="h-8 text-xs sm:ml-auto"
                 onClick={() => handleSave(table.key)}
                 disabled={isSaving}
+                aria-label={saveLabel}
+                aria-busy={isSaving}
+                title={saveLabel}
               >
                 {isSaving ? tc("saving") : tc("save")}
               </Button>

@@ -284,7 +284,8 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
     (tableSchemesLoading || Boolean(tableSchemesError));
   const showsNonBlockingSchemeError =
     Boolean(tableSchemesError) &&
-    resolvedActiveView !== "table_schemes";
+    resolvedActiveView !== "table_schemes" &&
+    resolvedActiveView !== "visibility";
   const showTableSchemeStatus = blocksSchemeDependentContent || showsNonBlockingSchemeError;
 
   const retryTableSchemes = () => {
