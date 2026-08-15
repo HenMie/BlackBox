@@ -207,6 +207,48 @@ describe("useTableSchemes", () => {
     expect(result.current.schemes[0]?.id).toBe("table-scheme-1");
     expect(result.current.error).toBe("table schemes temporarily unavailable");
   });
+
+  it("keeps a refresh error visible while retrying and clears it after success", async () => {
+    const { result } = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    server.use(
+      http.get("/api/v1/memory/table-schemes", () =>
+        HttpResponse.json(
+          { detail: "table schemes temporarily unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+    await act(async () => {
+      await result.current.refresh({ force: true });
+    });
+    expect(result.current.error).toBe("table schemes temporarily unavailable");
+
+    const retryResponse = createDeferred<void>();
+    server.use(
+      http.get("/api/v1/memory/table-schemes", async () => {
+        await retryResponse.promise;
+        return HttpResponse.json([tableScheme("recovered")]);
+      }),
+    );
+    let retryPromise!: Promise<unknown>;
+    act(() => {
+      retryPromise = result.current.refresh({ force: true });
+    });
+
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBe("table schemes temporarily unavailable");
+
+    await act(async () => {
+      retryResponse.resolve();
+      await retryPromise;
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+    expect(result.current.schemes[0]?.id).toBe("recovered");
+  });
 });
 
 function tableScheme(id: string) {

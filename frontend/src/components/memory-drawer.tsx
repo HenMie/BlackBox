@@ -144,6 +144,64 @@ interface MemoryDrawerActionErrorState {
   readonly detail: string;
 }
 
+interface MemoryDrawerSchemeStatusProps {
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly onRetry: () => void;
+}
+
+function MemoryDrawerSchemeStatus({
+  loading,
+  error,
+  onRetry,
+}: MemoryDrawerSchemeStatusProps) {
+  const t = useTranslations("memory");
+
+  if (!error) {
+    return (
+      <div
+        role="status"
+        aria-label={t("tableSchemesLoading")}
+        aria-live="polite"
+        aria-busy="true"
+        aria-atomic="true"
+        className="flex min-h-40 flex-col items-center justify-center gap-2 text-center"
+      >
+        <RefreshCw
+          className="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <p className="text-sm text-muted-foreground">{t("tableSchemesLoading")}</p>
+      </div>
+    );
+  }
+
+  const retryLabel = `${t("retryTableSchemes")}: ${error}`;
+
+  return (
+    <div className="space-y-3">
+      <MemoryInlineError title={t("tableSchemesLoadFailed")} detail={error} />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onRetry}
+        disabled={loading}
+        aria-label={retryLabel}
+        aria-busy={loading}
+        title={retryLabel}
+        className="cursor-pointer disabled:cursor-not-allowed"
+      >
+        <RefreshCw
+          className={cn("h-4 w-4", loading && "animate-spin motion-reduce:animate-none")}
+          aria-hidden="true"
+        />
+        {loading ? t("retryingTableSchemes") : t("retryTableSchemes")}
+      </Button>
+    </div>
+  );
+}
+
 // ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
@@ -170,7 +228,12 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
   const [activeView, setActiveView] = useState<string>(initialView ?? "");
   const t = useTranslations("memory");
 
-  const { schemes, refresh: refreshSchemes } = useTableSchemes();
+  const {
+    schemes,
+    loading: tableSchemesLoading,
+    error: tableSchemesError,
+    refresh: refreshSchemes,
+  } = useTableSchemes();
   const { config } = useAutoFillConfig(characterId);
   const activeSchemeId = config?.table_scheme_id ?? null;
 
@@ -199,10 +262,14 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
       .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
   }, [activeScheme, schemes]);
 
-  const resolvedActiveView = useMemo(
-    () => resolveActiveMemoryView(activeView, dynamicTables),
-    [activeView, dynamicTables],
-  );
+  const resolvedActiveView = useMemo(() => {
+    const resolvedView = resolveActiveMemoryView(activeView, dynamicTables);
+    if (resolvedView) return resolvedView;
+    if (!tableSchemesLoading && !tableSchemesError && schemes.length === 0) {
+      return "table_schemes";
+    }
+    return "";
+  }, [activeView, dynamicTables, schemes.length, tableSchemesError, tableSchemesLoading]);
 
 
   if (!characterId) return null;
@@ -216,6 +283,18 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
   const visibilityConfigLabel = t("visibilityConfig");
   const rebuildLabel = t("rebuild");
   const recallConfigLabel = t("recallConfig");
+  const blocksSchemeDependentContent =
+    !resolvedActiveView &&
+    schemes.length === 0 &&
+    (tableSchemesLoading || Boolean(tableSchemesError));
+  const showsNonBlockingSchemeError =
+    Boolean(tableSchemesError) &&
+    resolvedActiveView !== "table_schemes";
+  const showTableSchemeStatus = blocksSchemeDependentContent || showsNonBlockingSchemeError;
+
+  const retryTableSchemes = () => {
+    void refreshSchemes({ force: true });
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -502,28 +581,39 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
           {/* Content area */}
           <div className="min-w-0 flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_86%,white),var(--paper)_68%)]">
             <div className="p-4 sm:p-5">
-              {resolvedActiveView === "ai_fill" ? (
-                <TableFillPanel key={`${characterId}:ai_fill`} characterId={characterId} />
-              ) : resolvedActiveView === "schemes" ? (
-                <SchemeEditor />
-              ) : resolvedActiveView === "table_schemes" ? (
-                <TableSchemeEditor />
-              ) : resolvedActiveView === "vectors" ? (
-                <MemoryVectorViewer characterId={characterId} />
-              ) : resolvedActiveView === "visibility" ? (
-                <MemoryVisibilityConfig characterId={characterId} />
-              ) : resolvedActiveView === "rebuild" ? (
-                <MemoryRebuildPanel characterId={characterId} />
-              ) : resolvedActiveView === "recall_config" ? (
-                <MemoryRecallConfig characterId={characterId} />
-              ) : currentTable ? (
-                <MemoryTableEditor
-                  key={`${characterId}:${resolvedActiveView}`}
-                  tableName={resolvedActiveView}
-                  characterId={characterId}
-                  singleRow={currentTable?.singleRow ?? false}
-                  columns={currentTable?.columns}
+              {showTableSchemeStatus ? (
+                <MemoryDrawerSchemeStatus
+                  loading={tableSchemesLoading}
+                  error={tableSchemesError}
+                  onRetry={retryTableSchemes}
                 />
+              ) : null}
+              {!blocksSchemeDependentContent ? (
+                <div className={showTableSchemeStatus ? "mt-4" : undefined}>
+                  {resolvedActiveView === "ai_fill" ? (
+                    <TableFillPanel key={`${characterId}:ai_fill`} characterId={characterId} />
+                  ) : resolvedActiveView === "schemes" ? (
+                    <SchemeEditor />
+                  ) : resolvedActiveView === "table_schemes" ? (
+                    <TableSchemeEditor />
+                  ) : resolvedActiveView === "vectors" ? (
+                    <MemoryVectorViewer characterId={characterId} />
+                  ) : resolvedActiveView === "visibility" ? (
+                    <MemoryVisibilityConfig characterId={characterId} />
+                  ) : resolvedActiveView === "rebuild" ? (
+                    <MemoryRebuildPanel characterId={characterId} />
+                  ) : resolvedActiveView === "recall_config" ? (
+                    <MemoryRecallConfig characterId={characterId} />
+                  ) : currentTable ? (
+                    <MemoryTableEditor
+                      key={`${characterId}:${resolvedActiveView}`}
+                      tableName={resolvedActiveView}
+                      characterId={characterId}
+                      singleRow={currentTable.singleRow}
+                      columns={currentTable.columns}
+                    />
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </div>

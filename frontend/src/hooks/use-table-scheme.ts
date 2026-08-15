@@ -150,12 +150,12 @@ export function useTableSchemes() {
     refreshRunRef.current = refreshRun;
 
     setLoading(true);
-    setError(null);
     try {
       const result = await fetchTableSchemes(force);
       if (result.status === "superseded") return "superseded";
       if (refreshRun !== refreshRunRef.current) return "superseded";
       setSchemes(result.schemes);
+      setError(null);
       return "applied";
     } catch (error) {
       if (

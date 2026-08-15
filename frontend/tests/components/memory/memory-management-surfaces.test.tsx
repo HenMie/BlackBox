@@ -77,6 +77,9 @@ const defaultMockTableSchemes = [
   },
 ];
 let mockTableSchemes = defaultMockTableSchemes;
+let mockTableSchemesLoading = false;
+let mockTableSchemesError: string | null = null;
+const mockRefreshTableSchemes = vi.fn();
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -97,9 +100,9 @@ vi.mock("@/hooks/use-memory", () => ({
 vi.mock("@/hooks/use-table-scheme", () => ({
   useTableSchemes: () => ({
     schemes: mockTableSchemes,
-    loading: false,
-    error: null,
-    refresh: vi.fn(),
+    loading: mockTableSchemesLoading,
+    error: mockTableSchemesError,
+    refresh: mockRefreshTableSchemes,
   }),
 }));
 
@@ -129,6 +132,12 @@ vi.mock("@/components/memory/table-fill-panel", async () => {
     },
   };
 });
+
+vi.mock("@/components/memory/memory-vector-viewer", () => ({
+  MemoryVectorViewer: ({ characterId }: { characterId: string }) => (
+    <div data-testid="mock-memory-vector-viewer" data-character-id={characterId} />
+  ),
+}));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => {
@@ -192,6 +201,9 @@ function buildTaskRecord(): MemoryRecord {
 describe("memory management surfaces", () => {
   beforeEach(() => {
     mockTableSchemes = defaultMockTableSchemes;
+    mockTableSchemesLoading = false;
+    mockTableSchemesError = null;
+    mockRefreshTableSchemes.mockReset();
     createMock.mockReset();
     updateMock.mockReset();
     removeMock.mockReset();
@@ -521,6 +533,70 @@ describe("memory management surfaces", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
     expect(removeMock).toHaveBeenCalledWith("task-1");
+  });
+
+  it("announces table-scheme loading instead of rendering a blank drawer", () => {
+    mockTableSchemes = [];
+    mockTableSchemesLoading = true;
+
+    render(<MemoryDrawer characterId="char-1" open />);
+
+    const status = screen.getByRole("status", { name: "tableSchemesLoading" });
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveTextContent("tableSchemesLoading");
+  });
+
+  it("shows a retryable table-scheme failure without exposing an unknown editor", async () => {
+    const user = userEvent.setup();
+    mockTableSchemes = [];
+    mockTableSchemesError = "table scheme service unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open />);
+
+    expect(
+      screen.getByRole("alert", { name: "tableSchemesLoadFailed" }),
+    ).toHaveAccessibleDescription("table scheme service unavailable");
+    expect(screen.queryByRole("button", { name: "addRecord" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "mockSave" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {
+      name: "retryTableSchemes: table scheme service unavailable",
+    }));
+    expect(mockRefreshTableSchemes).toHaveBeenCalledWith({ force: true });
+  });
+
+  it("opens the table-scheme editor when the loaded catalog is empty", () => {
+    mockTableSchemes = [];
+
+    render(<MemoryDrawer characterId="char-1" open />);
+
+    expect(screen.getByText("tsNoSchemes")).toBeInTheDocument();
+  });
+
+  it("keeps drawer records visible when table-scheme refresh fails", () => {
+    mockTableSchemesError = "table scheme refresh unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(
+      screen.getByRole("alert", { name: "tableSchemesLoadFailed" }),
+    ).toHaveAccessibleDescription("table scheme refresh unavailable");
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+  });
+
+  it("keeps independent drawer views available when table schemes fail", () => {
+    mockTableSchemes = [];
+    mockTableSchemesError = "table scheme service unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="vectors" />);
+
+    expect(
+      screen.getByRole("alert", { name: "tableSchemesLoadFailed" }),
+    ).toHaveAccessibleDescription("table scheme service unavailable");
+    expect(screen.getByTestId("mock-memory-vector-viewer")).toHaveAttribute(
+      "data-character-id",
+      "char-1",
+    );
   });
 
   it.each([
