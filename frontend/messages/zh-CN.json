@@ -639,6 +639,7 @@
     "retryTableSchemes": "重新加载表结构",
     "retryingTableSchemes": "正在重新加载表结构...",
     "memorySaveFailed": "保存记忆失败",
+    "memorySaveFailedFor": "保存 {name} 的记忆失败",
     "memoryDeleteFailed": "删除记忆失败",
     "memoryStatusUpdateFailed": "更新记忆状态失败",
     "closeDrawer": "关闭记忆抽屉",

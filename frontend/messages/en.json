@@ -639,6 +639,7 @@
     "retryTableSchemes": "Retry loading table structure",
     "retryingTableSchemes": "Reloading table structure...",
     "memorySaveFailed": "Failed to save memory",
+    "memorySaveFailedFor": "Failed to save memory for {name}",
     "memoryDeleteFailed": "Failed to delete memory",
     "memoryStatusUpdateFailed": "Failed to update memory status",
     "closeDrawer": "Close memory drawer",

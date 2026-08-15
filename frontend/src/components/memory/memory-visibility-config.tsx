@@ -20,11 +20,6 @@ interface RowState {
   visible: boolean;
 }
 
-interface MemoryActionError {
-  title: string;
-  detail: string;
-}
-
 function resolveMemoryActionError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
     return error.message;
@@ -33,6 +28,15 @@ function resolveMemoryActionError(error: unknown, fallback: string): string {
     return error.trim();
   }
   return fallback;
+}
+
+function withoutTable<T>(
+  record: Readonly<Record<string, T>>,
+  tableName: string,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key]) => key !== tableName),
+  );
 }
 
 export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigProps) {
@@ -47,16 +51,25 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   } = useTableSchemes();
   const { config: autoFillConfig } = useAutoFillConfig(characterId);
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
-  const [savingTable, setSavingTable] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<MemoryActionError | null>(null);
+  const [savingTables, setSavingTables] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [actionErrors, setActionErrors] = useState<Readonly<Record<string, string>>>({});
   const characterIdRef = useRef(characterId);
   const saveRequestSeqRef = useRef(0);
+  const saveGenerationRef = useRef(0);
+  const latestSaveRequestsRef = useRef<Readonly<Record<string, number>>>({});
+  const dirtyTablesRef = useRef<ReadonlySet<string>>(new Set());
+  const rowEditVersionsRef = useRef<Readonly<Record<string, number>>>({});
   characterIdRef.current = characterId;
 
   useEffect(() => {
-    saveRequestSeqRef.current += 1;
-    setSavingTable(null);
-    setActionError(null);
+    saveGenerationRef.current += 1;
+    latestSaveRequestsRef.current = {};
+    dirtyTablesRef.current = new Set();
+    rowEditVersionsRef.current = {};
+    setSavingTables(new Set());
+    setActionErrors({});
   }, [characterId]);
 
   const activeScheme = useMemo(() => {
@@ -84,21 +97,28 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   }, [activeScheme, configs]);
 
   useEffect(() => {
-    const state: Record<string, RowState> = {};
-    for (const table of visibilityTables) {
-      state[table.key] = {
-        visible: true,
-      };
-    }
-    for (const cfg of configs) {
-      state[cfg.table_name] = {
-        visible: cfg.visible,
-      };
-    }
-    setLocalState(state);
+    const configsByTable = new Map(
+      configs.map((config) => [config.table_name, config] as const),
+    );
+    setLocalState((previousState) => {
+      const nextState: Record<string, RowState> = {};
+      for (const table of visibilityTables) {
+        const previousRow = previousState[table.key];
+        nextState[table.key] = dirtyTablesRef.current.has(table.key) && previousRow
+          ? previousRow
+          : { visible: configsByTable.get(table.key)?.visible ?? true };
+      }
+      return nextState;
+    });
   }, [configs, visibilityTables]);
 
   function updateLocal(tableName: string, visible: boolean) {
+    dirtyTablesRef.current = new Set(dirtyTablesRef.current).add(tableName);
+    rowEditVersionsRef.current = {
+      ...rowEditVersionsRef.current,
+      [tableName]: (rowEditVersionsRef.current[tableName] ?? 0) + 1,
+    };
+    setActionErrors((previousErrors) => withoutTable(previousErrors, tableName));
     setLocalState((prev) => ({
       ...prev,
       [tableName]: { ...prev[tableName], visible },
@@ -109,28 +129,49 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
     const row = localState[tableName];
     if (!row) return;
     const requestCharacterId = characterId;
+    const requestGeneration = saveGenerationRef.current;
     const requestSeq = saveRequestSeqRef.current + 1;
     saveRequestSeqRef.current = requestSeq;
+    latestSaveRequestsRef.current = {
+      ...latestSaveRequestsRef.current,
+      [tableName]: requestSeq,
+    };
+    const requestEditVersion = rowEditVersionsRef.current[tableName] ?? 0;
     const isCurrentSaveRequest = () => (
-      saveRequestSeqRef.current === requestSeq &&
+      saveGenerationRef.current === requestGeneration &&
+      latestSaveRequestsRef.current[tableName] === requestSeq &&
       characterIdRef.current === requestCharacterId
     );
 
-    setSavingTable(tableName);
-    setActionError(null);
+    setSavingTables((previousTables) => new Set(previousTables).add(tableName));
+    setActionErrors((previousErrors) => withoutTable(previousErrors, tableName));
     try {
       await updateVisibility(tableName, {
         visible: row.visible,
       });
+      if (!isCurrentSaveRequest()) return;
+      if ((rowEditVersionsRef.current[tableName] ?? 0) === requestEditVersion) {
+        const nextDirtyTables = new Set(dirtyTablesRef.current);
+        nextDirtyTables.delete(tableName);
+        dirtyTablesRef.current = nextDirtyTables;
+      }
     } catch (error) {
       if (!isCurrentSaveRequest()) return;
-      setActionError({
-        title: t("memorySaveFailed"),
-        detail: resolveMemoryActionError(error, t("memorySaveFailed")),
-      });
+      setActionErrors((previousErrors) => ({
+        ...previousErrors,
+        [tableName]: resolveMemoryActionError(error, t("memorySaveFailed")),
+      }));
     } finally {
       if (isCurrentSaveRequest()) {
-        setSavingTable(null);
+        latestSaveRequestsRef.current = withoutTable(
+          latestSaveRequestsRef.current,
+          tableName,
+        );
+        setSavingTables((previousTables) => {
+          const nextTables = new Set(previousTables);
+          nextTables.delete(tableName);
+          return nextTables;
+        });
       }
     }
   }
@@ -181,9 +222,6 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
           </Button>
         </div>
       ) : null}
-      {actionError && (
-        <MemoryInlineError title={actionError.title} detail={actionError.detail} />
-      )}
       {tableSchemesLoading && visibilityTables.length > 0 && !tableSchemesError ? (
         <p
           role="status"
@@ -204,7 +242,8 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
         {visibilityTables.map((table) => {
           const row = localState[table.key];
           if (!row) return null;
-          const isSaving = savingTable === table.key;
+          const isSaving = savingTables.has(table.key);
+          const actionError = actionErrors[table.key] ?? null;
           const visibilityLabel = t("visibilityToggleFor", {
             name: table.displayName,
           });
@@ -213,37 +252,42 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
             { name: table.displayName },
           );
           return (
-            <div
-              key={table.key}
-              className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-md border p-3"
-            >
-              <Label className="min-w-[100px] text-sm font-medium">
-                {table.displayName}
-              </Label>
+            <div key={table.key} className="space-y-2">
+              <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center">
+                <Label className="min-w-[100px] text-sm font-medium">
+                  {table.displayName}
+                </Label>
 
-              <div className="flex items-center gap-2">
-                <Label className="text-xs text-muted-foreground">{t("visible")}</Label>
-                <Switch
+                <div className="flex items-center gap-2">
+                  <Label className="text-xs text-muted-foreground">{t("visible")}</Label>
+                  <Switch
+                    size="sm"
+                    checked={row.visible}
+                    onCheckedChange={(checked: boolean) => updateLocal(table.key, checked)}
+                    aria-label={visibilityLabel}
+                    title={visibilityLabel}
+                  />
+                </div>
+
+                <Button
                   size="sm"
-                  checked={row.visible}
-                  onCheckedChange={(checked: boolean) => updateLocal(table.key, checked)}
-                  aria-label={visibilityLabel}
-                  title={visibilityLabel}
-                />
+                  variant="outline"
+                  className="h-8 text-xs sm:ml-auto"
+                  onClick={() => handleSave(table.key)}
+                  disabled={isSaving}
+                  aria-label={saveLabel}
+                  aria-busy={isSaving}
+                  title={saveLabel}
+                >
+                  {isSaving ? tc("saving") : tc("save")}
+                </Button>
               </div>
-
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 text-xs sm:ml-auto"
-                onClick={() => handleSave(table.key)}
-                disabled={isSaving}
-                aria-label={saveLabel}
-                aria-busy={isSaving}
-                title={saveLabel}
-              >
-                {isSaving ? tc("saving") : tc("save")}
-              </Button>
+              {actionError ? (
+                <MemoryInlineError
+                  title={t("memorySaveFailedFor", { name: table.displayName })}
+                  detail={actionError}
+                />
+              ) : null}
             </div>
           );
         })}

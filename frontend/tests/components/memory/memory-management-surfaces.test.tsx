@@ -15,7 +15,10 @@ const createMock = vi.fn<() => Promise<void>>();
 const updateMock = vi.fn<() => Promise<void>>();
 const removeMock = vi.fn<() => Promise<void>>();
 const refreshMock = vi.fn();
-const updateVisibilityMock = vi.fn<() => Promise<void>>();
+const updateVisibilityMock = vi.fn<(
+  tableName: string,
+  data: { visible?: boolean },
+) => Promise<void>>();
 
 interface MemoryTableState {
   records: MemoryRecord[];
@@ -539,9 +542,114 @@ describe("memory management surfaces", () => {
     );
 
     expect(
-      await screen.findByRole("alert", { name: "memorySaveFailed" }),
+      await screen.findByRole("alert", { name: "memorySaveFailedFor:Tasks" }),
     ).toHaveAccessibleDescription("visibility write denied");
     expect(screen.getByText("Tasks")).toBeInTheDocument();
+  });
+
+  it("keeps concurrent visibility saves owned by their table", async () => {
+    const user = userEvent.setup();
+    const taskSave = createDeferred<void>();
+    const worldAnchorSave = createDeferred<void>();
+    updateVisibilityMock.mockImplementation((tableName) => {
+      if (tableName === "tasks") return taskSave.promise;
+      if (tableName === "world_anchor") return worldAnchorSave.promise;
+      throw new Error(`Unexpected visibility table: ${tableName}`);
+    });
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    await user.click(
+      screen.getByRole("button", { name: "saveVisibilityFor:Tasks" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "saveVisibilityFor:World Anchor" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "savingVisibilityFor:Tasks" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "savingVisibilityFor:World Anchor" }),
+    ).toBeDisabled();
+
+    await act(async () => {
+      taskSave.reject(new Error("tasks visibility write denied"));
+      try {
+        await taskSave.promise;
+      } catch {
+        // Expected rejection; the row must keep ownership of its error.
+      }
+    });
+
+    expect(
+      screen.getByRole("alert", { name: "memorySaveFailedFor:Tasks" }),
+    ).toHaveAccessibleDescription("tasks visibility write denied");
+    expect(
+      screen.getByRole("button", { name: "saveVisibilityFor:Tasks" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "savingVisibilityFor:World Anchor" }),
+    ).toBeDisabled();
+
+    await act(async () => {
+      worldAnchorSave.resolve();
+      await worldAnchorSave.promise;
+    });
+    expect(
+      screen.getByRole("button", { name: "saveVisibilityFor:World Anchor" }),
+    ).toBeEnabled();
+    expect(screen.getByText("tasks visibility write denied")).toBeInTheDocument();
+  });
+
+  it("preserves an unsaved visibility row when another row refreshes", async () => {
+    const user = userEvent.setup();
+    const view = render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    const worldAnchorSwitch = screen.getByRole("switch", {
+      name: "visibilityToggleFor:World Anchor",
+    });
+    await user.click(worldAnchorSwitch);
+    expect(worldAnchorSwitch).not.toBeChecked();
+
+    await user.click(
+      screen.getByRole("button", { name: "saveVisibilityFor:Tasks" }),
+    );
+    visibilityState.configs = [
+      { id: "visibility-1", table_name: "tasks", visible: true },
+      { id: "visibility-2", table_name: "world_anchor", visible: true },
+    ];
+    view.rerender(<MemoryVisibilityConfig characterId="char-1" />);
+
+    await waitFor(() => expect(worldAnchorSwitch).not.toBeChecked());
+  });
+
+  it("preserves a visibility edit made while the same row is saving", async () => {
+    const user = userEvent.setup();
+    const taskSave = createDeferred<void>();
+    updateVisibilityMock.mockReturnValueOnce(taskSave.promise);
+    const view = render(<MemoryVisibilityConfig characterId="char-1" />);
+    const taskSwitch = screen.getByRole("switch", {
+      name: "visibilityToggleFor:Tasks",
+    });
+
+    await user.click(taskSwitch);
+    expect(taskSwitch).not.toBeChecked();
+    await user.click(
+      screen.getByRole("button", { name: "saveVisibilityFor:Tasks" }),
+    );
+    await user.click(taskSwitch);
+    expect(taskSwitch).toBeChecked();
+
+    await act(async () => {
+      taskSave.resolve();
+      await taskSave.promise;
+    });
+    visibilityState.configs = [
+      { id: "visibility-1", table_name: "tasks", visible: false },
+    ];
+    view.rerender(<MemoryVisibilityConfig characterId="char-1" />);
+
+    await waitFor(() => expect(taskSwitch).toBeChecked());
   });
 
   it("ignores stale visibility save failures after switching characters", async () => {
