@@ -6,6 +6,42 @@ import { useMemoryRebuild } from "@/hooks/use-memory-rebuild";
 
 const CHARACTER_ID = "00000000-0000-0000-0000-000000000002";
 const JOB_ID = "00000000-0000-0000-0000-000000000099";
+const SECOND_CHARACTER_ID = "00000000-0000-0000-0000-000000000003";
+const SECOND_JOB_ID = "00000000-0000-0000-0000-000000000100";
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((promiseResolve) => {
+    resolve = promiseResolve;
+  });
+  return { promise, resolve };
+}
+
+function rebuildJob(jobId: string, status: string): RebuildJobResponse {
+  return {
+    job_id: jobId,
+    status,
+    mode: "vectors",
+    progress: status === "running"
+      ? { stage: "vectorizing", processed: 1, total: 5 }
+      : undefined,
+    result: null,
+    error: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+type RebuildJobResponse = {
+  job_id: string;
+  status: string;
+  mode: string;
+  progress?: { stage: string; processed: number; total: number };
+  result: Record<string, unknown> | null;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
 describe("useMemoryRebuild", () => {
   beforeEach(() => {
@@ -327,5 +363,116 @@ describe("useMemoryRebuild", () => {
     });
 
     expect(result.current.error).toBe("cancel lock refused");
+  });
+
+  it("starts polling the new character while the previous character poll is still in flight", async () => {
+    const firstStatus = createDeferred<RebuildJobResponse>();
+    let firstStatusCalls = 0;
+    let secondStatusCalls = 0;
+
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/active", ({ params }) =>
+        HttpResponse.json(
+          params.characterId === CHARACTER_ID
+            ? rebuildJob(JOB_ID, "running")
+            : rebuildJob(SECOND_JOB_ID, "running"),
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", async ({ params }) => {
+        if (params.characterId === CHARACTER_ID) {
+          firstStatusCalls += 1;
+          return HttpResponse.json(await firstStatus.promise);
+        }
+        secondStatusCalls += 1;
+        return HttpResponse.json(rebuildJob(SECOND_JOB_ID, "running"));
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }) => useMemoryRebuild(characterId),
+      { initialProps: { characterId: CHARACTER_ID } },
+    );
+
+    await waitFor(() => expect(firstStatusCalls).toBe(1));
+    rerender({ characterId: SECOND_CHARACTER_ID });
+
+    try {
+      await waitFor(() => {
+        expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID);
+      });
+      expect(secondStatusCalls).toBe(1);
+    } finally {
+      firstStatus.resolve(rebuildJob(JOB_ID, "running"));
+      await act(async () => {
+        await firstStatus.promise;
+      });
+    }
+  });
+
+  it("ignores a cancellation response after switching characters", async () => {
+    const cancellation = createDeferred<{ ok: boolean; discard: boolean }>();
+    let cancelCalls = 0;
+
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/active", ({ params }) =>
+        HttpResponse.json(
+          params.characterId === CHARACTER_ID
+            ? rebuildJob(JOB_ID, "running")
+            : rebuildJob(SECOND_JOB_ID, "completed"),
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () =>
+        HttpResponse.json(rebuildJob(JOB_ID, "running")),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId/cancel/:jobId", async () => {
+        cancelCalls += 1;
+        return HttpResponse.json(await cancellation.promise);
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }) => useMemoryRebuild(characterId),
+      { initialProps: { characterId: CHARACTER_ID } },
+    );
+
+    await waitFor(() => expect(result.current.activeJob?.job_id).toBe(JOB_ID));
+
+    let cancelPromise!: Promise<void>;
+    act(() => {
+      cancelPromise = result.current.cancelRebuild(false);
+    });
+    await waitFor(() => expect(cancelCalls).toBe(1));
+
+    rerender({ characterId: SECOND_CHARACTER_ID });
+    await waitFor(() => {
+      expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID);
+      expect(result.current.activeJob?.status).toBe("completed");
+    });
+
+    cancellation.resolve({ ok: true, discard: false });
+    await act(async () => {
+      await cancelPromise;
+    });
+
+    expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID);
+    expect(result.current.activeJob?.status).toBe("completed");
   });
 });

@@ -45,7 +45,7 @@ export function useMemoryRebuild(characterId: string | null) {
 
   const pollingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jobIdRef = useRef<string | null>(null);
-  const pollingInFlightRef = useRef(false);
+  const pollingSessionRef = useRef<number | null>(null);
   const sessionRef = useRef(0);
 
   const getCurrentSession = useCallback(() => sessionRef.current, []);
@@ -64,9 +64,10 @@ export function useMemoryRebuild(characterId: string | null) {
   }, [stopPolling]);
 
   const pollStatus = useCallback(async () => {
-    if (!characterId || !jobIdRef.current || pollingInFlightRef.current) return;
+    if (!characterId || !jobIdRef.current) return;
     const session = getCurrentSession();
-    pollingInFlightRef.current = true;
+    if (pollingSessionRef.current === session) return;
+    pollingSessionRef.current = session;
     try {
       const data = await api<RebuildJob>(
         `/v1/memory/rebuild/${characterId}/status/${jobIdRef.current}`
@@ -90,7 +91,9 @@ export function useMemoryRebuild(characterId: string | null) {
       setIsRebuilding(false);
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_STATUS));
     } finally {
-      pollingInFlightRef.current = false;
+      if (pollingSessionRef.current === session) {
+        pollingSessionRef.current = null;
+      }
     }
   }, [characterId, getCurrentSession, isStaleSession, scheduleNextPoll, stopPolling]);
 
@@ -167,10 +170,13 @@ export function useMemoryRebuild(characterId: string | null) {
   }, [characterId, getCurrentSession, isStaleSession, startPolling]);
 
   const cancelRebuild = useCallback(async (discard: boolean = false) => {
-    if (!characterId || !jobIdRef.current) return;
+    const jobId = jobIdRef.current;
+    if (!characterId || !jobId) return;
+    const session = getCurrentSession();
     try {
-      const url = `/v1/memory/rebuild/${characterId}/cancel/${jobIdRef.current}${discard ? '?discard=true' : ''}`;
+      const url = `/v1/memory/rebuild/${characterId}/cancel/${jobId}${discard ? '?discard=true' : ''}`;
       await api(url, { method: "POST" });
+      if (isStaleSession(session)) return;
       stopPolling();
       setIsRebuilding(false);
       setActiveJob((prev) => prev
@@ -178,9 +184,10 @@ export function useMemoryRebuild(characterId: string | null) {
         : null
       );
     } catch (error) {
+      if (isStaleSession(session)) return;
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_CANCEL_REBUILD));
     }
-  }, [characterId, stopPolling]);
+  }, [characterId, getCurrentSession, isStaleSession, stopPolling]);
 
   // Fetch estimate and check for active job when characterId changes
   useEffect(() => {
@@ -198,6 +205,7 @@ export function useMemoryRebuild(characterId: string | null) {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      sessionRef.current += 1;
       stopPolling();
     };
   }, [stopPolling]);
