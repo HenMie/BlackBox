@@ -17,6 +17,7 @@ let _inFlight: {
   promise: Promise<TableSchemeFetchResult>;
 } | null = null;
 const _listeners = new Set<(hasSession: boolean) => void>();
+const _schemeListeners = new Set<(schemes: TableScheme[]) => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
 
 function hasFreshCache() {
@@ -45,6 +46,7 @@ async function fetchTableSchemes(force = false) {
       }
       _cache = data;
       _cacheTime = Date.now();
+      _schemeListeners.forEach((listener) => listener(data));
       return { status: "applied", schemes: data } as const;
     })
     .finally(() => {
@@ -179,6 +181,10 @@ export function useTableSchemes(options: UseTableSchemesOptions = {}) {
   }, []);
 
   useEffect(() => {
+    const applySchemes = (nextSchemes: TableScheme[]) => {
+      setSchemes(nextSchemes);
+      setError(null);
+    };
     const resetSchemes = (hasSession: boolean) => {
       refreshRunRef.current += 1;
       setSchemes([]);
@@ -199,20 +205,22 @@ export function useTableSchemes(options: UseTableSchemesOptions = {}) {
       };
     }
 
+    _schemeListeners.add(applySchemes);
+    const removeListeners = () => {
+      _listeners.delete(resetSchemes);
+      _schemeListeners.delete(applySchemes);
+    };
+
     if (hasFreshCache()) {
       setSchemes(_cache ?? []);
       setLoading(false);
       setError(null);
-      return () => {
-        _listeners.delete(resetSchemes);
-      };
+      return removeListeners;
     }
 
     void refresh({ force: false });
 
-    return () => {
-      _listeners.delete(resetSchemes);
-    };
+    return removeListeners;
   }, [enabled, refresh]);
 
   return { schemes, loading, error, refresh };

@@ -43,6 +43,27 @@ describe("useTableSchemes", () => {
     expect(schemeCalls).toHaveLength(1);
   });
 
+  it("publishes refreshed table schemes to mounted peer consumers", async () => {
+    const first = renderHook(() => useTableSchemes());
+    const peer = renderHook(() => useTableSchemes());
+
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(peer.result.current.loading).toBe(false));
+
+    server.use(
+      http.get("/api/v1/memory/table-schemes", () =>
+        HttpResponse.json([tableScheme("updated-for-all-consumers")]),
+      ),
+    );
+
+    await act(async () => {
+      await first.result.current.refresh({ force: true });
+    });
+
+    expect(first.result.current.schemes[0]?.id).toBe("updated-for-all-consumers");
+    expect(peer.result.current.schemes[0]?.id).toBe("updated-for-all-consumers");
+  });
+
   it("waits to fetch table schemes until the consumer is enabled", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockClear();
