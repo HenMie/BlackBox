@@ -202,6 +202,64 @@ function MemoryDrawerSchemeStatus({
   );
 }
 
+interface MemoryDrawerAutoFillConfigStatusProps {
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly onRetry: () => void;
+}
+
+function MemoryDrawerAutoFillConfigStatus({
+  loading,
+  error,
+  onRetry,
+}: MemoryDrawerAutoFillConfigStatusProps) {
+  const t = useTranslations("memory");
+
+  if (!error) {
+    return (
+      <div
+        role="status"
+        aria-label={t("autoFillConfigLoading")}
+        aria-live="polite"
+        aria-busy="true"
+        aria-atomic="true"
+        className="flex min-h-40 flex-col items-center justify-center gap-2 text-center"
+      >
+        <RefreshCw
+          className="h-5 w-5 animate-spin text-muted-foreground motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <p className="text-sm text-muted-foreground">{t("autoFillConfigLoading")}</p>
+      </div>
+    );
+  }
+
+  const retryLabel = `${t("retryAutoFillConfig")}: ${error}`;
+
+  return (
+    <div className="space-y-3">
+      <MemoryInlineError title={t("loadAutoFillConfigError")} detail={error} />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onRetry}
+        disabled={loading}
+        aria-label={retryLabel}
+        aria-busy={loading}
+        title={retryLabel}
+        className="cursor-pointer disabled:cursor-not-allowed"
+      >
+        <RefreshCw
+          className={cn("h-4 w-4", loading && "animate-spin motion-reduce:animate-none")}
+          aria-hidden="true"
+        />
+        {loading ? t("retryingAutoFillConfig") : t("retryAutoFillConfig")}
+      </Button>
+    </div>
+  );
+}
+
 // ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
@@ -234,8 +292,15 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
     error: tableSchemesError,
     refresh: refreshSchemes,
   } = useTableSchemes({ enabled: open && Boolean(characterId) });
-  const { config } = useAutoFillConfig(characterId);
+  const {
+    config,
+    loading: autoFillConfigLoading,
+    error: autoFillConfigError,
+    refresh: refreshAutoFillConfig,
+  } = useAutoFillConfig(characterId);
   const activeSchemeId = config?.table_scheme_id ?? null;
+  const autoFillConfigUnresolved =
+    !config && (autoFillConfigLoading || Boolean(autoFillConfigError));
 
   // Resolve active scheme from AutoFillConfig
   const activeScheme = useMemo(() => {
@@ -245,6 +310,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
 
   // Build dynamic table list from scheme (fallback to first available scheme)
   const dynamicTables = useMemo((): DynamicTable[] => {
+    if (autoFillConfigUnresolved) return [];
     const scheme = activeScheme ?? schemes[0] ?? null;
     if (!scheme) return [];
     return Object.entries(scheme.tables)
@@ -255,7 +321,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
         columns: def.columns,
       }))
       .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
-  }, [activeScheme, schemes]);
+  }, [activeScheme, autoFillConfigUnresolved, schemes]);
 
   const resolvedActiveView = useMemo(() => {
     const resolvedView = resolveActiveMemoryView(activeView, dynamicTables);
@@ -278,18 +344,34 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
   const visibilityConfigLabel = t("visibilityConfig");
   const rebuildLabel = t("rebuild");
   const recallConfigLabel = t("recallConfig");
-  const blocksSchemeDependentContent =
+  const blocksTableSchemeDependentContent =
     !resolvedActiveView &&
     schemes.length === 0 &&
     (tableSchemesLoading || Boolean(tableSchemesError));
+  const isAutoFillConfigDependentView = !SPECIAL_MEMORY_VIEWS.has(activeView);
+  const blocksAutoFillConfigDependentContent =
+    isAutoFillConfigDependentView && autoFillConfigUnresolved;
   const showsNonBlockingSchemeError =
     Boolean(tableSchemesError) &&
     resolvedActiveView !== "table_schemes" &&
     resolvedActiveView !== "visibility";
-  const showTableSchemeStatus = blocksSchemeDependentContent || showsNonBlockingSchemeError;
+  const showsNonBlockingAutoFillConfigError =
+    isAutoFillConfigDependentView && Boolean(config) && Boolean(autoFillConfigError);
+  const showTableSchemeStatus =
+    blocksTableSchemeDependentContent || showsNonBlockingSchemeError;
+  const showAutoFillConfigStatus =
+    !blocksTableSchemeDependentContent &&
+    (blocksAutoFillConfigDependentContent || showsNonBlockingAutoFillConfigError);
+  const blocksDependentContent =
+    blocksTableSchemeDependentContent || blocksAutoFillConfigDependentContent;
+  const showsDependencyStatus = showTableSchemeStatus || showAutoFillConfigStatus;
 
   const retryTableSchemes = () => {
     void refreshSchemes({ force: true });
+  };
+
+  const retryAutoFillConfig = () => {
+    void refreshAutoFillConfig();
   };
 
   return (
@@ -584,8 +666,17 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
                   onRetry={retryTableSchemes}
                 />
               ) : null}
-              {!blocksSchemeDependentContent ? (
+              {showAutoFillConfigStatus ? (
                 <div className={showTableSchemeStatus ? "mt-4" : undefined}>
+                  <MemoryDrawerAutoFillConfigStatus
+                    loading={autoFillConfigLoading}
+                    error={autoFillConfigError}
+                    onRetry={retryAutoFillConfig}
+                  />
+                </div>
+              ) : null}
+              {!blocksDependentContent ? (
+                <div className={showsDependencyStatus ? "mt-4" : undefined}>
                   {resolvedActiveView === "ai_fill" ? (
                     <TableFillPanel key={`${characterId}:ai_fill`} characterId={characterId} />
                   ) : resolvedActiveView === "schemes" ? (

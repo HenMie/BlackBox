@@ -90,6 +90,20 @@ const mockUseTableSchemes = vi.fn((options?: { enabled?: boolean }) => ({
   refresh: mockRefreshTableSchemes,
   options,
 }));
+let mockAutoFillConfig: { table_scheme_id: string | null } | null = {
+  table_scheme_id: "scheme-1",
+};
+let mockAutoFillConfigLoading = false;
+let mockAutoFillConfigError: string | null = null;
+const mockRefreshAutoFillConfig = vi.fn();
+const mockUseAutoFillConfig = vi.fn(() => ({
+  config: mockAutoFillConfig,
+  loading: mockAutoFillConfigLoading,
+  saving: false,
+  error: mockAutoFillConfigError,
+  refresh: mockRefreshAutoFillConfig,
+  save: vi.fn(),
+}));
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -112,13 +126,7 @@ vi.mock("@/hooks/use-table-scheme", () => ({
 }));
 
 vi.mock("@/hooks/use-auto-fill-config", () => ({
-  useAutoFillConfig: () => ({
-    config: { table_scheme_id: "scheme-1" },
-    loading: false,
-    saving: false,
-    refresh: vi.fn(),
-    save: vi.fn(),
-  }),
+  useAutoFillConfig: () => mockUseAutoFillConfig(),
 }));
 
 vi.mock("@/components/memory/table-fill-panel", async () => {
@@ -208,6 +216,11 @@ describe("memory management surfaces", () => {
     mockTableSchemes = defaultMockTableSchemes;
     mockTableSchemesLoading = false;
     mockTableSchemesError = null;
+    mockAutoFillConfig = { table_scheme_id: "scheme-1" };
+    mockAutoFillConfigLoading = false;
+    mockAutoFillConfigError = null;
+    mockRefreshAutoFillConfig.mockReset();
+    mockUseAutoFillConfig.mockClear();
     mockRefreshTableSchemes.mockReset();
     mockUseTableSchemes.mockClear();
     createMock.mockReset();
@@ -527,6 +540,53 @@ describe("memory management surfaces", () => {
     expect(loadingStatus).toHaveTextContent("tableSchemesLoading");
   });
 
+  it("keeps configured visibility rows while the active config is loading", () => {
+    mockAutoFillConfig = null;
+    mockAutoFillConfigLoading = true;
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    expect(screen.getByText("tasks")).toBeInTheDocument();
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveTextContent("autoFillConfigLoading");
+  });
+
+  it("keeps configured visibility rows and retries an active-config failure", async () => {
+    const user = userEvent.setup();
+    mockAutoFillConfig = null;
+    mockAutoFillConfigError = "auto-fill config unavailable";
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "loadAutoFillConfigError" }),
+    ).toHaveAccessibleDescription("auto-fill config unavailable");
+    expect(screen.getByText("tasks")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {
+      name: "retryAutoFillConfig: auto-fill config unavailable",
+    }));
+    expect(mockRefreshAutoFillConfig).toHaveBeenCalledOnce();
+  });
+
+  it("retries a visibility read failure without hiding configured rows", async () => {
+    const user = userEvent.setup();
+    visibilityState.error = "visibility config unavailable";
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "memoryLoadFailed" }),
+    ).toHaveAccessibleDescription("visibility config unavailable");
+    expect(screen.getByText("Tasks")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {
+      name: "retryMemoryLoad: visibility config unavailable",
+    }));
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
   it("shows the concrete visibility save failure without reverting the local row", async () => {
     const user = userEvent.setup();
     updateVisibilityMock.mockRejectedValueOnce(new Error("visibility write denied"));
@@ -782,6 +842,48 @@ describe("memory management surfaces", () => {
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
   });
 
+  it("announces active-config loading instead of choosing an unverified scheme", () => {
+    mockAutoFillConfig = null;
+    mockAutoFillConfigLoading = true;
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    const status = screen.getByRole("status", { name: "autoFillConfigLoading" });
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("Existing Task")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "addRecord" })).not.toBeInTheDocument();
+  });
+
+  it("blocks an unverified table editor and retries the active-config failure", async () => {
+    const user = userEvent.setup();
+    mockAutoFillConfig = null;
+    mockAutoFillConfigError = "auto-fill config unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(
+      screen.getByRole("alert", { name: "loadAutoFillConfigError" }),
+    ).toHaveAccessibleDescription("auto-fill config unavailable");
+    expect(screen.queryByText("Existing Task")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "addRecord" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {
+      name: "retryAutoFillConfig: auto-fill config unavailable",
+    }));
+    expect(mockRefreshAutoFillConfig).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a verified table editor visible when active-config refresh fails", () => {
+    mockAutoFillConfigError = "auto-fill config refresh unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(
+      screen.getByRole("alert", { name: "loadAutoFillConfigError" }),
+    ).toHaveAccessibleDescription("auto-fill config refresh unavailable");
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+  });
+
   it("keeps independent drawer views available when table schemes fail", () => {
     mockTableSchemes = [];
     mockTableSchemesError = "table scheme service unavailable";
@@ -810,6 +912,18 @@ describe("memory management surfaces", () => {
     expect(
       screen.getByRole("button", { name: "retryTableSchemes" }),
     ).toBeInTheDocument();
+  });
+
+  it("does not duplicate the active-config failure inside visibility config", () => {
+    mockAutoFillConfig = null;
+    mockAutoFillConfigError = "auto-fill config unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="visibility" />);
+
+    expect(
+      screen.getAllByRole("alert", { name: "loadAutoFillConfigError" }),
+    ).toHaveLength(1);
+    expect(screen.getByText("tasks")).toBeInTheDocument();
   });
 
   it.each([

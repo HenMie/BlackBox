@@ -42,14 +42,25 @@ function withoutTable<T>(
 export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
-  const { configs, loading, error, updateVisibility } = useMemoryVisibility(characterId);
+  const {
+    configs,
+    loading,
+    error,
+    refresh: refreshVisibility,
+    updateVisibility,
+  } = useMemoryVisibility(characterId);
   const {
     schemes,
     loading: tableSchemesLoading,
     error: tableSchemesError,
     refresh: refreshTableSchemes,
   } = useTableSchemes();
-  const { config: autoFillConfig } = useAutoFillConfig(characterId);
+  const {
+    config: autoFillConfig,
+    loading: autoFillConfigLoading,
+    error: autoFillConfigError,
+    refresh: refreshAutoFillConfig,
+  } = useAutoFillConfig(characterId);
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
   const [savingTables, setSavingTables] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -73,11 +84,14 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   }, [characterId]);
 
   const activeScheme = useMemo(() => {
+    if (!autoFillConfig && (autoFillConfigLoading || autoFillConfigError)) {
+      return null;
+    }
     if (autoFillConfig?.table_scheme_id) {
       return schemes.find((s) => s.id === autoFillConfig.table_scheme_id) ?? schemes[0] ?? null;
     }
     return schemes[0] ?? null;
-  }, [autoFillConfig?.table_scheme_id, schemes]);
+  }, [autoFillConfig, autoFillConfigError, autoFillConfigLoading, schemes]);
 
   const visibilityTables = useMemo(() => {
     const schemeTables = activeScheme
@@ -176,7 +190,10 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
     }
   }
 
-  if ((loading || tableSchemesLoading) && visibilityTables.length === 0) {
+  if (
+    (loading || tableSchemesLoading || autoFillConfigLoading) &&
+    visibilityTables.length === 0
+  ) {
     return <MemoryLoadingStatus>{tc("loading")}</MemoryLoadingStatus>;
   }
 
@@ -191,9 +208,57 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
         </p>
       </div>
 
-      {error && (
-        <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
-      )}
+      {error ? (
+        <div className="space-y-2">
+          <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refreshVisibility()}
+            disabled={loading}
+            aria-label={`${t("retryMemoryLoad")}: ${error}`}
+            aria-busy={loading}
+            title={`${t("retryMemoryLoad")}: ${error}`}
+          >
+            <RefreshCw
+              className={loading
+                ? "h-4 w-4 animate-spin motion-reduce:animate-none"
+                : "h-4 w-4"}
+              aria-hidden="true"
+            />
+            {loading ? t("retryingMemoryLoad") : t("retryMemoryLoad")}
+          </Button>
+        </div>
+      ) : null}
+      {autoFillConfigError ? (
+        <div className="space-y-2">
+          <MemoryInlineError
+            title={t("loadAutoFillConfigError")}
+            detail={autoFillConfigError}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refreshAutoFillConfig()}
+            disabled={autoFillConfigLoading}
+            aria-label={`${t("retryAutoFillConfig")}: ${autoFillConfigError}`}
+            aria-busy={autoFillConfigLoading}
+            title={`${t("retryAutoFillConfig")}: ${autoFillConfigError}`}
+          >
+            <RefreshCw
+              className={autoFillConfigLoading
+                ? "h-4 w-4 animate-spin motion-reduce:animate-none"
+                : "h-4 w-4"}
+              aria-hidden="true"
+            />
+            {autoFillConfigLoading
+              ? t("retryingAutoFillConfig")
+              : t("retryAutoFillConfig")}
+          </Button>
+        </div>
+      ) : null}
       {tableSchemesError ? (
         <div className="space-y-2">
           <MemoryInlineError
@@ -235,6 +300,21 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
             aria-hidden="true"
           />
           {t("tableSchemesLoading")}
+        </p>
+      ) : null}
+      {autoFillConfigLoading && visibilityTables.length > 0 && !autoFillConfigError ? (
+        <p
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-atomic="true"
+          className="flex items-center gap-2 text-xs text-muted-foreground"
+        >
+          <RefreshCw
+            className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {t("autoFillConfigLoading")}
         </p>
       ) : null}
 
