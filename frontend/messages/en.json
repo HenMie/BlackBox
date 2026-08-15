@@ -428,6 +428,7 @@
     "writeComplete": "Write complete",
     "writeCompletedWithErrors": "Memory write completed with errors",
     "writeTimeout": "Write still in progress, refresh later to check",
+    "writeRetryStatus": "Reconnect to write progress",
     "thinkingInProgress": "Thinking...",
     "thinkingProcess": "Thinking process",
     "thinkingCollapse": "Collapse",

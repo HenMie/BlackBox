@@ -180,6 +180,69 @@ describe("useWritebackStatus", () => {
     expect(result.current.timedOut).toBe(false);
   });
 
+  it("reconnects after a transport failure while preserving completed steps", async () => {
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-retry", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      emitEvent("embedding", "completed");
+      capturedOptions?.onError();
+    });
+    expect(result.current.connectionError).toBe(true);
+    expect(result.current.hasError).toBe(true);
+
+    await act(async () => {
+      result.current.retry();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(subscribeSSEMock).toHaveBeenCalledTimes(2);
+    expect(result.current.steps).toEqual([
+      { step: "embedding", status: "completed", detail: {} },
+    ]);
+    expect(result.current.connectionError).toBe(false);
+    expect(result.current.timedOut).toBe(false);
+    expect(result.current.hasError).toBe(false);
+
+    await act(async () => {
+      emitEvent("done", "completed");
+    });
+    expect(result.current.isDone).toBe(true);
+  });
+
+  it("does not clear a write-step error when reconnecting", async () => {
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-retry-step-error", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      emitEvent("summarizing", "error", { error: "summary failed" });
+      capturedOptions?.onError();
+    });
+
+    await act(async () => {
+      result.current.retry();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.connectionError).toBe(false);
+    expect(result.current.hasError).toBe(true);
+    expect(result.current.steps).toEqual([
+      {
+        step: "summarizing",
+        status: "error",
+        detail: { error: "summary failed" },
+      },
+    ]);
+  });
+
   it("marks a stream that closes without done as timed out", async () => {
     const { result } = renderHook(() =>
       useWritebackStatus({ messageId: "msg-timeout", enabled: true }),

@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryWriteProgress } from "@/components/chat/memory-write-progress";
 
 const { useWritebackStatusMock } = vi.hoisted(() => ({
   useWritebackStatusMock: vi.fn(),
 }));
+const retryWritebackMock = vi.fn();
 
 vi.mock("@/hooks/use-writeback-status", () => ({
   useWritebackStatus: useWritebackStatusMock,
@@ -29,7 +31,9 @@ describe("MemoryWriteProgress", () => {
       hasError: false,
       connectionError: false,
       timedOut: false,
+      retry: retryWritebackMock,
     });
+    retryWritebackMock.mockReset();
   });
 
   it("renders enqueued state when enabled but no steps yet", () => {
@@ -44,7 +48,8 @@ describe("MemoryWriteProgress", () => {
     expect(container.firstChild).toHaveClass("bg-paper-muted/36");
   });
 
-  it("announces writeback connection failures", () => {
+  it("announces writeback connection failures and exposes reconnect", async () => {
+    const user = userEvent.setup();
     useWritebackStatusMock.mockReturnValue({
       steps: [],
       currentStep: null,
@@ -52,14 +57,20 @@ describe("MemoryWriteProgress", () => {
       hasError: true,
       connectionError: true,
       timedOut: false,
+      retry: retryWritebackMock,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-error" enabled={true} />);
 
     expect(screen.getByRole("alert", { name: "writeConnectionError" })).toHaveAttribute("aria-busy", "false");
+    const retryButton = screen.getByRole("button", { name: "writeRetryStatus" });
+    expect(retryButton).toHaveAttribute("title", "writeRetryStatus");
+    await user.click(retryButton);
+    expect(retryWritebackMock).toHaveBeenCalledOnce();
   });
 
-  it("announces a closed stream without done as a non-busy timeout", () => {
+  it("announces a closed stream without done as a retryable timeout", async () => {
+    const user = userEvent.setup();
     useWritebackStatusMock.mockReturnValue({
       steps: [],
       currentStep: null,
@@ -67,6 +78,7 @@ describe("MemoryWriteProgress", () => {
       hasError: false,
       connectionError: false,
       timedOut: true,
+      retry: retryWritebackMock,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-timeout" enabled={true} />);
@@ -76,6 +88,8 @@ describe("MemoryWriteProgress", () => {
       "false",
     );
     expect(screen.queryByText("writeEnqueued")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "writeRetryStatus" }));
+    expect(retryWritebackMock).toHaveBeenCalledOnce();
   });
 
   it("renders step progress when writeback steps arrive", () => {
@@ -115,6 +129,7 @@ describe("MemoryWriteProgress", () => {
       hasError: true,
       connectionError: true,
       timedOut: false,
+      retry: retryWritebackMock,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-partial-error" enabled={true} />);
@@ -125,6 +140,10 @@ describe("MemoryWriteProgress", () => {
       "false",
     );
     expect(screen.queryByText("writeInProgress")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "writeRetryStatus" })).toHaveAttribute(
+      "title",
+      "writeRetryStatus",
+    );
   });
 
   it("renders completion state when done", () => {

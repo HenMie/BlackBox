@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { subscribeSSE } from "@/lib/sse";
 
 export interface WritebackStep {
@@ -161,6 +161,23 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
       ? currentState.steps[currentState.steps.length - 1]
       : null;
 
+  const retry = useCallback(() => {
+    if (!messageId) return;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setState((prev) => {
+      const nextState =
+        prev.messageId === messageId ? prev : createInitialState(messageId);
+      if (nextState.isDone) return nextState;
+      return {
+        ...nextState,
+        hasError: nextState.steps.some((step) => step.status === "error"),
+        connectionError: false,
+        timedOut: false,
+      };
+    });
+  }, [messageId]);
+
   return {
     steps: currentState.steps,
     currentStep,
@@ -168,5 +185,6 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
     hasError: currentState.hasError,
     connectionError: currentState.connectionError,
     timedOut: currentState.timedOut,
+    retry,
   };
 }

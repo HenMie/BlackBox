@@ -428,6 +428,7 @@
     "writeComplete": "写入完成",
     "writeCompletedWithErrors": "记忆写入完成，但有步骤出错",
     "writeTimeout": "写入仍在进行中，稍后刷新查看结果",
+    "writeRetryStatus": "重新连接写入进度",
     "thinkingInProgress": "思考中...",
     "thinkingProcess": "思考过程",
     "thinkingCollapse": "收起",
