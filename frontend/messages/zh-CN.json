@@ -627,6 +627,8 @@
     "recordDialogDescription": "新建或编辑一条记忆记录。",
     "deleteConfirm": "确认删除此记录？",
     "memoryLoadFailed": "加载记忆数据失败",
+    "retryMemoryLoad": "重新加载记忆",
+    "retryingMemoryLoad": "正在重新加载记忆...",
     "memorySaveFailed": "保存记忆失败",
     "memoryDeleteFailed": "删除记忆失败",
     "memoryStatusUpdateFailed": "更新记忆状态失败",

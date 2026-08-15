@@ -523,6 +523,46 @@ describe("memory management surfaces", () => {
     expect(removeMock).toHaveBeenCalledWith("task-1");
   });
 
+  it.each([
+    ["tasks", "addRecord"],
+    ["world_anchor", "mockSave"],
+  ])(
+    "blocks the %s drawer editor and retries when its initial load fails",
+    async (initialView, unsafeControlLabel) => {
+      const user = userEvent.setup();
+      memoryTableState.records = [];
+      memoryTableState.total = 0;
+      memoryTableState.error = "memory table read timed out";
+
+      render(<MemoryDrawer characterId="char-1" open initialView={initialView} />);
+
+      expect(
+        screen.getByRole("alert", { name: "memoryLoadFailed" }),
+      ).toHaveAccessibleDescription("memory table read timed out");
+      expect(screen.queryByRole("button", { name: unsafeControlLabel })).not.toBeInTheDocument();
+      expect(screen.queryByText("noRecords")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", {
+        name: "retryMemoryLoad: memory table read timed out",
+      }));
+      expect(refreshMock).toHaveBeenCalledWith({ force: true });
+    },
+  );
+
+  it("keeps drawer records visible when a refresh exposes a load error", () => {
+    memoryTableState.error = "memory table refresh timed out";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(
+      screen.getByRole("alert", { name: "memoryLoadFailed" }),
+    ).toHaveAccessibleDescription("memory table refresh timed out");
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the drawer multi-row editor open with the concrete update failure", async () => {
     const user = userEvent.setup();
     updateMock.mockRejectedValueOnce(new Error("drawer table write locked"));

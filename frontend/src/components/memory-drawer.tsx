@@ -668,12 +668,42 @@ function MemoryTableEditor({
     () => singleRow ? undefined : { limit: pageSize, offset: currentPage * pageSize },
     [singleRow, pageSize, currentPage],
   );
-  const { records, total, loading, create, update, remove } = useMemoryTable(
+  const { records, total, loading, error, refresh, create, update, remove } = useMemoryTable(
     tableName, characterId, undefined, pagination,
   );
+  const t = useTranslations("memory");
   const tc = useTranslations("common");
+  const retryLabel = error
+    ? `${t("retryMemoryLoad")}: ${error}`
+    : t("retryMemoryLoad");
+  const loadError = error ? (
+    <div className="space-y-2">
+      <MemoryInlineError
+        title={t("memoryLoadFailed")}
+        detail={error}
+        className="rounded-xl"
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={retryLabel}
+        title={retryLabel}
+        aria-busy={loading}
+        disabled={loading}
+        onClick={() => void refresh({ force: true })}
+        className="gap-1.5"
+      >
+        <RefreshCw
+          className={cn("size-3.5", loading && "animate-spin")}
+          aria-hidden="true"
+        />
+        {loading ? t("retryingMemoryLoad") : t("retryMemoryLoad")}
+      </Button>
+    </div>
+  ) : null;
 
-  if (loading) {
+  if (loading && records.length === 0 && !error) {
     return (
       <div className="flex items-center justify-center py-12">
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
@@ -681,35 +711,45 @@ function MemoryTableEditor({
     );
   }
 
+  if (error && records.length === 0) {
+    return <div className="py-2">{loadError}</div>;
+  }
+
   if (singleRow) {
     return (
-      <SingleRowEditor
-        record={records[0] ?? null}
-        tableName={tableName}
-        columns={columns}
-        onCreate={create}
-        onUpdate={update}
-      />
+      <div className="space-y-3">
+        {loadError}
+        <SingleRowEditor
+          record={records[0] ?? null}
+          tableName={tableName}
+          columns={columns}
+          onCreate={create}
+          onUpdate={update}
+        />
+      </div>
     );
   }
 
   return (
-    <MultiRowEditor
-      records={records}
-      total={total}
-      tableName={tableName}
-      columns={columns}
-      onCreate={create}
-      onUpdate={update}
-      onRemove={remove}
-      pageSize={pageSize}
-      currentPage={currentPage}
-      onPageChange={setCurrentPage}
-      onPageSizeChange={(size) => {
-        setPageSize(size);
-        setCurrentPage(0);
-      }}
-    />
+    <div className="space-y-3">
+      {loadError}
+      <MultiRowEditor
+        records={records}
+        total={total}
+        tableName={tableName}
+        columns={columns}
+        onCreate={create}
+        onUpdate={update}
+        onRemove={remove}
+        pageSize={pageSize}
+        currentPage={currentPage}
+        onPageChange={setCurrentPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setCurrentPage(0);
+        }}
+      />
+    </div>
   );
 }
 

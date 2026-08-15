@@ -627,6 +627,8 @@
     "recordDialogDescription": "Create or edit one memory record.",
     "deleteConfirm": "Confirm delete this record?",
     "memoryLoadFailed": "Failed to load memory data",
+    "retryMemoryLoad": "Retry loading memory",
+    "retryingMemoryLoad": "Reloading memory...",
     "memorySaveFailed": "Failed to save memory",
     "memoryDeleteFailed": "Failed to delete memory",
     "memoryStatusUpdateFailed": "Failed to update memory status",
