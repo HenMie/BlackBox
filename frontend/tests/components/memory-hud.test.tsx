@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryHUD } from "@/components/memory-hud";
 import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { setTokens } from "@/lib/auth";
@@ -156,6 +157,37 @@ describe("MemoryHUD", () => {
     // Both table badges should render with their display names
     expect(screen.getByText("World")).toBeInTheDocument();
     expect(screen.getByText("Mental")).toBeInTheDocument();
+  });
+
+  it("opens pinned memory details from the keyboard", async () => {
+    const user = userEvent.setup();
+    mockTableData = {
+      world_anchor: {
+        records: [
+          {
+            id: "rec-1",
+            user_id: "user-1",
+            character_id: "char-1",
+            content: { location: "Tokyo" },
+            version: 1,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: null,
+          },
+        ],
+        loading: false,
+      },
+      mental_state: { records: [], loading: false },
+    };
+
+    render(<MemoryHUD characterId="char-1" />);
+
+    const trigger = screen.getByRole("button", { name: "World" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Location")).toBeInTheDocument();
+    expect(screen.getByText("Tokyo")).toBeInTheDocument();
   });
 
   it("names the pinned-table settings control", () => {

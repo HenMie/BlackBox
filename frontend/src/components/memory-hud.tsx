@@ -381,7 +381,7 @@ function HUDItem({
 
   if (loading) {
     return (
-      <Badge variant="outline" className="gap-1 shrink-0 border-white/8 bg-background/24 py-0.5 pl-1.5 pr-2 text-[10px] font-medium text-muted-foreground/72 shadow-none backdrop-blur-sm">
+      <Badge variant="outline" className="min-h-6 gap-1 shrink-0 border-white/8 bg-background/24 py-0.5 pl-1.5 pr-2 text-[10px] font-medium text-muted-foreground/72 shadow-none backdrop-blur-sm">
         <Skeleton className="size-2 rounded-full" />
         {displayName}
       </Badge>
@@ -392,11 +392,13 @@ function HUDItem({
   return (
     <Popover>
       <PopoverTrigger asChild>
-      <Badge
-        variant="outline"
-        className={cn(
-            "gap-1 shrink-0 border-white/8 bg-background/24 text-muted-foreground/76 cursor-pointer transition-colors shadow-none backdrop-blur-sm hover:bg-background/40 hover:text-foreground/84",
-            compact ? "rounded-full pl-1.5 pr-2 py-0.5 text-[10px] font-medium" : "rounded-md px-2 py-1 text-[11px]",
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className={cn(
+            "gap-1 shrink-0 border border-white/8 bg-background/24 text-muted-foreground/76 shadow-none backdrop-blur-sm hover:bg-background/40 hover:text-foreground/84",
+            compact ? "h-6 rounded-full pl-1.5 pr-2 text-[10px]" : "h-7 rounded-md px-2 text-[11px]",
             hasData && "text-foreground/82",
           )}
         >
@@ -411,7 +413,7 @@ function HUDItem({
               · {summary}
             </span>
           ) : null}
-        </Badge>
+        </Button>
       </PopoverTrigger>
       <PopoverContent className="ui-paper-dialog w-64 rounded-[1rem] border-paper-border/28 p-0 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]" align="start">
         <div className="border-b border-paper-border/24 px-3 py-2">
