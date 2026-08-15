@@ -93,7 +93,7 @@ interface MemoryWriteProgressProps {
 
 export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressProps) {
   const t = useTranslations("chat");
-  const { steps, isDone, hasError } = useWritebackStatus({
+  const { steps, isDone, hasError, connectionError, timedOut } = useWritebackStatus({
     messageId,
     enabled,
   });
@@ -108,13 +108,18 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
 
   if (!enabled && steps.length === 0) return null;
   if (steps.length === 0 && enabled) {
-    const idleStatusLabel = hasError ? t("writeConnectionError") : t("writeEnqueued");
+    const idleStatusLabel = connectionError
+      ? t("writeConnectionError")
+      : timedOut
+        ? t("writeTimeout")
+        : t("writeEnqueued");
+    const idleBusy = !connectionError && !timedOut;
 
     return (
       <motion.div
-        role={hasError ? "alert" : "status"}
-        aria-live={hasError ? "assertive" : "polite"}
-        aria-busy={!hasError}
+        role={connectionError ? "alert" : "status"}
+        aria-live={connectionError ? "assertive" : "polite"}
+        aria-busy={idleBusy}
         aria-label={idleStatusLabel}
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: "auto" }}
@@ -122,7 +127,7 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
         transition={{ duration: MOTION_DURATION.normal }}
         className="flex items-center gap-2 rounded-lg border border-paper-border/22 bg-paper-muted/36 px-3 py-1.5 text-xs"
       >
-        {hasError ? (
+        {connectionError ? (
           <>
             <AlertCircle className="h-3 w-3 text-destructive" aria-hidden="true" />
             <span className="text-muted-foreground">{idleStatusLabel}</span>
@@ -138,17 +143,23 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
   }
 
   const visibleSteps = steps.filter((s) => s.step !== "done");
-  const progressLabel = isDone
-    ? hasError
-      ? t("writeCompletedWithErrors")
-      : t("writeComplete")
-    : t("writeInProgress");
+  const progressLabel = connectionError
+    ? t("writeConnectionError")
+    : timedOut
+      ? t("writeTimeout")
+      : isDone
+        ? hasError
+          ? t("writeCompletedWithErrors")
+          : t("writeComplete")
+        : t("writeInProgress");
+  const isBusy = !isDone && !connectionError && !timedOut;
+  const isAlert = connectionError || hasError;
 
   return (
     <motion.div
-      role={hasError ? "alert" : "status"}
-      aria-live={hasError ? "assertive" : "polite"}
-      aria-busy={!isDone}
+      role={isAlert ? "alert" : "status"}
+      aria-live={isAlert ? "assertive" : "polite"}
+      aria-busy={isBusy}
       aria-label={progressLabel}
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
@@ -162,15 +173,17 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
           title={progressLabel}
           className="flex w-full items-center gap-2 rounded-lg border border-paper-border/24 bg-paper-muted/44 px-3 py-1.5 text-xs transition-colors hover:bg-paper-muted/64"
         >
-          {isDone && hasError ? (
+          {connectionError || (isDone && hasError) ? (
             <AlertCircle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+          ) : timedOut ? (
+            <Clock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           ) : (
             <PenTool className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
           )}
-          <span className={hasError && isDone ? "font-medium text-destructive" : "font-medium text-muted-foreground"}>
+          <span className={connectionError || (hasError && isDone) ? "font-medium text-destructive" : "font-medium text-muted-foreground"}>
             {progressLabel}
           </span>
-          {!isDone && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" aria-hidden="true" />}
+          {isBusy && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" aria-hidden="true" />}
           {isDone && (
             <span className="ml-auto text-[10px] text-muted-foreground/60">
               {visibleSteps.filter((s) => s.status === "completed").length}/{visibleSteps.length}

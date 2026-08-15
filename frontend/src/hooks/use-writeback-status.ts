@@ -19,6 +19,8 @@ interface WritebackState {
   steps: WritebackStep[];
   isDone: boolean;
   hasError: boolean;
+  connectionError: boolean;
+  timedOut: boolean;
 }
 
 function createInitialState(messageId: string | null): WritebackState {
@@ -27,6 +29,8 @@ function createInitialState(messageId: string | null): WritebackState {
     steps: [],
     isDone: false,
     hasError: false,
+    connectionError: false,
+    timedOut: false,
   };
 }
 
@@ -37,18 +41,43 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
 
   // SSE subscription
   useEffect(() => {
-    if (!enabled || !messageId || currentState.isDone) return;
+    if (
+      !enabled
+      || !messageId
+      || currentState.isDone
+      || currentState.connectionError
+      || currentState.timedOut
+    ) return;
 
     let cancelled = false;
+    let sawDone = false;
+    let sawTransportError = false;
     const markConnectionError = () => {
-      if (cancelled) return;
+      if (cancelled || sawDone) return;
+      sawTransportError = true;
       setState((prev) => {
         const nextState =
           prev.messageId === messageId ? prev : createInitialState(messageId);
-        if (nextState.hasError) {
+        if (nextState.isDone || nextState.connectionError) {
           return nextState;
         }
-        return { ...nextState, hasError: true };
+        return {
+          ...nextState,
+          hasError: true,
+          connectionError: true,
+          timedOut: false,
+        };
+      });
+    };
+    const markTimedOut = () => {
+      if (cancelled || sawDone || sawTransportError) return;
+      setState((prev) => {
+        const nextState =
+          prev.messageId === messageId ? prev : createInitialState(messageId);
+        if (nextState.isDone || nextState.connectionError || nextState.timedOut) {
+          return nextState;
+        }
+        return { ...nextState, timedOut: true };
       });
     };
 
@@ -61,6 +90,9 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
               if (cancelled) return;
               if (event.event === "writeback_progress") {
                 const data = event.data as unknown as WritebackStep;
+                if (data.step === "done") {
+                  sawDone = true;
+                }
                 setState((prev) => {
                   const nextState =
                     prev.messageId === messageId ? prev : createInitialState(messageId);
@@ -87,11 +119,10 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
               }
             },
             onError: () => {
-              // SSE connection failed — non-fatal, UI just won't show live progress
               markConnectionError();
             },
             onClose: () => {
-              // Stream closed (server side done or timeout)
+              markTimedOut();
             },
           },
         );
@@ -110,7 +141,13 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [enabled, messageId, currentState.isDone]);
+  }, [
+    enabled,
+    messageId,
+    currentState.isDone,
+    currentState.connectionError,
+    currentState.timedOut,
+  ]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -129,5 +166,7 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
     currentStep,
     isDone: currentState.isDone,
     hasError: currentState.hasError,
+    connectionError: currentState.connectionError,
+    timedOut: currentState.timedOut,
   };
 }

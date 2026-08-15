@@ -176,6 +176,64 @@ describe("useWritebackStatus", () => {
     });
 
     expect(result.current.hasError).toBe(true);
+    expect(result.current.connectionError).toBe(true);
+    expect(result.current.timedOut).toBe(false);
+  });
+
+  it("marks a stream that closes without done as timed out", async () => {
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-timeout", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      capturedOptions?.onClose();
+    });
+
+    expect(result.current.isDone).toBe(false);
+    expect(result.current.hasError).toBe(false);
+    expect(result.current.connectionError).toBe(false);
+    expect(result.current.timedOut).toBe(true);
+  });
+
+  it("preserves partial steps and distinguishes a transport error from write errors", async () => {
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-partial-error", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      emitEvent("embedding", "completed");
+      capturedOptions?.onError();
+      capturedOptions?.onClose();
+    });
+
+    expect(result.current.steps).toEqual([
+      { step: "embedding", status: "completed", detail: {} },
+    ]);
+    expect(result.current.isDone).toBe(false);
+    expect(result.current.hasError).toBe(true);
+    expect(result.current.connectionError).toBe(true);
+    expect(result.current.timedOut).toBe(false);
+  });
+
+  it("does not mark the expected close after done as unavailable", async () => {
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-done-close", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      emitEvent("done", "completed");
+      capturedOptions?.onClose();
+    });
+
+    expect(result.current.isDone).toBe(true);
+    expect(result.current.connectionError).toBe(false);
+    expect(result.current.timedOut).toBe(false);
   });
 
   it("sets hasError when SSE subscription setup rejects", async () => {
@@ -191,6 +249,8 @@ describe("useWritebackStatus", () => {
     });
 
     expect(result.current.hasError).toBe(true);
+    expect(result.current.connectionError).toBe(true);
+    expect(result.current.timedOut).toBe(false);
     expect(result.current.steps).toHaveLength(0);
   });
 

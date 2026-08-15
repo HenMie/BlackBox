@@ -27,6 +27,8 @@ describe("MemoryWriteProgress", () => {
       currentStep: null,
       isDone: false,
       hasError: false,
+      connectionError: false,
+      timedOut: false,
     });
   });
 
@@ -48,11 +50,32 @@ describe("MemoryWriteProgress", () => {
       currentStep: null,
       isDone: false,
       hasError: true,
+      connectionError: true,
+      timedOut: false,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-error" enabled={true} />);
 
     expect(screen.getByRole("alert", { name: "writeConnectionError" })).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("announces a closed stream without done as a non-busy timeout", () => {
+    useWritebackStatusMock.mockReturnValue({
+      steps: [],
+      currentStep: null,
+      isDone: false,
+      hasError: false,
+      connectionError: false,
+      timedOut: true,
+    });
+
+    render(<MemoryWriteProgress messageId="assistant-msg-timeout" enabled={true} />);
+
+    expect(screen.getByRole("status", { name: "writeTimeout" })).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    expect(screen.queryByText("writeEnqueued")).not.toBeInTheDocument();
   });
 
   it("renders step progress when writeback steps arrive", () => {
@@ -66,6 +89,8 @@ describe("MemoryWriteProgress", () => {
       currentStep: { step: "embedding", status: "running", detail: {} },
       isDone: false,
       hasError: true,
+      connectionError: false,
+      timedOut: false,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-2" enabled={true} />);
@@ -80,6 +105,28 @@ describe("MemoryWriteProgress", () => {
     expect(screen.getByTitle("writeStepError")).toHaveTextContent("writeStepError");
   });
 
+  it("keeps partial steps visible but stops announcing work after the connection fails", () => {
+    useWritebackStatusMock.mockReturnValue({
+      steps: [
+        { step: "embedding", status: "completed", detail: {} },
+      ],
+      currentStep: { step: "embedding", status: "completed", detail: {} },
+      isDone: false,
+      hasError: true,
+      connectionError: true,
+      timedOut: false,
+    });
+
+    render(<MemoryWriteProgress messageId="assistant-msg-partial-error" enabled={true} />);
+
+    expect(screen.getByText("writeStepEmbedding")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "writeConnectionError" })).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    expect(screen.queryByText("writeInProgress")).not.toBeInTheDocument();
+  });
+
   it("renders completion state when done", () => {
     useWritebackStatusMock.mockReturnValue({
       steps: [
@@ -90,6 +137,8 @@ describe("MemoryWriteProgress", () => {
       currentStep: { step: "done", status: "completed", detail: {} },
       isDone: true,
       hasError: false,
+      connectionError: false,
+      timedOut: false,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-3" enabled={true} />);
@@ -110,6 +159,8 @@ describe("MemoryWriteProgress", () => {
       currentStep: { step: "done", status: "error", detail: { error: "auto_fill_failed" } },
       isDone: true,
       hasError: true,
+      connectionError: false,
+      timedOut: false,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-error" enabled={true} />);
