@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import {
   useMemoryAuditLog,
@@ -56,10 +56,8 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   const [tableFilter, setTableFilter] = useState<string>("all");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
-  const { schemes, refresh: refreshSchemes } = useTableSchemes();
+  const { schemes } = useTableSchemes();
   const { config } = useAutoFillConfig(characterId);
-
-  useEffect(() => { refreshSchemes(); }, [refreshSchemes]);
   const activeSchemeId = config?.table_scheme_id ?? null;
 
   const activeScheme = useMemo(() => {

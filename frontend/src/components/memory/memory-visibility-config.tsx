@@ -38,7 +38,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const { configs, loading, error, updateVisibility } = useMemoryVisibility(characterId);
-  const { schemes, refresh: refreshSchemes } = useTableSchemes();
+  const { schemes } = useTableSchemes();
   const { config: autoFillConfig } = useAutoFillConfig(characterId);
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
   const [savingTable, setSavingTable] = useState<string | null>(null);
@@ -46,10 +46,6 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   const characterIdRef = useRef(characterId);
   const saveRequestSeqRef = useRef(0);
   characterIdRef.current = characterId;
-
-  useEffect(() => {
-    refreshSchemes();
-  }, [refreshSchemes]);
 
   useEffect(() => {
     saveRequestSeqRef.current += 1;

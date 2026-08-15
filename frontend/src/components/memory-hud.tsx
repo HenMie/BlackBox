@@ -144,10 +144,6 @@ function MemoryHUDContent({
       : null,
   );
 
-  useEffect(() => {
-    if (schemes.length === 0) refresh();
-  }, [schemes.length, refresh]);
-
   const scheme = useMemo(
     () => schemes.find((s) => s.is_system) ?? schemes[0] ?? null,
     [schemes],

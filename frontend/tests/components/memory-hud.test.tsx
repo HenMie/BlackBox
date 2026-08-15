@@ -273,6 +273,7 @@ describe("MemoryHUD", () => {
     expect(screen.getByRole("status", { name: "hudLoading" })).toHaveTextContent(
       "hudLoading",
     );
+    expect(mockRefreshSchemes).not.toHaveBeenCalled();
   });
 
   it("keeps a visible retry state when table schemes fail to load", () => {

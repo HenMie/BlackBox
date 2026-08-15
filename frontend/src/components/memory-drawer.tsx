@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -233,14 +233,9 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
     loading: tableSchemesLoading,
     error: tableSchemesError,
     refresh: refreshSchemes,
-  } = useTableSchemes();
+  } = useTableSchemes({ enabled: open && Boolean(characterId) });
   const { config } = useAutoFillConfig(characterId);
   const activeSchemeId = config?.table_scheme_id ?? null;
-
-  useEffect(() => {
-    if (open) refreshSchemes();
-  }, [open, refreshSchemes]);
-
 
   // Resolve active scheme from AutoFillConfig
   const activeScheme = useMemo(() => {

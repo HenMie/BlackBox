@@ -94,11 +94,12 @@ describe("TableSchemeEditor", () => {
   });
 
   it("announces initial table scheme loading state", () => {
+    const refresh = vi.fn();
     useTableSchemesMock.mockReturnValue({
       schemes: [],
       loading: true,
       error: null,
-      refresh: vi.fn(),
+      refresh,
     });
 
     render(<TableSchemeEditor />);
@@ -109,6 +110,7 @@ describe("TableSchemeEditor", () => {
     expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
     expect(loadingStatus).toHaveTextContent("loading");
     expect(loadingStatus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("announces table scheme refresh loading while keeping the list visible", () => {

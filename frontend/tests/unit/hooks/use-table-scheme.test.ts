@@ -43,6 +43,32 @@ describe("useTableSchemes", () => {
     expect(schemeCalls).toHaveLength(1);
   });
 
+  it("waits to fetch table schemes until the consumer is enabled", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockClear();
+    const view = renderHook(
+      ({ enabled }: { enabled: boolean }) => useTableSchemes({ enabled }),
+      { initialProps: { enabled: false } },
+    );
+
+    expect(view.result.current.loading).toBe(false);
+    expect(
+      fetchSpy.mock.calls.filter(([url]) =>
+        typeof url === "string" && url.includes("/v1/memory/table-schemes")
+      ),
+    ).toHaveLength(0);
+
+    view.rerender({ enabled: true });
+
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    expect(view.result.current.schemes).toHaveLength(1);
+    expect(
+      fetchSpy.mock.calls.filter(([url]) =>
+        typeof url === "string" && url.includes("/v1/memory/table-schemes")
+      ),
+    ).toHaveLength(1);
+  });
+
   it("isolates in-flight table scheme requests across sessions", async () => {
     const previousSession = renderHook(() => useTableSchemes());
     await waitFor(() => expect(previousSession.result.current.loading).toBe(false));

@@ -80,6 +80,13 @@ let mockTableSchemes = defaultMockTableSchemes;
 let mockTableSchemesLoading = false;
 let mockTableSchemesError: string | null = null;
 const mockRefreshTableSchemes = vi.fn();
+const mockUseTableSchemes = vi.fn((options?: { enabled?: boolean }) => ({
+  schemes: mockTableSchemes,
+  loading: mockTableSchemesLoading,
+  error: mockTableSchemesError,
+  refresh: mockRefreshTableSchemes,
+  options,
+}));
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -98,12 +105,7 @@ vi.mock("@/hooks/use-memory", () => ({
 }));
 
 vi.mock("@/hooks/use-table-scheme", () => ({
-  useTableSchemes: () => ({
-    schemes: mockTableSchemes,
-    loading: mockTableSchemesLoading,
-    error: mockTableSchemesError,
-    refresh: mockRefreshTableSchemes,
-  }),
+  useTableSchemes: (options?: { enabled?: boolean }) => mockUseTableSchemes(options),
 }));
 
 vi.mock("@/hooks/use-auto-fill-config", () => ({
@@ -204,6 +206,7 @@ describe("memory management surfaces", () => {
     mockTableSchemesLoading = false;
     mockTableSchemesError = null;
     mockRefreshTableSchemes.mockReset();
+    mockUseTableSchemes.mockClear();
     createMock.mockReset();
     updateMock.mockReset();
     removeMock.mockReset();
@@ -454,6 +457,15 @@ describe("memory management surfaces", () => {
     ).toBeInTheDocument();
   });
 
+  it("lets the table-scheme hook own audit-log and visibility initial requests", () => {
+    const audit = render(<MemoryAuditLog characterId="char-1" />);
+    expect(mockRefreshTableSchemes).not.toHaveBeenCalled();
+
+    audit.unmount();
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+    expect(mockRefreshTableSchemes).not.toHaveBeenCalled();
+  });
+
   it("announces visibility config initial loading state", () => {
     mockTableSchemes = [];
     visibilityState.configs = [];
@@ -533,6 +545,20 @@ describe("memory management surfaces", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
     expect(removeMock).toHaveBeenCalledWith("task-1");
+  });
+
+  it("disables table-scheme loading while the memory drawer is closed", () => {
+    render(<MemoryDrawer characterId="char-1" open={false} />);
+
+    expect(mockUseTableSchemes).toHaveBeenCalledWith({ enabled: false });
+    expect(mockRefreshTableSchemes).not.toHaveBeenCalled();
+  });
+
+  it("lets the table-scheme hook own the memory drawer initial request", () => {
+    render(<MemoryDrawer characterId="char-1" open />);
+
+    expect(mockUseTableSchemes).toHaveBeenCalledWith({ enabled: true });
+    expect(mockRefreshTableSchemes).not.toHaveBeenCalled();
   });
 
   it("announces table-scheme loading instead of rendering a blank drawer", () => {

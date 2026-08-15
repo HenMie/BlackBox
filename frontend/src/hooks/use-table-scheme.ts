@@ -135,11 +135,16 @@ function resolveTableSchemeErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-export function useTableSchemes() {
+interface UseTableSchemesOptions {
+  readonly enabled?: boolean;
+}
+
+export function useTableSchemes(options: UseTableSchemesOptions = {}) {
+  const enabled = options.enabled ?? true;
   const [schemes, setSchemes] = useState<TableScheme[]>(() =>
     hasFreshCache() ? (_cache ?? []) : []
   );
-  const [loading, setLoading] = useState(() => !hasFreshCache());
+  const [loading, setLoading] = useState(() => enabled && !hasFreshCache());
   const [error, setError] = useState<string | null>(null);
   const refreshRunRef = useRef(0);
 
@@ -178,13 +183,21 @@ export function useTableSchemes() {
       refreshRunRef.current += 1;
       setSchemes([]);
       setError(null);
-      if (hasSession) {
+      if (hasSession && enabled) {
         void refresh({ force: false });
       } else {
         setLoading(false);
       }
     };
     _listeners.add(resetSchemes);
+
+    if (!enabled) {
+      refreshRunRef.current += 1;
+      setLoading(false);
+      return () => {
+        _listeners.delete(resetSchemes);
+      };
+    }
 
     if (hasFreshCache()) {
       setSchemes(_cache ?? []);
@@ -200,7 +213,7 @@ export function useTableSchemes() {
     return () => {
       _listeners.delete(resetSchemes);
     };
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   return { schemes, loading, error, refresh };
 }

@@ -81,10 +81,6 @@ export function TableSchemeEditor() {
   const { schemes, loading, error, refresh } = useTableSchemes();
   const [editingSchemeId, setEditingSchemeId] = useState<string | null>(null);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
   const editingScheme = editingSchemeId
     ? schemes.find((s) => s.id === editingSchemeId) ?? null
     : null;
