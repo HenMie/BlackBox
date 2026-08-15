@@ -100,6 +100,29 @@ describe("MemoryWriteProgress", () => {
     expect(screen.queryByText("writeInProgress")).not.toBeInTheDocument();
   });
 
+  it("announces a terminal writeback error instead of reporting success", () => {
+    useWritebackStatusMock.mockReturnValue({
+      steps: [
+        { step: "embedding", status: "completed", detail: {} },
+        { step: "auto_filling", status: "error", detail: { error: "auto_fill_failed" } },
+        { step: "done", status: "error", detail: { error: "auto_fill_failed" } },
+      ],
+      currentStep: { step: "done", status: "error", detail: { error: "auto_fill_failed" } },
+      isDone: true,
+      hasError: true,
+    });
+
+    render(<MemoryWriteProgress messageId="assistant-msg-error" enabled={true} />);
+
+    expect(
+      screen.getByRole("alert", { name: "writeCompletedWithErrors" }),
+    ).toHaveAttribute("aria-busy", "false");
+    expect(
+      screen.getByRole("button", { name: "writeCompletedWithErrors" }),
+    ).toHaveAttribute("title", "writeCompletedWithErrors");
+    expect(screen.queryByText("writeComplete")).not.toBeInTheDocument();
+  });
+
   it("renders nothing when disabled and no progress exists", () => {
     const { container } = render(
       <MemoryWriteProgress messageId={null} enabled={false} />,

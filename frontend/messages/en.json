@@ -426,6 +426,7 @@
     "writeEnqueued": "Waiting to write...",
     "writeConnectionError": "Connection lost, write progress unavailable",
     "writeComplete": "Write complete",
+    "writeCompletedWithErrors": "Memory write completed with errors",
     "writeTimeout": "Write still in progress, refresh later to check",
     "thinkingInProgress": "Thinking...",
     "thinkingProcess": "Thinking process",

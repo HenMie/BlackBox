@@ -426,6 +426,7 @@
     "writeEnqueued": "等待写入...",
     "writeConnectionError": "连接中断，无法获取写入进度",
     "writeComplete": "写入完成",
+    "writeCompletedWithErrors": "记忆写入完成，但有步骤出错",
     "writeTimeout": "写入仍在进行中，稍后刷新查看结果",
     "thinkingInProgress": "思考中...",
     "thinkingProcess": "思考过程",

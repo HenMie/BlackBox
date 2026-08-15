@@ -100,11 +100,11 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
   const [isOpen, setIsOpen] = useState(true);
 
   useEffect(() => {
-    if (isDone) {
+    if (isDone && !hasError) {
       const timer = setTimeout(() => setIsOpen(false), 3000);
       return () => clearTimeout(timer);
     }
-  }, [isDone]);
+  }, [hasError, isDone]);
 
   if (!enabled && steps.length === 0) return null;
   if (steps.length === 0 && enabled) {
@@ -138,7 +138,11 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
   }
 
   const visibleSteps = steps.filter((s) => s.step !== "done");
-  const progressLabel = isDone ? t("writeComplete") : t("writeInProgress");
+  const progressLabel = isDone
+    ? hasError
+      ? t("writeCompletedWithErrors")
+      : t("writeComplete")
+    : t("writeInProgress");
 
   return (
     <motion.div
@@ -158,8 +162,12 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
           title={progressLabel}
           className="flex w-full items-center gap-2 rounded-lg border border-paper-border/24 bg-paper-muted/44 px-3 py-1.5 text-xs transition-colors hover:bg-paper-muted/64"
         >
-          <PenTool className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
-          <span className="text-muted-foreground font-medium">
+          {isDone && hasError ? (
+            <AlertCircle className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+          ) : (
+            <PenTool className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
+          )}
+          <span className={hasError && isDone ? "font-medium text-destructive" : "font-medium text-muted-foreground"}>
             {progressLabel}
           </span>
           {!isDone && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" aria-hidden="true" />}
