@@ -6,6 +6,7 @@ import type { TableScheme } from "@/hooks/use-table-scheme";
 
 const useTableSchemesMock = vi.hoisted(() => vi.fn());
 const tableSchemeApiMocks = vi.hoisted(() => ({
+  createTableScheme: vi.fn(),
   deleteTableScheme: vi.fn(),
   duplicateTableScheme: vi.fn(),
   updateTableScheme: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@/hooks/use-table-scheme", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-table-scheme")>();
   return {
     ...actual,
+    createTableScheme: tableSchemeApiMocks.createTableScheme,
     deleteTableScheme: tableSchemeApiMocks.deleteTableScheme,
     duplicateTableScheme: tableSchemeApiMocks.duplicateTableScheme,
     updateTableScheme: tableSchemeApiMocks.updateTableScheme,
@@ -86,6 +88,7 @@ function createDeferred<T>() {
 describe("TableSchemeEditor", () => {
   beforeEach(() => {
     useTableSchemesMock.mockReset();
+    tableSchemeApiMocks.createTableScheme.mockReset();
     tableSchemeApiMocks.deleteTableScheme.mockReset();
     tableSchemeApiMocks.duplicateTableScheme.mockReset();
     tableSchemeApiMocks.updateTableScheme.mockReset();
@@ -168,6 +171,100 @@ describe("TableSchemeEditor", () => {
     const alert = screen.getByRole("alert", { name: "tsLoadFailed" });
     expect(alert).toHaveAccessibleDescription("table schemes temporarily unavailable");
     expect(alert).toHaveTextContent("table schemes temporarily unavailable");
+  });
+
+  it("creates an empty table scheme and opens it for editing", async () => {
+    const user = userEvent.setup();
+    const createdScheme: TableScheme = {
+      ...editableTableScheme,
+      id: "created-table-scheme",
+      name: "Fresh Memory Structure",
+      tables: {},
+    };
+    let currentSchemes = [tableScheme];
+    const refresh = vi.fn(async () => {
+      currentSchemes = [tableScheme, createdScheme];
+      return "applied";
+    });
+    useTableSchemesMock.mockImplementation(() => ({
+      schemes: currentSchemes,
+      loading: false,
+      error: null,
+      refresh,
+    }));
+    tableSchemeApiMocks.createTableScheme.mockResolvedValueOnce(createdScheme);
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "tsCreateScheme" }));
+    const dialog = screen.getByRole("dialog", { name: "tsCreateScheme" });
+    const nameInput = within(dialog).getByRole("textbox", { name: "name" });
+    await user.type(nameInput, "  Fresh Memory Structure  ");
+    await user.click(within(dialog).getByRole("button", { name: "create" }));
+
+    await waitFor(() => {
+      expect(tableSchemeApiMocks.createTableScheme).toHaveBeenCalledWith({
+        name: "Fresh Memory Structure",
+      });
+    });
+    expect(refresh).toHaveBeenCalledWith({ force: true });
+    expect(screen.queryByRole("dialog", { name: "tsCreateScheme" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "tsEditScheme - schemeName" }),
+    ).toHaveValue("Fresh Memory Structure");
+  });
+
+  it("keeps the create dialog open with the concrete failure", async () => {
+    const user = userEvent.setup();
+    tableSchemeApiMocks.createTableScheme.mockRejectedValueOnce(
+      new Error("table scheme name already exists"),
+    );
+    useTableSchemesMock.mockReturnValue({
+      schemes: [tableScheme],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "tsCreateScheme" }));
+    const dialog = screen.getByRole("dialog", { name: "tsCreateScheme" });
+    await user.type(within(dialog).getByRole("textbox", { name: "name" }), "Duplicate");
+    await user.click(within(dialog).getByRole("button", { name: "create" }));
+
+    expect(
+      await within(dialog).findByRole("alert", { name: "createFailed" }),
+    ).toHaveAccessibleDescription("table scheme name already exists");
+    expect(screen.getByRole("dialog", { name: "tsCreateScheme" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "create" })).toBeEnabled();
+  });
+
+  it("locks the create dialog while the request is pending", async () => {
+    const user = userEvent.setup();
+    const pendingCreate = createDeferred<TableScheme>();
+    tableSchemeApiMocks.createTableScheme.mockReturnValueOnce(pendingCreate.promise);
+    useTableSchemesMock.mockReturnValue({
+      schemes: [tableScheme],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "tsCreateScheme" }));
+    const dialog = screen.getByRole("dialog", { name: "tsCreateScheme" });
+    await user.type(within(dialog).getByRole("textbox", { name: "name" }), "Pending");
+    await user.click(within(dialog).getByRole("button", { name: "create" }));
+
+    expect(within(dialog).getByRole("button", { name: "creating" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "creating" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(within(dialog).getByRole("textbox", { name: "name" })).toBeDisabled();
   });
 
   it("shows the concrete duplicate failure message", async () => {

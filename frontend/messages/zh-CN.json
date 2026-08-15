@@ -768,6 +768,7 @@
     "tsLoadFailed": "表格方案加载失败，已保留当前可见方案。",
     "retryLoad": "重新加载",
     "tsCreateScheme": "创建表格方案",
+    "tsCreateSchemeDesc": "创建新的记忆表格方案。",
     "tsDeleteConfirm": "确认删除该表格方案？",
     "tsDeleteConfirmFor": "确认删除表格方案「{name}」？",
     "tsEditScheme": "编辑表格方案",

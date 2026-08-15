@@ -20,6 +20,14 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -38,6 +46,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   useTableSchemes,
+  createTableScheme,
   updateTableScheme,
   deleteTableScheme,
   duplicateTableScheme,
@@ -78,8 +87,14 @@ function resolveDisplayName(value: string | null | undefined, fallback: string) 
 /* ── Main Component ─────────────────────────────────────── */
 
 export function TableSchemeEditor() {
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
   const { schemes, loading, error, refresh } = useTableSchemes();
   const [editingSchemeId, setEditingSchemeId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newSchemeName, setNewSchemeName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
 
   const editingScheme = editingSchemeId
     ? schemes.find((s) => s.id === editingSchemeId) ?? null
@@ -95,14 +110,98 @@ export function TableSchemeEditor() {
     );
   }
 
+  function handleCreateOpenChange(nextOpen: boolean) {
+    if (creating) return;
+    setCreateOpen(nextOpen);
+    setCreateError("");
+    if (!nextOpen) {
+      setNewSchemeName("");
+    }
+  }
+
+  async function handleCreate() {
+    const name = newSchemeName.trim();
+    if (!name || creating) return;
+
+    setCreating(true);
+    setCreateError("");
+    try {
+      const createdScheme = await createTableScheme({ name });
+      await refresh({ force: true });
+      setEditingSchemeId(createdScheme.id);
+      setCreateOpen(false);
+      setNewSchemeName("");
+    } catch (error) {
+      setCreateError(resolveTableSchemeEditorErrorMessage(error, tc("createFailed")));
+    } finally {
+      setCreating(false);
+    }
+  }
+
   return (
-    <TableSchemeList
-      schemes={schemes}
-      loading={loading}
-      error={error}
-      onEdit={(id) => setEditingSchemeId(id)}
-      onRefresh={refresh}
-    />
+    <>
+      <TableSchemeList
+        schemes={schemes}
+        loading={loading}
+        error={error}
+        onCreate={() => handleCreateOpenChange(true)}
+        onEdit={(id) => setEditingSchemeId(id)}
+        onRefresh={refresh}
+      />
+      {createOpen ? (
+        <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
+          <DialogContent showCloseButton={!creating}>
+            <DialogHeader>
+              <DialogTitle>{t("tsCreateScheme")}</DialogTitle>
+              <DialogDescription className="sr-only">
+                {t("tsCreateSchemeDesc")}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-2">
+              {createError ? (
+                <MemoryInlineError title={tc("createFailed")} detail={createError} />
+              ) : null}
+              <div className="space-y-1.5">
+                <Label htmlFor="table-scheme-create-name">{tc("name")}</Label>
+                <Input
+                  id="table-scheme-create-name"
+                  value={newSchemeName}
+                  onChange={(event) => setNewSchemeName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void handleCreate();
+                    }
+                  }}
+                  placeholder={t("tsNewSchemeName")}
+                  maxLength={100}
+                  disabled={creating}
+                  autoFocus
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleCreateOpenChange(false)}
+                disabled={creating}
+              >
+                {tc("cancel")}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void handleCreate()}
+                disabled={creating || !newSchemeName.trim()}
+                aria-busy={creating}
+              >
+                {creating ? tc("creating") : tc("create")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 
@@ -112,12 +211,14 @@ function TableSchemeList({
   schemes,
   loading,
   error,
+  onCreate,
   onEdit,
   onRefresh,
 }: {
   schemes: TableScheme[];
   loading: boolean;
   error: string | null;
+  onCreate: () => void;
   onEdit: (id: string) => void;
   onRefresh: () => void;
 }) {
@@ -289,11 +390,11 @@ function TableSchemeList({
       )}
 
       <Button
+        type="button"
         variant="outline"
         size="sm"
         className="w-full gap-1.5"
-        disabled
-        title={tc("comingSoon")}
+        onClick={onCreate}
       >
         <Plus className="h-3.5 w-3.5" />
         {t("tsCreateScheme")}

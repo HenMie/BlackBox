@@ -768,6 +768,7 @@
     "tsLoadFailed": "Failed to load table schemes. Current visible schemes were kept.",
     "retryLoad": "Reload",
     "tsCreateScheme": "Create Table Scheme",
+    "tsCreateSchemeDesc": "Create a new memory table scheme.",
     "tsDeleteConfirm": "Delete this table scheme?",
     "tsDeleteConfirmFor": "Delete table scheme \"{name}\"?",
     "tsEditScheme": "Edit Table Scheme",
