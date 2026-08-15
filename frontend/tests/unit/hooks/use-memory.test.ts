@@ -904,6 +904,92 @@ describe("useMemoryVisibility", () => {
     localStorage.setItem("blackbox_access_token", "test-token");
   });
 
+  it("coalesces concurrent visibility refreshes", async () => {
+    const response = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", async () => {
+        requestCount += 1;
+        await response.promise;
+        return HttpResponse.json([{
+          id: "coalesced-visibility",
+          table_name: "tasks",
+          visible: true,
+        }]);
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    let concurrentRefresh!: Promise<void>;
+    act(() => {
+      concurrentRefresh = result.current.refresh();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(requestCount).toBe(1);
+
+    await act(async () => {
+      response.resolve();
+      await concurrentRefresh;
+    });
+    await waitFor(() => {
+      expect(result.current.configs[0]?.id).toBe("coalesced-visibility");
+    });
+    expect(requestCount).toBe(1);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("starts a fresh visibility read after a session reset", async () => {
+    const firstResponse = createDeferred<void>();
+    const secondResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", async () => {
+        requestCount += 1;
+        const isFirstRequest = requestCount === 1;
+        await (isFirstRequest ? firstResponse.promise : secondResponse.promise);
+        return HttpResponse.json([{
+          id: isFirstRequest ? "before-reset" : "after-reset",
+          table_name: "tasks",
+          visible: true,
+        }]);
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(requestCount).toBe(1));
+    let staleRefresh!: Promise<void>;
+    act(() => {
+      staleRefresh = result.current.refresh();
+    });
+
+    act(() => runSessionResets());
+    expect(result.current.configs).toEqual([]);
+    expect(result.current.loading).toBe(false);
+
+    let currentRefresh!: Promise<void>;
+    act(() => {
+      currentRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      secondResponse.resolve();
+      await currentRefresh;
+    });
+    expect(result.current.configs[0]?.id).toBe("after-reset");
+
+    await act(async () => {
+      firstResponse.resolve();
+      await staleRefresh;
+    });
+    expect(result.current.configs[0]?.id).toBe("after-reset");
+  });
+
   it("preserves visibility configs and exposes the concrete refresh failure", async () => {
     server.use(
       http.get("/api/v1/memory/visibility/:characterId", () =>
@@ -1012,6 +1098,69 @@ describe("useMemoryVisibility", () => {
     await act(async () => {
       staleRead.resolve();
       await refreshPromise;
+    });
+    expect(result.current.configs[0]?.visible).toBe(false);
+  });
+
+  it("starts a fresh visibility read after a successful patch", async () => {
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", () =>
+        HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: true,
+        }]),
+      ),
+      http.patch("/api/v1/memory/visibility/:characterId/:tableName", () =>
+        HttpResponse.json({
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: false,
+        }),
+      ),
+    );
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(result.current.configs[0]?.visible).toBe(true));
+
+    const staleRead = createDeferred<void>();
+    let refreshCount = 0;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", async () => {
+        refreshCount += 1;
+        if (refreshCount === 1) {
+          await staleRead.promise;
+        }
+        return HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: refreshCount === 1,
+        }]);
+      }),
+    );
+
+    let staleRefresh!: Promise<void>;
+    act(() => {
+      staleRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(refreshCount).toBe(1));
+
+    await act(async () => {
+      await result.current.updateVisibility("tasks", { visible: false });
+    });
+
+    let currentRefresh!: Promise<void>;
+    act(() => {
+      currentRefresh = result.current.refresh();
+    });
+    await waitFor(() => expect(refreshCount).toBe(2));
+    await act(async () => {
+      await currentRefresh;
+    });
+    expect(result.current.configs[0]?.visible).toBe(false);
+
+    await act(async () => {
+      staleRead.resolve();
+      await staleRefresh;
     });
     expect(result.current.configs[0]?.visible).toBe(false);
   });

@@ -593,6 +593,10 @@ export function useMemoryVisibility(characterId: string | null) {
   const requestSeqRef = useRef(0);
   const dataRevisionRef = useRef(0);
   const mutationSeqRef = useRef<Readonly<Record<string, number>>>({});
+  const refreshRequestRef = useRef<Readonly<{
+    contextKey: string;
+    promise: Promise<void>;
+  }> | null>(null);
   const contextKey = buildMemoryContextKey([characterId]);
   const latestContextKeyRef = useRef(contextKey);
   const loadedContextKeyRef = useRef<string | null>(null);
@@ -605,56 +609,74 @@ export function useMemoryVisibility(characterId: string | null) {
     syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback((): Promise<void> => {
     const requestContextKey = contextKey;
-    if (latestContextKeyRef.current !== requestContextKey) return;
-
-    const requestSeq = requestSeqRef.current + 1;
-    requestSeqRef.current = requestSeq;
-    const requestRevision = dataRevisionRef.current;
-    const isCurrentVisibilityRead = () => (
-      dataRevisionRef.current === requestRevision &&
-      isCurrentMemoryRequest(
-        requestSeqRef,
-        latestContextKeyRef,
-        requestSeq,
-        requestContextKey,
-      )
-    );
-
-    if (!characterId) {
-      setConfigs([]);
-      setError(null);
-      setLoading(false);
-      loadedContextKeyRef.current = requestContextKey;
-      return;
+    if (latestContextKeyRef.current !== requestContextKey) {
+      return Promise.resolve();
     }
 
-    if (loadedContextKeyRef.current !== requestContextKey) {
-      setConfigs([]);
-      setError(null);
+    const currentRequest = refreshRequestRef.current;
+    if (currentRequest?.contextKey === requestContextKey) {
+      return currentRequest.promise;
     }
 
-    setLoading(true);
-    try {
-      const data = await api<VisibilityConfig[]>(`/v1/memory/visibility/${characterId}`);
-      if (!isCurrentVisibilityRead()) return;
-      setConfigs(data);
-      loadedContextKeyRef.current = requestContextKey;
-      setError(null);
-    } catch (error) {
-      if (!isCurrentVisibilityRead()) return;
-      setError(resolveMemoryErrorMessage(error, "Failed to load memory visibility config"));
-    } finally {
-      if (!isCurrentVisibilityRead()) return;
-      setLoading(false);
-    }
+    const promise = (async () => {
+      const requestSeq = requestSeqRef.current + 1;
+      requestSeqRef.current = requestSeq;
+      const requestRevision = dataRevisionRef.current;
+      const isCurrentVisibilityRead = () => (
+        dataRevisionRef.current === requestRevision &&
+        isCurrentMemoryRequest(
+          requestSeqRef,
+          latestContextKeyRef,
+          requestSeq,
+          requestContextKey,
+        )
+      );
+
+      if (!characterId) {
+        setConfigs([]);
+        setError(null);
+        setLoading(false);
+        loadedContextKeyRef.current = requestContextKey;
+        return;
+      }
+
+      if (loadedContextKeyRef.current !== requestContextKey) {
+        setConfigs([]);
+        setError(null);
+      }
+
+      setLoading(true);
+      try {
+        const data = await api<VisibilityConfig[]>(`/v1/memory/visibility/${characterId}`);
+        if (!isCurrentVisibilityRead()) return;
+        setConfigs(data);
+        loadedContextKeyRef.current = requestContextKey;
+        setError(null);
+      } catch (error) {
+        if (!isCurrentVisibilityRead()) return;
+        setError(resolveMemoryErrorMessage(error, "Failed to load memory visibility config"));
+      } finally {
+        if (!isCurrentVisibilityRead()) return;
+        setLoading(false);
+      }
+    })();
+
+    refreshRequestRef.current = { contextKey: requestContextKey, promise };
+    void promise.finally(() => {
+      if (refreshRequestRef.current?.promise === promise) {
+        refreshRequestRef.current = null;
+      }
+    });
+    return promise;
   }, [characterId, contextKey]);
 
   const resetSession = useCallback(() => {
     requestSeqRef.current += 1;
     dataRevisionRef.current += 1;
     mutationSeqRef.current = {};
+    refreshRequestRef.current = null;
     loadedContextKeyRef.current = null;
     setConfigs([]);
     setError(null);
@@ -697,6 +719,9 @@ export function useMemoryVisibility(characterId: string | null) {
     }
 
     dataRevisionRef.current += 1;
+    if (refreshRequestRef.current?.contextKey === requestContextKey) {
+      refreshRequestRef.current = null;
+    }
     setConfigs((previousConfigs) => {
       const existingIndex = previousConfigs.findIndex(
         (config) => config.table_name === updatedConfig.table_name,
