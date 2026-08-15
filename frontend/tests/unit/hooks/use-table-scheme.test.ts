@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { invalidateTableSchemeCache, useTableSchemes } from "@/hooks/use-table-scheme";
+import {
+  createTableScheme,
+  deleteTableScheme,
+  duplicateTableScheme,
+  invalidateTableSchemeCache,
+  updateTableScheme,
+  useTableSchemes,
+} from "@/hooks/use-table-scheme";
 import { runSessionResets } from "@/lib/session-reset";
 import { server } from "../../mocks/server";
 
@@ -62,6 +69,101 @@ describe("useTableSchemes", () => {
 
     expect(first.result.current.schemes[0]?.id).toBe("updated-for-all-consumers");
     expect(peer.result.current.schemes[0]?.id).toBe("updated-for-all-consumers");
+  });
+
+  it("publishes successful table scheme mutations without refetching the catalog", async () => {
+    const first = renderHook(() => useTableSchemes());
+    const peer = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(peer.result.current.loading).toBe(false));
+
+    const createdScheme = {
+      ...tableScheme("created-scheme"),
+      name: "Created Scheme",
+    };
+    const updatedScheme = {
+      ...createdScheme,
+      name: "Updated Scheme",
+    };
+    const duplicatedScheme = {
+      ...tableScheme("duplicated-scheme"),
+      name: "Duplicated Scheme",
+    };
+    server.use(
+      http.post("/api/v1/memory/table-schemes", () =>
+        HttpResponse.json(createdScheme, { status: 201 }),
+      ),
+      http.patch("/api/v1/memory/table-schemes/:schemeId", () =>
+        HttpResponse.json(updatedScheme),
+      ),
+      http.post("/api/v1/memory/table-schemes/:schemeId/duplicate", () =>
+        HttpResponse.json(duplicatedScheme, { status: 201 }),
+      ),
+      http.delete("/api/v1/memory/table-schemes/:schemeId", () =>
+        new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockClear();
+
+    await act(async () => {
+      await createTableScheme({ name: createdScheme.name });
+    });
+    expect(first.result.current.schemes.some((scheme) => scheme.id === createdScheme.id)).toBe(true);
+    expect(peer.result.current.schemes.some((scheme) => scheme.id === createdScheme.id)).toBe(true);
+
+    await act(async () => {
+      await updateTableScheme(createdScheme.id, { name: updatedScheme.name });
+    });
+    expect(first.result.current.schemes.find((scheme) => scheme.id === createdScheme.id)?.name)
+      .toBe(updatedScheme.name);
+    expect(peer.result.current.schemes.find((scheme) => scheme.id === createdScheme.id)?.name)
+      .toBe(updatedScheme.name);
+
+    await act(async () => {
+      await duplicateTableScheme("table-scheme-1");
+    });
+    expect(first.result.current.schemes.some((scheme) => scheme.id === duplicatedScheme.id)).toBe(true);
+    expect(peer.result.current.schemes.some((scheme) => scheme.id === duplicatedScheme.id)).toBe(true);
+
+    await act(async () => {
+      await deleteTableScheme(createdScheme.id);
+    });
+    expect(first.result.current.schemes.some((scheme) => scheme.id === createdScheme.id)).toBe(false);
+    expect(peer.result.current.schemes.some((scheme) => scheme.id === createdScheme.id)).toBe(false);
+
+    const catalogReads = fetchSpy.mock.calls.filter(([url, init]) =>
+      typeof url === "string" &&
+      url.includes("/v1/memory/table-schemes") &&
+      (!init?.method || init.method === "GET")
+    );
+    expect(catalogReads).toHaveLength(0);
+  });
+
+  it("keeps the loaded table scheme cache when a mutation fails", async () => {
+    const view = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    server.use(
+      http.post("/api/v1/memory/table-schemes", () =>
+        HttpResponse.json({ detail: "table scheme create denied" }, { status: 409 }),
+      ),
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    fetchSpy.mockClear();
+
+    await expect(createTableScheme({ name: "Rejected" })).rejects.toThrow(
+      "table scheme create denied",
+    );
+
+    const peer = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(peer.result.current.loading).toBe(false));
+    expect(peer.result.current.schemes[0]?.id).toBe("table-scheme-1");
+    const catalogReads = fetchSpy.mock.calls.filter(([url, init]) =>
+      typeof url === "string" &&
+      url.includes("/v1/memory/table-schemes") &&
+      (!init?.method || init.method === "GET")
+    );
+    expect(catalogReads).toHaveLength(0);
   });
 
   it("waits to fetch table schemes until the consumer is enabled", async () => {
@@ -147,6 +249,54 @@ describe("useTableSchemes", () => {
       expect(currentSessionPeer.result.current.schemes[0]?.id).toBe("current-account");
       expect(previousSession.result.current.loading).toBe(false);
       expect(currentSessionPeer.result.current.loading).toBe(false);
+    });
+  });
+
+  it("does not publish a completed mutation into a newer session", async () => {
+    const previousSession = renderHook(() => useTableSchemes());
+    await waitFor(() => expect(previousSession.result.current.loading).toBe(false));
+
+    const previousMutation = createDeferred<void>();
+    let mutationStarted = false;
+    server.use(
+      http.post("/api/v1/memory/table-schemes", async () => {
+        mutationStarted = true;
+        await previousMutation.promise;
+        return HttpResponse.json(tableScheme("previous-account-write"), { status: 201 });
+      }),
+      http.get("/api/v1/memory/table-schemes", () =>
+        HttpResponse.json([tableScheme("current-account")]),
+      ),
+    );
+
+    let createPromise!: ReturnType<typeof createTableScheme>;
+    act(() => {
+      createPromise = createTableScheme({ name: "Previous account write" });
+    });
+    await waitFor(() => expect(mutationStarted).toBe(true));
+
+    act(() => runSessionResets());
+    await waitFor(() => {
+      expect(previousSession.result.current.schemes[0]?.id).toBe("current-account");
+    });
+
+    let completedMutation!: Awaited<ReturnType<typeof createTableScheme>>;
+    await act(async () => {
+      previousMutation.resolve();
+      completedMutation = await createPromise;
+    });
+
+    expect(completedMutation.id).toBe("previous-account-write");
+    expect(previousSession.result.current.schemes[0]?.id).toBe("current-account");
+    expect(
+      previousSession.result.current.schemes.some(
+        (scheme) => scheme.id === "previous-account-write",
+      ),
+    ).toBe(false);
+
+    const currentSessionPeer = renderHook(() => useTableSchemes());
+    await waitFor(() => {
+      expect(currentSessionPeer.result.current.schemes[0]?.id).toBe("current-account");
     });
   });
 

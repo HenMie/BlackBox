@@ -24,6 +24,28 @@ function hasFreshCache() {
   return _cache !== null && Date.now() - _cacheTime < STALE_MS;
 }
 
+function supersedeTableSchemeReads() {
+  _requestSequence += 1;
+  _inFlight = null;
+}
+
+function updateCachedTableSchemes(
+  update: (schemes: TableScheme[]) => TableScheme[],
+) {
+  if (_cache === null) return;
+  const nextSchemes = update(_cache);
+  _cache = nextSchemes;
+  _schemeListeners.forEach((listener) => listener(nextSchemes));
+}
+
+function upsertCachedTableScheme(nextScheme: TableScheme) {
+  updateCachedTableSchemes((schemes) => {
+    const existingIndex = schemes.findIndex((scheme) => scheme.id === nextScheme.id);
+    if (existingIndex === -1) return [...schemes, nextScheme];
+    return schemes.map((scheme) => scheme.id === nextScheme.id ? nextScheme : scheme);
+  });
+}
+
 async function fetchTableSchemes(force = false) {
   if (!force && hasFreshCache()) {
     return { status: "applied", schemes: _cache ?? [] } as const;
@@ -60,8 +82,7 @@ async function fetchTableSchemes(force = false) {
 }
 
 export function invalidateTableSchemeCache() {
-  _requestSequence += 1;
-  _inFlight = null;
+  supersedeTableSchemeReads();
   _cache = null;
   _cacheTime = 0;
 }
@@ -233,11 +254,16 @@ export async function createTableScheme(body: {
   description?: string;
   tables?: Record<string, TableSchemeTableDef>;
 }) {
-  invalidateTableSchemeCache();
-  return api<TableScheme>("/v1/memory/table-schemes", {
+  const requestGeneration = _sessionGeneration;
+  supersedeTableSchemeReads();
+  const createdScheme = await api<TableScheme>("/v1/memory/table-schemes", {
     method: "POST",
     body: JSON.stringify(body),
   });
+  if (requestGeneration === _sessionGeneration) {
+    upsertCachedTableScheme(createdScheme);
+  }
+  return createdScheme;
 }
 
 export async function updateTableScheme(
@@ -248,21 +274,38 @@ export async function updateTableScheme(
     tables: Record<string, TableSchemeTableDef>;
   }>
 ) {
-  invalidateTableSchemeCache();
-  return api<TableScheme>(`/v1/memory/table-schemes/${id}`, {
+  const requestGeneration = _sessionGeneration;
+  supersedeTableSchemeReads();
+  const updatedScheme = await api<TableScheme>(`/v1/memory/table-schemes/${id}`, {
     method: "PATCH",
     body: JSON.stringify(body),
   });
+  if (requestGeneration === _sessionGeneration) {
+    upsertCachedTableScheme(updatedScheme);
+  }
+  return updatedScheme;
 }
 
 export async function deleteTableScheme(id: string) {
-  invalidateTableSchemeCache();
-  return api(`/v1/memory/table-schemes/${id}`, { method: "DELETE" });
+  const requestGeneration = _sessionGeneration;
+  supersedeTableSchemeReads();
+  const result = await api(`/v1/memory/table-schemes/${id}`, { method: "DELETE" });
+  if (requestGeneration === _sessionGeneration) {
+    updateCachedTableSchemes((schemes) =>
+      schemes.filter((scheme) => scheme.id !== id)
+    );
+  }
+  return result;
 }
 
 export async function duplicateTableScheme(id: string) {
-  invalidateTableSchemeCache();
-  return api<TableScheme>(`/v1/memory/table-schemes/${id}/duplicate`, {
+  const requestGeneration = _sessionGeneration;
+  supersedeTableSchemeReads();
+  const duplicatedScheme = await api<TableScheme>(`/v1/memory/table-schemes/${id}/duplicate`, {
     method: "POST",
   });
+  if (requestGeneration === _sessionGeneration) {
+    upsertCachedTableScheme(duplicatedScheme);
+  }
+  return duplicatedScheme;
 }

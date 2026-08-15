@@ -182,9 +182,10 @@ describe("TableSchemeEditor", () => {
       tables: {},
     };
     let currentSchemes = [tableScheme];
-    const refresh = vi.fn(async () => {
+    const refresh = vi.fn();
+    tableSchemeApiMocks.createTableScheme.mockImplementationOnce(async () => {
       currentSchemes = [tableScheme, createdScheme];
-      return "applied";
+      return createdScheme;
     });
     useTableSchemesMock.mockImplementation(() => ({
       schemes: currentSchemes,
@@ -192,8 +193,6 @@ describe("TableSchemeEditor", () => {
       error: null,
       refresh,
     }));
-    tableSchemeApiMocks.createTableScheme.mockResolvedValueOnce(createdScheme);
-
     render(<TableSchemeEditor />);
 
     await user.click(screen.getByRole("button", { name: "tsCreateScheme" }));
@@ -207,7 +206,7 @@ describe("TableSchemeEditor", () => {
         name: "Fresh Memory Structure",
       });
     });
-    expect(refresh).toHaveBeenCalledWith({ force: true });
+    expect(refresh).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog", { name: "tsCreateScheme" })).not.toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "tsEditScheme - schemeName" }),
@@ -296,6 +295,36 @@ describe("TableSchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDuplicate);
   });
 
+  it("uses the duplicate response without refetching the table-scheme catalog", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    tableSchemeApiMocks.duplicateTableScheme.mockResolvedValueOnce({
+      ...editableTableScheme,
+      id: "duplicated-table-scheme",
+    });
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "duplicateSchemeFor:Editable Table Scheme",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(tableSchemeApiMocks.duplicateTableScheme).toHaveBeenCalledWith(
+        editableTableScheme.id,
+      );
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("names the table scheme list edit, duplicate, and delete controls", () => {
     useTableSchemesMock.mockReturnValue({
       schemes: [editableTableScheme],
@@ -347,6 +376,29 @@ describe("TableSchemeEditor", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(tableSchemeApiMocks.deleteTableScheme).toHaveBeenCalledWith(editableTableScheme.id);
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
+  it("uses a successful delete response without refetching the catalog", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    tableSchemeApiMocks.deleteTableScheme.mockResolvedValueOnce(undefined);
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Table Scheme" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("announces table scheme deletion while the confirmation request is running", async () => {
@@ -415,6 +467,34 @@ describe("TableSchemeEditor", () => {
       tables: editableTableScheme.tables,
     });
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+
+  it("uses a successful update response without refetching the catalog", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    tableSchemeApiMocks.updateTableScheme.mockResolvedValueOnce({
+      ...editableTableScheme,
+      name: "Edited Table Scheme",
+    });
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "tsEditSchemeFor:Editable Table Scheme" }));
+    const nameInput = screen.getByRole("textbox", {
+      name: "tsEditScheme - schemeName",
+    });
+    await user.clear(nameInput);
+    await user.type(nameInput, "Edited Table Scheme");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("saved"));
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("announces table scheme save while the request is running", async () => {

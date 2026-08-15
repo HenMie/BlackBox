@@ -105,7 +105,6 @@ export function TableSchemeEditor() {
       <TableSchemeDetail
         scheme={editingScheme}
         onBack={() => setEditingSchemeId(null)}
-        onRefresh={refresh}
       />
     );
   }
@@ -127,7 +126,6 @@ export function TableSchemeEditor() {
     setCreateError("");
     try {
       const createdScheme = await createTableScheme({ name });
-      await refresh({ force: true });
       setEditingSchemeId(createdScheme.id);
       setCreateOpen(false);
       setNewSchemeName("");
@@ -238,7 +236,6 @@ function TableSchemeList({
   async function handleDuplicate(id: string) {
     try {
       await duplicateTableScheme(id);
-      onRefresh();
     } catch (error) {
       toast.error(resolveTableSchemeEditorErrorMessage(error, tc("createFailed")));
     }
@@ -250,7 +247,6 @@ function TableSchemeList({
     setDeleteError("");
     try {
       await deleteTableScheme(pendingDeleteId);
-      onRefresh();
       setPendingDeleteId(null);
     } catch (error) {
       setDeleteError(resolveTableSchemeEditorErrorMessage(error, tc("saveFailed")));
@@ -452,11 +448,9 @@ function TableSchemeList({
 function TableSchemeDetail({
   scheme,
   onBack,
-  onRefresh,
 }: {
   scheme: TableScheme;
   onBack: () => void;
-  onRefresh: () => void;
 }) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
@@ -481,7 +475,6 @@ function TableSchemeDetail({
     try {
       await updateTableScheme(scheme.id, { name, description, tables });
       setDirty(false);
-      onRefresh();
       toast.success(tc("saved"));
     } catch (error) {
       toast.error(resolveTableSchemeEditorErrorMessage(error, tc("saveFailed")));
