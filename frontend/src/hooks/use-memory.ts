@@ -591,11 +591,17 @@ export function useMemoryVisibility(characterId: string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const dataRevisionRef = useRef(0);
+  const mutationSeqRef = useRef<Readonly<Record<string, number>>>({});
   const contextKey = buildMemoryContextKey([characterId]);
   const latestContextKeyRef = useRef(contextKey);
   const loadedContextKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (latestContextKeyRef.current !== contextKey) {
+      dataRevisionRef.current += 1;
+      mutationSeqRef.current = {};
+    }
     syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
@@ -605,6 +611,16 @@ export function useMemoryVisibility(characterId: string | null) {
 
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
+    const requestRevision = dataRevisionRef.current;
+    const isCurrentVisibilityRead = () => (
+      dataRevisionRef.current === requestRevision &&
+      isCurrentMemoryRequest(
+        requestSeqRef,
+        latestContextKeyRef,
+        requestSeq,
+        requestContextKey,
+      )
+    );
 
     if (!characterId) {
       setConfigs([]);
@@ -622,21 +638,23 @@ export function useMemoryVisibility(characterId: string | null) {
     setLoading(true);
     try {
       const data = await api<VisibilityConfig[]>(`/v1/memory/visibility/${characterId}`);
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
+      if (!isCurrentVisibilityRead()) return;
       setConfigs(data);
       loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
+      if (!isCurrentVisibilityRead()) return;
       setError(resolveMemoryErrorMessage(error, "Failed to load memory visibility config"));
     } finally {
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
+      if (!isCurrentVisibilityRead()) return;
       setLoading(false);
     }
   }, [characterId, contextKey]);
 
   const resetSession = useCallback(() => {
     requestSeqRef.current += 1;
+    dataRevisionRef.current += 1;
+    mutationSeqRef.current = {};
     loadedContextKeyRef.current = null;
     setConfigs([]);
     setError(null);
@@ -654,12 +672,45 @@ export function useMemoryVisibility(characterId: string | null) {
     data: { visible?: boolean }
   ) => {
     if (!characterId) return;
-    await api(`/v1/memory/visibility/${characterId}/${tblName}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+    const requestGeneration = memorySessionGeneration;
+    const mutationSeq = (mutationSeqRef.current[tblName] ?? 0) + 1;
+    mutationSeqRef.current = {
+      ...mutationSeqRef.current,
+      [tblName]: mutationSeq,
+    };
+
+    const updatedConfig = await api<VisibilityConfig>(
+      `/v1/memory/visibility/${characterId}/${tblName}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      },
+    );
+    if (
+      requestGeneration !== memorySessionGeneration ||
+      latestContextKeyRef.current !== requestContextKey ||
+      mutationSeqRef.current[tblName] !== mutationSeq
+    ) {
+      return updatedConfig;
+    }
+
+    dataRevisionRef.current += 1;
+    setConfigs((previousConfigs) => {
+      const existingIndex = previousConfigs.findIndex(
+        (config) => config.table_name === updatedConfig.table_name,
+      );
+      if (existingIndex === -1) return [...previousConfigs, updatedConfig];
+      return previousConfigs.map((config, index) =>
+        index === existingIndex ? updatedConfig : config
+      );
     });
-    await refresh();
-  }, [characterId, refresh]);
+    loadedContextKeyRef.current = requestContextKey;
+    setLoading(false);
+    setError(null);
+    return updatedConfig;
+  }, [characterId, contextKey]);
 
   return { configs, loading, error, refresh, updateVisibility };
 }

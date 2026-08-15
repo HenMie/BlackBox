@@ -936,6 +936,232 @@ describe("useMemoryVisibility", () => {
     expect(result.current.error).toBe("visibility config unavailable");
   });
 
+  it("applies the visibility patch response without refetching configs", async () => {
+    let configReads = 0;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", () => {
+        configReads += 1;
+        return HttpResponse.json([
+          { id: "visibility-1", table_name: "tasks", visible: true },
+        ]);
+      }),
+      http.patch("/api/v1/memory/visibility/:characterId/:tableName", () =>
+        HttpResponse.json({
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: false,
+        }),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(result.current.configs[0]?.visible).toBe(true));
+
+    await act(async () => {
+      await result.current.updateVisibility("tasks", { visible: false });
+    });
+
+    expect(result.current.configs[0]?.visible).toBe(false);
+    expect(configReads).toBe(1);
+  });
+
+  it("does not let an older visibility read overwrite a successful patch", async () => {
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", () =>
+        HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: true,
+        }]),
+      ),
+      http.patch("/api/v1/memory/visibility/:characterId/:tableName", () =>
+        HttpResponse.json({
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: false,
+        }),
+      ),
+    );
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(result.current.configs[0]?.visible).toBe(true));
+
+    const staleRead = createDeferred<void>();
+    let staleReadStarted = false;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", async () => {
+        staleReadStarted = true;
+        await staleRead.promise;
+        return HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: true,
+        }]);
+      }),
+    );
+    let refreshPromise!: Promise<unknown>;
+    act(() => {
+      refreshPromise = result.current.refresh();
+    });
+    await waitFor(() => expect(staleReadStarted).toBe(true));
+
+    await act(async () => {
+      await result.current.updateVisibility("tasks", { visible: false });
+    });
+    expect(result.current.configs[0]?.visible).toBe(false);
+
+    await act(async () => {
+      staleRead.resolve();
+      await refreshPromise;
+    });
+    expect(result.current.configs[0]?.visible).toBe(false);
+  });
+
+  it("keeps an in-flight visibility read valid when a patch fails", async () => {
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", () =>
+        HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: true,
+        }]),
+      ),
+    );
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(result.current.configs[0]?.visible).toBe(true));
+
+    const currentRead = createDeferred<void>();
+    let currentReadStarted = false;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", async () => {
+        currentReadStarted = true;
+        await currentRead.promise;
+        return HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: false,
+        }]);
+      }),
+      http.patch("/api/v1/memory/visibility/:characterId/:tableName", () =>
+        HttpResponse.json(
+          { detail: "visibility write rejected" },
+          { status: 409 },
+        ),
+      ),
+    );
+    let refreshPromise!: Promise<unknown>;
+    act(() => {
+      refreshPromise = result.current.refresh();
+    });
+    await waitFor(() => expect(currentReadStarted).toBe(true));
+
+    await act(async () => {
+      await expect(
+        result.current.updateVisibility("tasks", { visible: false }),
+      ).rejects.toThrow("visibility write rejected");
+    });
+
+    await act(async () => {
+      currentRead.resolve();
+      await refreshPromise;
+    });
+    expect(result.current.configs[0]?.visible).toBe(false);
+  });
+
+  it("ignores an older same-table visibility patch response", async () => {
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", () =>
+        HttpResponse.json([{
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: true,
+        }]),
+      ),
+    );
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(result.current.configs[0]?.visible).toBe(true));
+
+    const firstPatch = createDeferred<void>();
+    const secondPatch = createDeferred<void>();
+    let patchCount = 0;
+    server.use(
+      http.patch("/api/v1/memory/visibility/:characterId/:tableName", async () => {
+        patchCount += 1;
+        const isFirstPatch = patchCount === 1;
+        await (isFirstPatch ? firstPatch.promise : secondPatch.promise);
+        return HttpResponse.json({
+          id: "visibility-1",
+          table_name: "tasks",
+          visible: !isFirstPatch,
+        });
+      }),
+    );
+
+    let firstPromise!: Promise<unknown>;
+    let secondPromise!: Promise<unknown>;
+    act(() => {
+      firstPromise = result.current.updateVisibility("tasks", { visible: false });
+      secondPromise = result.current.updateVisibility("tasks", { visible: true });
+    });
+    await waitFor(() => expect(patchCount).toBe(2));
+
+    await act(async () => {
+      secondPatch.resolve();
+      await secondPromise;
+    });
+    expect(result.current.configs[0]?.visible).toBe(true);
+
+    await act(async () => {
+      firstPatch.resolve();
+      await firstPromise;
+    });
+    expect(result.current.configs[0]?.visible).toBe(true);
+  });
+
+  it("does not revive visibility state when an old-session patch completes", async () => {
+    const patchResponse = createDeferred<void>();
+    let patchStarted = false;
+    let configReads = 0;
+    server.use(
+      http.get("/api/v1/memory/visibility/:characterId", () => {
+        configReads += 1;
+        return HttpResponse.json([{
+          id: configReads === 1 ? "before-reset" : "after-reset",
+          table_name: "tasks",
+          visible: true,
+        }]);
+      }),
+      http.patch("/api/v1/memory/visibility/:characterId/:tableName", async () => {
+        patchStarted = true;
+        await patchResponse.promise;
+        return HttpResponse.json({
+          id: "old-session-write",
+          table_name: "tasks",
+          visible: false,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVisibility(CHARACTER_ID));
+    await waitFor(() => expect(result.current.configs[0]?.id).toBe("before-reset"));
+
+    let updatePromise!: Promise<unknown>;
+    act(() => {
+      updatePromise = result.current.updateVisibility("tasks", { visible: false });
+    });
+    await waitFor(() => expect(patchStarted).toBe(true));
+
+    act(() => runSessionResets());
+    expect(result.current.configs).toEqual([]);
+
+    await act(async () => {
+      patchResponse.resolve();
+      await updatePromise;
+    });
+
+    expect(result.current.configs).toEqual([]);
+    expect(configReads).toBe(1);
+  });
+
   it("ignores delayed visibility responses from a previous character", async () => {
     const firstResponse = createDeferred<Array<{ id: string; table_name: string; visible: boolean }>>();
     const secondResponse = createDeferred<Array<{ id: string; table_name: string; visible: boolean }>>();
