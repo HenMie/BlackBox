@@ -11,7 +11,8 @@ interface MemoryHealthNoticeProps {
   health?: MemoryHealthSummary | null;
   loading?: boolean;
   error?: string | null;
-  onOpenRebuild: () => void;
+  onRetry?: () => void | Promise<unknown>;
+  onOpenRebuild?: () => void;
 }
 
 const TABLE_LABEL_KEYS: Record<string, string> = {
@@ -28,6 +29,7 @@ export function MemoryHealthNotice({
   health,
   loading = false,
   error,
+  onRetry,
   onOpenRebuild,
 }: MemoryHealthNoticeProps) {
   const t = useTranslations("chat");
@@ -45,6 +47,9 @@ export function MemoryHealthNotice({
   const description = hasStaleHealth
     ? t("memoryHealthStaleDesc")
     : t("memoryHealthFetchErrorDetail", { detail: error ?? "" });
+  const retryLabel = error
+    ? `${t("retryMemoryHealth")}: ${error}`
+    : t("retryMemoryHealth");
 
   return (
     <div
@@ -86,18 +91,38 @@ export function MemoryHealthNotice({
           </div>
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={onOpenRebuild}
-          title={t("openMemoryRebuild")}
-          aria-label={t("openMemoryRebuild")}
-          className="shrink-0 rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
-        >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden="true" />
-          {t("openMemoryRebuild")}
-        </Button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+          {error && onRetry ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void onRetry()}
+              disabled={loading}
+              aria-busy={loading}
+              title={retryLabel}
+              aria-label={retryLabel}
+              className="rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
+            >
+              <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden="true" />
+              {loading ? t("retryingMemoryHealth") : t("retryMemoryHealth")}
+            </Button>
+          ) : null}
+          {hasStaleHealth && onOpenRebuild ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenRebuild}
+              title={t("openMemoryRebuild")}
+              aria-label={t("openMemoryRebuild")}
+              className="rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              {t("openMemoryRebuild")}
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );

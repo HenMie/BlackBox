@@ -457,8 +457,10 @@
     "recallStepCompleted": "已完成",
     "memoryHealthStaleTitle": "部分记忆摘要可能已过期",
     "memoryHealthStaleDesc": "最近删除消息后，可追溯记忆已清理，但聚合型摘要仍需重建后才能重新一致。",
-    "memoryHealthFetchError": "暂时无法刷新记忆健康状态，但仍可直接打开记忆重建。",
+    "memoryHealthFetchError": "暂时无法刷新记忆健康状态。",
     "memoryHealthFetchErrorDetail": "详情：{detail}",
+    "retryMemoryHealth": "重试健康检查",
+    "retryingMemoryHealth": "正在检查记忆健康状态...",
     "openMemoryRebuild": "打开记忆重建"
   },
   "character": {

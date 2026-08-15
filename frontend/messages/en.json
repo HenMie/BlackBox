@@ -457,8 +457,10 @@
     "recallStepCompleted": "Completed",
     "memoryHealthStaleTitle": "Some memory summaries may be outdated",
     "memoryHealthStaleDesc": "Recent message deletions cleared traceable memories, but aggregate summaries still need a rebuild to become consistent again.",
-    "memoryHealthFetchError": "Unable to refresh memory health right now, but you can still open memory rebuild.",
+    "memoryHealthFetchError": "Unable to refresh memory health right now.",
     "memoryHealthFetchErrorDetail": "Detail: {detail}",
+    "retryMemoryHealth": "Retry health check",
+    "retryingMemoryHealth": "Checking memory health...",
     "openMemoryRebuild": "Open memory rebuild"
   },
   "character": {

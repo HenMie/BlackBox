@@ -194,11 +194,12 @@ export function DesktopChatView({
         </div>
       </div>
       {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
-      {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
+      {memoryHealth?.is_stale || memoryHealthError ? (
         <MemoryHealthNotice
           health={memoryHealth}
           loading={memoryHealthLoading}
           error={memoryHealthError}
+          onRetry={onMemoryHealthRefresh}
           onOpenRebuild={onOpenMemoryRebuild}
         />
       ) : null}
@@ -265,11 +266,12 @@ export function MobileChatView({
         {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
       </div>
       {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
-      {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
+      {memoryHealth?.is_stale || memoryHealthError ? (
         <MemoryHealthNotice
           health={memoryHealth}
           loading={memoryHealthLoading}
           error={memoryHealthError}
+          onRetry={onMemoryHealthRefresh}
           onOpenRebuild={onOpenMemoryRebuild}
         />
       ) : null}

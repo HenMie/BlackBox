@@ -42,7 +42,6 @@ export function useMemoryHealth(characterId: string | null) {
     }
 
     setLoading(true);
-    setError(null);
 
     try {
       const data = await api<MemoryHealthSummary>(`/v1/memory/health/${characterId}`);
@@ -53,6 +52,7 @@ export function useMemoryHealth(characterId: string | null) {
         return null;
       }
       setHealth(data);
+      setError(null);
       return data;
     } catch (error) {
       if (

@@ -35,10 +35,21 @@ vi.mock("@/components/memory-status-strip", () => ({
 }));
 
 vi.mock("@/components/chat/memory-health-notice", () => ({
-  MemoryHealthNotice: ({ onOpenRebuild }: { onOpenRebuild: () => void }) => (
-    <button type="button" data-testid="memory-health-notice" onClick={onOpenRebuild}>
-      memory-health-notice
-    </button>
+  MemoryHealthNotice: ({
+    onOpenRebuild,
+    onRetry,
+  }: {
+    onOpenRebuild?: () => void;
+    onRetry?: () => void | Promise<unknown>;
+  }) => (
+    <div>
+      <button type="button" data-testid="memory-health-notice" onClick={onOpenRebuild}>
+        memory-health-notice
+      </button>
+      <button type="button" data-testid="memory-health-retry" onClick={() => void onRetry?.()}>
+        memory-health-retry
+      </button>
+    </div>
   ),
 }));
 
@@ -542,6 +553,26 @@ describe("Chat page views", () => {
 
     await user.click(screen.getByTestId("memory-health-notice"));
     expect(onOpenMemoryRebuild).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["desktop", DesktopChatView],
+    ["mobile", MobileChatView],
+  ] as const)("forwards memory health retry through the %s notice", async (_viewport, View) => {
+    const user = userEvent.setup();
+    const onMemoryHealthRefresh = vi.fn();
+
+    render(
+      <View
+        {...buildDesktopProps({
+          memoryHealthError: "health endpoint unavailable",
+          onMemoryHealthRefresh,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByTestId("memory-health-retry"));
+    expect(onMemoryHealthRefresh).toHaveBeenCalledTimes(1);
   });
 
   it("renders mobile archive status row without dropping trust surfaces", () => {

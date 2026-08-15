@@ -79,6 +79,46 @@ describe("useMemoryHealth", () => {
     expect(result.current.error).toBe("health endpoint unavailable");
   });
 
+  it("keeps a fetch error visible while retrying and clears it only after success", async () => {
+    const retryResponse = createDeferred<{
+      character_id: string;
+      is_stale: boolean;
+      stale_tables: string[];
+      tables: [];
+    }>();
+    mockedApi
+      .mockRejectedValueOnce(new Error("health endpoint unavailable"))
+      .mockReturnValueOnce(retryResponse.promise);
+
+    const { result } = renderHook(() => useMemoryHealth("char-1"));
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(result.current.error).toBe("health endpoint unavailable");
+
+    let retryPromise: Promise<unknown> | undefined;
+    act(() => {
+      retryPromise = result.current.fetchHealth();
+    });
+
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBe("health endpoint unavailable");
+
+    await act(async () => {
+      retryResponse.resolve({
+        character_id: "char-1",
+        is_stale: false,
+        stale_tables: [],
+        tables: [],
+      });
+      await retryPromise;
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
   it("ignores delayed health from a previous character", async () => {
     const charOneResponse = createDeferred<{
       character_id: string;

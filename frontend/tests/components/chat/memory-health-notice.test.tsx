@@ -31,6 +31,7 @@ describe("MemoryHealthNotice", () => {
     const { container } = render(
       <MemoryHealthNotice
         health={mockHealth}
+        onRetry={vi.fn()}
         onOpenRebuild={vi.fn()}
       />,
     );
@@ -51,6 +52,7 @@ describe("MemoryHealthNotice", () => {
         health={mockHealth}
         loading={true}
         error="Failed to fetch memory health"
+        onRetry={vi.fn()}
         onOpenRebuild={onOpenRebuild}
       />,
     );
@@ -58,6 +60,12 @@ describe("MemoryHealthNotice", () => {
     expect(screen.getByText("memoryHealthFetchError")).toBeInTheDocument();
     expect(screen.getByText("memoryHealthFetchErrorDetail")).toBeInTheDocument();
     expect(screen.getByRole("alert", { name: "memoryHealthStaleTitle" })).toHaveAttribute("aria-busy", "true");
+    const retryButton = screen.getByRole("button", {
+      name: "retryMemoryHealth: Failed to fetch memory health",
+    });
+    expect(retryButton).toBeDisabled();
+    expect(retryButton).toHaveAttribute("aria-busy", "true");
+    expect(retryButton).toHaveTextContent("retryingMemoryHealth");
 
     const rebuildButton = screen.getByRole("button", { name: "openMemoryRebuild" });
     expect(rebuildButton).toHaveAttribute("type", "button");
@@ -66,11 +74,14 @@ describe("MemoryHealthNotice", () => {
     expect(onOpenRebuild).toHaveBeenCalledTimes(1);
   });
 
-  it("shows fetch failure copy without implying stale memory when health is missing", () => {
+  it("retries a fetch failure without offering an unverified rebuild", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
     render(
       <MemoryHealthNotice
         health={null}
         error="Failed to fetch memory health"
+        onRetry={onRetry}
         onOpenRebuild={vi.fn()}
       />,
     );
@@ -79,13 +90,19 @@ describe("MemoryHealthNotice", () => {
     expect(alert).toHaveTextContent("memoryHealthFetchError");
     expect(alert).toHaveTextContent("memoryHealthFetchErrorDetail");
     expect(alert).not.toHaveTextContent("memoryHealthStaleTitle");
-    expect(screen.getByRole("button", { name: "openMemoryRebuild" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "openMemoryRebuild" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {
+      name: "retryMemoryHealth: Failed to fetch memory health",
+    }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("stays hidden when memory health is healthy and no error exists", () => {
     const { container } = render(
       <MemoryHealthNotice
         health={{ ...mockHealth, is_stale: false, stale_tables: [], tables: [] }}
+        onRetry={vi.fn()}
         onOpenRebuild={vi.fn()}
       />,
     );
