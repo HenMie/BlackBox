@@ -351,8 +351,9 @@ function HUDItem({
   characterId: string;
   compact: boolean;
 }) {
+  const t = useTranslations("memory");
   const memoryVersion = useChatStore((s) => s.memoryVersion);
-  const { records, loading } = useMemoryTable(
+  const { records, loading, error, refresh } = useMemoryTable(
     tableName,
     characterId,
     memoryVersion,
@@ -378,8 +379,13 @@ function HUDItem({
     .slice(0, compact ? 1 : 2)
     .map((pair) => pair.value)
     .join(" · ");
+  const errorTitle = t("hudTableLoadFailed");
+  const triggerLabel = error ? `${displayName}: ${errorTitle}` : displayName;
+  const retryLabel = error
+    ? `${t("hudRetryTable", { table: displayName })}: ${error}`
+    : t("hudRetryTable", { table: displayName });
 
-  if (loading) {
+  if (loading && records.length === 0) {
     return (
       <Badge variant="outline" className="min-h-6 gap-1 shrink-0 border-white/8 bg-background/24 py-0.5 pl-1.5 pr-2 text-[10px] font-medium text-muted-foreground/72 shadow-none backdrop-blur-sm">
         <Skeleton className="size-2 rounded-full" />
@@ -396,13 +402,22 @@ function HUDItem({
           type="button"
           variant="ghost"
           size="xs"
+          aria-label={triggerLabel}
+          title={triggerLabel}
+          aria-busy={loading}
           className={cn(
             "gap-1 shrink-0 border border-white/8 bg-background/24 text-muted-foreground/76 shadow-none backdrop-blur-sm hover:bg-background/40 hover:text-foreground/84",
             compact ? "h-6 rounded-full pl-1.5 pr-2 text-[10px]" : "h-7 rounded-md px-2 text-[11px]",
             hasData && "text-foreground/82",
+            error &&
+              "border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/12 hover:text-destructive",
           )}
         >
-          {hasData ? (
+          {error ? (
+            <AlertCircle className="size-2.5" aria-hidden="true" />
+          ) : loading ? (
+            <RefreshCw className="size-2.5 animate-spin" aria-hidden="true" />
+          ) : hasData ? (
             <CircleDot className="size-2.5 text-[color:var(--theme-shell-accent)]" />
           ) : (
             <Circle className="size-2.5 text-muted-foreground/50" />
@@ -416,9 +431,34 @@ function HUDItem({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="ui-paper-dialog w-64 rounded-[1rem] border-paper-border/28 p-0 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]" align="start">
-        <div className="border-b border-paper-border/24 px-3 py-2">
+        <div className="flex min-h-9 items-center justify-between gap-2 border-b border-paper-border/24 px-3 py-1.5">
           <p className="text-xs font-medium text-foreground">{displayName}</p>
+          {error ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={retryLabel}
+              title={retryLabel}
+              aria-busy={loading}
+              disabled={loading}
+              onClick={() => void refresh({ force: true })}
+              className="size-6 shrink-0 rounded-md text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <RefreshCw
+                className={cn("size-3", loading && "animate-spin")}
+                aria-hidden="true"
+              />
+            </Button>
+          ) : null}
         </div>
+        {error ? (
+          <HudInlineError
+            title={errorTitle}
+            detail={error}
+            className="mx-3 mt-2"
+          />
+        ) : null}
         {hasData ? (
           <div className="max-h-48 space-y-1.5 overflow-y-auto px-3 py-2">
             {pairs.map((pair) => (
@@ -430,7 +470,7 @@ function HUDItem({
               </div>
             ))}
           </div>
-        ) : (
+        ) : error ? null : (
           <p className="px-3 py-3 text-xs text-muted-foreground">--</p>
         )}
       </PopoverContent>

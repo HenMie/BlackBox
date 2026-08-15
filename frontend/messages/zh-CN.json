@@ -572,6 +572,8 @@
     "hudLoading": "正在加载记忆表",
     "hudLoadFailed": "记忆表暂不可用",
     "hudRetryLoadSchemes": "重试加载记忆表",
+    "hudTableLoadFailed": "最新记忆加载失败",
+    "hudRetryTable": "重新加载{table}",
     "hudPinnedLoadFailed": "常驻表偏好读取失败",
     "hudPinnedSaveFailed": "常驻表偏好保存失败",
     "worldAnchor": "世界锚点",

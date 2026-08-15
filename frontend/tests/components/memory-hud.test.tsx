@@ -7,14 +7,25 @@ import { setTokens } from "@/lib/auth";
 import type { MemoryRecord } from "@/hooks/use-memory";
 
 // Track what tables are being requested
-let mockTableData: Record<string, { records: MemoryRecord[]; loading: boolean }> = {};
+let mockTableData: Record<string, {
+  records: MemoryRecord[];
+  loading: boolean;
+  error?: string | null;
+}> = {};
 let mockSchemeLoading = false;
 let mockSchemeError: string | null = null;
 const mockRefreshSchemes = vi.fn();
+const mockRefreshTable = vi.fn();
 
 vi.mock("@/hooks/use-memory", () => ({
   useMemoryTable: (tableName: string) => {
-    return mockTableData[tableName] || { records: [], loading: false };
+    return {
+      records: [],
+      loading: false,
+      error: null,
+      refresh: mockRefreshTable,
+      ...mockTableData[tableName],
+    };
   },
 }));
 
@@ -84,6 +95,7 @@ describe("MemoryHUD", () => {
     mockSchemeLoading = false;
     mockSchemeError = null;
     mockRefreshSchemes.mockClear();
+    mockRefreshTable.mockClear();
   });
 
   it("returns null when characterId is null", () => {
@@ -188,6 +200,44 @@ describe("MemoryHUD", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Location")).toBeInTheDocument();
     expect(screen.getByText("Tokyo")).toBeInTheDocument();
+  });
+
+  it("keeps stale table data visible and exposes a retry when refresh fails", async () => {
+    const user = userEvent.setup();
+    mockTableData = {
+      world_anchor: {
+        records: [
+          {
+            id: "rec-1",
+            user_id: "user-1",
+            character_id: "char-1",
+            content: { location: "Tokyo" },
+            version: 1,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: null,
+          },
+        ],
+        loading: false,
+        error: "memory index unavailable",
+      },
+      mental_state: { records: [], loading: false },
+    };
+
+    render(<MemoryHUD characterId="char-1" />);
+
+    await user.click(screen.getByRole("button", {
+      name: "World: hudTableLoadFailed",
+    }));
+
+    expect(screen.getByText("Tokyo")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "hudTableLoadFailed" })).toHaveAccessibleDescription(
+      "memory index unavailable",
+    );
+
+    await user.click(screen.getByRole("button", {
+      name: "hudRetryTable: memory index unavailable",
+    }));
+    expect(mockRefreshTable).toHaveBeenCalledWith({ force: true });
   });
 
   it("names the pinned-table settings control", () => {
