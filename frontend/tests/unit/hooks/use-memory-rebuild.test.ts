@@ -312,6 +312,50 @@ describe("useMemoryRebuild", () => {
     expect(result.current.isRebuilding).toBe(false);
   });
 
+  it("retries an interrupted status poll without losing the active job", async () => {
+    let statusCalls = 0;
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { job_id: JOB_ID, status: "pending", mode: "vectors" },
+          { status: 201 },
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () => {
+        statusCalls += 1;
+        return statusCalls === 1
+          ? HttpResponse.json({ detail: "status route unavailable" }, { status: 503 })
+          : HttpResponse.json(rebuildJob(JOB_ID, "completed"));
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+    await waitFor(() => expect(result.current.estimate).not.toBeNull());
+
+    await act(async () => {
+      await result.current.startRebuild("vectors");
+    });
+    await waitFor(() => expect(result.current.error).toBe("status route unavailable"));
+
+    act(() => {
+      result.current.retryStatus();
+    });
+
+    await waitFor(() => expect(result.current.activeJob?.status).toBe("completed"));
+    expect(result.current.error).toBeNull();
+    expect(result.current.isRebuilding).toBe(false);
+    expect(statusCalls).toBe(2);
+  });
+
   it("preserves the concrete cancel failure", async () => {
     server.use(
       http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
@@ -363,6 +407,110 @@ describe("useMemoryRebuild", () => {
     });
 
     expect(result.current.error).toBe("cancel lock refused");
+  });
+
+  it("deduplicates cancellation requests while one is in flight", async () => {
+    const cancellation = createDeferred<{ ok: boolean; discard: boolean }>();
+    let cancelCalls = 0;
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { job_id: JOB_ID, status: "pending", mode: "vectors" },
+          { status: 201 },
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () =>
+        HttpResponse.json(rebuildJob(JOB_ID, "running")),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId/cancel/:jobId", async () => {
+        cancelCalls += 1;
+        return HttpResponse.json(await cancellation.promise);
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+    await waitFor(() => expect(result.current.estimate).not.toBeNull());
+    await act(async () => {
+      await result.current.startRebuild("vectors");
+    });
+
+    let firstCancel!: Promise<void>;
+    act(() => {
+      firstCancel = result.current.cancelRebuild(false);
+      void result.current.cancelRebuild(true);
+    });
+    await waitFor(() => expect(result.current.isCancelling).toBe(true));
+    expect(cancelCalls).toBe(1);
+
+    cancellation.resolve({ ok: true, discard: false });
+    await act(async () => {
+      await firstCancel;
+    });
+    expect(result.current.isCancelling).toBe(false);
+    expect(result.current.activeJob?.status).toBe("cancelled");
+  });
+
+  it("does not let a late status response overwrite a successful cancellation", async () => {
+    const status = createDeferred<RebuildJobResponse>();
+    let statusCalls = 0;
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { job_id: JOB_ID, status: "pending", mode: "vectors" },
+          { status: 201 },
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", async () => {
+        statusCalls += 1;
+        return HttpResponse.json(await status.promise);
+      }),
+      http.post("/api/v1/memory/rebuild/:characterId/cancel/:jobId", () =>
+        HttpResponse.json({ ok: true, discard: true }),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+    await waitFor(() => expect(result.current.estimate).not.toBeNull());
+    await act(async () => {
+      await result.current.startRebuild("vectors");
+    });
+    await waitFor(() => expect(statusCalls).toBe(1));
+
+    await act(async () => {
+      await result.current.cancelRebuild(true);
+    });
+    expect(result.current.activeJob?.status).toBe("cancelled");
+
+    status.resolve(rebuildJob(JOB_ID, "running"));
+    await act(async () => {
+      await status.promise;
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+
+    expect(result.current.activeJob?.status).toBe("cancelled");
+    expect(result.current.activeJob?.result).toEqual({ discarded: true });
+    expect(result.current.isRebuilding).toBe(false);
+    expect(statusCalls).toBe(1);
   });
 
   it("starts polling the new character while the previous character poll is still in flight", async () => {

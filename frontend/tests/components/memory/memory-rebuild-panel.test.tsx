@@ -5,11 +5,13 @@ import type { RebuildEstimate, RebuildJob } from "@/hooks/use-memory-rebuild";
 
 const startRebuildMock = vi.fn();
 const cancelRebuildMock = vi.fn();
+const retryStatusMock = vi.fn();
 const setActiveJobMock = vi.fn();
 
 let mockEstimate: RebuildEstimate | null = null;
 let mockActiveJob: RebuildJob | null = null;
 let mockIsRebuilding = false;
+let mockIsCancelling = false;
 let mockError: string | null = null;
 
 vi.mock("@/hooks/use-memory-rebuild", async (importOriginal) => {
@@ -20,9 +22,11 @@ vi.mock("@/hooks/use-memory-rebuild", async (importOriginal) => {
       estimate: mockEstimate,
       startRebuild: startRebuildMock,
       cancelRebuild: cancelRebuildMock,
+      retryStatus: retryStatusMock,
       activeJob: mockActiveJob,
       setActiveJob: setActiveJobMock,
       isRebuilding: mockIsRebuilding,
+      isCancelling: mockIsCancelling,
       error: mockError,
     }),
   };
@@ -54,9 +58,11 @@ describe("MemoryRebuildPanel", () => {
     mockEstimate = buildEstimate();
     mockActiveJob = null;
     mockIsRebuilding = false;
+    mockIsCancelling = false;
     mockError = null;
     startRebuildMock.mockReset();
     cancelRebuildMock.mockReset();
+    retryStatusMock.mockReset();
     setActiveJobMock.mockReset();
   });
 
@@ -163,6 +169,32 @@ describe("MemoryRebuildPanel", () => {
       "aria-valuenow",
       "30",
     );
+  });
+
+  it("exposes an interrupted status poll and lets the user resume it", () => {
+    mockActiveJob = buildJob({ status: "running" });
+    mockError = "status route unavailable";
+    mockIsRebuilding = false;
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "rebuildControlFailed" }),
+    ).toHaveAccessibleDescription("status route unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "rebuildRetryStatus" }));
+    expect(retryStatusMock).toHaveBeenCalledOnce();
+  });
+
+  it("locks both stop actions and announces cancellation in flight", () => {
+    mockActiveJob = buildJob({ status: "running" });
+    mockIsRebuilding = true;
+    mockIsCancelling = true;
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("rebuildCancelling");
+    expect(screen.getByRole("button", { name: "rebuildCancelKeep" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "rebuildCancelDiscard" })).toBeDisabled();
   });
 
   it("announces completed rebuild as a terminal status", () => {

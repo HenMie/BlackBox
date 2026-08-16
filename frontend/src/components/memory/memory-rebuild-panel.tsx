@@ -189,9 +189,11 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     estimate,
     startRebuild,
     cancelRebuild,
+    retryStatus,
     activeJob,
     setActiveJob,
     isRebuilding,
+    isCancelling,
     error,
   } = useMemoryRebuild(characterId);
 
@@ -206,9 +208,10 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     all: null,
   });
 
-  const isRunning =
+  const isRunning = Boolean(
     activeJob &&
-    (activeJob.status === "running" || activeJob.status === "pending");
+    (activeJob.status === "running" || activeJob.status === "pending"),
+  );
 
   const progress = activeJob?.progress;
   const processed = progress?.processed ?? 0;
@@ -224,6 +227,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
         },
       )
     : t("rebuildStarting");
+  const runningStatusText = isCancelling ? t("rebuildCancelling") : progressText;
   const partialHintText =
     estimate && startFrom > 0
       ? t("rebuildPartialHint", {
@@ -271,7 +275,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
         </div>
 
         <MemoryRebuildStatus
-          text={progressText}
+          text={runningStatusText}
           busy
           className="text-sm text-muted-foreground"
         />
@@ -291,10 +295,26 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           />
         </div>
 
-        <div className="flex gap-2">
+        {error && (
+          <MemoryRebuildInlineAlert title={t("rebuildControlFailed")} detail={error} />
+        )}
+
+        {error && !isRebuilding && !isCancelling && (
+          <Button
+            variant="outline"
+            onClick={retryStatus}
+            className="w-full gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            {t("rebuildRetryStatus")}
+          </Button>
+        )}
+
+        <div className="flex gap-2" aria-busy={isCancelling || undefined}>
           <Button
             variant="outline"
             onClick={handleCancelKeep}
+            disabled={isCancelling}
             className="flex-1 cursor-pointer"
           >
             {t("rebuildCancelKeep")}
@@ -302,6 +322,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           <Button
             variant="destructive"
             onClick={() => setDiscardConfirmOpen(true)}
+            disabled={isCancelling}
             className="flex-1 cursor-pointer"
           >
             {t("rebuildCancelDiscard")}
@@ -316,7 +337,11 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel className="cursor-pointer">{t("rebuildCancel")}</AlertDialogCancel>
-              <AlertDialogAction onClick={handleCancelDiscard} className="cursor-pointer">
+              <AlertDialogAction
+                onClick={handleCancelDiscard}
+                disabled={isCancelling}
+                className="cursor-pointer"
+              >
                 {t("rebuildCancelDiscard")}
               </AlertDialogAction>
             </AlertDialogFooter>

@@ -41,11 +41,14 @@ export function useMemoryRebuild(characterId: string | null) {
   const [estimate, setEstimate] = useState<RebuildEstimate | null>(null);
   const [activeJob, setActiveJob] = useState<RebuildJob | null>(null);
   const [isRebuilding, setIsRebuilding] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const pollingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jobIdRef = useRef<string | null>(null);
-  const pollingSessionRef = useRef<number | null>(null);
+  const pollingGenerationRef = useRef(0);
+  const pollingRequestRef = useRef<{ session: number; generation: number } | null>(null);
+  const cancelRequestRef = useRef<object | null>(null);
   const sessionRef = useRef(0);
 
   const getCurrentSession = useCallback(() => sessionRef.current, []);
@@ -58,6 +61,11 @@ export function useMemoryRebuild(characterId: string | null) {
     }
   }, []);
 
+  const invalidatePolling = useCallback(() => {
+    pollingGenerationRef.current += 1;
+    stopPolling();
+  }, [stopPolling]);
+
   const scheduleNextPoll = useCallback((task: () => void) => {
     stopPolling();
     pollingRef.current = setTimeout(task, POLL_INTERVAL);
@@ -66,13 +74,17 @@ export function useMemoryRebuild(characterId: string | null) {
   const pollStatus = useCallback(async () => {
     if (!characterId || !jobIdRef.current) return;
     const session = getCurrentSession();
-    if (pollingSessionRef.current === session) return;
-    pollingSessionRef.current = session;
+    const generation = pollingGenerationRef.current;
+    const inFlight = pollingRequestRef.current;
+    if (inFlight?.session === session && inFlight.generation === generation) return;
+
+    const request = { session, generation };
+    pollingRequestRef.current = request;
     try {
       const data = await api<RebuildJob>(
         `/v1/memory/rebuild/${characterId}/status/${jobIdRef.current}`
       );
-      if (isStaleSession(session)) return;
+      if (isStaleSession(session) || generation !== pollingGenerationRef.current) return;
       setActiveJob(data);
       if (TERMINAL_STATUSES.includes(data.status)) {
         stopPolling();
@@ -86,21 +98,28 @@ export function useMemoryRebuild(characterId: string | null) {
         });
       }
     } catch (error) {
-      if (isStaleSession(session)) return;
+      if (isStaleSession(session) || generation !== pollingGenerationRef.current) return;
       stopPolling();
       setIsRebuilding(false);
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_STATUS));
     } finally {
-      if (pollingSessionRef.current === session) {
-        pollingSessionRef.current = null;
+      if (pollingRequestRef.current === request) {
+        pollingRequestRef.current = null;
       }
     }
   }, [characterId, getCurrentSession, isStaleSession, scheduleNextPoll, stopPolling]);
 
   const startPolling = useCallback(() => {
-    stopPolling();
+    invalidatePolling();
     void pollStatus();
-  }, [pollStatus, stopPolling]);
+  }, [invalidatePolling, pollStatus]);
+
+  const retryStatus = useCallback(() => {
+    if (!characterId || !jobIdRef.current) return;
+    setError(null);
+    setIsRebuilding(true);
+    startPolling();
+  }, [characterId, startPolling]);
 
   const fetchEstimate = useCallback(async () => {
     if (!characterId) return;
@@ -171,23 +190,40 @@ export function useMemoryRebuild(characterId: string | null) {
 
   const cancelRebuild = useCallback(async (discard: boolean = false) => {
     const jobId = jobIdRef.current;
-    if (!characterId || !jobId) return;
+    if (!characterId || !jobId || cancelRequestRef.current) return;
     const session = getCurrentSession();
+    const request = {};
+    cancelRequestRef.current = request;
+    setIsCancelling(true);
+    setError(null);
     try {
       const url = `/v1/memory/rebuild/${characterId}/cancel/${jobId}${discard ? '?discard=true' : ''}`;
-      await api(url, { method: "POST" });
+      const data = await api<{ ok: boolean; discard: boolean }>(url, { method: "POST" });
       if (isStaleSession(session)) return;
-      stopPolling();
+      invalidatePolling();
       setIsRebuilding(false);
       setActiveJob((prev) => prev
-        ? { ...prev, status: "cancelled", result: discard ? { discarded: true } : prev.result }
+        ? {
+            ...prev,
+            status: "cancelled",
+            result: data.discard
+              ? { ...(prev.result ?? {}), discarded: true }
+              : prev.result,
+          }
         : null
       );
     } catch (error) {
       if (isStaleSession(session)) return;
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_CANCEL_REBUILD));
+    } finally {
+      if (cancelRequestRef.current === request) {
+        cancelRequestRef.current = null;
+        if (!isStaleSession(session)) {
+          setIsCancelling(false);
+        }
+      }
     }
-  }, [characterId, getCurrentSession, isStaleSession, stopPolling]);
+  }, [characterId, getCurrentSession, invalidatePolling, isStaleSession]);
 
   // Fetch estimate and check for active job when characterId changes
   useEffect(() => {
@@ -195,29 +231,34 @@ export function useMemoryRebuild(characterId: string | null) {
     setEstimate(null);
     setActiveJob(null);
     setIsRebuilding(false);
+    setIsCancelling(false);
     setError(null);
     jobIdRef.current = null;
-    stopPolling();
+    cancelRequestRef.current = null;
+    invalidatePolling();
     fetchEstimate();
     fetchActiveJob();
-  }, [characterId, fetchEstimate, fetchActiveJob, stopPolling]);
+  }, [characterId, fetchEstimate, fetchActiveJob, invalidatePolling]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       sessionRef.current += 1;
-      stopPolling();
+      cancelRequestRef.current = null;
+      invalidatePolling();
     };
-  }, [stopPolling]);
+  }, [invalidatePolling]);
 
   return {
     estimate,
     fetchEstimate,
     startRebuild,
     cancelRebuild,
+    retryStatus,
     activeJob,
     setActiveJob,
     isRebuilding,
+    isCancelling,
     error,
   };
 }
