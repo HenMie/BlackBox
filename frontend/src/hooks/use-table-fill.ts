@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export interface FillInstruction {
   op: "insert" | "update" | "delete";
@@ -82,10 +83,38 @@ export function useTableFill(characterId: string | null) {
   const [response, setResponse] = useState<FillResponse | null>(null);
   const [applyResult, setApplyResult] = useState<ApplyResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const workflowVersionRef = useRef(0);
+  const generationRequestSeqRef = useRef(0);
+  const applyRequestSeqRef = useRef(0);
+
+  const invalidateRequests = useCallback(() => {
+    workflowVersionRef.current += 1;
+    generationRequestSeqRef.current += 1;
+    applyRequestSeqRef.current += 1;
+  }, []);
+
+  const clearState = useCallback(() => {
+    setGenerating(false);
+    setApplying(false);
+    setResponse(null);
+    setApplyResult(null);
+    setError(null);
+  }, []);
+
+  const reset = useCallback(() => {
+    invalidateRequests();
+    clearState();
+  }, [clearState, invalidateRequests]);
 
   const generate = useCallback(async (options: TableFillGenerateOptions = {}) => {
     if (!characterId) return;
+    const workflowVersion = workflowVersionRef.current + 1;
+    workflowVersionRef.current = workflowVersion;
+    const requestSeq = generationRequestSeqRef.current + 1;
+    generationRequestSeqRef.current = requestSeq;
+    applyRequestSeqRef.current += 1;
     setGenerating(true);
+    setApplying(false);
     setError(null);
     setResponse(null);
     setApplyResult(null);
@@ -102,36 +131,70 @@ export function useTableFill(characterId: string | null) {
         method: "POST",
         body: JSON.stringify(payload),
       });
+      if (
+        workflowVersionRef.current !== workflowVersion ||
+        generationRequestSeqRef.current !== requestSeq
+      ) return;
       setResponse(data);
     } catch (error) {
+      if (
+        workflowVersionRef.current !== workflowVersion ||
+        generationRequestSeqRef.current !== requestSeq
+      ) return;
       setError(resolveTableFillErrorMessage(error, "Failed to generate table-fill suggestions"));
     } finally {
-      setGenerating(false);
+      if (
+        workflowVersionRef.current === workflowVersion &&
+        generationRequestSeqRef.current === requestSeq
+      ) {
+        setGenerating(false);
+      }
     }
   }, [characterId]);
 
   const apply = useCallback(async (instructions: FillInstruction[]) => {
     if (!characterId) return;
+    const workflowVersion = workflowVersionRef.current;
+    const requestSeq = applyRequestSeqRef.current + 1;
+    applyRequestSeqRef.current = requestSeq;
     setApplying(true);
     setError(null);
+    setApplyResult(null);
     try {
       const data = await api<ApplyResult>("/v1/memory/table-fill/apply", {
         method: "POST",
         body: JSON.stringify({ character_id: characterId, instructions }),
       });
+      if (
+        workflowVersionRef.current !== workflowVersion ||
+        applyRequestSeqRef.current !== requestSeq
+      ) return;
       setApplyResult(data);
     } catch (error) {
+      if (
+        workflowVersionRef.current !== workflowVersion ||
+        applyRequestSeqRef.current !== requestSeq
+      ) return;
       setError(resolveTableFillErrorMessage(error, "Failed to apply table-fill suggestions"));
     } finally {
-      setApplying(false);
+      if (
+        workflowVersionRef.current === workflowVersion &&
+        applyRequestSeqRef.current === requestSeq
+      ) {
+        setApplying(false);
+      }
     }
   }, [characterId]);
 
-  const reset = useCallback(() => {
-    setResponse(null);
-    setApplyResult(null);
-    setError(null);
-  }, []);
+  useEffect(() => {
+    reset();
+    return invalidateRequests;
+  }, [characterId, invalidateRequests, reset]);
+
+  useEffect(
+    () => registerSessionReset(reset),
+    [reset],
+  );
 
   return { generating, applying, response, applyResult, error, generate, apply, reset };
 }

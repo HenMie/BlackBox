@@ -2,7 +2,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import {
+  useTableFill,
   useTableFillSchemes,
+  type ApplyResult,
+  type FillInstruction,
+  type FillResponse,
   type TableFillScheme,
 } from "@/hooks/use-table-fill";
 import { runSessionResets } from "@/lib/session-reset";
@@ -19,6 +23,247 @@ const accountAScheme: TableFillScheme = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
+
+const taskInstruction: FillInstruction = {
+  op: "insert",
+  table: "tasks",
+  data: { title: "Follow up" },
+};
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((promiseResolve) => {
+    resolve = promiseResolve;
+  });
+  return { promise, resolve };
+}
+
+function createGenerationResponse(title: string): FillResponse {
+  return {
+    instructions: [{ ...taskInstruction, data: { title } }],
+    token_usage_recorded: true,
+    warnings: [],
+  };
+}
+
+function createApplyResult(recordId: string): ApplyResult {
+  return {
+    status: "ok",
+    results: [{ index: 0, success: true, record_id: recordId }],
+    embedding_results: [],
+  };
+}
+
+describe("useTableFill lifecycle", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("keeps a reset workflow empty when an old generation succeeds late", async () => {
+    const releaseResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/memory/table-fill/generate", async () => {
+        requestCount += 1;
+        await releaseResponse.promise;
+        return HttpResponse.json(createGenerationResponse("Stale task"));
+      }),
+    );
+    const { result } = renderHook(() => useTableFill("char-a"));
+    let generationPromise!: Promise<void>;
+
+    act(() => {
+      generationPromise = result.current.generate();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+    expect(result.current.generating).toBe(true);
+
+    act(() => result.current.reset());
+    expect(result.current.generating).toBe(false);
+    expect(result.current.response).toBeNull();
+
+    await act(async () => {
+      releaseResponse.resolve();
+      await generationPromise;
+    });
+
+    expect(result.current.generating).toBe(false);
+    expect(result.current.response).toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
+  it("lets the newest generation exclusively own loading and response state", async () => {
+    const releaseFirst = createDeferred<void>();
+    const releaseSecond = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/memory/table-fill/generate", async ({ request }) => {
+        requestCount += 1;
+        const body = (await request.json()) as { context_depth: number };
+        if (body.context_depth === 1) {
+          await releaseFirst.promise;
+          return HttpResponse.json(createGenerationResponse("First task"));
+        }
+        await releaseSecond.promise;
+        return HttpResponse.json(createGenerationResponse("Second task"));
+      }),
+    );
+    const { result } = renderHook(() => useTableFill("char-a"));
+    let firstPromise!: Promise<void>;
+    let secondPromise!: Promise<void>;
+
+    act(() => {
+      firstPromise = result.current.generate({ contextDepth: 1 });
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => {
+      secondPromise = result.current.generate({ contextDepth: 2 });
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      releaseFirst.resolve();
+      await firstPromise;
+    });
+    expect(result.current.generating).toBe(true);
+    expect(result.current.response).toBeNull();
+
+    await act(async () => {
+      releaseSecond.resolve();
+      await secondPromise;
+    });
+    expect(result.current.generating).toBe(false);
+    expect(result.current.response).toEqual(createGenerationResponse("Second task"));
+    expect(result.current.error).toBeNull();
+  });
+
+  it("does not expose a previous character generation after switching characters", async () => {
+    const releaseResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/memory/table-fill/generate", async () => {
+        requestCount += 1;
+        await releaseResponse.promise;
+        return HttpResponse.json(createGenerationResponse("Character A task"));
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ characterId }) => useTableFill(characterId),
+      { initialProps: { characterId: "char-a" } },
+    );
+    let generationPromise!: Promise<void>;
+
+    act(() => {
+      generationPromise = result.current.generate();
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    rerender({ characterId: "char-b" });
+    expect(result.current.generating).toBe(false);
+    expect(result.current.response).toBeNull();
+
+    await act(async () => {
+      releaseResponse.resolve();
+      await generationPromise;
+    });
+
+    expect(result.current.response).toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
+  it("ignores a late apply failure after the session resets", async () => {
+    const releaseResponse = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/memory/table-fill/apply", async () => {
+        requestCount += 1;
+        await releaseResponse.promise;
+        return HttpResponse.json(
+          { detail: "old session apply failed" },
+          { status: 500 },
+        );
+      }),
+    );
+    const { result } = renderHook(() => useTableFill("char-a"));
+    let applyPromise!: Promise<void>;
+
+    act(() => {
+      applyPromise = result.current.apply([taskInstruction]);
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+    expect(result.current.applying).toBe(true);
+
+    act(() => runSessionResets());
+    expect(result.current.applying).toBe(false);
+    expect(result.current.applyResult).toBeNull();
+
+    await act(async () => {
+      releaseResponse.resolve();
+      await applyPromise;
+    });
+
+    expect(result.current.applying).toBe(false);
+    expect(result.current.applyResult).toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
+  it("lets the newest apply exclusively own loading, error, and result state", async () => {
+    const releaseFirst = createDeferred<void>();
+    const releaseSecond = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.post("/api/v1/memory/table-fill/apply", async ({ request }) => {
+        requestCount += 1;
+        const body = (await request.json()) as { instructions: FillInstruction[] };
+        const title = body.instructions[0]?.data?.title;
+        if (title === "First task") {
+          await releaseFirst.promise;
+          return HttpResponse.json(
+            { detail: "first apply failed" },
+            { status: 500 },
+          );
+        }
+        await releaseSecond.promise;
+        return HttpResponse.json(createApplyResult("second-record"));
+      }),
+    );
+    const { result } = renderHook(() => useTableFill("char-a"));
+    let firstPromise!: Promise<void>;
+    let secondPromise!: Promise<void>;
+
+    act(() => {
+      firstPromise = result.current.apply([
+        { ...taskInstruction, data: { title: "First task" } },
+      ]);
+    });
+    await waitFor(() => expect(requestCount).toBe(1));
+
+    act(() => {
+      secondPromise = result.current.apply([
+        { ...taskInstruction, data: { title: "Second task" } },
+      ]);
+    });
+    await waitFor(() => expect(requestCount).toBe(2));
+
+    await act(async () => {
+      releaseFirst.resolve();
+      await firstPromise;
+    });
+    expect(result.current.applying).toBe(true);
+    expect(result.current.applyResult).toBeNull();
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      releaseSecond.resolve();
+      await secondPromise;
+    });
+    expect(result.current.applying).toBe(false);
+    expect(result.current.applyResult).toEqual(createApplyResult("second-record"));
+    expect(result.current.error).toBeNull();
+  });
+});
 
 describe("useTableFillSchemes", () => {
   beforeEach(() => {
