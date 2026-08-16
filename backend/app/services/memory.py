@@ -402,7 +402,10 @@ async def list_audit_logs(
     )
     if table_name:
         stmt = stmt.where(MemoryAuditLog.table_name == table_name)
-    stmt = stmt.order_by(MemoryAuditLog.created_at.desc()).limit(limit).offset(offset)
+    stmt = stmt.order_by(
+        MemoryAuditLog.created_at.desc(),
+        MemoryAuditLog.id.desc(),
+    ).limit(limit).offset(offset)
     result = await db.execute(stmt)
     return result.scalars().all()
 

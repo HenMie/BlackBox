@@ -18,6 +18,7 @@ const updateMock = vi.fn<(
 ) => Promise<void>>();
 const removeMock = vi.fn<(recordId: string) => Promise<void>>();
 const refreshMock = vi.fn();
+const loadMoreMock = vi.fn<() => Promise<void>>();
 const updateVisibilityMock = vi.fn<(
   tableName: string,
   data: { visible?: boolean },
@@ -38,8 +39,11 @@ interface MemoryTableState {
 interface AuditLogState {
   logs: AuditLogRecord[];
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   error: string | null;
   refresh: typeof refreshMock;
+  loadMore: typeof loadMoreMock;
 }
 
 interface VisibilityState {
@@ -231,11 +235,13 @@ describe("memory management surfaces", () => {
     updateMock.mockReset();
     removeMock.mockReset();
     refreshMock.mockReset();
+    loadMoreMock.mockReset();
     updateVisibilityMock.mockReset();
 
     createMock.mockResolvedValue(undefined);
     updateMock.mockResolvedValue(undefined);
     removeMock.mockResolvedValue(undefined);
+    loadMoreMock.mockResolvedValue(undefined);
     updateVisibilityMock.mockResolvedValue(undefined);
 
     memoryTableState = {
@@ -261,8 +267,11 @@ describe("memory management surfaces", () => {
         },
       ],
       loading: false,
+      loadingMore: false,
+      hasMore: false,
       error: null,
       refresh: refreshMock,
+      loadMore: loadMoreMock,
     };
     visibilityState = {
       configs: [{ id: "visibility-1", table_name: "tasks", visible: true }],
@@ -504,6 +513,29 @@ describe("memory management surfaces", () => {
     expect(loadingStatus).toHaveAttribute("aria-busy", "true");
     expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
     expect(loadingStatus).toHaveTextContent("loading");
+  });
+
+  it("loads the next audit-log page on demand", async () => {
+    const user = userEvent.setup();
+    auditLogState.hasMore = true;
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    await user.click(screen.getByRole("button", { name: "auditLogLoadMore" }));
+    expect(loadMoreMock).toHaveBeenCalledOnce();
+  });
+
+  it("exposes the audit-log pagination progress without allowing duplicate clicks", () => {
+    auditLogState.hasMore = true;
+    auditLogState.loadingMore = true;
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    const loadMoreButton = screen.getByRole("button", {
+      name: "auditLogLoadingMore",
+    });
+    expect(loadMoreButton).toBeDisabled();
+    expect(loadMoreButton).toHaveAttribute("aria-busy", "true");
   });
 
   it("keeps audit logs visible and retries when audit refresh exposes a load error", async () => {

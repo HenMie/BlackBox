@@ -28,6 +28,7 @@ from app.services.memory import (
     delete_vectors_by_message_ids,
     get_model_class,
     get_record,
+    list_audit_logs,
     list_character_vectors,
     list_character_vectors_page,
     list_records,
@@ -44,6 +45,22 @@ from app.services.memory_health import (
 )
 
 from tests.conftest import USER_ID, CHAR_ID
+
+
+@pytest.mark.asyncio
+async def test_audit_log_list_uses_id_as_a_stable_timestamp_tiebreaker(mock_db):
+    page_result = MagicMock()
+    page_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(return_value=page_result)
+
+    await list_audit_logs(mock_db, USER_ID, CHAR_ID)
+
+    page_query = mock_db.execute.await_args.args[0]
+    page_sql = str(page_query.compile(dialect=postgresql.dialect()))
+    assert (
+        "ORDER BY memory_audit_log.created_at DESC, memory_audit_log.id DESC"
+        in page_sql
+    )
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,8 @@ import { registerSessionReset } from "@/lib/session-reset";
 
 // When no pagination is requested, fetch all records in one shot.
 const UNPAGINATED_LIMIT = 9999;
+const AUDIT_LOG_PAGE_SIZE = 50;
+const AUDIT_LOG_FETCH_LIMIT = AUDIT_LOG_PAGE_SIZE + 1;
 
 type InflightRequest = Readonly<{
   generation: number;
@@ -345,8 +347,12 @@ export function useMemorySearch(tableName: string, characterId: string | null, k
 export function useMemoryAuditLog(characterId: string | null, tableName?: string) {
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const nextOffsetRef = useRef(0);
+  const loadMoreRequestRef = useRef<Promise<void> | null>(null);
   const contextKey = buildMemoryContextKey([characterId, tableName]);
   const latestContextKeyRef = useRef(contextKey);
   const loadedContextKeyRef = useRef<string | null>(null);
@@ -355,7 +361,7 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
     syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
-  const refresh = useCallback(async () => {
+  const fetchPage = useCallback(async (offset: number, append: boolean) => {
     const requestContextKey = contextKey;
     if (latestContextKeyRef.current !== requestContextKey) return;
 
@@ -364,24 +370,47 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
 
     if (!characterId) {
       setLogs([]);
+      nextOffsetRef.current = 0;
+      setHasMore(false);
       setError(null);
       setLoading(false);
+      setLoadingMore(false);
       loadedContextKeyRef.current = requestContextKey;
       return;
     }
 
     if (loadedContextKeyRef.current !== requestContextKey) {
       setLogs([]);
+      nextOffsetRef.current = 0;
+      setHasMore(false);
       setError(null);
     }
 
-    setLoading(true);
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+      setLoadingMore(false);
+    }
     try {
-      let url = `/v1/memory/audit-log/${characterId}`;
-      if (tableName) url += `?table_name=${tableName}`;
+      const params = new URLSearchParams({
+        limit: String(AUDIT_LOG_FETCH_LIMIT),
+        offset: String(offset),
+      });
+      if (tableName) params.set("table_name", tableName);
+      const url = `/v1/memory/audit-log/${characterId}?${params.toString()}`;
       const data = await api<AuditLogRecord[]>(url);
       if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
-      setLogs(data);
+      const page = data.slice(0, AUDIT_LOG_PAGE_SIZE);
+      setLogs((previous) => {
+        const existingIds = new Set(previous.map((log) => log.id));
+        const next = append
+          ? [...previous, ...page.filter((log) => !existingIds.has(log.id))]
+          : page;
+        return next;
+      });
+      nextOffsetRef.current = offset + page.length;
+      setHasMore(data.length > AUDIT_LOG_PAGE_SIZE);
       loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
@@ -389,16 +418,39 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
       setError(resolveMemoryErrorMessage(error, "Failed to load memory audit log"));
     } finally {
       if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
-      setLoading(false);
+      if (append) setLoadingMore(false);
+      else setLoading(false);
     }
   }, [characterId, tableName, contextKey]);
+
+  const refresh = useCallback(async () => {
+    await fetchPage(0, false);
+  }, [fetchPage]);
+
+  const loadMore = useCallback((): Promise<void> => {
+    if (!characterId || loading || !hasMore) return Promise.resolve();
+    if (loadMoreRequestRef.current) return loadMoreRequestRef.current;
+
+    const request = fetchPage(nextOffsetRef.current, true);
+    const trackedRequest = request.finally(() => {
+      if (loadMoreRequestRef.current === trackedRequest) {
+        loadMoreRequestRef.current = null;
+      }
+    });
+    loadMoreRequestRef.current = trackedRequest;
+    return trackedRequest;
+  }, [characterId, fetchPage, hasMore, loading]);
 
   const resetSession = useCallback(() => {
     requestSeqRef.current += 1;
     loadedContextKeyRef.current = null;
+    loadMoreRequestRef.current = null;
+    nextOffsetRef.current = 0;
     setLogs([]);
+    setHasMore(false);
     setError(null);
     setLoading(false);
+    setLoadingMore(false);
   }, []);
 
   useMemorySessionReset(resetSession);
@@ -407,7 +459,7 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
     refresh();
   }, [refresh]);
 
-  return { logs, loading, error, refresh };
+  return { logs, loading, loadingMore, hasMore, error, refresh, loadMore };
 }
 
 export interface VectorRecord {

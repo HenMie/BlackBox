@@ -615,6 +615,8 @@
     "auditLogLoadFailed": "加载审计日志失败",
     "retryAuditLog": "重新加载审计日志",
     "retryingAuditLog": "正在重新加载审计日志...",
+    "auditLogLoadMore": "加载更多历史",
+    "auditLogLoadingMore": "正在加载更多历史...",
     "visibility": "可见性配置",
     "visibilityHint": "使用可见开关控制每张记忆表是否注入到对话上下文中。",
     "visibleHint": "可见：关闭后该表不会注入到对话上下文。",

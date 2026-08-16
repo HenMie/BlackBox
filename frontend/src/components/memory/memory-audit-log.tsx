@@ -106,7 +106,15 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   }, [schemeTables]);
 
   const filterKey = tableFilter === "all" ? undefined : tableFilter;
-  const { logs, loading, error, refresh } = useMemoryAuditLog(characterId, filterKey);
+  const {
+    logs,
+    loading,
+    loadingMore,
+    hasMore,
+    error,
+    refresh,
+    loadMore,
+  } = useMemoryAuditLog(characterId, filterKey);
   const isInitialLoading = loading && logs.length === 0;
 
   function toggleExpanded(id: string) {
@@ -211,6 +219,20 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
               </div>
             );
           })}
+          {hasMore && !error ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 w-full text-sm"
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+              aria-busy={loadingMore ? "true" : undefined}
+              aria-live={loadingMore ? "polite" : undefined}
+              aria-atomic={loadingMore ? "true" : undefined}
+            >
+              {loadingMore ? t("auditLogLoadingMore") : t("auditLogLoadMore")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </div>

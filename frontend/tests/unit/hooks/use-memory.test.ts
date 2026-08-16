@@ -615,6 +615,76 @@ describe("useMemoryAuditLog", () => {
     localStorage.setItem("blackbox_access_token", "test-token");
   });
 
+  it("paginates audit history and coalesces concurrent load-more requests", async () => {
+    const nextPage = createDeferred<Array<{
+      id: string;
+      table_name: string;
+      record_id: string;
+      source: string;
+      change_patch: null;
+      created_at: string;
+    }>>();
+    const requests: Array<{ limit: string | null; offset: string | null; table: string | null }> = [];
+    let nextPageRequestCount = 0;
+    const auditRecord = (index: number) => ({
+      id: `audit-${index}`,
+      table_name: "characters",
+      record_id: `memory-${index}`,
+      source: "user_manual",
+      change_patch: null,
+      created_at: "2026-01-01T00:00:00Z",
+    });
+
+    server.use(
+      http.get("/api/v1/memory/audit-log/:characterId", ({ request }) => {
+        const searchParams = new URL(request.url).searchParams;
+        const offset = searchParams.get("offset");
+        requests.push({
+          limit: searchParams.get("limit"),
+          offset,
+          table: searchParams.get("table_name"),
+        });
+        if (offset === "0") {
+          return HttpResponse.json(Array.from({ length: 51 }, (_, index) => auditRecord(index)));
+        }
+        nextPageRequestCount += 1;
+        return nextPage.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useMemoryAuditLog(CHARACTER_ID, "characters")
+    );
+
+    await waitFor(() => {
+      expect(result.current.logs).toHaveLength(50);
+    });
+    expect(result.current.hasMore).toBe(true);
+    expect(requests[0]).toEqual({ limit: "51", offset: "0", table: "characters" });
+
+    let firstLoad!: Promise<void>;
+    let duplicateLoad!: Promise<void>;
+    act(() => {
+      firstLoad = result.current.loadMore();
+      duplicateLoad = result.current.loadMore();
+    });
+
+    expect(firstLoad).toBe(duplicateLoad);
+    await waitFor(() => expect(nextPageRequestCount).toBe(1));
+    expect(result.current.loadingMore).toBe(true);
+
+    await act(async () => {
+      nextPage.resolve([auditRecord(50), auditRecord(51)]);
+      await firstLoad;
+    });
+
+    expect(requests[1]).toEqual({ limit: "51", offset: "50", table: "characters" });
+    expect(result.current.logs).toHaveLength(52);
+    expect(result.current.logs.at(-1)?.id).toBe("audit-51");
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.loadingMore).toBe(false);
+  });
+
   it("preserves audit logs and exposes the concrete refresh failure", async () => {
     server.use(
       http.get("/api/v1/memory/audit-log/:characterId", () =>

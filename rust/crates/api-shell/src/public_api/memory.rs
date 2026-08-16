@@ -1098,6 +1098,18 @@ fn memory_audit_log_list_base_query() -> &'static str {
      WHERE user_id = "
 }
 
+fn push_memory_audit_log_pagination(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    limit: i64,
+    offset: i64,
+) {
+    builder
+        .push(" ORDER BY created_at DESC, id DESC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+}
+
 fn memory_visibility_config_list_query() -> &'static str {
     "SELECT id, table_name, visible \
      FROM memory_visibility_config \
@@ -4434,10 +4446,10 @@ pub async fn get_audit_log(
     if let Some(table_name) = query.table_name.as_deref() {
         validate_memory_record_table_name(table_name)?;
     }
+    let limit = validated_limit(query.limit)?;
+    let offset = validated_offset(query.offset)?;
     let pool = db_pool(&state)?;
     ensure_character_owned(pool, path.character_id, user.id).await?;
-    let limit = query.limit.unwrap_or(50);
-    let offset = query.offset.unwrap_or(0);
 
     let mut builder = QueryBuilder::new(memory_audit_log_list_base_query());
     builder
@@ -4447,11 +4459,7 @@ pub async fn get_audit_log(
     if let Some(table_name) = query.table_name.as_deref() {
         builder.push(" AND table_name = ").push_bind(table_name);
     }
-    builder
-        .push(" ORDER BY created_at DESC LIMIT ")
-        .push_bind(limit)
-        .push(" OFFSET ")
-        .push_bind(offset);
+    push_memory_audit_log_pagination(&mut builder, limit, offset);
 
     let rows = builder
         .build()
@@ -6267,6 +6275,14 @@ mod tests {
         let audit_query = memory_audit_log_list_base_query();
         assert!(audit_query.contains("FROM memory_audit_log"));
         assert!(audit_query.contains("WHERE user_id = "));
+        let mut audit_builder = QueryBuilder::new(audit_query);
+        audit_builder.push_bind(sample_user().id);
+        super::push_memory_audit_log_pagination(&mut audit_builder, 50, 0);
+        assert!(
+            audit_builder
+                .sql()
+                .contains("ORDER BY created_at DESC, id DESC LIMIT")
+        );
 
         assert!(memory_visibility_config_list_query().contains("ORDER BY table_name"));
         assert!(
@@ -7185,6 +7201,20 @@ mod tests {
         .expect_err("valid audit request should reach db pool boundary");
         assert_eq!(audit_err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(audit_err.detail, "database pool not configured");
+
+        let invalid_audit_err = get_audit_log(
+            Path(MemorySupportCharacterPath { character_id }),
+            Query(MemoryAuditLogQuery {
+                limit: Some(0),
+                ..MemoryAuditLogQuery::default()
+            }),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("invalid audit pagination should fail before the db boundary");
+        assert_eq!(invalid_audit_err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(invalid_audit_err.detail, "limit must be between 1 and 200");
 
         let visibility_get_err = get_visibility_config(
             Path(MemoryVisibilityConfigPath { character_id }),

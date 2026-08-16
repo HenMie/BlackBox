@@ -860,8 +860,8 @@ async def get_memory_health(
 async def get_audit_log(
     character_id: uuid.UUID,
     table_name: str | None = None,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
