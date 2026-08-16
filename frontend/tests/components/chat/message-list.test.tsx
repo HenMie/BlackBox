@@ -222,14 +222,14 @@ describe("MessageList", () => {
     mockOpenMemoryRebuild.mockReset();
   });
 
-  it("shows a softened modern accent shell when no messages", () => {
+  it("shows a restrained messaging empty state when no messages", () => {
     const { container } = render(<MessageList conversationId="conv-1" />);
 
     expect(screen.getByText("startNewChat")).toBeInTheDocument();
     expect(screen.getByText("selectOrStart")).toBeInTheDocument();
     const iconShell = container.querySelector("svg[aria-hidden='true']")?.parentElement;
-    expect(iconShell?.className).toContain("bg-[color:var(--theme-shell-accent-soft)]");
-    expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
+    expect(iconShell?.className).toContain("bg-[color:var(--chat-selected)]");
+    expect(iconShell?.className).toContain("text-[color:var(--chat-accent-strong)]");
   });
 
   it("announces initial message loading instead of showing the empty state", () => {

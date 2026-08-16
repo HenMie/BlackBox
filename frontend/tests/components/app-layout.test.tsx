@@ -128,7 +128,7 @@ describe("AppLayout mobile header", () => {
     }
   });
 
-  it("uses a white chat shell on the messages route", () => {
+  it("uses the flat messaging shell on the messages route", () => {
     mocks.pathname = "/";
     const { container } = render(
       <AppLayout hideBottomNav>
@@ -142,9 +142,9 @@ describe("AppLayout mobile header", () => {
 
     expect(root?.dataset.module).toBe("chat");
     expect(shell?.className).toContain("border-0");
-    expect(shell?.className).toContain("bg-[oklch(1_0_0/0.96)]");
-    expect(sidebar?.className).toContain("bg-[oklch(1_0_0/0.52)]");
-    expect(container.querySelector("button.rounded-2xl")?.className).toContain("bg-background/52");
+    expect(shell?.className).toContain("chat-main-surface");
+    expect(sidebar?.className).toContain("chat-sidebar-surface");
+    expect(container.querySelector("button.chat-nav-item-active")).toHaveClass("rounded-xl");
   });
 
   it("uses theme-aware shell chrome on the settings route without recoloring the main reading shell", () => {

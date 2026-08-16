@@ -328,7 +328,7 @@ describe("CharacterSettingsPanel", () => {
     await user.click(screen.getByRole("button", { name: "chat.chatImport" }));
     expect(screen.getByTestId("chat-import")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "chat.chatImport" }))
-      .toHaveAccessibleDescription("chat.chatImportDesc");
+      .toHaveAccessibleDescription("character.chatImportDesc");
     expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "mock import start" }));

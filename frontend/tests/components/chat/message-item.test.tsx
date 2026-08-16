@@ -294,7 +294,7 @@ describe("MessageItem", () => {
     const timestamp = screen.getByText(/09:41|17:41/);
     expect(timestamp).toBeInTheDocument();
     expect(timestamp.className).toContain("[font-size:var(--font-size-timestamp)]");
-    expect(timestamp.className).toMatch(/text-muted-foreground\/(60|65)/);
+    expect(timestamp.className).toContain("text-muted-foreground/70");
   });
 
   it("exposes stable hooks for polished bubble and action chrome", () => {
@@ -321,10 +321,9 @@ describe("MessageItem", () => {
     );
 
     const userBubble = screen.getByTestId("message-bubble-msg-1");
-    expect(userBubble.className).toContain("bubble-user");
-    expect(userBubble.className).toContain("text-slate-900");
+    expect(userBubble).toHaveClass("bubble-user", "chat-message-bubble", "rounded-xl");
+    expect(userBubble.className).toContain("rounded-tr-[4px]");
     expect(userBubble.className).not.toContain("border-paper-border/30");
-    expect(userBubble.className).not.toContain("text-white");
 
     rerender(
       <MessageItem
@@ -334,7 +333,8 @@ describe("MessageItem", () => {
     );
 
     const assistantBubble = screen.getByTestId("message-bubble-msg-1");
-    expect(assistantBubble.className).toContain("bubble-ai");
+    expect(assistantBubble).toHaveClass("bubble-ai", "chat-message-bubble", "rounded-xl");
+    expect(assistantBubble.className).toContain("rounded-tl-[4px]");
     expect(assistantBubble.className).not.toContain("border-paper-border/24");
   });
 

@@ -209,8 +209,8 @@ export const MessageItem = memo(function MessageItem({
       aria-label={messageRoleLabel}
       data-testid={`message-row-${message.id}`}
       className={cn(
-        "group mx-auto flex w-full max-w-5xl gap-3 px-4 py-3 md:px-6",
-        continuesFromPrevious ? "pt-1.5" : "pt-4",
+        "group mx-auto flex w-full max-w-[52rem] gap-2.5 px-3 pb-1.5 md:px-4",
+        continuesFromPrevious ? "pt-0.5" : "pt-3",
         isUser ? "flex-row-reverse" : "flex-row",
         selectMode && isSelected && "bg-destructive/10",
       )}
@@ -228,8 +228,8 @@ export const MessageItem = memo(function MessageItem({
             className={cn(
               "[font-size:var(--font-size-caption)] font-semibold",
               isUser
-                ? "bg-primary text-primary-foreground"
-                : "bg-background/48 text-muted-foreground",
+                ? "bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)]"
+                : "bg-[color:var(--chat-selected)] text-[color:var(--chat-accent-strong)]",
             )}
           >
             {avatarFallback}
@@ -240,7 +240,7 @@ export const MessageItem = memo(function MessageItem({
       {/* Message body */}
       <div
         className={cn(
-          "flex max-w-[84%] flex-col gap-1.5 sm:max-w-[74%]",
+          "flex max-w-[86%] flex-col gap-1 sm:max-w-[76%]",
           isUser ? "items-end" : "items-start",
         )}
       >
@@ -268,25 +268,18 @@ export const MessageItem = memo(function MessageItem({
           />
         )}
 
-        {/* Content bubble — Apple-style with micro-interactions */}
+        {/* Content bubble */}
         <div
           data-testid={`message-bubble-${message.id}`}
-          style={
-            isUser
-              ? {
-                  color: "var(--primary-foreground)",
-                }
-              : undefined
-          }
           className={cn(
-            "[font-size:var(--font-size-body)] leading-[1.72] tracking-[0.005em] transition-all duration-200",
+            "[font-size:var(--font-size-body)] leading-[1.58] tracking-normal transition-colors duration-200",
             isSticker
               ? "bg-transparent p-0"
               : cn(
-                "rounded-[1.45rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)]",
+                "chat-message-bubble rounded-xl px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)]",
                   isUser
-                    ? "rounded-[1.45rem] rounded-tr-lg bubble-user text-slate-900"
-                    : "rounded-[1.45rem] rounded-tl-lg bubble-ai bg-background/72",
+                    ? "rounded-tr-[4px] bubble-user"
+                    : "rounded-tl-[4px] bubble-ai",
                 ),
           )}
         >
@@ -335,7 +328,7 @@ export const MessageItem = memo(function MessageItem({
         {/* Timestamp */}
         {!editing && !isStreaming && timestampLabel && (
           <time dateTime={message.created_at ?? undefined} className={cn(
-            "mt-0.5 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/65",
+            "mt-0.5 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-normal tabular-nums text-muted-foreground/70",
             isUser ? "text-right" : "text-left",
           )}>
             {timestampLabel}
@@ -348,7 +341,7 @@ export const MessageItem = memo(function MessageItem({
             role="group"
             aria-label={messageActionsLabel}
             data-testid={`message-actions-${message.id}`}
-            className="flex gap-0.5 rounded-full bg-background/58 px-1 py-0.5 opacity-80 backdrop-blur-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+            className="flex gap-0.5 rounded-lg bg-[color:var(--chat-header-surface)] p-0.5 opacity-90 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
           >
             <Button
               type="button"
@@ -357,12 +350,12 @@ export const MessageItem = memo(function MessageItem({
               onClick={handleCopy}
               title={copied ? copiedMessageLabel : copyMessageLabel}
               aria-label={copied ? copiedMessageLabel : copyMessageLabel}
-              className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+              className="chat-message-action h-8 w-8 rounded-lg text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground transition-colors duration-150"
             >
               {copied ? (
-                <Check aria-hidden="true" className="h-3 w-3" />
+                <Check aria-hidden="true" className="size-3.5" />
               ) : (
-                <Copy aria-hidden="true" className="h-3 w-3" />
+                <Copy aria-hidden="true" className="size-3.5" />
               )}
             </Button>
             {!isUser && promptInspectData && (
@@ -373,9 +366,9 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => setShowPromptInspector(true)}
                 title={viewPromptMessageLabel}
                 aria-label={viewPromptMessageLabel}
-                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+                className="chat-message-action h-8 w-8 rounded-lg text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground transition-colors duration-150"
               >
-                <FileText aria-hidden="true" className="h-3 w-3" />
+                <FileText aria-hidden="true" className="size-3.5" />
               </Button>
             )}
             {onEdit && (
@@ -386,9 +379,9 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => setEditing(true)}
                 title={editMessageLabel}
                 aria-label={editMessageLabel}
-                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+                className="chat-message-action h-8 w-8 rounded-lg text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground transition-colors duration-150"
               >
-                <Pencil aria-hidden="true" className="h-3 w-3" />
+                <Pencil aria-hidden="true" className="size-3.5" />
               </Button>
             )}
             {!isUser && onRegenerate && (
@@ -399,9 +392,9 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => onRegenerate(message.id)}
                 title={regenerateMessageLabel}
                 aria-label={regenerateMessageLabel}
-                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+                className="chat-message-action h-8 w-8 rounded-lg text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground transition-colors duration-150"
               >
-                <RefreshCw aria-hidden="true" className="h-3 w-3" />
+                <RefreshCw aria-hidden="true" className="size-3.5" />
               </Button>
             )}
             {onDelete && (
@@ -412,9 +405,9 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => onDelete(message.id)}
                 title={deleteMessageLabel}
                 aria-label={deleteMessageLabel}
-                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+                className="chat-message-action h-8 w-8 rounded-lg text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground transition-colors duration-150"
               >
-                <Trash2 aria-hidden="true" className="h-3 w-3" />
+                <Trash2 aria-hidden="true" className="size-3.5" />
               </Button>
             )}
             {onDeleteFromHere && (
@@ -425,9 +418,9 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => onDeleteFromHere(message.id)}
                 title={deleteFromHereMessageLabel}
                 aria-label={deleteFromHereMessageLabel}
-                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+                className="chat-message-action h-8 w-8 rounded-lg text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground transition-colors duration-150"
               >
-                <ScissorsLineDashed aria-hidden="true" className="h-3 w-3" />
+                <ScissorsLineDashed aria-hidden="true" className="size-3.5" />
               </Button>
             )}
           </div>

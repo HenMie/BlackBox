@@ -258,7 +258,8 @@ describe("ChatInput", () => {
     expect(screen.getByTestId("tiptap-editor")).toBeInTheDocument();
     const composer = screen.getByTestId("chat-composer-shell");
     expect(composer).toBeInTheDocument();
-    expect(composer.className).toContain("bg-background/64");
+    expect(composer).toHaveClass("chat-composer-surface");
+    expect(composer.className).toContain("grid-cols-[auto_minmax(0,1fr)_auto]");
   });
 
   it("renders without crashing and shows send button", () => {
@@ -438,7 +439,7 @@ describe("ChatInput", () => {
       name: "removeAttachment:first.txt",
     });
     expect(firstRemoveButton).toBeInTheDocument();
-    expect(firstRemoveButton).toHaveClass("size-6", "focus-visible:opacity-100");
+    expect(firstRemoveButton).toHaveClass("size-7", "focus-visible:opacity-100");
     firstRemoveButton.focus();
     expect(document.activeElement).toBe(firstRemoveButton);
 

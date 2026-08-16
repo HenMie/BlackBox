@@ -64,6 +64,53 @@
   --chat-bubble-py: 0.7rem;
 }
 
+/* Chat module: restrained messaging surfaces inspired by familiar consumer chat apps. */
+[data-module="chat"] {
+  --chat-accent: oklch(0.61 0.17 250);
+  --chat-accent-strong: oklch(0.54 0.18 250);
+  --chat-accent-soft: oklch(0.93 0.035 245);
+  --chat-accent-foreground: oklch(0.99 0 0);
+  --chat-frame-surface: oklch(0.95 0.008 230);
+  --chat-nav-surface: oklch(0.96 0.008 230);
+  --chat-sidebar-surface: oklch(0.988 0.003 230);
+  --chat-header-surface: oklch(0.995 0.002 230 / 0.98);
+  --chat-canvas-base: oklch(0.968 0.014 158);
+  --chat-canvas-surface: linear-gradient(145deg, oklch(0.968 0.014 158), oklch(0.973 0.01 78));
+  --chat-divider: oklch(0.87 0.008 230);
+  --chat-hover: oklch(0.95 0.014 240);
+  --chat-selected: oklch(0.91 0.045 245);
+  --chat-search-surface: oklch(0.95 0.008 230);
+  --chat-bubble-user: oklch(0.89 0.06 240);
+  --chat-bubble-user-foreground: oklch(0.27 0.035 245);
+  --chat-bubble-assistant: oklch(0.995 0.002 230);
+  --chat-bubble-assistant-foreground: oklch(0.25 0.016 235);
+  --chat-composer-surface: oklch(0.997 0.002 230);
+  --chat-composer-shadow: 0 2px 6px oklch(0.28 0.02 235 / 0.12);
+}
+
+.dark [data-module="chat"] {
+  --chat-accent: oklch(0.72 0.14 245);
+  --chat-accent-strong: oklch(0.78 0.13 245);
+  --chat-accent-soft: oklch(0.3 0.055 245);
+  --chat-accent-foreground: oklch(0.16 0.018 245);
+  --chat-frame-surface: oklch(0.145 0.012 235);
+  --chat-nav-surface: oklch(0.16 0.014 235);
+  --chat-sidebar-surface: oklch(0.18 0.012 235);
+  --chat-header-surface: oklch(0.19 0.012 235 / 0.98);
+  --chat-canvas-base: oklch(0.18 0.018 190);
+  --chat-canvas-surface: linear-gradient(145deg, oklch(0.18 0.018 190), oklch(0.175 0.018 65));
+  --chat-divider: oklch(0.33 0.014 235);
+  --chat-hover: oklch(0.24 0.018 238);
+  --chat-selected: oklch(0.3 0.055 245);
+  --chat-search-surface: oklch(0.235 0.012 235);
+  --chat-bubble-user: oklch(0.42 0.085 240);
+  --chat-bubble-user-foreground: oklch(0.96 0.008 230);
+  --chat-bubble-assistant: oklch(0.235 0.012 235);
+  --chat-bubble-assistant-foreground: oklch(0.94 0.008 230);
+  --chat-composer-surface: oklch(0.22 0.012 235);
+  --chat-composer-shadow: 0 2px 6px oklch(0 0 0 / 0.28);
+}
+
 /*
  * Warm Gold Design System
  * - Neutral gray backgrounds (near-zero chroma)
@@ -835,5 +882,142 @@ html.dark[data-theme-preset="moss_jade"] {
       box-shadow: none;
       filter: none;
     }
+  }
+}
+
+.chat-app-frame {
+  background: var(--chat-frame-surface);
+}
+
+.chat-sidebar-surface {
+  border-right: 1px solid var(--chat-divider);
+  background: var(--chat-sidebar-surface);
+}
+
+.chat-nav-rail {
+  border-right: 1px solid var(--chat-divider);
+  background: var(--chat-nav-surface);
+}
+
+.chat-main-surface,
+.chat-message-canvas {
+  background: var(--chat-canvas-surface);
+}
+
+.chat-header-surface,
+.chat-mobile-header-surface {
+  border-color: var(--chat-divider);
+  background: var(--chat-header-surface);
+}
+
+.chat-nav-item-active {
+  background: var(--chat-selected);
+  color: var(--chat-accent-strong);
+}
+
+.chat-nav-item-idle:hover {
+  background: var(--chat-hover);
+  color: var(--foreground);
+}
+
+.chat-contact-search {
+  border-color: transparent;
+  background: var(--chat-search-surface);
+}
+
+.chat-contact-row:hover,
+.chat-conversation-row:hover {
+  background: var(--chat-hover);
+}
+
+.chat-conversation-active {
+  background: var(--chat-selected);
+  color: var(--foreground);
+}
+
+.bubble-user {
+  background: var(--chat-bubble-user);
+  color: var(--chat-bubble-user-foreground);
+}
+
+.bubble-ai {
+  background: var(--chat-bubble-assistant);
+  color: var(--chat-bubble-assistant-foreground);
+}
+
+.chat-message-bubble {
+  box-shadow: 0 1px 2px oklch(0.28 0.02 235 / 0.1);
+}
+
+.chat-composer-dock {
+  border-top: 1px solid color-mix(in oklab, var(--chat-divider) 72%, transparent);
+  background: color-mix(in oklab, var(--chat-canvas-base) 90%, transparent);
+}
+
+.chat-composer-surface {
+  border: 1px solid var(--chat-divider);
+  background: var(--chat-composer-surface);
+  box-shadow: var(--chat-composer-shadow);
+}
+
+.chat-composer-focus {
+  border-color: var(--chat-accent);
+  box-shadow: 0 0 0 3px var(--chat-accent-soft);
+}
+
+.chat-composer-surface .tiptap p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+.chat-composer-action {
+  color: var(--muted-foreground);
+}
+
+.chat-composer-action:hover {
+  background: var(--chat-hover);
+  color: var(--foreground);
+}
+
+.chat-send-button {
+  background: var(--chat-accent);
+  color: var(--chat-accent-foreground);
+}
+
+.chat-send-button:hover {
+  background: var(--chat-accent-strong);
+}
+
+.chat-send-button:disabled {
+  background: var(--chat-search-surface);
+  color: var(--muted-foreground);
+  opacity: 0.9;
+}
+
+.chat-detail-panel {
+  border-color: var(--chat-divider);
+  background: var(--chat-sidebar-surface);
+}
+
+@media (pointer: coarse) {
+  .chat-message-action,
+  .chat-composer-action,
+  .chat-contact-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-nav-item-active,
+  .chat-nav-item-idle,
+  .chat-contact-row,
+  .chat-conversation-row,
+  .chat-composer-action,
+  .chat-send-button {
+    transition: none;
   }
 }

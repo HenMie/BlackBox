@@ -330,8 +330,8 @@ export function ContactList({
   return (
     <div className={cn("flex h-full flex-col", className)}>
       {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-2.5">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">{t("title")}</h1>
+      <div className="flex min-h-14 items-center justify-between px-3.5 py-2">
+        <h1 className="text-base font-semibold text-foreground">{t("title")}</h1>
         <Button
           variant="ghost"
           size="icon"
@@ -340,19 +340,14 @@ export function ContactList({
           aria-busy={isCreatingConversation}
           aria-label={t("newChat")}
           title={t("newChat")}
-          style={{
-            borderColor: "var(--theme-shell-accent-border)",
-            backgroundColor: "var(--theme-shell-accent-soft)",
-            color: "var(--theme-shell-accent)",
-          }}
-          className="h-9 w-9 rounded-full border border-white/10 bg-background/52 text-primary backdrop-blur-sm transition-colors hover:bg-background/68"
+          className="chat-contact-action h-10 w-10 rounded-xl border-0 bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] transition-colors hover:bg-[color:var(--chat-accent-strong)]"
         >
-          <Plus className="size-5" />
+          <Plus aria-hidden="true" className="size-[18px]" />
         </Button>
       </div>
 
       {/* Search */}
-      <div className="px-4 pb-3">
+      <div className="border-b border-[color:var(--chat-divider)] px-3 pb-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 size-4 [transform:translateY(-50%)] text-muted-foreground" />
           <Input
@@ -362,7 +357,7 @@ export function ContactList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="h-10 rounded-2xl border border-white/12 bg-background/52 pl-9 text-sm backdrop-blur-sm transition-colors focus-visible:border-primary/24 focus-visible:ring-1 focus-visible:ring-primary/12"
+            className="chat-contact-search h-10 rounded-xl pl-9 text-sm transition-colors focus-visible:border-[color:var(--chat-accent)] focus-visible:ring-2 focus-visible:ring-[color:var(--chat-accent-soft)]"
           />
         </div>
       </div>
@@ -398,13 +393,13 @@ export function ContactList({
       ) : null}
 
       {/* Contact Tree */}
-      <div className="flex-1 overflow-y-auto px-2 pb-4">
+      <div className="flex-1 overflow-y-auto pb-4">
         <AnimatePresence mode="wait">
         {loading && filteredItems.length === 0 ? (
           <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="mx-2 flex items-center gap-3 rounded-[1.25rem] border border-paper-border/24 bg-paper/72 px-4 py-3">
-                <Skeleton className="h-12 w-12 rounded-full shrink-0" />
+              <div key={i} className="flex min-h-[68px] items-center gap-3 px-4 py-2">
+                <Skeleton className="h-11 w-11 shrink-0 rounded-full" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-4 w-24" />
                   <Skeleton className="h-3 w-40" />
@@ -430,53 +425,51 @@ export function ContactList({
               const isExpanded = !(collapsedOverrides[item.character.id] ?? item.conversations.length === 0);
               const isPreparingConversation = creatingForCharId === item.character.id;
               const isCreatingThisConversation = creatingConversationFor === item.character.id;
+              const latestConversation = item.conversations[0];
+              const latestPreview = latestConversation?.last_message_content || latestConversation?.title;
               const content = (
                 <section
                   key={item.character.id}
-                  className="mx-2 mb-2 rounded-[1.35rem] bg-transparent p-0"
+                  className="border-b border-[color:var(--chat-divider)]/70 bg-transparent"
                 >
                   <div
                     className={cn(
-                      "group/contact relative flex min-w-0 items-center gap-1 overflow-hidden rounded-[1.18rem] px-2 py-1.5 transition-[background-color,box-shadow]",
-                      isExpanded
-                        ? "bg-background/34 backdrop-blur-sm"
-                        : "bg-transparent hover:bg-background/18",
+                      "chat-contact-row group/contact relative flex min-w-0 items-center overflow-hidden bg-transparent px-2 transition-colors",
+                      isExpanded && "bg-[color:var(--chat-hover)]/45",
                     )}
                   >
                     <button
                       type="button"
                       onClick={() => toggleExpand(item.character.id)}
                       data-testid={`character-row-${item.character.id}`}
-                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-[1rem] px-2 py-2 text-left"
+                      className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3 overflow-hidden px-2 py-2 text-left md:pr-[4.75rem]"
                       aria-expanded={isExpanded}
                     >
-                      <ChevronRight
-                        className={cn(
-                          "size-4 shrink-0 text-muted-foreground/80 transition-transform duration-200",
-                          isExpanded && "rotate-90",
-                        )}
-                      />
-                      <motion.div
-                        layoutId={shouldReduceMotion ? undefined : `chat-character-avatar-${item.character.id}`}
-                        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-                        className="relative shrink-0"
-                      >
-                        <Avatar className="h-10 w-10">
+                      <div className="relative shrink-0">
+                        <Avatar className="h-11 w-11">
                           <AvatarImage src={item.character.avatar_url ?? undefined} />
                           <AvatarFallback className="bg-paper-muted/76 text-primary text-sm font-semibold">
                             {item.character.name[0]?.toUpperCase()}
                           </AvatarFallback>
                         </Avatar>
-                      </motion.div>
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <motion.span
-                          layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
-                          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-                          className="block truncate text-sm font-semibold text-foreground"
-                        >
-                          {item.character.name}
-                        </motion.span>
                       </div>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <span className="block truncate text-sm font-semibold text-foreground">
+                          {item.character.name}
+                        </span>
+                        {!isExpanded && latestPreview ? (
+                          <span className="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">
+                            {latestPreview}
+                          </span>
+                        ) : null}
+                      </div>
+                      <ChevronRight
+                        aria-hidden="true"
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground/70 transition-transform duration-200",
+                          isExpanded && "rotate-90",
+                        )}
+                      />
                     </button>
                     <div className="ml-1 flex shrink-0 items-center gap-1 md:absolute md:right-2 md:top-1/2 md:ml-0 md:-translate-y-1/2 md:translate-x-1 md:opacity-0 md:pointer-events-none md:group-hover/contact:translate-x-0 md:group-hover/contact:opacity-100 md:group-hover/contact:pointer-events-auto md:group-focus-within/contact:translate-x-0 md:group-focus-within/contact:opacity-100 md:group-focus-within/contact:pointer-events-auto">
                       <Button
@@ -489,11 +482,7 @@ export function ContactList({
                         aria-busy={isCreatingThisConversation}
                         aria-label={t("newConversation")}
                         title={t("newConversation")}
-                        style={{
-                          backgroundColor: "var(--theme-shell-accent-soft)",
-                          color: "var(--theme-shell-accent)",
-                        }}
-                        className="h-8 w-8 rounded-full bg-background/38 text-muted-foreground transition-[background-color,color,opacity,transform] hover:bg-background/56 hover:text-foreground"
+                        className="chat-contact-action h-9 w-9 rounded-xl bg-transparent text-muted-foreground transition-[background-color,color,opacity,transform] hover:bg-[color:var(--chat-selected)] hover:text-[color:var(--chat-accent-strong)]"
                       >
                         <Plus className="size-3.5" />
                       </Button>
@@ -502,7 +491,7 @@ export function ContactList({
                         onClick={() => onEditCharacter?.(item.character.id)}
                         aria-label={tCharacter("editCharacter")}
                         title={tCharacter("editCharacter")}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-full bg-background/38 text-muted-foreground transition-[background-color,color] hover:bg-background/56 hover:text-foreground"
+                        className="chat-contact-action flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-xl bg-transparent text-muted-foreground transition-[background-color,color] hover:bg-[color:var(--chat-hover)] hover:text-foreground"
                       >
                         <Pencil className="size-3.5" />
                       </button>
@@ -510,8 +499,8 @@ export function ContactList({
                   </div>
 
                   <AnimatedCollapse open={isExpanded}>
-                    <div className="px-2 pb-1.5 pt-0.5">
-                      <div className="rounded-[1.05rem] bg-transparent p-1 pl-12">
+                    <div className="pb-1.5">
+                      <div className="bg-transparent pl-12 pr-2">
                         {item.conversations.length > 0 ? (
                           <div className="space-y-1">
                             {item.conversations.map((conv) => (
@@ -536,14 +525,14 @@ export function ContactList({
 
                         {isPreparingConversation ? (
                           profiles.length > 0 ? (
-                            <div className="mt-1 flex items-center gap-2.5 rounded-[0.95rem] bg-background/44 px-3 py-2.5 backdrop-blur-sm">
+                            <div className="mt-1 flex items-center gap-2.5 rounded-xl bg-[color:var(--chat-search-surface)] px-3 py-2.5">
                               <Select
                                 value={selectedProfileId}
                                 onValueChange={setSelectedProfileId}
                               >
                                 <SelectTrigger
                                   aria-label={t("selectProfile")}
-                                  className="h-9 flex-1 border-white/12 bg-background/72 text-xs"
+                                  className="h-9 flex-1 border-[color:var(--chat-divider)] bg-[color:var(--chat-composer-surface)] text-xs"
                                 >
                                   <SelectValue placeholder={t("selectProfile")} />
                                 </SelectTrigger>
@@ -558,7 +547,7 @@ export function ContactList({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-9 rounded-full bg-background/64 px-3 text-xs font-medium text-primary hover:bg-background/78"
+                                className="h-9 rounded-lg border-0 bg-[color:var(--chat-accent)] px-3 text-xs font-medium text-[color:var(--chat-accent-foreground)] hover:bg-[color:var(--chat-accent-strong)]"
                                 onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
                                 disabled={!selectedProfileId || isCreatingConversation}
                                 aria-busy={isCreatingThisConversation}
@@ -570,14 +559,14 @@ export function ContactList({
                           ) : (
                             <div
                               data-testid={`profile-required-row-${item.character.id}`}
-                              className="mt-1 rounded-[0.95rem] bg-background/44 px-3 py-2.5 backdrop-blur-sm"
+                              className="mt-1 rounded-xl bg-[color:var(--chat-search-surface)] px-3 py-2.5"
                             >
                               <p className="text-xs leading-5 text-muted-foreground">
                                 {tProfile("noProfiles")}
                               </p>
                               <Link
                                 href="/settings?panel=profile"
-                                className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-background/64 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-background/78"
+                                className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[color:var(--chat-selected)] px-3 py-1.5 text-xs font-medium text-[color:var(--chat-accent-strong)] transition-colors hover:bg-[color:var(--chat-hover)]"
                               >
                                 <Plus className="size-3" />
                                 {t("createProfile")}
@@ -651,30 +640,17 @@ function ConversationSubItem({
       disabled={isSelecting}
       aria-busy={isSelecting}
       data-testid={`conversation-item-${conv.id}`}
-      style={
-        isActive
-          ? {
-              backgroundColor: "color-mix(in oklab, var(--theme-shell-accent-soft) 78%, white 22%)",
-              boxShadow: "inset 0 0 0 1px color-mix(in oklab, var(--theme-shell-accent-border) 38%, transparent)",
-            }
-          : undefined
-      }
       className={cn(
-        "flex min-h-10 w-full items-start gap-2.5 rounded-[0.95rem] px-3 py-2.5 text-left transition-[background-color,box-shadow] cursor-pointer",
-        "hover:bg-background/26 active:bg-background/36",
-        isActive && "bg-background/60 backdrop-blur-sm",
+        "chat-conversation-row flex min-h-12 w-full cursor-pointer items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
+        isActive && "chat-conversation-active",
         isSelecting && "cursor-wait opacity-75",
       )}
     >
       {/* Profile avatar */}
-      <Avatar className="h-8 w-8 shrink-0">
+      <Avatar className="h-9 w-9 shrink-0">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
         <AvatarFallback
-          style={{
-            backgroundColor: "var(--theme-shell-accent-soft)",
-            color: "var(--theme-shell-accent)",
-          }}
-          className="bg-background/48 text-muted-foreground text-xs"
+          className="bg-[color:var(--chat-selected)] text-[color:var(--chat-accent-strong)] text-xs"
         >
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
         </AvatarFallback>

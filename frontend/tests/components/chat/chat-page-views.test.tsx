@@ -311,7 +311,7 @@ describe("Chat page views", () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
-  it("uses softened accent surfaces for the no-character onboarding state", () => {
+  it("uses the messaging accent for the no-character onboarding state", () => {
     const onCreateCharacter = vi.fn();
     const { container } = render(
       <ChatOnboardingState
@@ -321,11 +321,11 @@ describe("Chat page views", () => {
       />
     );
 
-    const iconShell = container.querySelector(".rounded-3xl");
+    const iconShell = container.querySelector("svg.lucide-sparkles")?.parentElement;
     const createButton = screen.getByRole("button", { name: "Create first character" });
 
-    expect(iconShell?.className).toContain("bg-[color:var(--theme-shell-accent-soft)]");
-    expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
+    expect(iconShell?.className).toContain("bg-[color:var(--chat-selected)]");
+    expect(iconShell?.className).toContain("text-[color:var(--chat-accent-strong)]");
     expect(createButton).toHaveAttribute("type", "button");
     expect(createButton).toHaveAttribute("title", "Create first character");
   });
@@ -437,11 +437,11 @@ describe("Chat page views", () => {
     const collapseButton = screen.getByRole("button", { name: "collapsePanel" });
     expect(collapseButton).toHaveAttribute("type", "button");
     expect(collapseButton).toHaveAttribute("title", "collapsePanel");
-    expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
-    expect(screen.getByTestId("desktop-chat-header-shell").className).toContain("bg-transparent");
+    expect(screen.getByTestId("desktop-chat-header").className).toContain("min-h-[68px]");
+    expect(screen.getByTestId("desktop-chat-header-shell")).toHaveClass("chat-header-surface", "border-b");
     const statusRow = screen.getByTestId("desktop-archive-status");
     expect(statusRow).toHaveClass("theme-archive-status-surface");
-    expect(statusRow.className).toContain("px-1");
+    expect(statusRow.className).toContain("overflow-hidden");
     const tokenDisplay = within(statusRow).getByTestId("token-display");
     expect(tokenDisplay).toHaveClass("theme-archive-accent-surface");
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
@@ -580,7 +580,7 @@ describe("Chat page views", () => {
 
     const statusRow = screen.getByTestId("mobile-archive-status");
     expect(statusRow).toHaveClass("theme-archive-status-surface");
-    expect(statusRow.className).toContain("bg-background/48");
+    expect(statusRow.className).toContain("bg-[color:var(--chat-header-surface)]");
     expect(within(statusRow).getByTestId("token-display")).toHaveClass("theme-archive-accent-surface");
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
     expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();

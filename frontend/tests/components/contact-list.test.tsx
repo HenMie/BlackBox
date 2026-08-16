@@ -235,8 +235,7 @@ describe("ContactList", () => {
 
     await renderContactList({ onSelectConversation: onSelect });
 
-    // Click on the conversation sub-item "Chat with Alice" (not the character name)
-    await user.click(screen.getByText("Chat with Alice"));
+    await user.click(screen.getByTestId("conversation-item-conv-1"));
 
     await waitFor(() => {
       expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
@@ -436,9 +435,8 @@ describe("ContactList", () => {
     const newConversationRow = screen.getByTestId("new-conversation-row-char-1");
 
     expect(newConversationRow).toBeInTheDocument();
-    expect(newConversationRow.className).toContain("h-8");
-    expect(newConversationRow.className).toContain("bg-background/38");
-    expect(newConversationRow.className).toContain("hover:bg-background/56");
+    expect(newConversationRow).toHaveClass("chat-contact-action", "h-9", "rounded-xl");
+    expect(newConversationRow.className).toContain("hover:bg-[color:var(--chat-selected)]");
   });
 
   it("shows the active conversation as a child row within its character group", async () => {
@@ -447,8 +445,8 @@ describe("ContactList", () => {
     await renderContactList();
 
     const conversationRow = screen.getByTestId("conversation-item-conv-1");
-    expect(conversationRow).toHaveClass("bg-background/60");
-    expect(conversationRow.style.boxShadow).toContain("inset 0 0 0 1px");
+    expect(conversationRow).toHaveClass("chat-conversation-active");
+    expect(conversationRow.style.boxShadow).toBe("");
     expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -684,7 +682,7 @@ describe("ContactList", () => {
     expect(screen.queryByTestId("character-row-char-2")).not.toBeInTheDocument();
   });
 
-  it("uses cold white paper surfaces for the conversation list chrome", async () => {
+  it("uses flat messaging surfaces for the conversation list chrome", async () => {
     await renderContactList();
 
     const search = screen.getByRole("textbox", { name: "searchPlaceholder" });
@@ -692,10 +690,10 @@ describe("ContactList", () => {
     const characterRow = screen.getByTestId("character-row-char-1").closest(".group\\/contact");
     const conversationRow = screen.getByTestId("conversation-item-conv-1");
 
-    expect(search.className).toContain("bg-background/52");
+    expect(search).toHaveClass("chat-contact-search");
     expect(characterSection?.className).toContain("bg-transparent");
-    expect(characterRow?.className).toContain("bg-background/34");
-    expect(conversationRow.className).toContain("hover:bg-background/26");
+    expect(characterRow?.className).toContain("chat-contact-row");
+    expect(conversationRow).toHaveClass("chat-conversation-row");
   });
 
   it("keeps conversation timestamp rendering resilient when date input is invalid", async () => {

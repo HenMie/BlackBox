@@ -454,13 +454,13 @@ export function MessageList({
 
     return (
       <section
-        className="flex flex-1 items-center justify-center px-6 py-6 text-center"
+        className="chat-message-canvas flex flex-1 items-center justify-center px-6 py-6 text-center"
         aria-labelledby="chat-empty-state-title"
         aria-describedby="chat-empty-state-description"
       >
-        <div className="flex max-w-xl flex-col items-center gap-4 rounded-[1.75rem] border border-white/8 bg-background/50 px-6 py-10 shadow-[0_24px_60px_-44px_rgba(15,23,42,0.22)] backdrop-blur-2xl md:px-8">
-          <div className="flex h-16 w-16 items-center justify-center rounded-[1.4rem] border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
-            <MessageSquareDashed className="size-8" aria-hidden="true" />
+        <div className="flex max-w-xl flex-col items-center gap-4 px-6 py-10 md:px-8">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[color:var(--chat-selected)] text-[color:var(--chat-accent-strong)]">
+            <MessageSquareDashed className="size-7" aria-hidden="true" />
           </div>
           <div className="space-y-2">
             <h2 id="chat-empty-state-title" className="text-lg font-semibold text-foreground">
@@ -480,7 +480,7 @@ export function MessageList({
       <div
         ref={parentRef}
         data-testid="message-list-scroll"
-        className="flex-1 overflow-y-auto bg-transparent"
+        className="chat-message-canvas flex-1 overflow-y-auto"
         role="log"
         aria-live="off"
         onScroll={handleScroll}
@@ -625,7 +625,7 @@ export function MessageList({
         <div
           role="toolbar"
           aria-label={selectedCountLabel}
-          className="flex items-center justify-between border-t border-white/8 bg-background/64 px-4 py-3 backdrop-blur-xl"
+          className="chat-header-surface flex items-center justify-between border-t px-4 py-3"
         >
           <span className="text-sm text-muted-foreground">
             {selectedCountLabel}
