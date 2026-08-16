@@ -1133,7 +1133,7 @@ describe("PromptCanvas", () => {
   });
 
   it("does not delete a block when another pending edit fails before delete", async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers();
     const secondBlock: PromptBlock = {
       ...promptBlock,
       id: "block-2",
@@ -1141,22 +1141,35 @@ describe("PromptCanvas", () => {
       content: "Keep replies concise.",
       order_no: 1,
     };
-    promptApiMocks.updateBlock.mockRejectedValueOnce(new Error("opening title rejected"));
+    const updateRequest = createDeferred<PromptBlock>();
+    promptApiMocks.updateBlock.mockReturnValueOnce(updateRequest.promise);
 
     render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
 
-    await user.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
     fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
       target: { value: "Rejected before delete" },
     });
 
-    await user.click(screen.getByRole("button", { name: "blockActionsFor:Style" }));
-    await user.click(await screen.findByRole("menuitem", {
+    fireEvent.pointerDown(screen.getByRole("button", {
+      name: "blockActionsFor:Style",
+    }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", {
       name: "deleteBlockFor:Style",
     }));
-    await user.click(await screen.findByRole("button", { name: "delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "delete" }));
 
-    const alert = await screen.findByRole("alert", { name: "saveFailed" });
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Rejected before delete",
+    });
+    expect(promptApiMocks.deleteBlock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      updateRequest.reject(new Error("opening title rejected"));
+      await updateRequest.promise.catch(() => undefined);
+    });
+
+    const alert = screen.getByRole("alert", { name: "saveFailed" });
     expect(alert).toHaveAccessibleDescription("opening title rejected");
     expect(promptApiMocks.deleteBlock).not.toHaveBeenCalled();
     expect(screen.getByText("Style")).toBeInTheDocument();
