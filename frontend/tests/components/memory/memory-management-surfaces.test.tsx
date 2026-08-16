@@ -1163,6 +1163,47 @@ describe("memory management surfaces", () => {
     expect(screen.getByRole("button", { name: "mockSave" })).toBeEnabled();
   });
 
+  it("preserves a dynamic-table draft when a background refresh advances the record", async () => {
+    const user = userEvent.setup();
+    mockTableSchemes = [{
+      ...defaultMockTableSchemes[0],
+      tables: {
+        ...defaultMockTableSchemes[0].tables,
+        tasks: {
+          ...defaultMockTableSchemes[0].tables.tasks,
+          columns: [{
+            key: "title",
+            name: "Task title",
+            description: "",
+            examples: [],
+            typed_field: "title",
+          }],
+        },
+      },
+    }];
+    const view = render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    await user.click(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Existing Task",
+    }));
+    const titleInput = screen.getByRole("textbox", { name: "Task title" });
+    await user.clear(titleInput);
+    await user.type(titleInput, "Unsaved local task title");
+
+    memoryTableState.records = [{
+      ...buildTaskRecord(),
+      version: 2,
+      updated_at: "2026-01-02T00:00:00Z",
+      title: "Server-side task title",
+      content: { title: "Server-side task title" },
+    }];
+    view.rerender(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(screen.getByRole("textbox", { name: "Task title" })).toHaveValue(
+      "Unsaved local task title",
+    );
+  });
+
   it("drops stale drawer row editor state after switching characters", async () => {
     const user = userEvent.setup();
     const pendingUpdate = createDeferred<void>();

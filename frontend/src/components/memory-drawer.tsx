@@ -748,9 +748,12 @@ function buildGenericFormValues(
 function getGenericFormKey(
   columns: TableSchemeColumnDef[],
   record?: MemoryFormProps["record"],
+  preserveDraft = false,
 ): string {
   const recordKey = record
-    ? `${record.id}:${record.version}:${record.updated_at ?? ""}`
+    ? preserveDraft
+      ? record.id
+      : `${record.id}:${record.version}:${record.updated_at ?? ""}`
     : "new";
   const columnsKey = columns
     .map((column) => `${column.key}:${column.typed_field ?? ""}`)
@@ -1179,7 +1182,7 @@ function MultiRowEditor({
     if (columns?.length) {
       return (
         <GenericForm
-          key={getGenericFormKey(columns, props.record)}
+          key={getGenericFormKey(columns, props.record, true)}
           columns={columns}
           record={props.record}
           onSave={props.onSave}
