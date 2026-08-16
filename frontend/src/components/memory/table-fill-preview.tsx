@@ -29,6 +29,7 @@ interface TableFillPreviewProps {
         Partial<Pick<FillResponse, "token_usage_recorded" | "warnings">>)
     | null;
   onApply: () => void;
+  onRetryFailed?: () => void;
   applying: boolean;
   applyResult: ApplyResult | null;
   error: string | null;
@@ -81,6 +82,7 @@ export function TableFillPreview({
   onOpenChange,
   response,
   onApply,
+  onRetryFailed,
   applying,
   applyResult,
   error,
@@ -103,14 +105,28 @@ export function TableFillPreview({
   );
 
   const hasResults = !!applyResult;
+  const allMutationsSuccessful =
+    hasResults &&
+    instructions.every(
+      (_, index) => applyResult.results.find((result) => result.index === index)?.success === true,
+    );
+  const hasMutationFailures = hasResults && !allMutationsSuccessful;
   const hasEmbeddingErrors =
     applyResult?.embedding_results.some((result) => result.status === "embedding_error") ?? false;
-  const allSuccess =
-    (applyResult?.results.every((result) => result.success) ?? false) && !hasEmbeddingErrors;
+  const allSuccess = allMutationsSuccessful && !hasEmbeddingErrors;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[80vh] flex flex-col">
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && applying) return;
+        onOpenChange(nextOpen);
+      }}
+    >
+      <DialogContent
+        showCloseButton={!applying}
+        className="sm:max-w-lg max-h-[80vh] flex flex-col"
+      >
         <DialogHeader>
           <DialogTitle>{t("aiTableFill")}</DialogTitle>
           <DialogDescription>{t("aiTableFillPreviewDesc")}</DialogDescription>
@@ -238,7 +254,7 @@ export function TableFillPreview({
               >
                 {allSuccess
                   ? t("applySuccess")
-                  : hasEmbeddingErrors && applyResult.results.every((result) => result.success)
+                  : hasEmbeddingErrors && allMutationsSuccessful
                     ? t("tableFillEmbeddingPartialFail")
                     : t("applyPartialFail")}
               </p>
@@ -246,10 +262,19 @@ export function TableFillPreview({
           </div>
         </ScrollArea>
 
-        <DialogFooter className="gap-2 sm:gap-0">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t("cancelChanges")}
+        <DialogFooter>
+          <Button
+            variant="outline"
+            disabled={applying}
+            onClick={() => onOpenChange(false)}
+          >
+            {hasResults ? tCommon("close") : t("cancelChanges")}
           </Button>
+          {hasMutationFailures && onRetryFailed && (
+            <Button onClick={onRetryFailed} disabled={applying}>
+              {t("fillRetryFailed")}
+            </Button>
+          )}
           {!hasResults && instructions.length > 0 && (
             <Button
               onClick={onApply}

@@ -1,7 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 import { ContentBlock } from "@/components/chat/content-block";
+import type { FillInstruction } from "@/hooks/use-table-fill";
+import { runSessionResets } from "@/lib/session-reset";
+import { server } from "../../mocks/server";
 
 // Mock MarkdownRenderer (replaces old ImageGenPlaceholder mock)
 vi.mock("@/components/chat/markdown-renderer", () => ({
@@ -30,6 +34,12 @@ vi.mock("@/hooks/use-media", () => ({
 }));
 
 describe("ContentBlock", () => {
+  beforeEach(() => {
+    runSessionResets();
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
   it("renders content via MarkdownRenderer", () => {
     render(<ContentBlock content="Hello, this is plain text." />);
     const renderer = screen.getByTestId("markdown-renderer");
@@ -154,5 +164,98 @@ describe("ContentBlock", () => {
     await user.click(dismissButton);
 
     expect(onClearPendingEdits).toHaveBeenCalledWith("msg-1");
+  });
+
+  it("retries only unapplied table-fill suggestions after a partial result", async () => {
+    const user = userEvent.setup();
+    const onClearPendingEdits = vi.fn();
+    const requests: FillInstruction[][] = [];
+    server.use(
+      http.post("/api/v1/memory/table-fill/apply", async ({ request }) => {
+        const body = (await request.json()) as { instructions: FillInstruction[] };
+        requests.push(body.instructions);
+        if (requests.length === 1) {
+          return HttpResponse.json({
+            status: "partial_error",
+            results: [
+              { index: 0, success: true, record_id: "saved-record" },
+              { index: 1, success: false, error: "row locked" },
+            ],
+            embedding_results: [],
+          });
+        }
+        return HttpResponse.json({
+          status: "ok",
+          results: [{ index: 0, success: true, record_id: "retried-record" }],
+          embedding_results: [],
+        });
+      }),
+    );
+
+    render(
+      <ContentBlock
+        content="pending table suggestions"
+        messageId="msg-1"
+        characterId="char-1"
+        pendingEdits={[
+          { op: "insert", table: "tasks", data: { title: "Already saved" } },
+          { op: "insert", table: "tasks", data: { title: "Retry me" } },
+        ]}
+        onClearPendingEdits={onClearPendingEdits}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "aiTableFill (2)" }));
+    await user.click(screen.getByRole("button", { name: "applyNChanges" }));
+    expect(await screen.findByText("applyPartialFail")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "fillRetryFailed" }));
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1]).toEqual([
+      { op: "insert", table: "tasks", data: { title: "Retry me" } },
+    ]);
+    expect(await screen.findByText("applySuccess")).toBeInTheDocument();
+    expect(screen.queryByText("Already saved")).not.toBeInTheDocument();
+
+    const closeButtons = screen.getAllByRole("button", { name: "close" });
+    await user.click(closeButtons[closeButtons.length - 1]);
+    expect(onClearPendingEdits).toHaveBeenCalledWith("msg-1");
+  });
+
+  it("keeps failed table-fill suggestions after the result dialog closes", async () => {
+    const user = userEvent.setup();
+    const onClearPendingEdits = vi.fn();
+    server.use(
+      http.post("/api/v1/memory/table-fill/apply", () => HttpResponse.json({
+        status: "partial_error",
+        results: [{ index: 0, success: false, error: "row locked" }],
+        embedding_results: [],
+      })),
+    );
+
+    render(
+      <ContentBlock
+        content="pending table suggestion"
+        messageId="msg-1"
+        characterId="char-1"
+        pendingEdits={[
+          { op: "insert", table: "tasks", data: { title: "Retry me" } },
+        ]}
+        onClearPendingEdits={onClearPendingEdits}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "aiTableFill (1)" }));
+    await user.click(screen.getByRole("button", { name: "applyNChanges" }));
+    expect(await screen.findByText("applyPartialFail")).toBeInTheDocument();
+
+    const closeButtons = screen.getAllByRole("button", { name: "close" });
+    await user.click(closeButtons[closeButtons.length - 1]);
+
+    expect(onClearPendingEdits).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "aiTableFill (1)" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "aiTableFill (1)" }));
+    expect(screen.getByText("Retry me")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "applyNChanges" })).toBeEnabled();
   });
 });

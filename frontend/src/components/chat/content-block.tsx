@@ -150,21 +150,41 @@ function TableEditSuggestionCard({
 }) {
   const t = useTranslations("memory");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [activeEdits, setActiveEdits] = useState<FillInstruction[]>(() => [...edits]);
   const { applying, applyResult, error, apply, reset } = useTableFill(characterId);
 
-  const response = { instructions: edits };
-  const previewLabel = `${t("aiTableFill")} (${edits.length})`;
+  const response = { instructions: activeEdits };
+  const previewLabel = `${t("aiTableFill")} (${activeEdits.length})`;
+
+  function unappliedEdits() {
+    if (!applyResult) return activeEdits;
+    return activeEdits.filter(
+      (_, index) => applyResult.results.find((result) => result.index === index)?.success !== true,
+    );
+  }
 
   function handleClose() {
     setPreviewOpen(false);
     if (applyResult) {
-      onDismiss();
+      const remainingEdits = unappliedEdits();
+      if (remainingEdits.length > 0) {
+        setActiveEdits(remainingEdits);
+      } else {
+        onDismiss();
+      }
     }
     reset();
   }
 
   async function handleApply() {
-    await apply(edits);
+    await apply(activeEdits);
+  }
+
+  function handleRetryFailed() {
+    const remainingEdits = unappliedEdits();
+    setActiveEdits(remainingEdits);
+    reset();
+    void apply(remainingEdits);
   }
 
   return (
@@ -197,6 +217,7 @@ function TableEditSuggestionCard({
         onOpenChange={(open) => { if (!open) handleClose(); }}
         response={response}
         onApply={handleApply}
+        onRetryFailed={handleRetryFailed}
         applying={applying}
         applyResult={applyResult}
         error={error}

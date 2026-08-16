@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { TableFillPreview } from "@/components/memory/table-fill-preview";
 
 describe("TableFillPreview", () => {
@@ -248,11 +248,42 @@ describe("TableFillPreview", () => {
     expect(status).toHaveAttribute("aria-atomic", "true");
   });
 
-  it("announces apply progress instead of generation progress", () => {
+  it("offers retry when any instruction lacks a successful result", () => {
+    const onRetryFailed = vi.fn();
     render(
       <TableFillPreview
         open
         onOpenChange={vi.fn()}
+        response={{
+          instructions: [
+            { op: "insert", table: "tasks", data: { title: "Saved" } },
+            { op: "insert", table: "tasks", data: { title: "Unresolved" } },
+          ],
+        }}
+        onApply={vi.fn()}
+        onRetryFailed={onRetryFailed}
+        applying={false}
+        applyResult={{
+          status: "partial_error",
+          results: [{ index: 0, success: true }],
+          embedding_results: [],
+        }}
+        error={null}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("applyPartialFail");
+    fireEvent.click(screen.getByRole("button", { name: "fillRetryFailed" }));
+    expect(onRetryFailed).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("button", { name: "close" })).toHaveLength(2);
+  });
+
+  it("announces apply progress instead of generation progress", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={onOpenChange}
         response={{
           instructions: [
             {
@@ -276,6 +307,11 @@ describe("TableFillPreview", () => {
     expect(applyButton).toHaveAttribute("aria-atomic", "true");
     expect(applyButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryByRole("button", { name: "generating" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "cancelChanges" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it("announces apply failures with concrete details", () => {
