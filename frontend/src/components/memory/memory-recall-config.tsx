@@ -94,6 +94,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
   const saveRequestSeqRef = useRef(0);
+  const editRevisionRef = useRef(0);
   characterIdRef.current = characterId;
 
   const error = useMemo(() => validateConfig(config, t), [config, t]);
@@ -128,6 +129,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
 
   useEffect(() => {
     saveRequestSeqRef.current += 1;
+    editRevisionRef.current += 1;
     setHasLoadedConfig(false);
     setDirty(false);
     setSaveError(null);
@@ -136,6 +138,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   }, [loadConfig]);
 
   function updateField<K extends keyof RecallConfig>(key: K, value: RecallConfig[K]) {
+    editRevisionRef.current += 1;
     setConfig((prev) => ({ ...prev, [key]: value }));
     setDirty(true);
   }
@@ -147,6 +150,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
     }
     const requestCharacterId = characterId;
     const requestSeq = saveRequestSeqRef.current + 1;
+    const submittedEditRevision = editRevisionRef.current;
     saveRequestSeqRef.current = requestSeq;
     const isCurrentSaveRequest = () => (
       saveRequestSeqRef.current === requestSeq &&
@@ -161,7 +165,9 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
         body: JSON.stringify({ memory_recall_config: config }),
       });
       if (!isCurrentSaveRequest()) return;
-      setDirty(false);
+      if (editRevisionRef.current === submittedEditRevision) {
+        setDirty(false);
+      }
       toast.success(t("recallSaved"));
     } catch (error) {
       if (!isCurrentSaveRequest()) return;
@@ -176,6 +182,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   }
 
   function handleReset() {
+    editRevisionRef.current += 1;
     setConfig({ ...DEFAULTS });
     setDirty(true);
   }

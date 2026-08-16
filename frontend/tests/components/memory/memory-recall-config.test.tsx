@@ -202,6 +202,52 @@ describe("MemoryRecallConfig", () => {
     expect(savingButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("keeps edits made during a save dirty after the older snapshot succeeds", async () => {
+    const user = userEvent.setup();
+    const pendingSave = createDeferred<void>();
+    const submittedRecallCounts: number[] = [];
+
+    server.use(
+      http.get("/api/v1/characters/:characterId", () =>
+        HttpResponse.json({ memory_recall_config: recallConfig }),
+      ),
+      http.patch("/api/v1/characters/:characterId", async ({ request }) => {
+        const body = await request.json() as { memory_recall_config: typeof recallConfig };
+        submittedRecallCounts.push(body.memory_recall_config.characters_recall_k);
+        if (submittedRecallCounts.length === 1) {
+          await pendingSave.promise;
+        }
+        return HttpResponse.json({});
+      }),
+    );
+
+    render(<MemoryRecallConfig characterId="char-1" />);
+
+    const charactersRecallInput = await screen.findByRole("spinbutton", {
+      name: "recallCharactersRecall",
+    });
+    fireEvent.change(charactersRecallInput, { target: { value: "9" } });
+    await user.click(screen.getByRole("button", { name: "save" }));
+    expect(await screen.findByRole("button", { name: "saving" })).toBeDisabled();
+
+    fireEvent.change(charactersRecallInput, { target: { value: "10" } });
+
+    await act(async () => {
+      pendingSave.resolve();
+      await pendingSave.promise;
+    });
+
+    expect(charactersRecallInput).toHaveValue(10);
+    expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
+    expect(submittedRecallCounts).toEqual([9]);
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
+    });
+    expect(submittedRecallCounts).toEqual([9, 10]);
+  });
+
   it("ignores stale save failures after switching characters", async () => {
     const user = userEvent.setup();
     const pendingSave = createDeferred<void>();
