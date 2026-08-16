@@ -566,11 +566,11 @@ describe("ContactList", () => {
     const createButton = screen.getAllByRole("button", { name: "newChat" })[1];
     await user.click(createButton);
 
-    await waitFor(() => {
-      expect(createButton).toHaveTextContent("creatingConversation");
-      expect(createButton).toBeDisabled();
+    const busyCreateButton = await screen.findByRole("button", {
+      name: "creatingConversation",
     });
-    await user.click(createButton);
+    expect(busyCreateButton).toBeDisabled();
+    await user.click(busyCreateButton);
     expect(mockCreateConversation).toHaveBeenCalledTimes(1);
 
     createRequest.resolve({ id: "conv-new" });
