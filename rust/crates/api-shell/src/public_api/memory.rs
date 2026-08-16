@@ -3666,6 +3666,14 @@ fn push_vector_filters(
     }
 }
 
+fn push_vector_order(builder: &mut QueryBuilder<'_, Postgres>, order: &str) {
+    builder
+        .push(" ORDER BY created_at ")
+        .push(order)
+        .push(", id ")
+        .push(order);
+}
+
 async fn fetch_memory_record(
     executor: impl sqlx::Executor<'_, Database = Postgres>,
     table: MemoryRecordTable,
@@ -4849,8 +4857,9 @@ pub async fn list_vectors(
 
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(list_vectors_base_query());
     push_vector_filters(&mut builder, user.id, character_id, None, None);
+    push_vector_order(&mut builder, "DESC");
     builder
-        .push(" ORDER BY created_at DESC LIMIT ")
+        .push(" LIMIT ")
         .push_bind(limit)
         .push(" OFFSET ")
         .push_bind(offset);
@@ -4906,9 +4915,8 @@ pub async fn list_vectors_page(
         source_type.as_deref(),
         keyword,
     );
+    push_vector_order(&mut page_builder, order);
     page_builder
-        .push(" ORDER BY created_at ")
-        .push(order)
         .push(" LIMIT ")
         .push_bind(limit)
         .push(" OFFSET ")
@@ -5795,26 +5803,27 @@ mod tests {
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
         parse_writeback_status_payload, push_chat_summary_rebind_lock_ctes,
-        push_chat_summary_rebind_scope, push_memory_record_scope, reorder_table_fill_scheme_blocks,
-        request_object, require_owned_table_fill_conversation, response_from_auto_fill_config_row,
-        response_from_memory_audit_log_row, response_from_memory_health_events,
-        response_from_memory_record_row, response_from_memory_visibility_config_row,
-        response_from_table_fill_scheme_row, response_from_table_scheme_row,
-        response_from_vector_row, search_memory_records, system_table_schemes_query,
-        table_configs_from_json, table_configs_to_json, table_fill_bound_profile_query,
-        table_fill_scheme_block_by_id_query, table_fill_scheme_block_delete_query,
-        table_fill_scheme_block_ownership_query, table_fill_scheme_by_id_query,
-        table_fill_scheme_delete_query, table_fill_scheme_ownership_query,
-        table_fill_schemes_query, table_scheme_by_id_query, table_schemes_query,
-        update_memory_record, update_table_fill_scheme, update_table_fill_scheme_block,
-        update_visibility_config, upsert_auto_fill_config, validate_auto_fill_config_upsert,
-        validate_memory_record_table_name, validate_table_scheme_name,
-        validate_table_scheme_tables, validated_limit, validated_offset, validated_order,
-        validated_record_limit, validated_record_offset, vector_clear_audit_insert_query,
-        vector_clear_delete_query, vector_clear_embedding_lock_reset_query,
-        vector_clear_structured_embedding_queries, vector_detail_base_query,
-        vector_page_base_query, vector_page_count_base_query, writeback_progress_channel,
-        writeback_progress_event_data, writeback_progress_should_finish, writeback_status_key,
+        push_chat_summary_rebind_scope, push_memory_record_scope, push_vector_order,
+        reorder_table_fill_scheme_blocks, request_object, require_owned_table_fill_conversation,
+        response_from_auto_fill_config_row, response_from_memory_audit_log_row,
+        response_from_memory_health_events, response_from_memory_record_row,
+        response_from_memory_visibility_config_row, response_from_table_fill_scheme_row,
+        response_from_table_scheme_row, response_from_vector_row, search_memory_records,
+        system_table_schemes_query, table_configs_from_json, table_configs_to_json,
+        table_fill_bound_profile_query, table_fill_scheme_block_by_id_query,
+        table_fill_scheme_block_delete_query, table_fill_scheme_block_ownership_query,
+        table_fill_scheme_by_id_query, table_fill_scheme_delete_query,
+        table_fill_scheme_ownership_query, table_fill_schemes_query, table_scheme_by_id_query,
+        table_schemes_query, update_memory_record, update_table_fill_scheme,
+        update_table_fill_scheme_block, update_visibility_config, upsert_auto_fill_config,
+        validate_auto_fill_config_upsert, validate_memory_record_table_name,
+        validate_table_scheme_name, validate_table_scheme_tables, validated_limit,
+        validated_offset, validated_order, validated_record_limit, validated_record_offset,
+        vector_clear_audit_insert_query, vector_clear_delete_query,
+        vector_clear_embedding_lock_reset_query, vector_clear_structured_embedding_queries,
+        vector_detail_base_query, vector_page_base_query, vector_page_count_base_query,
+        writeback_progress_channel, writeback_progress_event_data,
+        writeback_progress_should_finish, writeback_status_key,
     };
     use crate::{
         MemoryTableFillEmbeddingCandidate, MemoryTableFillEmbeddingInstructionResult,
@@ -5822,7 +5831,7 @@ mod tests {
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
-    use sqlx::QueryBuilder;
+    use sqlx::{Postgres, QueryBuilder};
 
     #[test]
     fn table_fill_token_usage_failure_is_explicit_and_non_fatal() {
@@ -6666,6 +6675,25 @@ mod tests {
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
+    }
+
+    #[test]
+    fn memory_vector_page_order_uses_id_as_a_stable_tiebreaker() {
+        let mut ascending = QueryBuilder::<Postgres>::new(vector_page_base_query());
+        push_vector_order(&mut ascending, "ASC");
+        assert!(
+            ascending
+                .sql()
+                .ends_with(" ORDER BY created_at ASC, id ASC")
+        );
+
+        let mut descending = QueryBuilder::<Postgres>::new(vector_page_base_query());
+        push_vector_order(&mut descending, "DESC");
+        assert!(
+            descending
+                .sql()
+                .ends_with(" ORDER BY created_at DESC, id DESC")
+        );
     }
 
     #[test]

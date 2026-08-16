@@ -466,7 +466,7 @@ async def list_character_vectors(
             ChatMemoryVector.user_id == user_id,
             ChatMemoryVector.character_id == character_id,
         )
-        .order_by(ChatMemoryVector.created_at.desc())
+        .order_by(ChatMemoryVector.created_at.desc(), ChatMemoryVector.id.desc())
         .limit(limit)
         .offset(offset)
     )
@@ -501,8 +501,12 @@ async def list_character_vectors_page(
     count_stmt = select(func.count()).select_from(base.subquery())
     total = (await db.execute(count_stmt)).scalar() or 0
 
-    order_by = ChatMemoryVector.created_at.asc() if order == "asc" else ChatMemoryVector.created_at.desc()
-    stmt = base.order_by(order_by).limit(limit).offset(offset)
+    order_by = (
+        (ChatMemoryVector.created_at.asc(), ChatMemoryVector.id.asc())
+        if order == "asc"
+        else (ChatMemoryVector.created_at.desc(), ChatMemoryVector.id.desc())
+    )
+    stmt = base.order_by(*order_by).limit(limit).offset(offset)
     result = await db.execute(stmt)
     return list(result.scalars().all()), total
 

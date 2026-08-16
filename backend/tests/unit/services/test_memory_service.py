@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.models.memory import (
     MemoryWorldAnchor,
@@ -27,6 +28,8 @@ from app.services.memory import (
     delete_vectors_by_message_ids,
     get_model_class,
     get_record,
+    list_character_vectors,
+    list_character_vectors_page,
     list_records,
     user_update_record,
 )
@@ -41,6 +44,51 @@ from app.services.memory_health import (
 )
 
 from tests.conftest import USER_ID, CHAR_ID
+
+
+@pytest.mark.asyncio
+async def test_vector_list_uses_id_as_a_stable_timestamp_tiebreaker(mock_db):
+    page_result = MagicMock()
+    page_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(return_value=page_result)
+
+    await list_character_vectors(mock_db, USER_ID, CHAR_ID)
+
+    page_query = mock_db.execute.await_args.args[0]
+    page_sql = str(page_query.compile(dialect=postgresql.dialect()))
+    assert (
+        "ORDER BY chat_memory_vectors.created_at DESC, chat_memory_vectors.id DESC"
+        in page_sql
+    )
+
+
+@pytest.mark.parametrize(
+    ("order", "expected_order"),
+    [
+        ("asc", "ORDER BY chat_memory_vectors.created_at ASC, chat_memory_vectors.id ASC"),
+        ("desc", "ORDER BY chat_memory_vectors.created_at DESC, chat_memory_vectors.id DESC"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_vector_page_uses_stable_timestamp_and_id_order(mock_db, order, expected_order):
+    count_result = MagicMock()
+    count_result.scalar.return_value = 0
+    page_result = MagicMock()
+    page_result.scalars.return_value.all.return_value = []
+    mock_db.execute = AsyncMock(side_effect=[count_result, page_result])
+
+    await list_character_vectors_page(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        limit=50,
+        offset=0,
+        order=order,
+    )
+
+    page_query = mock_db.execute.await_args_list[1].args[0]
+    page_sql = str(page_query.compile(dialect=postgresql.dialect()))
+    assert expected_order in page_sql
 
 
 # ---------------------------------------------------------------------------
