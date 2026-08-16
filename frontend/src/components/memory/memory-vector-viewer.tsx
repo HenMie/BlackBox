@@ -352,6 +352,7 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
     hasMore,
     clearing,
     error,
+    refresh,
     loadMore,
     clearAll,
   } = useMemoryVectors(characterId, {
@@ -422,13 +423,18 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
               <Input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
+                disabled={clearing}
                 placeholder={t("vectorsSearchPlaceholder")}
                 aria-label={t("vectorsSearchPlaceholder")}
                 className="h-9 pl-8 text-sm"
               />
             </div>
 
-            <Select value={sourceType} onValueChange={(value) => setSourceType(value as VectorSourceType)}>
+            <Select
+              value={sourceType}
+              onValueChange={(value) => setSourceType(value as VectorSourceType)}
+              disabled={clearing}
+            >
               <SelectTrigger className="h-9" aria-label={t("vectorsFilterSource")}>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-1">
                   <Filter className="h-3.5 w-3.5" />
@@ -444,7 +450,11 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
               </SelectContent>
             </Select>
 
-            <Select value={sortOrder} onValueChange={(value) => setSortOrder(value as VectorOrderType)}>
+            <Select
+              value={sortOrder}
+              onValueChange={(value) => setSortOrder(value as VectorOrderType)}
+              disabled={clearing}
+            >
               <SelectTrigger className="h-9" aria-label={t("vectorsSortLabel")}>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-1">
                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -463,23 +473,36 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
         <Separator />
 
         {error && (
-          <MemoryInlineError title={t("vectorsLoadFailed")} detail={error} />
+          <div className="space-y-2">
+            <MemoryInlineError title={t("vectorsLoadFailed")} detail={error} />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void refresh()}
+              disabled={loading}
+              className="w-full cursor-pointer"
+            >
+              {loading ? t("vectorsRetryingLoad") : t("vectorsRetryLoad")}
+            </Button>
+          </div>
         )}
 
         {vectors.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 text-center">
-            {hasFilter ? (
-              <MessageSquareText className="h-8 w-8 text-muted-foreground/40 mb-2" />
-            ) : (
-              <Database className="h-8 w-8 text-muted-foreground/30 mb-2" />
-            )}
-            <p className="text-sm text-muted-foreground">
-              {hasFilter ? t("vectorsNoResult") : t("vectorsEmpty")}
-            </p>
-            {!hasFilter && (
-              <p className="text-xs text-muted-foreground/70 mt-1">{t("vectorsEmptyHint")}</p>
-            )}
-          </div>
+          error ? null : (
+            <div className="flex flex-col items-center justify-center py-10 text-center">
+              {hasFilter ? (
+                <MessageSquareText className="h-8 w-8 text-muted-foreground/40 mb-2" />
+              ) : (
+                <Database className="h-8 w-8 text-muted-foreground/30 mb-2" />
+              )}
+              <p className="text-sm text-muted-foreground">
+                {hasFilter ? t("vectorsNoResult") : t("vectorsEmpty")}
+              </p>
+              {!hasFilter && (
+                <p className="text-xs text-muted-foreground/70 mt-1">{t("vectorsEmptyHint")}</p>
+              )}
+            </div>
+          )
         ) : (
           <div className="space-y-2">
             {vectors.map((record) => (

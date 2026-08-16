@@ -35,6 +35,7 @@ const vectorRecord: VectorRecord = {
 
 function mockVectorState(overrides: Partial<ReturnType<typeof useMemoryVectorsMock>> = {}) {
   const clearAll = overrides.clearAll ?? vi.fn().mockResolvedValue(undefined);
+  const refresh = overrides.refresh ?? vi.fn().mockResolvedValue(undefined);
   useMemoryVectorsMock.mockReturnValue({
     vectors: [vectorRecord],
     total: 1,
@@ -43,12 +44,12 @@ function mockVectorState(overrides: Partial<ReturnType<typeof useMemoryVectorsMo
     hasMore: false,
     clearing: false,
     error: null,
-    refresh: vi.fn(),
+    refresh,
     loadMore: vi.fn(),
     clearAll,
     ...overrides,
   });
-  return { clearAll };
+  return { clearAll, refresh };
 }
 
 describe("MemoryVectorViewer", () => {
@@ -99,6 +100,24 @@ describe("MemoryVectorViewer", () => {
     expect(toastMocks.success).not.toHaveBeenCalled();
   });
 
+  it("offers an explicit retry without describing a failed load as empty", async () => {
+    const user = userEvent.setup();
+    const { refresh } = mockVectorState({
+      vectors: [],
+      total: 0,
+      error: "vector index unavailable",
+    });
+
+    render(<MemoryVectorViewer characterId="character-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "vectorsLoadFailed" }),
+    ).toHaveAccessibleDescription("vector index unavailable");
+    expect(screen.queryByText("vectorsEmpty")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "vectorsRetryLoad" }));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("announces vector clearing in the confirmation dialog while the request is running", async () => {
     const user = userEvent.setup();
     const clearAll = vi.fn(() => new Promise<void>(() => undefined));
@@ -134,6 +153,15 @@ describe("MemoryVectorViewer", () => {
     expect(confirmButton).toHaveAttribute("aria-live", "polite");
     expect(confirmButton).toHaveAttribute("aria-atomic", "true");
     expect(within(clearingDialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(
+      screen.getByRole("textbox", { name: "vectorsSearchPlaceholder", hidden: true }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("combobox", { name: "vectorsFilterSource", hidden: true }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("combobox", { name: "vectorsSortLabel", hidden: true }),
+    ).toBeDisabled();
     expect(clearAll).toHaveBeenCalledTimes(1);
   });
 

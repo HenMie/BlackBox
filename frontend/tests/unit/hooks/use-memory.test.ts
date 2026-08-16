@@ -691,6 +691,248 @@ describe("useMemoryVectors", () => {
     localStorage.setItem("blackbox_access_token", "test-token");
   });
 
+  it("coalesces the initial vector page request when StrictMode replays effects", async () => {
+    const response = createDeferred<void>();
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/memory/vectors/:characterId/page", async () => {
+        requestCount += 1;
+        await response.promise;
+        return HttpResponse.json({
+          items: [{
+            id: "strict-vector",
+            content: "Relationship context",
+            source_type: "chat",
+            chunk_metadata: null,
+            created_at: "2026-01-01T00:00:00Z",
+          }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVectors(CHARACTER_ID), {
+      wrapper: StrictModeWrapper,
+    });
+
+    await waitFor(() => expect(requestCount).toBe(1));
+    await act(async () => {
+      response.resolve();
+      await response.promise;
+    });
+    await waitFor(() => expect(result.current.vectors[0]?.id).toBe("strict-vector"));
+    expect(result.current.loading).toBe(false);
+    expect(requestCount).toBe(1);
+  });
+
+  it("coalesces concurrent requests for the next vector page", async () => {
+    const nextPage = createDeferred<void>();
+    let nextPageRequests = 0;
+    server.use(
+      http.get("/api/v1/memory/vectors/:characterId/page", async ({ request }) => {
+        const offset = new URL(request.url).searchParams.get("offset");
+        if (offset === "0") {
+          return HttpResponse.json({
+            items: [{
+              id: "vector-1",
+              content: "First vector",
+              source_type: "chat",
+              chunk_metadata: null,
+              created_at: "2026-01-01T00:00:00Z",
+            }],
+            total: 2,
+            limit: 50,
+            offset: 0,
+          });
+        }
+        nextPageRequests += 1;
+        await nextPage.promise;
+        return HttpResponse.json({
+          items: [{
+            id: "vector-2",
+            content: "Second vector",
+            source_type: "chat",
+            chunk_metadata: null,
+            created_at: "2026-01-02T00:00:00Z",
+          }],
+          total: 2,
+          limit: 50,
+          offset: 1,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVectors(CHARACTER_ID, { pageSize: 1 }));
+    await waitFor(() => expect(result.current.vectors).toHaveLength(1));
+
+    let firstLoad!: Promise<void>;
+    let secondLoad!: Promise<void>;
+    act(() => {
+      firstLoad = result.current.loadMore();
+      secondLoad = result.current.loadMore();
+    });
+    await waitFor(() => expect(nextPageRequests).toBe(1));
+
+    await act(async () => {
+      nextPage.resolve();
+      await Promise.all([firstLoad, secondLoad]);
+    });
+    expect(result.current.vectors.map((vector) => vector.id)).toEqual(["vector-1", "vector-2"]);
+    expect(result.current.loadingMore).toBe(false);
+    expect(nextPageRequests).toBe(1);
+  });
+
+  it("coalesces concurrent vector clear requests", async () => {
+    const clearResponse = createDeferred<void>();
+    let clearRequests = 0;
+    server.use(
+      http.get("/api/v1/memory/vectors/:characterId/page", () =>
+        HttpResponse.json({
+          items: [{
+            id: "vector-1",
+            content: "Relationship context",
+            source_type: "chat",
+            chunk_metadata: null,
+            created_at: "2026-01-01T00:00:00Z",
+          }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }),
+      ),
+      http.delete("/api/v1/memory/vectors/:characterId", async () => {
+        clearRequests += 1;
+        await clearResponse.promise;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVectors(CHARACTER_ID));
+    await waitFor(() => expect(result.current.vectors).toHaveLength(1));
+
+    let firstClear!: Promise<void>;
+    let secondClear!: Promise<void>;
+    act(() => {
+      firstClear = result.current.clearAll();
+      secondClear = result.current.clearAll();
+    });
+    await waitFor(() => expect(result.current.clearing).toBe(true));
+    expect(clearRequests).toBe(1);
+
+    await act(async () => {
+      clearResponse.resolve();
+      await Promise.all([firstClear, secondClear]);
+    });
+    expect(result.current.vectors).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(result.current.clearing).toBe(false);
+    expect(clearRequests).toBe(1);
+  });
+
+  it("keeps a successful clear authoritative when filters change in flight", async () => {
+    const clearResponse = createDeferred<void>();
+    const requestedQueries: string[] = [];
+    server.use(
+      http.get("/api/v1/memory/vectors/:characterId/page", ({ request }) => {
+        requestedQueries.push(new URL(request.url).searchParams.get("q") ?? "");
+        return HttpResponse.json({
+          items: [{
+            id: "vector-1",
+            content: "Relationship context",
+            source_type: "chat",
+            chunk_metadata: null,
+            created_at: "2026-01-01T00:00:00Z",
+          }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
+      }),
+      http.delete("/api/v1/memory/vectors/:characterId", async () => {
+        await clearResponse.promise;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ keyword }) => useMemoryVectors(CHARACTER_ID, { keyword }),
+      { initialProps: { keyword: "" } },
+    );
+    await waitFor(() => expect(result.current.vectors).toHaveLength(1));
+
+    let clearPromise!: Promise<void>;
+    act(() => {
+      clearPromise = result.current.clearAll();
+    });
+    await waitFor(() => expect(result.current.clearing).toBe(true));
+    rerender({ keyword: "trust" });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(requestedQueries).toEqual([""]);
+
+    await act(async () => {
+      clearResponse.resolve();
+      await clearPromise;
+    });
+    expect(result.current.vectors).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(result.current.clearing).toBe(false);
+  });
+
+  it("ignores an old vector clear completion after the memory session resets", async () => {
+    const clearResponse = createDeferred<void>();
+    let vectorId = "before-reset";
+    server.use(
+      http.get("/api/v1/memory/vectors/:characterId/page", () =>
+        HttpResponse.json({
+          items: [{
+            id: vectorId,
+            content: "Relationship context",
+            source_type: "chat",
+            chunk_metadata: null,
+            created_at: "2026-01-01T00:00:00Z",
+          }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }),
+      ),
+      http.delete("/api/v1/memory/vectors/:characterId", async () => {
+        await clearResponse.promise;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryVectors(CHARACTER_ID));
+    await waitFor(() => expect(result.current.vectors[0]?.id).toBe("before-reset"));
+
+    let staleClear!: Promise<void>;
+    act(() => {
+      staleClear = result.current.clearAll();
+    });
+    await waitFor(() => expect(result.current.clearing).toBe(true));
+
+    act(() => runSessionResets());
+    expect(result.current.vectors).toEqual([]);
+    expect(result.current.clearing).toBe(false);
+
+    vectorId = "after-reset";
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.vectors[0]?.id).toBe("after-reset");
+
+    await act(async () => {
+      clearResponse.resolve();
+      await staleClear;
+    });
+    expect(result.current.vectors[0]?.id).toBe("after-reset");
+    expect(result.current.total).toBe(1);
+  });
+
   it("preserves vectors and exposes the concrete refresh failure", async () => {
     server.use(
       http.get("/api/v1/memory/vectors/:characterId/page", () =>

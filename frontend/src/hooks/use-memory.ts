@@ -36,6 +36,14 @@ function deduped<T>(
   return promise;
 }
 
+function invalidateDeduped(prefix: string) {
+  for (const key of inflight.keys()) {
+    if (key.startsWith(prefix)) {
+      inflight.delete(key);
+    }
+  }
+}
+
 export function resetMemorySession() {
   memorySessionGeneration += 1;
   inflight.clear();
@@ -459,28 +467,42 @@ export function useMemoryVectors(
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const dataRevisionRef = useRef(0);
+  const clearRequestRef = useRef<Readonly<{
+    characterId: string;
+    promise: Promise<void>;
+  }> | null>(null);
   const contextKey = buildMemoryContextKey([characterId, sourceType, keyword, order, pageSize]);
   const latestContextKeyRef = useRef(contextKey);
   const loadedContextKeyRef = useRef<string | null>(null);
+  const latestCharacterIdRef = useRef(characterId);
+  latestCharacterIdRef.current = characterId;
 
   useEffect(() => {
     syncMemoryRequestContext(requestSeqRef, latestContextKeyRef, contextKey);
   }, [contextKey]);
 
-  const fetchPage = useCallback(async (offset: number, append: boolean) => {
+  const fetchPage = useCallback(async (offset: number, append: boolean, force = true) => {
     if (!characterId) return;
     const requestContextKey = contextKey;
     if (latestContextKeyRef.current !== requestContextKey) return;
 
-    const requestSeq = requestSeqRef.current + 1;
-    requestSeqRef.current = requestSeq;
+    const clearInFlight = clearRequestRef.current?.characterId === characterId;
 
     if (!append && loadedContextKeyRef.current !== requestContextKey) {
       setVectors([]);
       setTotal(0);
       setError(null);
-      setClearing(false);
+      if (!clearInFlight) {
+        setClearing(false);
+      }
     }
+
+    if (clearInFlight) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    const requestRevision = dataRevisionRef.current;
 
     if (append) {
       setLoadingMore(true);
@@ -494,29 +516,41 @@ export function useMemoryVectors(
         pageSize,
         offset,
       );
-      const data = await api<VectorPaginatedResponse>(url);
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
+      const key = `memory-vectors:${characterId}:${url}`;
+      const data = await deduped(key, () => api<VectorPaginatedResponse>(url), force);
+      if (
+        dataRevisionRef.current !== requestRevision ||
+        !isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)
+      ) return;
       setVectors((prev) => (append ? [...prev, ...data.items] : data.items));
       setTotal(data.total);
       loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
+      if (
+        dataRevisionRef.current !== requestRevision ||
+        !isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)
+      ) return;
       setError(resolveMemoryErrorMessage(error, "Failed to load memory vectors"));
     } finally {
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
+      if (
+        dataRevisionRef.current !== requestRevision ||
+        !isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)
+      ) return;
       if (append) setLoadingMore(false);
       else setLoading(false);
     }
   }, [characterId, sourceType, keyword, order, pageSize, contextKey]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (options?: { force?: boolean }) => {
     if (!characterId) return;
-    await fetchPage(0, false);
+    await fetchPage(0, false, options?.force ?? true);
   }, [characterId, fetchPage]);
 
   const resetSession = useCallback(() => {
     requestSeqRef.current += 1;
+    dataRevisionRef.current += 1;
+    clearRequestRef.current = null;
     loadedContextKeyRef.current = null;
     setVectors([]);
     setTotal(0);
@@ -540,37 +574,62 @@ export function useMemoryVectors(
       loadedContextKeyRef.current = contextKey;
       return;
     }
-    void refresh();
+    void refresh({ force: false });
   }, [characterId, contextKey, refresh]);
 
   const hasMore = vectors.length < total;
 
   const loadMore = useCallback(async () => {
     if (!characterId || loading || loadingMore || !hasMore) return;
-    await fetchPage(vectors.length, true);
+    await fetchPage(vectors.length, true, false);
   }, [characterId, loading, loadingMore, hasMore, fetchPage, vectors.length]);
 
-  const clearAll = useCallback(async () => {
-    if (!characterId) return;
-    const requestContextKey = contextKey;
-    if (latestContextKeyRef.current !== requestContextKey) return;
-
-    const requestSeq = requestSeqRef.current + 1;
-    requestSeqRef.current = requestSeq;
-
-    setClearing(true);
-    try {
-      await api(`/v1/memory/vectors/${characterId}`, { method: "DELETE" });
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
-      setVectors([]);
-      setTotal(0);
-      loadedContextKeyRef.current = requestContextKey;
-      setError(null);
-    } finally {
-      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
-      setClearing(false);
+  const clearAll = useCallback((): Promise<void> => {
+    if (!characterId) return Promise.resolve();
+    const currentRequest = clearRequestRef.current;
+    if (currentRequest?.characterId === characterId) {
+      return currentRequest.promise;
     }
-  }, [characterId, contextKey]);
+
+    const requestCharacterId = characterId;
+    const requestGeneration = memorySessionGeneration;
+    requestSeqRef.current += 1;
+    dataRevisionRef.current += 1;
+    invalidateDeduped(`memory-vectors:${requestCharacterId}:`);
+    setLoading(false);
+    setLoadingMore(false);
+    setClearing(true);
+
+    const request = (async () => {
+      try {
+        await api(`/v1/memory/vectors/${requestCharacterId}`, { method: "DELETE" });
+        if (
+          memorySessionGeneration !== requestGeneration ||
+          latestCharacterIdRef.current !== requestCharacterId
+        ) return;
+        dataRevisionRef.current += 1;
+        requestSeqRef.current += 1;
+        setVectors([]);
+        setTotal(0);
+        loadedContextKeyRef.current = latestContextKeyRef.current;
+        setError(null);
+      } finally {
+        if (
+          memorySessionGeneration === requestGeneration &&
+          latestCharacterIdRef.current === requestCharacterId
+        ) {
+          setClearing(false);
+        }
+      }
+    })();
+    const trackedRequest = request.finally(() => {
+      if (clearRequestRef.current?.promise === trackedRequest) {
+        clearRequestRef.current = null;
+      }
+    });
+    clearRequestRef.current = { characterId: requestCharacterId, promise: trackedRequest };
+    return trackedRequest;
+  }, [characterId]);
 
   return {
     vectors,

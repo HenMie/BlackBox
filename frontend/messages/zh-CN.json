@@ -838,6 +838,8 @@
     "vectorsClearSuccess": "向量记忆已清空",
     "vectorsClearFailed": "清空向量失败",
     "vectorsLoadFailed": "加载向量数据失败",
+    "vectorsRetryLoad": "重试加载向量",
+    "vectorsRetryingLoad": "正在重新加载向量...",
     "vectorsLoadMore": "加载更多",
     "vectorsLoadingMore": "加载更多中...",
     "vectorsSourceChat": "聊天",

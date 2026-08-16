@@ -838,6 +838,8 @@
     "vectorsClearSuccess": "Vector memory cleared",
     "vectorsClearFailed": "Failed to clear vector memory",
     "vectorsLoadFailed": "Failed to load vector data",
+    "vectorsRetryLoad": "Retry loading vectors",
+    "vectorsRetryingLoad": "Reloading vectors...",
     "vectorsLoadMore": "Load more",
     "vectorsLoadingMore": "Loading more...",
     "vectorsSourceChat": "Chat",
