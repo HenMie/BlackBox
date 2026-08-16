@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "tw-shimmer";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -62,6 +63,22 @@
   --chat-avatar-size: 2.125rem;
   --chat-bubble-px: 0.95rem;
   --chat-bubble-py: 0.7rem;
+  @keyframes collapsible-down {
+  from {
+    height: 0;
+    }
+  to {
+    height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    }
+  }
+  @keyframes collapsible-up {
+  from {
+    height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    }
+  to {
+    height: 0;
+    }
+  }
 }
 
 /* Chat module: restrained messaging surfaces inspired by familiar consumer chat apps. */
@@ -674,7 +691,6 @@ html.dark[data-theme-preset="moss_jade"] {
       0 12px 24px -30px var(--theme-shell-accent-glow);
   }
 
-
   .ProseMirror,
   .ProseMirror:focus,
   .ProseMirror:focus-visible {
@@ -1070,3 +1086,7 @@ html.dark[data-theme-preset="moss_jade"] {
     transition: none;
   }
 }
+
+@custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
+
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));
