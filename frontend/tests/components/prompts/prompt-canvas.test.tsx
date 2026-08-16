@@ -1051,33 +1051,37 @@ describe("PromptCanvas", () => {
   });
 
   it("cancels pending block edits when the block is deleted", async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers();
     const confirmSpy = vi.spyOn(window, "confirm");
     promptApiMocks.deleteBlock.mockResolvedValueOnce(undefined);
 
     render(<PromptCanvas template={makeTemplate([promptBlock])} />);
 
-    await user.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
     fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
       target: { value: "Pending delete title" },
     });
 
     expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", {
+    fireEvent.pointerDown(screen.getByRole("button", {
       name: "blockActionsFor:Pending delete title",
-    }));
-    await user.click(await screen.findByRole("menuitem", {
+    }), { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole("menuitem", {
       name: "deleteBlockFor:Pending delete title",
     }));
-    await user.click(await screen.findByRole("button", { name: "delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "delete" }));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
 
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
     expect(screen.queryByText("Pending delete title")).not.toBeInTheDocument();
 
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await vi.advanceTimersByTimeAsync(600);
     });
 
     expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
