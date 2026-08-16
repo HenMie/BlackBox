@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +30,23 @@ class MemoryVisibilityConfig(IDMixin, TimestampMixin, Base):
 
 class MemoryAuditLog(IDMixin, CreatedAtMixin, Base):
     __tablename__ = "memory_audit_log"
+    __table_args__ = (
+        Index(
+            "ix_memory_audit_log_user_character_created_id",
+            "user_id",
+            "character_id",
+            "created_at",
+            "id",
+        ),
+        Index(
+            "ix_memory_audit_log_user_character_table_created_id",
+            "user_id",
+            "character_id",
+            "table_name",
+            "created_at",
+            "id",
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
