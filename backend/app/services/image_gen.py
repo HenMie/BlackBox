@@ -369,6 +369,7 @@ async def execute_image_job(
                     db.add(MessageMedia(
                         message_id=message_uuid,
                         media_asset_id=asset.id,
+                        part_index=0,
                         display_order=0,
                     ))
 

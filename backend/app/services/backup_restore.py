@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import JobStatus, JobType, MemoryRebuildMode
@@ -55,7 +55,12 @@ from app.services.rust_candidate_write import (
     stage_candidate_restore_upload_files,
 )
 
-from .backup_catalog import RESTORABLE_USER_FIELDS, _backup_dir, _uploads_dir
+from .backup_catalog import (
+    CHAT_BACKUP_FORMAT_VERSION,
+    RESTORABLE_USER_FIELDS,
+    _backup_dir,
+    _uploads_dir,
+)
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -936,8 +941,8 @@ _IMPORT_ORDER = [
     (AIMoment, "ai_moments"),
     (AutoFillConfig, "auto_fill_configs"),
     (FestivalPreference, "calendar_festival_preferences"),
-    (Message, "messages"),
-    (MessageMedia, "message_media"),
+    (Message, "chat_messages"),
+    (MessageMedia, "chat_message_assets"),
     (Sticker, "stickers"),
     (PromptBlock, "prompt_blocks"),
     (TableFillSchemeBlock, "table_fill_scheme_blocks"),
@@ -975,8 +980,9 @@ _RESTORE_INTERNAL_FOREIGN_KEYS = (
     ("memory_generic", "character_id", "ai_characters"),
     ("memory_visibility_config", "character_id", "ai_characters"),
     ("memory_audit_log", "character_id", "ai_characters"),
-    ("message_media", "message_id", "messages"),
-    ("message_media", "media_asset_id", "media_assets"),
+    ("chat_messages", "conversation_id", "conversations"),
+    ("chat_message_assets", "message_id", "chat_messages"),
+    ("chat_message_assets", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
     ("stickers", "media_asset_id", "media_assets"),
     ("prompt_blocks", "template_id", "prompt_templates"),
@@ -987,6 +993,8 @@ _RESTORE_INTERNAL_FOREIGN_KEYS = (
 )
 
 _RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS = (
+    ("conversations", "active_message_id", "chat_messages"),
+    ("chat_messages", "parent_id", "chat_messages"),
     ("memory_chat_summaries", "conversation_id", "conversations"),
     ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
     ("auto_fill_configs", "table_scheme_id", "table_schemes"),
@@ -1224,10 +1232,11 @@ def _normalize_import_rows(
     if model is Conversation and default_profile_id is not None:
         for row in normalized_rows:
             row["user_profile_id"] = row.get("user_profile_id") or str(default_profile_id)
-    if model is Message:
+            # Messages must exist before this circular reference can be restored.
+            row.pop("active_message_id", None)
+    elif model is Conversation:
         for row in normalized_rows:
-            row.setdefault("is_active", True)
-            row.setdefault("is_deleted", False)
+            row.pop("active_message_id", None)
     return normalized_rows
 
 
@@ -1255,17 +1264,28 @@ def _restore_table_rows(backup_data: dict, table_name: str) -> list[dict]:
     return raw_rows
 
 
-def _restore_message_boolean(row: dict, field_name: str, default: bool) -> bool:
-    value = row.get(field_name, default)
-    if not isinstance(value, bool):
-        raise ValueError(f"Restore messages.{field_name} must be a boolean")
-    return value
-
-
 def _validate_restore_message_role(row: dict) -> None:
     role = row.get("role")
-    if not isinstance(role, str) or role not in {"user", "assistant"}:
-        raise ValueError("Restore messages.role must be 'user' or 'assistant'")
+    if not isinstance(role, str) or role not in {"user", "assistant", "system"}:
+        raise ValueError(
+            "Restore chat_messages.role must be 'user', 'assistant', or 'system'"
+        )
+
+
+def _validate_restore_message_payload(row: dict) -> None:
+    parts = row.get("parts")
+    if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
+        raise ValueError("Restore chat_messages.parts must be an array of objects")
+    status = row.get("status")
+    if status not in {"complete", "running", "cancelled", "error", "incomplete"}:
+        raise ValueError("Restore chat_messages.status is invalid")
+    if row.get("format_version") != CHAT_BACKUP_FORMAT_VERSION:
+        raise ValueError(
+            f"Restore chat_messages.format_version must be {CHAT_BACKUP_FORMAT_VERSION}"
+        )
+    metadata = row.get("metadata")
+    if not isinstance(metadata, dict):
+        raise ValueError("Restore chat_messages.metadata must be a JSON object")
 
 
 def _validate_restore_message_parent_chains(
@@ -1288,20 +1308,35 @@ def _validate_restore_message_parent_chains(
 
 
 def _validate_message_import_graph(backup_data: dict) -> None:
+    if backup_data.get("chat_format_version") != CHAT_BACKUP_FORMAT_VERSION:
+        raise ValueError(
+            "Unsupported chat backup format. Convert legacy archives with the explicit "
+            "legacy importer before restoring."
+        )
+
     conversation_ids: set[uuid.UUID] = set()
+    conversation_heads: dict[uuid.UUID, uuid.UUID | None] = {}
     for row in _restore_table_rows(backup_data, "conversations"):
         conversation_id = _required_restore_uuid(row, "conversations", "id")
         if conversation_id in conversation_ids:
             raise ValueError(f"Duplicate restore conversation id: {conversation_id}")
         conversation_ids.add(conversation_id)
+        head_value = row.get("active_message_id")
+        conversation_heads[conversation_id] = (
+            _required_restore_uuid(row, "conversations", "active_message_id")
+            if head_value is not None
+            else None
+        )
 
     message_conversations: dict[uuid.UUID, uuid.UUID] = {}
-    message_rows = _restore_table_rows(backup_data, "messages")
+    message_rows = _restore_table_rows(backup_data, "chat_messages")
     for row in message_rows:
-        message_id = _required_restore_uuid(row, "messages", "id")
+        message_id = _required_restore_uuid(row, "chat_messages", "id")
         if message_id in message_conversations:
             raise ValueError(f"Duplicate restore message id: {message_id}")
-        conversation_id = _required_restore_uuid(row, "messages", "conversation_id")
+        conversation_id = _required_restore_uuid(
+            row, "chat_messages", "conversation_id"
+        )
         if conversation_id not in conversation_ids:
             raise ValueError(
                 f"Restore message {message_id} references a conversation outside the archive"
@@ -1309,13 +1344,12 @@ def _validate_message_import_graph(backup_data: dict) -> None:
         message_conversations[message_id] = conversation_id
 
     message_parents: dict[uuid.UUID, uuid.UUID | None] = {}
-    active_branch_slots: set[tuple[uuid.UUID, uuid.UUID | None]] = set()
     for row in message_rows:
         parent_value = row.get("parent_id")
-        message_id = _required_restore_uuid(row, "messages", "id")
+        message_id = _required_restore_uuid(row, "chat_messages", "id")
         parent_id = None
         if parent_value is not None:
-            parent_id = _required_restore_uuid(row, "messages", "parent_id")
+            parent_id = _required_restore_uuid(row, "chat_messages", "parent_id")
             parent_conversation_id = message_conversations.get(parent_id)
             if parent_conversation_id is None:
                 raise ValueError(
@@ -1327,21 +1361,19 @@ def _validate_message_import_graph(backup_data: dict) -> None:
                 )
         message_parents[message_id] = parent_id
 
-        is_active = _restore_message_boolean(row, "is_active", True)
-        is_deleted = _restore_message_boolean(row, "is_deleted", False)
-        if is_active and not is_deleted:
-            slot = (message_conversations[message_id], parent_id)
-            if slot in active_branch_slots:
-                branch = "root" if parent_id is None else f"parent {parent_id}"
-                raise ValueError(
-                    f"Restore conversation {slot[0]} has multiple active messages for {branch}"
-                )
-            active_branch_slots.add(slot)
-
     _validate_restore_message_parent_chains(message_parents)
 
     for row in message_rows:
         _validate_restore_message_role(row)
+        _validate_restore_message_payload(row)
+
+    for conversation_id, head_id in conversation_heads.items():
+        if head_id is None:
+            continue
+        if message_conversations.get(head_id) != conversation_id:
+            raise ValueError(
+                f"Restore conversation {conversation_id} has an invalid active_message_id"
+            )
 
 
 def _restore_table_ids(backup_data: dict, table_name: str) -> set[uuid.UUID]:
@@ -1523,6 +1555,24 @@ async def _wipe_and_import(
         await _import_table_data(db, model, normalized_rows)
         if model is UserProfile:
             default_profile_id = await _load_default_profile_id(db, user_id)
+
+    for row in _restore_table_rows(backup_data, "conversations"):
+        head_value = row.get("active_message_id")
+        if head_value is None:
+            continue
+        conversation_id = _required_restore_uuid(row, "conversations", "id")
+        active_message_id = _required_restore_uuid(
+            row, "conversations", "active_message_id"
+        )
+        await db.execute(
+            update(Conversation)
+            .where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == user_id,
+            )
+            .values(active_message_id=active_message_id)
+        )
+    await db.flush()
 
     uploads_staged_by_rust = False
     if candidate_restore_filename is not None and candidate_restore_upload_file_entries is not None:

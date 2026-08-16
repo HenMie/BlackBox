@@ -261,7 +261,6 @@ describe("Home profile editor flow", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Archive profile/i })).toBeInTheDocument();
     });
-    expect(screen.getByTestId("message-list-profile-name")).toHaveTextContent("Archive profile");
 
     await user.click(screen.getByRole("button", { name: /Archive profile/i }));
     await user.click(await screen.findByRole("button", { name: "editCurrentProfile" }));
@@ -276,6 +275,5 @@ describe("Home profile editor flow", () => {
       expect(screen.queryByLabelText("username")).not.toBeInTheDocument();
     });
     expect(await screen.findByRole("button", { name: /Updated profile/i })).toBeInTheDocument();
-    expect(screen.getByTestId("message-list-profile-name")).toHaveTextContent("Updated profile");
   });
 });

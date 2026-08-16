@@ -87,11 +87,12 @@ async def _finalize_cancelled_stream(
     """Persist visible partial output or remove an empty stream placeholder."""
     await db.rollback()
     conversation_result = await db.execute(
-        select(Conversation.id)
+        select(Conversation)
         .where(Conversation.id == conversation_id)
         .with_for_update()
     )
-    if conversation_result.scalar_one_or_none() is None:
+    conversation = conversation_result.scalar_one_or_none()
+    if conversation is None:
         await db.rollback()
         return "already_absent"
 
@@ -138,6 +139,7 @@ async def _finalize_cancelled_stream(
     if partial_content or thinking:
         assistant_message.content = partial_content
         assistant_message.thinking = thinking
+        assistant_message.status = "cancelled"
         assistant_message.metadata_ = _with_stream_lifecycle(
             assistant_message.metadata_,
             _STREAM_CANCELLED_PARTIAL,
@@ -145,22 +147,14 @@ async def _finalize_cancelled_stream(
         await db.commit()
         return "partial_persisted"
 
-    should_restore = assistant_message.is_active and not assistant_message.is_deleted
-    assistant_message.is_active = False
     assistant_message.is_deleted = True
+    assistant_message.status = "cancelled"
     assistant_message.metadata_ = _with_stream_lifecycle(
         assistant_message.metadata_,
         _STREAM_CANCELLED_EMPTY,
     )
 
-    if should_restore and not parent_message.is_deleted and restore_message_id is not None:
-        has_other_active = any(
-            sibling.id != assistant_message_id
-            and sibling.id != restore_message_id
-            and sibling.is_active
-            and not sibling.is_deleted
-            for sibling in siblings
-        )
+    if not parent_message.is_deleted and restore_message_id is not None:
         restore_message = next(
             (
                 sibling
@@ -172,8 +166,11 @@ async def _finalize_cancelled_stream(
             ),
             None,
         )
-        if not has_other_active and restore_message is not None:
-            restore_message.is_active = True
+        conversation.active_message_id = (
+            restore_message.id if restore_message is not None else parent_message.id
+        )
+    elif conversation.active_message_id == assistant_message_id:
+        conversation.active_message_id = parent_message.id
 
     await db.commit()
     return "soft_deleted"
@@ -363,12 +360,14 @@ async def _create_assistant_placeholder(
     conversation: Conversation,
     parent_message: Message,
     regen_group_id: uuid.UUID | None,
+    message_id: uuid.UUID | None,
 ) -> Message:
     if candidate_write_active:
         start_payload = await create_candidate_message_start(
             conversation_id=conversation.id,
             parent_id=parent_message.id,
             regen_group_id=regen_group_id,
+            message_id=message_id,
         )
         return await load_message_by_id(
             db,
@@ -380,6 +379,7 @@ async def _create_assistant_placeholder(
         conversation_id=conversation.id,
         parent_id=parent_message.id,
         regen_group_id=regen_group_id,
+        message_id=message_id,
     )
     await db.commit()
     await db.refresh(assistant_message)
@@ -433,6 +433,7 @@ async def stream_chat_response(
     regen_group_id: uuid.UUID | None = None,
     cancel_restore_message_id: uuid.UUID | None = None,
     user_timezone: str | None = None,
+    assistant_message_id: uuid.UUID | None = None,
 ) -> AsyncIterator[dict]:
     """Stream an AI response as SSE events.
 
@@ -452,6 +453,7 @@ async def stream_chat_response(
             conversation=conversation,
             parent_message=parent_message,
             regen_group_id=regen_group_id,
+            message_id=assistant_message_id,
         )
     )
     try:
@@ -1191,6 +1193,7 @@ async def stream_chat_response(
                 db.add(MessageMedia(
                     message_id=assistant_msg.id,
                     media_asset_id=sticker.media_asset_id,
+                    part_index=len(assistant_msg.parts) + i,
                     display_order=i,
                 ))
             assistant_msg.metadata_ = {
@@ -1212,6 +1215,7 @@ async def stream_chat_response(
             assistant_msg.metadata_,
             _STREAM_FINALIZED,
         )
+        assistant_msg.status = "complete"
 
         content_write_delegated = candidate_write_active and not matched_stickers and not image_jobs
         if content_write_delegated:
@@ -1419,6 +1423,7 @@ async def stream_chat_response(
     except Exception as e:
         logger.exception("stream_chat_response failed: %s", e)
         assistant_msg.content = "".join(collected_content) or None
+        assistant_msg.status = "error"
         if candidate_write_active:
             if isinstance(e, CandidateWriteClientError):
                 await db.rollback()
@@ -1454,13 +1459,18 @@ async def deactivate_siblings(
     conversation_id: uuid.UUID,
     keep_active_id: uuid.UUID,
 ) -> None:
-    """Set is_active=False on all sibling messages with the same parent, except keep_active_id."""
+    """Persist the selected branch head for the conversation.
+
+    The legacy name is retained until the v1 router migration lands in the same
+    release; no sibling rows are mutated in the structured message model.
+    """
     conversation_result = await db.execute(
-        select(Conversation.id)
+        select(Conversation)
         .where(Conversation.id == conversation_id)
         .with_for_update()
     )
-    if conversation_result.scalar_one_or_none() is None:
+    conversation = conversation_result.scalar_one_or_none()
+    if conversation is None:
         return
 
     if parent_id is not None:
@@ -1475,21 +1485,15 @@ async def deactivate_siblings(
         )
         if branch_result.scalar_one_or_none() is None:
             return
-    sibling_parent_clause = (
-        Message.parent_id == parent_id
-        if parent_id is not None
-        else Message.parent_id.is_(None)
-    )
-    result = await db.execute(
-        select(Message)
+    selected_result = await db.execute(
+        select(Message.id)
         .where(
             Message.conversation_id == conversation_id,
-            sibling_parent_clause,
-            Message.id != keep_active_id,
-            Message.is_active == True,  # noqa: E712
+            Message.id == keep_active_id,
+            Message.is_deleted == False,  # noqa: E712
         )
-        .order_by(Message.id)
         .with_for_update()
     )
-    for sibling in result.scalars().all():
-        sibling.is_active = False
+    if selected_result.scalar_one_or_none() is None:
+        return
+    conversation.active_message_id = keep_active_id

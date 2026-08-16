@@ -1,9 +1,11 @@
+import json
 import logging
 import uuid
 
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sse_starlette import EventSourceResponse
 from sqlalchemy import select, update, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +30,20 @@ from app.schemas.conversation import (
     MessageEdit,
     MessagePage,
     MessageResponse,
+)
+from app.schemas.chat_message import (
+    BranchHeadUpdate,
+    MessageHistoryPage,
+    MessagePartsPatch,
+    MessageUpsert,
+    RunCreate,
+    StoredMessage,
+)
+from app.services.chat_message_repository import (
+    ChatMessageConflictError,
+    ChatMessageNotFoundError,
+    ChatMessageRepository,
+    ChatMessageValidationError,
 )
 from app.services.chat import deactivate_siblings, stream_chat_response
 from app.services.memory import (
@@ -252,6 +268,11 @@ async def _enrich_messages(db: AsyncSession, messages: list) -> list[MessageResp
                 display_order=mm.display_order,
             )
         )
+    active_ids: set[uuid.UUID] = set()
+    for conversation_id in {message.conversation_id for message in messages}:
+        active_messages = effective_active_message_ids_query(conversation_id)
+        active_result = await db.execute(select(active_messages.c.id))
+        active_ids.update(active_result.scalars().all())
     return [
         MessageResponse(
             id=m.id,
@@ -260,7 +281,7 @@ async def _enrich_messages(db: AsyncSession, messages: list) -> list[MessageResp
             regen_group_id=m.regen_group_id,
             role=m.role,
             content=m.content,
-            is_active=m.is_active,
+            is_active=m.id in active_ids,
             is_deleted=m.is_deleted,
             thinking=m.thinking,
             metadata=m.metadata_,
@@ -373,7 +394,7 @@ async def list_conversations(
     last_msg_subq = (
         select(
             Message.conversation_id,
-            Message.content,
+            Message.parts,
         )
         .join(
             effective_messages,
@@ -391,7 +412,11 @@ async def list_conversations(
     msg_result = await db.execute(last_msg_subq)
     preview_map: dict[uuid.UUID, str] = {}
     for row in msg_result.all():
-        content = row.content
+        content = "".join(
+            str(part.get("text") or "")
+            for part in (row.parts or [])
+            if part.get("type") == "text"
+        )
         if content:
             preview_map[row.conversation_id] = content[:100]
 
@@ -585,9 +610,327 @@ async def _get_message_count(db: AsyncSession, conversation_id: uuid.UUID) -> in
     return result.scalar() or 0
 
 
+def _stored_message(message: Message) -> StoredMessage:
+    created_at = message.created_at or datetime.now().astimezone()
+    return StoredMessage(
+        id=message.id,
+        conversation_id=message.conversation_id,
+        parent_id=message.parent_id,
+        role=message.role,
+        parts=message.parts,
+        metadata=message.metadata_ or {},
+        status=message.status or "complete",
+        format_version=message.format_version or 1,
+        created_at=created_at,
+        updated_at=message.updated_at or created_at,
+    )
+
+
+def _repository_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, ChatMessageNotFoundError):
+        return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    if isinstance(exc, ChatMessageConflictError):
+        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    if isinstance(exc, ChatMessageValidationError):
+        return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    raise exc
+
+
+def _data_stream_frame(frame_type: str, value: object) -> bytes:
+    return f"{frame_type}:{json.dumps(value, ensure_ascii=False, separators=(',', ':'))}\n".encode()
+
+
+async def _assistant_data_stream(events):
+    usage = {"inputTokens": 0, "outputTokens": 0}
+    finished = False
+    async for event in events:
+        event_name = event.get("event")
+        try:
+            payload = json.loads(event.get("data") or "{}")
+        except json.JSONDecodeError as exc:
+            yield _data_stream_frame("3", f"Invalid server stream event: {exc}")
+            yield _data_stream_frame(
+                "d", {"finishReason": "error", "usage": usage}
+            )
+            return
+
+        if event_name == "message_start":
+            yield _data_stream_frame("f", {"messageId": payload["message_id"]})
+        elif event_name == "thinking_chunk":
+            yield _data_stream_frame("g", payload.get("content", ""))
+        elif event_name == "content_chunk":
+            yield _data_stream_frame("0", payload.get("content", ""))
+        elif event_name == "token_usage":
+            usage = {
+                "inputTokens": int(payload.get("input_tokens") or 0),
+                "outputTokens": int(payload.get("output_tokens") or 0),
+            }
+            yield _data_stream_frame(
+                "aui-data", {"name": "token-usage", "data": payload}
+            )
+        elif event_name == "memory_recall_progress":
+            yield _data_stream_frame(
+                "aui-data", {"name": "memory-recall", "data": payload}
+            )
+        elif event_name in {"memory_trigger", "memory_update"}:
+            yield _data_stream_frame(
+                "aui-data", {"name": "memory-write", "data": payload}
+            )
+        elif event_name == "prompt_inspect":
+            yield _data_stream_frame(
+                "aui-data", {"name": "prompt-inspect", "data": payload}
+            )
+        elif event_name == "image_job":
+            yield _data_stream_frame(
+                "aui-data", {"name": "image-job", "data": payload}
+            )
+        elif event_name == "table_edit_suggestion":
+            yield _data_stream_frame(
+                "aui-data",
+                {"name": "table-edit-suggestion", "data": payload},
+            )
+        elif event_name == "error":
+            yield _data_stream_frame("3", payload.get("error", "Chat run failed"))
+            yield _data_stream_frame(
+                "d", {"finishReason": "error", "usage": usage}
+            )
+            finished = True
+        elif event_name == "done" and not finished:
+            yield _data_stream_frame(
+                "d", {"finishReason": "stop", "usage": usage}
+            )
+            finished = True
+
+
+# ==== Structured assistant-ui message protocol ====
+
+@router.get("/{conversation_id}/messages", response_model=MessageHistoryPage)
+async def get_message_history(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    repository = ChatMessageRepository(db)
+    try:
+        conversation = await repository.get_owned_conversation(
+            conversation_id=conversation_id,
+            user_id=user.id,
+        )
+    except Exception as exc:
+        raise _repository_http_error(exc) from exc
+
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.deleted_at.is_(None),
+        )
+        .order_by(Message.created_at.asc(), Message.id.asc())
+    )
+    messages = list(result.scalars().all())
+    return MessageHistoryPage(
+        head_id=conversation.active_message_id,
+        messages=[_stored_message(message) for message in messages],
+    )
+
+
+@router.put(
+    "/{conversation_id}/messages/{message_id}",
+    response_model=StoredMessage,
+)
+async def upsert_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: MessageUpsert,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    repository = ChatMessageRepository(db)
+    try:
+        conversation = await repository.get_owned_conversation(
+            conversation_id=conversation_id,
+            user_id=user.id,
+            for_update=True,
+        )
+        message = await repository.upsert(
+            conversation=conversation,
+            user_id=user.id,
+            message_id=message_id,
+            payload=body,
+        )
+        await db.commit()
+        await db.refresh(message)
+        return _stored_message(message)
+    except Exception as exc:
+        await db.rollback()
+        raise _repository_http_error(exc) from exc
+
+
+@router.post("/{conversation_id}/runs")
+async def create_run(
+    conversation_id: uuid.UUID,
+    body: RunCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    repository = ChatMessageRepository(db)
+    try:
+        conversation = await repository.get_owned_conversation(
+            conversation_id=conversation_id,
+            user_id=user.id,
+            for_update=True,
+        )
+        if conversation.active_message_id != body.parent_id:
+            raise ChatMessageConflictError(
+                "Run parent_id is no longer the active conversation head"
+            )
+        user_message = await repository.upsert(
+            conversation=conversation,
+            user_id=user.id,
+            message_id=body.user_message_id,
+            payload=MessageUpsert(
+                parent_id=body.parent_id,
+                role="user",
+                parts=body.parts,
+                metadata={},
+                status="complete",
+            ),
+        )
+        await repository.set_active_head(
+            conversation=conversation,
+            message_id=user_message.id,
+        )
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        raise _repository_http_error(exc) from exc
+
+    stream = stream_chat_response(
+        db,
+        user.id,
+        conversation,
+        user_message,
+        user_timezone=user.timezone,
+        assistant_message_id=body.assistant_message_id,
+    )
+    return StreamingResponse(
+        _assistant_data_stream(stream),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "x-vercel-ai-data-stream": "v1",
+            "X-Accel-Buffering": "no",
+            "Cache-Control": "no-cache, no-transform",
+        },
+    )
+
+
+@router.post("/{conversation_id}/branches/head", status_code=status.HTTP_204_NO_CONTENT)
+async def update_branch_head(
+    conversation_id: uuid.UUID,
+    body: BranchHeadUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    repository = ChatMessageRepository(db)
+    try:
+        conversation = await repository.get_owned_conversation(
+            conversation_id=conversation_id,
+            user_id=user.id,
+            for_update=True,
+        )
+        await repository.set_active_head(
+            conversation=conversation,
+            message_id=body.message_id,
+        )
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        raise _repository_http_error(exc) from exc
+
+
+@router.patch(
+    "/{conversation_id}/messages/{message_id}",
+    response_model=StoredMessage,
+)
+async def patch_structured_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: MessagePartsPatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    repository = ChatMessageRepository(db)
+    try:
+        conversation = await repository.get_owned_conversation(
+            conversation_id=conversation_id,
+            user_id=user.id,
+            for_update=True,
+        )
+        original = await repository.get_message(
+            conversation_id=conversation_id,
+            message_id=message_id,
+        )
+        message = await repository.upsert(
+            conversation=conversation,
+            user_id=user.id,
+            message_id=message_id,
+            payload=MessageUpsert(
+                parent_id=original.parent_id,
+                role=original.role,
+                parts=body.parts,
+                metadata=body.metadata if body.metadata is not None else original.metadata_,
+                status=original.status,
+            ),
+        )
+        await db.commit()
+        await db.refresh(message)
+        return _stored_message(message)
+    except Exception as exc:
+        await db.rollback()
+        raise _repository_http_error(exc) from exc
+
+
+@router.delete(
+    "/{conversation_id}/messages/{message_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_structured_message(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    repository = ChatMessageRepository(db)
+    try:
+        conversation = await repository.get_owned_conversation(
+            conversation_id=conversation_id,
+            user_id=user.id,
+            for_update=True,
+        )
+        message = await repository.get_message(
+            conversation_id=conversation_id,
+            message_id=message_id,
+        )
+        message.is_deleted = True
+        if conversation.active_message_id == message.id:
+            conversation.active_message_id = message.parent_id
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        raise _repository_http_error(exc) from exc
+
+    try:
+        await mark_memory_health_stale(db, user.id, conversation.character_id, [message_id])
+        await delete_vectors_by_message_ids(db, user.id, [message_id])
+        await cleanup_table_memory_by_message_ids(
+            db, user.id, conversation.character_id, [message_id]
+        )
+    except Exception:
+        logger.exception("Memory cleanup failed for deleted message %s", message_id)
+
+
 # ==== 7.1 List messages ====
 
-@router.get("/{conversation_id}/messages", response_model=MessagePage)
 async def list_messages(
     conversation_id: uuid.UUID,
     before: str | None = Query(None, description="Cursor: created_at ISO timestamp, fetch messages before this time"),
@@ -636,7 +979,6 @@ async def list_messages(
 
 # ==== 7.2 + 7.3 Send message + SSE streaming ====
 
-@router.post("/{conversation_id}/messages")
 async def send_message(
     conversation_id: uuid.UUID,
     body: MessageCreate,
@@ -706,10 +1048,12 @@ async def send_message(
         parent_id=body.parent_id,
         role=MessageRole.USER,
         content=body.content,
-        is_active=True,
-        metadata_=sticker_meta,
+        metadata_=sticker_meta or {},
+        status="complete",
     )
     db.add(user_msg)
+    await db.flush()
+    conv.active_message_id = user_msg.id
     await db.commit()
     await db.refresh(user_msg)
 
@@ -719,6 +1063,7 @@ async def send_message(
         db.add(MessageMedia(
             message_id=user_msg.id,
             media_asset_id=sticker_media_asset_id,
+            part_index=len(user_msg.parts),
             display_order=media_order,
         ))
         media_order += 1
@@ -729,6 +1074,7 @@ async def send_message(
             db.add(MessageMedia(
                 message_id=user_msg.id,
                 media_asset_id=asset_id,
+                part_index=len(user_msg.parts) + media_order,
                 display_order=media_order,
             ))
             media_order += 1
@@ -748,7 +1094,6 @@ async def send_message(
 
 # ==== 7.4 Branch switching ====
 
-@router.post("/{conversation_id}/branches/switch", response_model=MessageResponse)
 async def switch_branch(
     conversation_id: uuid.UUID,
     body: BranchSwitch,
@@ -776,7 +1121,6 @@ async def switch_branch(
             _raise_conversation_control_plane_error(err)
 
     await deactivate_siblings(db, msg.parent_id, conversation_id, msg.id)
-    msg.is_active = True
     await db.commit()
     await db.refresh(msg)
     enriched = await _enrich_messages(db, [msg])
@@ -785,7 +1129,6 @@ async def switch_branch(
 
 # ==== 7.4 List branches at a branch point ====
 
-@router.get("/{conversation_id}/branches", response_model=list[MessageResponse])
 async def list_branches(
     conversation_id: uuid.UUID,
     parent_id: uuid.UUID | None = None,
@@ -813,7 +1156,6 @@ async def list_branches(
 
 # ==== 7.5 Regenerate ====
 
-@router.post("/messages/{message_id}/regenerate")
 async def regenerate_message(
     message_id: uuid.UUID,
     user: User = Depends(get_current_user),
@@ -871,7 +1213,6 @@ async def regenerate_message(
 
 # ==== 7.6 Edit message ====
 
-@router.patch("/messages/{message_id}", response_model=MessageResponse)
 async def edit_message(
     message_id: uuid.UUID,
     body: MessageEdit,
@@ -901,7 +1242,6 @@ async def edit_message(
 
 # ==== 7.6 Delete message (soft) ====
 
-@router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_message(
     message_id: uuid.UUID,
     user: User = Depends(get_current_user),
@@ -925,6 +1265,8 @@ async def delete_message(
             _raise_conversation_control_plane_error(err)
 
     msg.is_deleted = True
+    if conv.active_message_id == msg.id:
+        conv.active_message_id = msg.parent_id
     await db.commit()
     # Cleanup associated memory data (best-effort; deletion already committed)
     try:
@@ -1010,9 +1352,10 @@ async def delete_messages_from(
                 Message.conversation_id == conversation_id,
                 Message.is_deleted == False,  # noqa: E712
             )
-            .values(is_deleted=True)
+            .values(deleted_at=func.now())
         )
         deleted_count = result.rowcount
+        conv.active_message_id = anchor.parent_id
     await db.commit()
     # Cleanup associated memory data (best-effort; deletion already committed)
     if deleted_msg_ids:

@@ -32,19 +32,6 @@ import {
   MobileSwipeContainer,
 } from "@/components/chat/chat-page-views";
 
-function ChatInputSkeleton() {
-  return (
-    <div className="paper-divider bg-paper/84 px-4 py-3">
-      <div className="h-[52px] rounded-[1.4rem] bg-paper-muted animate-pulse" />
-    </div>
-  );
-}
-
-const ChatInput = dynamic(
-  () => import("@/components/chat/chat-input").then((m) => ({ default: m.ChatInput })),
-  { ssr: false, loading: () => <ChatInputSkeleton /> },
-);
-
 const MemoryDrawer = dynamic(
   () => import("@/components/memory-drawer").then((m) => ({ default: m.MemoryDrawer })),
   { ssr: false },
@@ -67,11 +54,7 @@ export default function Home() {
   const t = useTranslations("chat");
   const tc = useTranslations("contacts");
   const currentConversationId = useChatStore((s) => s.currentConversationId);
-  const sendMessage = useChatStore((s) => s.sendMessage);
-  const cancelGeneration = useChatStore((s) => s.cancelGeneration);
-  const canCancelGeneration = useChatStore((s) => s.abortController !== null);
   const selectConversation = useChatStore((s) => s.selectConversation);
-  const sending = useChatStore((s) => s.sending);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
   const currentConversation = useChatStore((s) => s.currentConversation);
@@ -293,11 +276,6 @@ export default function Home() {
               conv={currentConv ?? undefined}
               character={currentChar}
               currentProfileName={resolvedCurrentProfileName}
-              ChatInputComponent={ChatInput}
-              sendMessage={sendMessage}
-              cancelGeneration={cancelGeneration}
-              canCancelGeneration={canCancelGeneration}
-              sending={sending}
               lastTokenUsage={lastTokenUsage}
               t={t}
               onMemoryOpen={() => handleOpenMemoryDrawer()}
@@ -321,11 +299,6 @@ export default function Home() {
                   conv={currentConv ?? undefined}
                   character={currentChar}
                   currentProfileName={resolvedCurrentProfileName}
-                  ChatInputComponent={ChatInput}
-                  sendMessage={sendMessage}
-                  cancelGeneration={cancelGeneration}
-                  canCancelGeneration={canCancelGeneration}
-                  sending={sending}
                   lastTokenUsage={lastTokenUsage}
                   t={t}
                   onMemoryOpen={() => handleOpenMemoryDrawer()}

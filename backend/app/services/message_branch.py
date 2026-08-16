@@ -21,23 +21,27 @@ class MessageBranchConflictError(Exception):
 
 def effective_active_message_ids_query(conversation_id: uuid.UUID) -> CTE:
     active_message_ids = (
-        select(Message.id.label("id"))
+        select(
+            Message.id.label("id"),
+            Message.parent_id.label("parent_id"),
+        )
+        .join(Conversation, Conversation.active_message_id == Message.id)
         .where(
-            Message.conversation_id == conversation_id,
-            Message.parent_id.is_(None),
-            Message.is_active == True,  # noqa: E712
+            Conversation.id == conversation_id,
             Message.is_deleted == False,  # noqa: E712
         )
         .cte("effective_active_messages", recursive=True)
     )
-    child = aliased(Message)
+    parent = aliased(Message)
     return active_message_ids.union_all(
-        select(child.id.label("id"))
-        .join(active_message_ids, child.parent_id == active_message_ids.c.id)
+        select(
+            parent.id.label("id"),
+            parent.parent_id.label("parent_id"),
+        )
+        .join(active_message_ids, parent.id == active_message_ids.c.parent_id)
         .where(
-            child.conversation_id == conversation_id,
-            child.is_active == True,  # noqa: E712
-            child.is_deleted == False,  # noqa: E712
+            parent.conversation_id == conversation_id,
+            parent.is_deleted == False,  # noqa: E712
         )
     )
 
@@ -49,42 +53,42 @@ def _effective_owned_message_ids_query(
     conversation_ids: Collection[uuid.UUID] | None = None,
     active_conversations_only: bool,
 ) -> CTE:
-    root_filters = [
+    conversation_filters = [
         Conversation.user_id == user_id,
-        Message.parent_id.is_(None),
-        Message.is_active == True,  # noqa: E712
+        Conversation.active_message_id == Message.id,
         Message.is_deleted == False,  # noqa: E712
     ]
     if character_id is not None:
-        root_filters.append(Conversation.character_id == character_id)
+        conversation_filters.append(Conversation.character_id == character_id)
     if conversation_ids is not None:
-        root_filters.append(Conversation.id.in_(conversation_ids))
+        conversation_filters.append(Conversation.id.in_(conversation_ids))
     if active_conversations_only:
-        root_filters.append(Conversation.status == "active")
+        conversation_filters.append(Conversation.status == "active")
 
     active_message_ids = (
         select(
             Message.id.label("id"),
+            Message.parent_id.label("parent_id"),
             Message.conversation_id.label("conversation_id"),
         )
         .join(Conversation, Message.conversation_id == Conversation.id)
-        .where(*root_filters)
+        .where(*conversation_filters)
         .cte("effective_active_messages", recursive=True)
     )
-    child = aliased(Message)
+    parent = aliased(Message)
     return active_message_ids.union_all(
         select(
-            child.id.label("id"),
-            child.conversation_id.label("conversation_id"),
+            parent.id.label("id"),
+            parent.parent_id.label("parent_id"),
+            parent.conversation_id.label("conversation_id"),
         )
         .join(
             active_message_ids,
-            (child.parent_id == active_message_ids.c.id)
-            & (child.conversation_id == active_message_ids.c.conversation_id),
+            (parent.id == active_message_ids.c.parent_id)
+            & (parent.conversation_id == active_message_ids.c.conversation_id),
         )
         .where(
-            child.is_active == True,  # noqa: E712
-            child.is_deleted == False,  # noqa: E712
+            parent.is_deleted == False,  # noqa: E712
         )
     )
 
@@ -131,17 +135,19 @@ async def create_active_assistant_message(
     conversation_id: uuid.UUID,
     parent_id: uuid.UUID,
     regen_group_id: uuid.UUID | None,
+    message_id: uuid.UUID | None = None,
 ) -> Message:
     conversation_result = await db.execute(
-        select(Conversation.id)
+        select(Conversation)
         .where(Conversation.id == conversation_id)
         .with_for_update()
     )
-    if conversation_result.scalar_one_or_none() is None:
+    conversation = conversation_result.scalar_one_or_none()
+    if conversation is None:
         raise MessageBranchNotFoundError("Conversation not found")
 
     parent_result = await db.execute(
-        select(Message.is_active)
+        select(Message.id)
         .where(
             Message.id == parent_id,
             Message.conversation_id == conversation_id,
@@ -150,35 +156,27 @@ async def create_active_assistant_message(
         )
         .with_for_update()
     )
-    parent_active = parent_result.scalar_one_or_none()
-    if parent_active is None:
+    parent_message_id = parent_result.scalar_one_or_none()
+    if parent_message_id is None:
         raise MessageBranchNotFoundError("Parent message not found")
-    if not parent_active:
+    if conversation.active_message_id != parent_id:
         raise MessageBranchConflictError("Parent message is no longer active")
 
-    sibling_result = await db.execute(
-        select(Message)
-        .where(
-            Message.conversation_id == conversation_id,
-            Message.parent_id == parent_id,
-        )
-        .order_by(Message.id)
-        .with_for_update()
-    )
-    for sibling in sibling_result.scalars().all():
-        if sibling.is_active:
-            sibling.is_active = False
-
     assistant_message = Message(
-        id=uuid.uuid4(),
+        id=message_id or uuid.uuid4(),
         conversation_id=conversation_id,
         parent_id=parent_id,
-        regen_group_id=regen_group_id,
         role="assistant",
-        content="",
-        is_active=True,
+        parts=[],
+        metadata_=(
+            {"legacy_regen_group_id": str(regen_group_id)}
+            if regen_group_id
+            else {}
+        ),
+        status="running",
         is_deleted=False,
     )
     db.add(assistant_message)
     await db.flush()
+    conversation.active_message_id = assistant_message.id
     return assistant_message

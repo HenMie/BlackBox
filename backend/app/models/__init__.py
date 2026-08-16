@@ -12,7 +12,13 @@ from app.models.memory import (
     MemoryGeneric,
 )
 from app.models.memory_config import MemoryVisibilityConfig, MemoryAuditLog
-from app.models.conversation import Conversation, Message, MessageMedia
+from app.models.conversation import (
+    ChatMessage,
+    ChatMessageAsset,
+    Conversation,
+    Message,
+    MessageMedia,
+)
 from app.models.media import MediaAsset, StickerPack, Sticker
 from app.models.social import AIDiaryEntry, AIMoment, AIMomentMedia, AIMomentInteraction
 from app.models.prompt import PromptTemplate, PromptBlock
@@ -43,6 +49,8 @@ __all__ = [
     "MemoryVisibilityConfig",
     "MemoryAuditLog",
     "Conversation",
+    "ChatMessage",
+    "ChatMessageAsset",
     "Message",
     "MessageMedia",
     "MediaAsset",

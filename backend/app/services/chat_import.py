@@ -222,14 +222,15 @@ async def merge_into_conversation(
     Returns a dict with ``imported_count`` and ``skipped_count``.
     """
     lock_result = await db.execute(
-        select(Conversation.id)
+        select(Conversation)
         .where(
             Conversation.id == conversation_id,
             Conversation.user_id == user_id,
         )
         .with_for_update()
     )
-    if lock_result.scalar_one_or_none() is None:
+    conversation = lock_result.scalar_one_or_none()
+    if conversation is None:
         raise NotFoundError("Conversation not found")
 
     if not imported:
@@ -291,30 +292,32 @@ async def merge_into_conversation(
             conversation_id=conversation_id,
             role=imp.role,
             content=imp.content,
-            is_active=True,
             is_deleted=False,
             thinking=imp.thinking,
-            metadata_=imp.metadata_,
+            metadata_=dict(imp.metadata_ or {}),
+            status="complete",
             created_at=imp.created_at,
+            updated_at=imp.created_at,
         )
         new_messages.append(msg)
 
-        # Handle swipes → regen_group siblings
+        # Imported swipes are represented as sibling nodes with the same parent.
         if imp.swipe_alternatives:
-            regen_group = uuid.uuid4()
-            msg.regen_group_id = regen_group
             for alt_content in imp.swipe_alternatives:
                 alt_msg = Message(
                     id=uuid.uuid4(),
                     conversation_id=conversation_id,
                     role=imp.role,
                     content=alt_content,
-                    is_active=False,
                     is_deleted=False,
                     thinking=None,
-                    metadata_=imp.metadata_,
+                    metadata_={
+                        **dict(imp.metadata_ or {}),
+                        "imported_swipe_sibling_of": str(msg.id),
+                    },
+                    status="complete",
                     created_at=imp.created_at,
-                    regen_group_id=regen_group,
+                    updated_at=imp.created_at,
                 )
                 swipe_extra_messages.append(alt_msg)
 
@@ -322,57 +325,27 @@ async def merge_into_conversation(
     all_active: list[Message] = existing + new_messages
     all_active.sort(key=lambda m: m.created_at)
 
-    # Load all regen-group siblings of existing messages (non-active ones)
-    # so we can update their parent_id when the active sibling's parent changes.
-    existing_regen_groups: set[uuid.UUID] = {
-        m.regen_group_id for m in existing if m.regen_group_id is not None
-    }
-    regen_siblings: list[Message] = []
-    if existing_regen_groups:
-        sib_result = await db.execute(
-            select(Message).where(
-                Message.conversation_id == conversation_id,
-                Message.regen_group_id.in_(existing_regen_groups),
-                Message.is_deleted == False,  # noqa: E712
-                Message.is_active == False,  # noqa: E712
-            )
-            .order_by(Message.id)
-            .with_for_update(of=Message)
-        )
-        regen_siblings = list(sib_result.scalars().all())
-
-    # Map regen_group_id → list of non-active siblings
-    sibling_map: dict[uuid.UUID, list[Message]] = {}
-    for sib in regen_siblings:
-        sibling_map.setdefault(sib.regen_group_id, []).append(sib)
-
     # Rebuild parent_id chain
     prev: Message | None = None
     for msg in all_active:
         new_parent_id = prev.id if prev else None
         if msg.parent_id != new_parent_id:
             msg.parent_id = new_parent_id
-            # If existing message with regen siblings, update them too
-            if msg.regen_group_id and msg.regen_group_id in sibling_map:
-                for sib in sibling_map[msg.regen_group_id]:
-                    sib.parent_id = new_parent_id
         prev = msg
 
-    # Set parent_id for swipe extra messages (same parent as the active swipe)
-    swipe_parent_map: dict[uuid.UUID, uuid.UUID | None] = {}
-    for msg in new_messages:
-        if msg.regen_group_id:
-            swipe_parent_map[msg.regen_group_id] = msg.parent_id
-
+    active_message_by_id = {message.id: message for message in new_messages}
     for alt_msg in swipe_extra_messages:
-        if alt_msg.regen_group_id and alt_msg.regen_group_id in swipe_parent_map:
-            alt_msg.parent_id = swipe_parent_map[alt_msg.regen_group_id]
+        sibling_id = uuid.UUID(alt_msg.metadata_["imported_swipe_sibling_of"])
+        alt_msg.parent_id = active_message_by_id[sibling_id].parent_id
 
     # 6. Persist
     for msg in new_messages:
         db.add(msg)
     for msg in swipe_extra_messages:
         db.add(msg)
+
+    if all_active:
+        conversation.active_message_id = all_active[-1].id
 
     await db.commit()
 

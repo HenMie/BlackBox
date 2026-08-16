@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
 import {
   ChatOnboardingState,
@@ -17,6 +16,7 @@ import type {
 } from "@/stores/chat-store";
 
 const mockMessageList = vi.fn();
+const mockAssistantChatSurface = vi.fn();
 const mockConversationProfileSelector = vi.fn();
 
 vi.mock("@/components/chat/conversation-profile-selector", () => ({
@@ -67,6 +67,17 @@ vi.mock("@/components/chat/message-list", () => ({
   MessageList: (props: unknown) => {
     mockMessageList(props);
     return <div data-testid="message-list" />;
+  },
+}));
+
+vi.mock("@/components/chat/assistant-chat-surface", () => ({
+  AssistantChatSurface: (props: { conversationId: string; onMemoryOpen: () => void }) => {
+    mockAssistantChatSurface(props);
+    return (
+      <button type="button" data-testid="assistant-chat-surface" onClick={props.onMemoryOpen}>
+        {props.conversationId}
+      </button>
+    );
   },
 }));
 
@@ -210,71 +221,38 @@ const tc = ((key: keyof typeof contactMessages) => contactMessages[key] ?? key) 
 >["tc"];
 
 describe("Chat page views", () => {
-  it("forwards generation cancellation to the desktop composer", async () => {
+  it("renders the assistant-ui surface and forwards the memory action", async () => {
     const user = userEvent.setup();
-    const cancelGeneration = vi.fn();
-    function GeneratingInput({
-      onStop,
-      generating,
-    }: {
-      onStop?: () => void;
-      generating?: boolean;
-    }) {
-      return generating ? (
-        <button type="button" onClick={onStop}>stop generation</button>
-      ) : null;
-    }
+    const onMemoryOpen = vi.fn();
 
     render(
       <DesktopChatView
         {...buildDesktopProps({
-          ChatInputComponent: GeneratingInput,
-          sending: true,
-          cancelGeneration,
+          onMemoryOpen,
         })}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "stop generation" }));
+    await user.click(screen.getByTestId("assistant-chat-surface"));
 
-    expect(cancelGeneration).toHaveBeenCalledOnce();
+    expect(onMemoryOpen).toHaveBeenCalledOnce();
   });
 
-  it("forwards memory health refresh to desktop message list", () => {
-    const onMemoryHealthRefresh = vi.fn();
-
+  it("binds the desktop assistant runtime to the current conversation", () => {
     render(
-      <DesktopChatView
-        {...buildDesktopProps({
-          onMemoryHealthRefresh,
-        })}
-      />,
+      <DesktopChatView {...buildDesktopProps()} />,
     );
-
-    expect(mockMessageList).toHaveBeenCalled();
-    expect(mockMessageList).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        onMemoryHealthRefresh,
-      }),
+    expect(mockAssistantChatSurface).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conversationId: "conv-1", assistantName: "Alice" }),
     );
   });
 
-  it("forwards memory health refresh to mobile message list", () => {
-    const onMemoryHealthRefresh = vi.fn();
-
+  it("binds the mobile assistant runtime to the current conversation", () => {
     render(
-      <MobileChatView
-        {...buildDesktopProps({
-          onMemoryHealthRefresh,
-        })}
-      />,
+      <MobileChatView {...buildDesktopProps()} />,
     );
-
-    expect(mockMessageList).toHaveBeenCalled();
-    expect(mockMessageList).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        onMemoryHealthRefresh,
-      }),
+    expect(mockAssistantChatSurface).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conversationId: "conv-1", assistantName: "Alice" }),
     );
   });
 
@@ -458,7 +436,7 @@ describe("Chat page views", () => {
     expect(expandButton).toHaveAttribute("title", "expandPanel");
   });
 
-  it("prefers refreshed currentProfileName for selector and message list", () => {
+  it("prefers refreshed currentProfileName for the selector", () => {
     render(
       <DesktopChatView
         {...buildDesktopProps({
@@ -473,58 +451,24 @@ describe("Chat page views", () => {
         currentProfileName: "Refreshed Profile",
       }),
     );
-    expect(mockMessageList).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        userProfileName: "Refreshed Profile",
-      }),
-    );
   });
 
-  it("remounts the desktop composer when the conversation changes", async () => {
-    const user = userEvent.setup();
-    const mountedConversations: Array<string | null> = [];
-
-    function StatefulChatInput({ conversationId }: { conversationId?: string | null }) {
-      const [label, setLabel] = useState("draft");
-
-      useEffect(() => {
-        mountedConversations.push(conversationId ?? null);
-      }, [conversationId]);
-
-      return (
-        <button
-          type="button"
-          data-testid="composer-state"
-          onClick={() => setLabel("edited")}
-        >
-          {label}:{conversationId}
-        </button>
-      );
-    }
-
+  it("rebinds the assistant runtime when the conversation changes", () => {
     const { rerender } = render(
-      <DesktopChatView
-        {...buildDesktopProps({
-          ChatInputComponent: StatefulChatInput,
-        })}
-      />,
+      <DesktopChatView {...buildDesktopProps()} />,
     );
-
-    await user.click(screen.getByTestId("composer-state"));
-    expect(screen.getByTestId("composer-state")).toHaveTextContent("edited:conv-1");
 
     rerender(
       <DesktopChatView
         {...buildDesktopProps({
           conversationId: "conv-2",
           conv: { ...mockConversation, id: "conv-2" },
-          ChatInputComponent: StatefulChatInput,
         })}
       />,
     );
-
-    expect(screen.getByTestId("composer-state")).toHaveTextContent("draft:conv-2");
-    expect(mountedConversations).toEqual(["conv-1", "conv-2"]);
+    expect(mockAssistantChatSurface).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conversationId: "conv-2" }),
+    );
   });
 
   it("hides subtitle when profile name is missing", () => {

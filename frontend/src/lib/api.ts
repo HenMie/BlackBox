@@ -253,6 +253,16 @@ export async function apiBlob(
   return blob;
 }
 
+export async function apiResponse(
+  path: string,
+  options: FetchOptions = {},
+): Promise<Response> {
+  const { skipAuth, ...fetchOptions } = options;
+  const requestEpoch = skipAuth ? null : getSessionEpoch();
+  const response = await executeRequest(path, { ...fetchOptions, skipAuth });
+  return ensureOkResponse(path, fetchOptions, response, requestEpoch);
+}
+
 export async function api<T = unknown>(
   path: string,
   options: FetchOptions = {}

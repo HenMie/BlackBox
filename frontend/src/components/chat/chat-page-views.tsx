@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentType, type ReactNode, useId } from "react";
+import { type ReactNode, useId } from "react";
 import type { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
@@ -9,8 +9,7 @@ import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { MemoryHealthNotice } from "@/components/chat/memory-health-notice";
 import { TokenDisplay } from "@/components/token-display";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
-import { MessageList } from "@/components/chat/message-list";
-import type { SendMessagePayload, SendMessageReceipt } from "@/stores/chat-store";
+import { AssistantChatSurface } from "@/components/chat/assistant-chat-surface";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
@@ -24,20 +23,6 @@ export interface ChatViewProps {
   conv: ReturnType<typeof useChatStore.getState>["conversations"][0] | undefined;
   character: ReturnType<typeof useCharacters>["characters"][0] | undefined;
   currentProfileName?: string | null;
-  ChatInputComponent: ComponentType<{
-    onSend: (payload: SendMessagePayload) => Promise<SendMessageReceipt>;
-    onStop?: () => void;
-    generating?: boolean;
-    stopDisabled?: boolean;
-    disabled?: boolean;
-    conversationId?: string | null;
-    characterId?: string | null;
-    onMemoryOpen?: () => void;
-  }>;
-  sendMessage: ReturnType<typeof useChatStore.getState>["sendMessage"];
-  cancelGeneration: ReturnType<typeof useChatStore.getState>["cancelGeneration"];
-  canCancelGeneration: boolean;
-  sending: boolean;
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
@@ -59,11 +44,6 @@ export function DesktopChatView({
   conv,
   character,
   currentProfileName,
-  ChatInputComponent,
-  sendMessage,
-  cancelGeneration,
-  canCancelGeneration,
-  sending,
   lastTokenUsage,
   t,
   onMemoryOpen,
@@ -188,24 +168,9 @@ export function DesktopChatView({
           onOpenRebuild={onOpenMemoryRebuild}
         />
       ) : null}
-      <MessageList
+      <AssistantChatSurface
         conversationId={conversationId}
-        recallVisible={character?.memory_recall_visible_in_chat ?? true}
-        assistantAvatarUrl={character?.avatar_url ?? undefined}
-        assistantDisplayName={character?.name}
-        userProfileId={conv?.user_profile_id ?? null}
-        userProfileName={currentProfileName ?? conv?.user_profile_name ?? null}
-        onMemoryHealthRefresh={onMemoryHealthRefresh}
-      />
-      <ChatInputComponent
-        key={conversationId}
-        onSend={sendMessage}
-        onStop={cancelGeneration}
-        generating={sending}
-        stopDisabled={!canCancelGeneration}
-        disabled={sending}
-        conversationId={conversationId}
-        characterId={conv?.character_id}
+        assistantName={character?.name}
         onMemoryOpen={onMemoryOpen}
       />
     </>
@@ -216,12 +181,6 @@ export function MobileChatView({
   conversationId,
   conv,
   character,
-  currentProfileName,
-  ChatInputComponent,
-  sendMessage,
-  cancelGeneration,
-  canCancelGeneration,
-  sending,
   lastTokenUsage,
   onMemoryOpen,
   memoryHealth,
@@ -256,24 +215,9 @@ export function MobileChatView({
           onOpenRebuild={onOpenMemoryRebuild}
         />
       ) : null}
-      <MessageList
+      <AssistantChatSurface
         conversationId={conversationId}
-        recallVisible={character?.memory_recall_visible_in_chat ?? true}
-        assistantAvatarUrl={character?.avatar_url ?? undefined}
-        assistantDisplayName={character?.name}
-        userProfileId={conv?.user_profile_id ?? null}
-        userProfileName={currentProfileName ?? conv?.user_profile_name ?? null}
-        onMemoryHealthRefresh={onMemoryHealthRefresh}
-      />
-      <ChatInputComponent
-        key={conversationId}
-        onSend={sendMessage}
-        onStop={cancelGeneration}
-        generating={sending}
-        stopDisabled={!canCancelGeneration}
-        disabled={sending}
-        conversationId={conversationId}
-        characterId={conv?.character_id}
+        assistantName={character?.name}
         onMemoryOpen={onMemoryOpen}
       />
     </>

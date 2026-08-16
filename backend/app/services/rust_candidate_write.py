@@ -2187,6 +2187,7 @@ async def create_candidate_message_start(
     conversation_id: uuid.UUID,
     parent_id: uuid.UUID,
     regen_group_id: uuid.UUID | None = None,
+    message_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     return await _post_candidate_write(
         "/_internal/candidate-write/message-start",
@@ -2194,6 +2195,7 @@ async def create_candidate_message_start(
             "conversation_id": str(conversation_id),
             "parent_id": str(parent_id),
             "regen_group_id": str(regen_group_id) if regen_group_id else None,
+            "message_id": str(message_id) if message_id else None,
         },
     )
 

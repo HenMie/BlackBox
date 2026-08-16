@@ -46,6 +46,7 @@ from app.models.user_profile import UserProfile
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+CHAT_BACKUP_FORMAT_VERSION = 1
 BACKUP_RETENTION_DAYS = 7
 EXPORT_RETENTION_COUNT = 10
 RESTORABLE_USER_FIELDS = {"username", "timezone"}
@@ -209,7 +210,7 @@ def _owned_ids_subquery(model, user_id: uuid.UUID):
 
 
 async def _export_user_data(db: AsyncSession, user_id: uuid.UUID) -> dict:
-    data: dict[str, object] = {}
+    data: dict[str, object] = {"chat_format_version": CHAT_BACKUP_FORMAT_VERSION}
 
     user_result = await db.execute(select(User).where(User.id == user_id))
     user = user_result.scalar_one_or_none()
