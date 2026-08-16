@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "../../mocks/server";
 import { useMemoryRebuild } from "@/hooks/use-memory-rebuild";
+import { useChatStore } from "@/stores/chat-store";
 
 const CHARACTER_ID = "00000000-0000-0000-0000-000000000002";
 const JOB_ID = "00000000-0000-0000-0000-000000000099";
@@ -356,6 +357,50 @@ describe("useMemoryRebuild", () => {
     expect(statusCalls).toBe(2);
   });
 
+  it.each(["completed", "failed", "cancelled"])(
+    "publishes a %s rebuild terminal state to memory consumers exactly once",
+    async (terminalStatus) => {
+      let statusCalls = 0;
+      server.use(
+        http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+          HttpResponse.json({
+            conversation_count: 5,
+            message_count: 100,
+            context_depth: 3,
+            update_frequency: 1,
+            table_fill_batches: 48,
+          }),
+        ),
+        http.post("/api/v1/memory/rebuild/:characterId", () =>
+          HttpResponse.json(
+            { job_id: JOB_ID, status: "pending", mode: "vectors" },
+            { status: 201 },
+          ),
+        ),
+        http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () => {
+          statusCalls += 1;
+          return HttpResponse.json(rebuildJob(JOB_ID, terminalStatus));
+        }),
+      );
+
+      const initialVersion = useChatStore.getState().memoryVersion;
+      const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+      await waitFor(() => expect(result.current.estimate).not.toBeNull());
+
+      await act(async () => {
+        await result.current.startRebuild("vectors");
+      });
+      await waitFor(() => expect(result.current.activeJob?.status).toBe(terminalStatus));
+      expect(useChatStore.getState().memoryVersion).toBe(initialVersion + 1);
+
+      act(() => {
+        result.current.retryStatus();
+      });
+      await waitFor(() => expect(statusCalls).toBe(2));
+      expect(useChatStore.getState().memoryVersion).toBe(initialVersion + 1);
+    },
+  );
+
   it("preserves the concrete cancel failure", async () => {
     server.use(
       http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
@@ -437,6 +482,7 @@ describe("useMemoryRebuild", () => {
       }),
     );
 
+    const initialVersion = useChatStore.getState().memoryVersion;
     const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
     await waitFor(() => expect(result.current.estimate).not.toBeNull());
     await act(async () => {
@@ -457,6 +503,7 @@ describe("useMemoryRebuild", () => {
     });
     expect(result.current.isCancelling).toBe(false);
     expect(result.current.activeJob?.status).toBe("cancelled");
+    expect(useChatStore.getState().memoryVersion).toBe(initialVersion + 1);
   });
 
   it("does not let a late status response overwrite a successful cancellation", async () => {
@@ -614,6 +661,7 @@ describe("useMemoryRebuild", () => {
       expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID);
       expect(result.current.activeJob?.status).toBe("completed");
     });
+    const versionAfterSecondCharacterLoaded = useChatStore.getState().memoryVersion;
 
     cancellation.resolve({ ok: true, discard: false });
     await act(async () => {
@@ -622,5 +670,6 @@ describe("useMemoryRebuild", () => {
 
     expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID);
     expect(result.current.activeJob?.status).toBe("completed");
+    expect(useChatStore.getState().memoryVersion).toBe(versionAfterSecondCharacterLoaded);
   });
 });

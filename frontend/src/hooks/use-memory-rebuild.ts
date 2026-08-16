@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
+import { incrementMemoryVersion } from "@/stores/chat-store";
 
 export interface RebuildEstimate {
   conversation_count: number;
@@ -50,9 +51,22 @@ export function useMemoryRebuild(characterId: string | null) {
   const pollingRequestRef = useRef<{ session: number; generation: number } | null>(null);
   const cancelRequestRef = useRef<object | null>(null);
   const sessionRef = useRef(0);
+  const publishedTerminalJobsRef = useRef<ReadonlySet<string>>(new Set());
 
   const getCurrentSession = useCallback(() => sessionRef.current, []);
   const isStaleSession = useCallback((session: number) => session !== sessionRef.current, []);
+
+  const publishTerminalJob = useCallback((job: Pick<RebuildJob, "job_id" | "status">) => {
+    if (!TERMINAL_STATUSES.includes(job.status)) return;
+    const publicationKey = `${characterId}:${job.job_id}`;
+    if (publishedTerminalJobsRef.current.has(publicationKey)) return;
+
+    publishedTerminalJobsRef.current = new Set([
+      ...publishedTerminalJobsRef.current,
+      publicationKey,
+    ]);
+    incrementMemoryVersion();
+  }, [characterId]);
 
   const stopPolling = useCallback(() => {
     if (pollingRef.current) {
@@ -89,6 +103,7 @@ export function useMemoryRebuild(characterId: string | null) {
       if (TERMINAL_STATUSES.includes(data.status)) {
         stopPolling();
         setIsRebuilding(false);
+        publishTerminalJob(data);
         if (data.status === "failed" && data.error) {
           setError(data.error);
         }
@@ -107,7 +122,7 @@ export function useMemoryRebuild(characterId: string | null) {
         pollingRequestRef.current = null;
       }
     }
-  }, [characterId, getCurrentSession, isStaleSession, scheduleNextPoll, stopPolling]);
+  }, [characterId, getCurrentSession, isStaleSession, publishTerminalJob, scheduleNextPoll, stopPolling]);
 
   const startPolling = useCallback(() => {
     invalidatePolling();
@@ -151,13 +166,15 @@ export function useMemoryRebuild(characterId: string | null) {
         if (!TERMINAL_STATUSES.includes(data.status)) {
           setIsRebuilding(true);
           startPolling();
+        } else {
+          publishTerminalJob(data);
         }
       }
     } catch (error) {
       if (isStaleSession(session)) return;
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_STATUS));
     }
-  }, [characterId, getCurrentSession, isStaleSession, startPolling]);
+  }, [characterId, getCurrentSession, isStaleSession, publishTerminalJob, startPolling]);
 
   const startRebuild = useCallback(async (mode: "vectors" | "table_fill" | "all", startFrom?: number) => {
     if (!characterId) return;
@@ -202,13 +219,14 @@ export function useMemoryRebuild(characterId: string | null) {
       if (isStaleSession(session)) return;
       invalidatePolling();
       setIsRebuilding(false);
+      publishTerminalJob({ job_id: jobId, status: "cancelled" });
       setActiveJob((prev) => prev
         ? {
-            ...prev,
-            status: "cancelled",
-            result: data.discard
-              ? { ...(prev.result ?? {}), discarded: true }
-              : prev.result,
+          ...prev,
+          status: "cancelled",
+          result: data.discard
+            ? { ...(prev.result ?? {}), discarded: true }
+            : prev.result,
           }
         : null
       );
@@ -223,7 +241,7 @@ export function useMemoryRebuild(characterId: string | null) {
         }
       }
     }
-  }, [characterId, getCurrentSession, invalidatePolling, isStaleSession]);
+  }, [characterId, getCurrentSession, invalidatePolling, isStaleSession, publishTerminalJob]);
 
   // Fetch estimate and check for active job when characterId changes
   useEffect(() => {
