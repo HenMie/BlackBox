@@ -366,13 +366,13 @@ export function ChatInput({
 
   return (
     <div className={cn("chat-composer-dock px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-3 sm:pb-3", className)}>
-      <div className="relative mx-auto w-full max-w-[52rem]">
+      <div className="relative mx-auto w-full max-w-[46rem]">
         {/* Main container */}
         <motion.div
           data-testid="chat-composer-shell"
           layout={!shouldReduceMotion}
           className={cn(
-            "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 rounded-[14px] p-1.5 transition-[border-color,box-shadow] duration-200",
+            "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-x-1 rounded-2xl p-1.5 transition-[border-color,box-shadow] duration-200",
             composerSurfaceClassName,
           )}
         >

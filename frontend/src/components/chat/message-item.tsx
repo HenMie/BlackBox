@@ -209,7 +209,7 @@ export const MessageItem = memo(function MessageItem({
       aria-label={messageRoleLabel}
       data-testid={`message-row-${message.id}`}
       className={cn(
-        "group mx-auto flex w-full max-w-[52rem] gap-2.5 px-3 pb-1.5 md:px-4",
+        "group mx-auto flex w-full max-w-[48rem] gap-2.5 px-3 pb-1.5 md:px-4",
         continuesFromPrevious ? "pt-0.5" : "pt-3",
         isUser ? "flex-row-reverse" : "flex-row",
         selectMode && isSelected && "bg-destructive/10",
@@ -323,17 +323,15 @@ export const MessageItem = memo(function MessageItem({
           ) : (
             <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} isStreaming={isStreaming} pendingEdits={pendingEdits} characterId={characterId} onClearPendingEdits={clearPendingTableEdits} />
           )}
+          {!editing && !isStreaming && timestampLabel && (
+            <time
+              dateTime={message.created_at ?? undefined}
+              className="chat-message-time mt-1 block text-right [font-size:var(--font-size-timestamp)] font-normal leading-none tracking-normal tabular-nums"
+            >
+              {timestampLabel}
+            </time>
+          )}
         </div>
-
-        {/* Timestamp */}
-        {!editing && !isStreaming && timestampLabel && (
-          <time dateTime={message.created_at ?? undefined} className={cn(
-            "mt-0.5 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-normal tabular-nums text-muted-foreground/70",
-            isUser ? "text-right" : "text-left",
-          )}>
-            {timestampLabel}
-          </time>
-        )}
 
         {/* Action buttons */}
         {!editing && !isStreaming && !selectMode && (

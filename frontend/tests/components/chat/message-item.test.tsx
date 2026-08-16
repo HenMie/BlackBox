@@ -293,8 +293,9 @@ describe("MessageItem", () => {
 
     const timestamp = screen.getByText(/09:41|17:41/);
     expect(timestamp).toBeInTheDocument();
+    expect(timestamp).toHaveClass("chat-message-time");
     expect(timestamp.className).toContain("[font-size:var(--font-size-timestamp)]");
-    expect(timestamp.className).toContain("text-muted-foreground/70");
+    expect(timestamp.closest("[data-testid^='message-bubble-']")).toBeInTheDocument();
   });
 
   it("exposes stable hooks for polished bubble and action chrome", () => {

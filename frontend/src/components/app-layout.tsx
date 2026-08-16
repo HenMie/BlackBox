@@ -90,6 +90,7 @@ export function AppLayout({
     <MotionConfig reducedMotion="user">
       <div
         data-module={dataModule}
+        data-pwa-install={canInstall ? "visible" : undefined}
         className={cn("relative flex h-dvh overflow-hidden bg-transparent", isChatModule && "chat-app-frame")}
       >
         <a
@@ -108,7 +109,7 @@ export function AppLayout({
         {!isMobileViewport ? (
           <aside
             className={cn(
-              "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none md:flex md:flex-col",
+              "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground md:m-2 md:mr-0 md:flex md:flex-col md:rounded-2xl",
               isChatModule && "chat-sidebar-surface",
               leftPanel && !leftPanelCollapsed ? "w-[344px] xl:w-[360px]" : "w-16",
             )}
@@ -132,7 +133,7 @@ export function AppLayout({
           {!mobileShowBack && (
             <div
               className={cn(
-                "border-b px-4 py-3 md:hidden",
+                "px-4 py-3 md:hidden",
                 "theme-app-shell-mobile-header-surface chat-mobile-header-surface",
               )}
             >
@@ -149,7 +150,7 @@ export function AppLayout({
           {mobileShowBack && (
             <div
               className={cn(
-                "flex min-h-16 items-center gap-2 border-b px-2.5 py-2 md:hidden",
+                "flex min-h-16 items-center gap-2 px-2.5 py-2 md:hidden",
                 "theme-app-shell-mobile-header-surface chat-mobile-header-surface",
               )}
             >

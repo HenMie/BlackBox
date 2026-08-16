@@ -367,7 +367,7 @@ export default function Home() {
                   exit={{ width: 0, opacity: 0 }}
                   transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
                   aria-label={t("characterSettings")}
-                  className="chat-detail-panel shrink-0 overflow-hidden border-l shadow-none"
+                  className="chat-detail-panel my-2 mr-2 shrink-0 overflow-hidden rounded-2xl"
                 >
                   <CharacterSettingsPanel
                     characterId={editingCharacterId}
@@ -382,7 +382,7 @@ export default function Home() {
 
         {isMediumScreen && (
           <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>
-            <SheetContent side="right" className="chat-detail-panel w-80 border-l p-0 shadow-none">
+            <SheetContent side="right" className="chat-detail-panel w-80 border-l p-0">
               <SheetHeader className="sr-only">
                 <SheetTitle>{t("characterSettings")}</SheetTitle>
               </SheetHeader>

@@ -438,7 +438,8 @@ describe("Chat page views", () => {
     expect(collapseButton).toHaveAttribute("type", "button");
     expect(collapseButton).toHaveAttribute("title", "collapsePanel");
     expect(screen.getByTestId("desktop-chat-header").className).toContain("min-h-[68px]");
-    expect(screen.getByTestId("desktop-chat-header-shell")).toHaveClass("chat-header-surface", "border-b");
+    expect(screen.getByTestId("desktop-chat-header-shell")).toHaveClass("chat-header-dock");
+    expect(screen.getByTestId("desktop-chat-header")).toHaveClass("chat-header-surface", "rounded-2xl");
     const statusRow = screen.getByTestId("desktop-archive-status");
     expect(statusRow).toHaveClass("theme-archive-status-surface");
     expect(statusRow.className).toContain("overflow-hidden");

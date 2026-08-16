@@ -328,26 +328,14 @@ export function ContactList({
   const isCreatingConversation = creatingConversationFor !== null;
 
   return (
-    <div className={cn("flex h-full flex-col", className)}>
+    <div className={cn("relative flex h-full flex-col", className)}>
       {/* Header */}
-      <div className="flex min-h-14 items-center justify-between px-3.5 py-2">
+      <div className="hidden min-h-14 items-center px-3.5 py-2 md:flex">
         <h1 className="text-base font-semibold text-foreground">{t("title")}</h1>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={handleNewChat}
-          disabled={isCreatingConversation}
-          aria-busy={isCreatingConversation}
-          aria-label={t("newChat")}
-          title={t("newChat")}
-          className="chat-contact-action h-10 w-10 rounded-xl border-0 bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] transition-colors hover:bg-[color:var(--chat-accent-strong)]"
-        >
-          <Plus aria-hidden="true" className="size-[18px]" />
-        </Button>
       </div>
 
       {/* Search */}
-      <div className="border-b border-[color:var(--chat-divider)] px-3 pb-3">
+      <div className="px-3 pb-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 size-4 [transform:translateY(-50%)] text-muted-foreground" />
           <Input
@@ -393,7 +381,7 @@ export function ContactList({
       ) : null}
 
       {/* Contact Tree */}
-      <div className="flex-1 overflow-y-auto pb-4">
+      <div className="flex-1 overflow-y-auto pb-20">
         <AnimatePresence mode="wait">
         {loading && filteredItems.length === 0 ? (
           <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1">
@@ -430,12 +418,11 @@ export function ContactList({
               const content = (
                 <section
                   key={item.character.id}
-                  className="border-b border-[color:var(--chat-divider)]/70 bg-transparent"
+                  className="bg-transparent"
                 >
                   <div
                     className={cn(
-                      "chat-contact-row group/contact relative flex min-w-0 items-center overflow-hidden bg-transparent px-2 transition-colors",
-                      isExpanded && "bg-[color:var(--chat-hover)]/45",
+                      "chat-contact-row group/contact relative mx-1 flex min-w-0 items-center overflow-hidden rounded-xl bg-transparent px-1 transition-colors",
                     )}
                   >
                     <button
@@ -590,6 +577,19 @@ export function ContactList({
         )}
         </AnimatePresence>
       </div>
+
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={handleNewChat}
+        disabled={isCreatingConversation}
+        aria-busy={isCreatingConversation}
+        aria-label={t("newChat")}
+        title={t("newChat")}
+        className="chat-contact-action chat-contact-action-primary absolute right-4 z-10 h-12 w-12 rounded-full border-0 bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] shadow-md transition-[background-color,box-shadow,transform] hover:bg-[color:var(--chat-accent-strong)] hover:shadow-lg active:scale-95"
+      >
+        <Pencil aria-hidden="true" className="size-[18px]" />
+      </Button>
 
       <CharacterDialog
         open={charDialogOpen}

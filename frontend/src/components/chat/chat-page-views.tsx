@@ -93,11 +93,11 @@ export function DesktopChatView({
     <>
       <header
         data-testid="desktop-chat-header-shell"
-        className="chat-header-surface z-10 shrink-0 border-b"
+        className="chat-header-dock z-10 shrink-0 px-2 pt-2"
       >
         <div
           data-testid="desktop-chat-header"
-          className="flex min-h-[68px] min-w-0 items-center gap-2 px-3 py-2 lg:px-4"
+          className="chat-header-surface flex min-h-[68px] min-w-0 items-center gap-2 rounded-2xl px-3 py-2 lg:px-4"
         >
           <Button
             type="button"
@@ -235,7 +235,7 @@ export function MobileChatView({
     <>
       <div
         data-testid="mobile-archive-status"
-        className="theme-archive-status-surface flex min-h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-[color:var(--chat-divider)] bg-[color:var(--chat-header-surface)] px-3 py-1.5 scrollbar-none"
+        className="theme-archive-status-surface flex min-h-9 shrink-0 items-center gap-2 overflow-x-auto bg-[color:var(--chat-header-surface)] px-3 py-1.5 shadow-[0_1px_0_color-mix(in_oklab,var(--chat-divider)_72%,transparent)] scrollbar-none"
       >
         <TokenDisplay
           provider={lastTokenUsage?.provider}
