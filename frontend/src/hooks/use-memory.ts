@@ -268,7 +268,9 @@ export function useMemoryTable(
     await refresh();
   }, [tableName, refresh]);
 
-  return { records, total, loading, error, refresh, create, update, remove };
+  const hasLoaded = loadedContextKeyRef.current === contextKey;
+
+  return { records, total, loading, error, hasLoaded, refresh, create, update, remove };
 }
 
 export function useMemorySearch(tableName: string, characterId: string | null, keyword: string) {

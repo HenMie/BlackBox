@@ -11,6 +11,7 @@ let mockTableData: Record<string, {
   records: MemoryRecord[];
   loading: boolean;
   error?: string | null;
+  hasLoaded?: boolean;
 }> = {};
 let mockSchemeLoading = false;
 let mockSchemeError: string | null = null;
@@ -23,6 +24,7 @@ vi.mock("@/hooks/use-memory", () => ({
       records: [],
       loading: false,
       error: null,
+      hasLoaded: true,
       refresh: mockRefreshTable,
       ...mockTableData[tableName],
     };
@@ -251,10 +253,10 @@ describe("MemoryHUD", () => {
     expect(screen.getByRole("button", { name: "hudPinnedTables" })).toBeInTheDocument();
   });
 
-  it("shows loading indicator when loading", () => {
+  it("shows loading indicators until the initial table reads are verified", () => {
     mockTableData = {
-      world_anchor: { records: [], loading: true },
-      mental_state: { records: [], loading: true },
+      world_anchor: { records: [], loading: false, hasLoaded: false },
+      mental_state: { records: [], loading: false, hasLoaded: false },
     };
 
     render(<MemoryHUD characterId="char-1" />);

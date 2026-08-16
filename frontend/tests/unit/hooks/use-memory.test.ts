@@ -46,6 +46,7 @@ describe("useMemoryTable", () => {
     expect(result.current.records[0].id).toBe("mem-1");
     expect(result.current.records[0].content).toEqual({ key: "val" });
     expect(result.current.records[0].version).toBe(1);
+    expect(result.current.hasLoaded).toBe(true);
   });
 
   it("settles the initial request when StrictMode replays effects", async () => {
@@ -150,6 +151,55 @@ describe("useMemoryTable", () => {
     expect(result.current.records).toHaveLength(1);
     expect(result.current.total).toBe(1);
     expect(result.current.error).toBe("memory table index unavailable");
+    expect(result.current.hasLoaded).toBe(true);
+  });
+
+  it("does not mark an initial table failure as successfully loaded", async () => {
+    server.use(
+      http.get("/api/v1/memory/:table/:characterId", () =>
+        HttpResponse.json(
+          { detail: "memory table index unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() =>
+      useMemoryTable("characters", CHARACTER_ID)
+    );
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("memory table index unavailable");
+    });
+
+    expect(result.current.records).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(result.current.hasLoaded).toBe(false);
+  });
+
+  it("marks a successfully loaded empty table as verified", async () => {
+    server.use(
+      http.get("/api/v1/memory/:table/:characterId", () =>
+        HttpResponse.json({
+          items: [],
+          total: 0,
+          limit: 9999,
+          offset: 0,
+        }),
+      ),
+    );
+
+    const { result } = renderHook(() =>
+      useMemoryTable("characters", CHARACTER_ID)
+    );
+
+    await waitFor(() => {
+      expect(result.current.hasLoaded).toBe(true);
+    });
+
+    expect(result.current.records).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(result.current.error).toBeNull();
   });
 
   it("ignores delayed table responses from a previous character", async () => {

@@ -349,7 +349,7 @@ function HUDItem({
 }) {
   const t = useTranslations("memory");
   const memoryVersion = useChatStore((s) => s.memoryVersion);
-  const { records, loading, error, refresh } = useMemoryTable(
+  const { records, loading, error, hasLoaded, refresh } = useMemoryTable(
     tableName,
     characterId,
     memoryVersion,
@@ -381,7 +381,7 @@ function HUDItem({
     ? `${t("hudRetryTable", { table: displayName })}: ${error}`
     : t("hudRetryTable", { table: displayName });
 
-  if (loading && records.length === 0) {
+  if (!hasLoaded && !error) {
     return (
       <Badge variant="outline" className="min-h-6 gap-1 shrink-0 border-white/8 bg-background/24 py-0.5 pl-1.5 pr-2 text-[10px] font-medium text-muted-foreground/72 shadow-none backdrop-blur-sm">
         <Skeleton className="size-2 rounded-full" />

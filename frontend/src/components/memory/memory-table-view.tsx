@@ -34,7 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Plus, Search, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { MemoryInlineError } from "./memory-inline-error";
 import { MemoryLoadingStatus } from "./memory-loading-status";
 
@@ -116,7 +116,10 @@ function statusLabel(status: string, t: (key: string) => string): string {
 export function MemoryTableView({ tableName, characterId, singleRow = false }: MemoryTableViewProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
-  const { records, loading, error, create, update, remove } = useMemoryTable(tableName, characterId);
+  const { records, loading, error, hasLoaded, refresh, create, update, remove } = useMemoryTable(
+    tableName,
+    characterId,
+  );
 
   const [searchKeyword, setSearchKeyword] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -129,7 +132,6 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
 
   const isSingleRow = singleRow;
   const FormComponent = getFormComponent(tableName);
-  const isInitialLoading = loading && records.length === 0;
   const isDeletingRecord = deletingRecordId !== null;
   const pendingDeleteRecordLabel = pendingDeleteRecord
     ? getRecordLabel(pendingDeleteRecord, tableName) || t("empty")
@@ -139,6 +141,31 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
     if (!searchKeyword.trim()) return records;
     return records.filter((r) => matchesSearch(r, searchKeyword));
   }, [records, searchKeyword]);
+  const retryLabel = error
+    ? `${t("retryMemoryLoad")}: ${error}`
+    : t("retryMemoryLoad");
+  const loadError = error ? (
+    <div className="space-y-2">
+      <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={retryLabel}
+        title={retryLabel}
+        aria-busy={loading}
+        disabled={loading}
+        onClick={() => void refresh({ force: true })}
+        className="gap-1.5"
+      >
+        <RefreshCw
+          className={loading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
+          aria-hidden="true"
+        />
+        {loading ? t("retryingMemoryLoad") : t("retryMemoryLoad")}
+      </Button>
+    </div>
+  ) : null;
 
   async function handleSave(data: Record<string, unknown>) {
     setSaving(true);
@@ -239,7 +266,10 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
     setDialogOpen(true);
   }
 
-  if (isInitialLoading) {
+  if (!hasLoaded) {
+    if (loadError) {
+      return <div className="py-2">{loadError}</div>;
+    }
     return <MemoryLoadingStatus className="py-4">{tc("loading")}</MemoryLoadingStatus>;
   }
 
@@ -251,9 +281,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   if (isSingleRow) {
     return (
       <div className="space-y-3 py-2">
-        {error && (
-          <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
-        )}
+        {loadError}
         {actionError && (
           <MemoryInlineError title={actionError.title} detail={actionError.detail} />
         )}
@@ -269,9 +297,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   // Multi-row tables
   return (
     <div className="space-y-3 py-2">
-      {error && (
-        <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
-      )}
+      {loadError}
       {actionError && !dialogOpen && (
         <MemoryInlineError title={actionError.title} detail={actionError.detail} />
       )}

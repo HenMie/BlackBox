@@ -25,6 +25,7 @@ interface MemoryTableState {
   total: number;
   loading: boolean;
   error: string | null;
+  hasLoaded: boolean;
   refresh: typeof refreshMock;
   create: typeof createMock;
   update: typeof updateMock;
@@ -239,6 +240,7 @@ describe("memory management surfaces", () => {
       total: 1,
       loading: false,
       error: null,
+      hasLoaded: true,
       refresh: refreshMock,
       create: createMock,
       update: updateMock,
@@ -271,6 +273,7 @@ describe("memory management surfaces", () => {
   it("announces memory table initial loading state", () => {
     memoryTableState.records = [];
     memoryTableState.loading = true;
+    memoryTableState.hasLoaded = false;
 
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
@@ -281,6 +284,39 @@ describe("memory management surfaces", () => {
     expect(loadingStatus).toHaveTextContent("loading");
   });
 
+  it.each([
+    ["tasks", false, "addRecord"],
+    ["world_anchor", true, "mockSave"],
+  ])(
+    "blocks the %s table editor and retries when its initial load fails",
+    async (tableName, singleRow, unsafeControlLabel) => {
+      const user = userEvent.setup();
+      memoryTableState.records = [];
+      memoryTableState.total = 0;
+      memoryTableState.error = "memory table read timed out";
+      memoryTableState.hasLoaded = false;
+
+      render(
+        <MemoryTableView
+          tableName={tableName}
+          characterId="char-1"
+          singleRow={singleRow}
+        />,
+      );
+
+      expect(
+        screen.getByRole("alert", { name: "memoryLoadFailed" }),
+      ).toHaveAccessibleDescription("memory table read timed out");
+      expect(screen.queryByRole("button", { name: unsafeControlLabel })).not.toBeInTheDocument();
+      expect(screen.queryByText("noRecords")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", {
+        name: "retryMemoryLoad: memory table read timed out",
+      }));
+      expect(refreshMock).toHaveBeenCalledWith({ force: true });
+    },
+  );
+
   it("keeps memory table records visible when refresh exposes a load error", () => {
     memoryTableState.error = "memory table read timed out";
 
@@ -290,6 +326,20 @@ describe("memory management surfaces", () => {
       screen.getByRole("alert", { name: "memoryLoadFailed" }),
     ).toHaveAccessibleDescription("memory table read timed out");
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
+  });
+
+  it("keeps a successfully loaded empty table usable when its refresh fails", () => {
+    memoryTableState.records = [];
+    memoryTableState.total = 0;
+    memoryTableState.error = "memory table refresh timed out";
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    expect(
+      screen.getByRole("alert", { name: "memoryLoadFailed" }),
+    ).toHaveAccessibleDescription("memory table refresh timed out");
+    expect(screen.getByText("noRecords")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "addRecord" })).not.toHaveLength(0);
   });
 
   it("names the memory table row edit, status, and delete controls", () => {
@@ -936,6 +986,7 @@ describe("memory management surfaces", () => {
       memoryTableState.records = [];
       memoryTableState.total = 0;
       memoryTableState.error = "memory table read timed out";
+      memoryTableState.hasLoaded = false;
 
       render(<MemoryDrawer characterId="char-1" open initialView={initialView} />);
 

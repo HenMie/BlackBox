@@ -845,9 +845,17 @@ function MemoryTableEditor({
     () => singleRow ? undefined : { limit: pageSize, offset: currentPage * pageSize },
     [singleRow, pageSize, currentPage],
   );
-  const { records, total, loading, error, refresh, create, update, remove } = useMemoryTable(
-    tableName, characterId, undefined, pagination,
-  );
+  const {
+    records,
+    total,
+    loading,
+    error,
+    hasLoaded,
+    refresh,
+    create,
+    update,
+    remove,
+  } = useMemoryTable(tableName, characterId, undefined, pagination);
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const retryLabel = error
@@ -880,7 +888,7 @@ function MemoryTableEditor({
     </div>
   ) : null;
 
-  if (loading && records.length === 0 && !error) {
+  if (!hasLoaded && !error) {
     return (
       <div className="flex items-center justify-center py-12">
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
@@ -888,7 +896,7 @@ function MemoryTableEditor({
     );
   }
 
-  if (error && records.length === 0) {
+  if (!hasLoaded && error) {
     return <div className="py-2">{loadError}</div>;
   }
 
