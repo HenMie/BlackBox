@@ -784,6 +784,8 @@ pub async fn auto_tag(
         &[image],
         200,
         0.3,
+        None,
+        false,
     )
     .await
     .map_err(|_| ApiError::internal("Sticker auto-tag generation failed"))?;

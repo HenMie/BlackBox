@@ -252,6 +252,10 @@ struct ConversationStreamContext {
     memory_recall_config: Option<Value>,
     memory_write_enabled: bool,
     memory_write_visible_in_chat: bool,
+    generation_temperature: f64,
+    generation_max_tokens: i32,
+    reasoning_effort: Option<String>,
+    enable_thinking: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -593,9 +597,15 @@ fn conversation_stream_context_query() -> &'static str {
        COALESCE(ch.memory_recall_visible_in_chat, FALSE) AS memory_recall_visible_in_chat, \
        ch.memory_recall_config AS memory_recall_config, \
        COALESCE(ch.memory_write_enabled, FALSE) AS memory_write_enabled, \
-       COALESCE(ch.memory_write_visible_in_chat, FALSE) AS memory_write_visible_in_chat \
+       COALESCE(ch.memory_write_visible_in_chat, FALSE) AS memory_write_visible_in_chat, \
+       COALESCE(ps.temperature, 0.7::DOUBLE PRECISION) AS generation_temperature, \
+       COALESCE(ps.max_tokens, 4096) AS generation_max_tokens, \
+       ps.reasoning_effort AS reasoning_effort, \
+       COALESCE(ps.enable_thinking, FALSE) AS enable_thinking \
      FROM conversations c \
      LEFT JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id \
+     LEFT JOIN prompt_schemes ps ON ps.id = ch.chat_scheme_id \
+       AND ps.user_id = c.user_id AND ps.scope = 'chat' \
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
 }
 
@@ -2233,6 +2243,10 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         memory_recall_config: row.get("memory_recall_config"),
         memory_write_enabled: row.get("memory_write_enabled"),
         memory_write_visible_in_chat: row.get("memory_write_visible_in_chat"),
+        generation_temperature: row.get("generation_temperature"),
+        generation_max_tokens: row.get("generation_max_tokens"),
+        reasoning_effort: row.get("reasoning_effort"),
+        enable_thinking: row.get("enable_thinking"),
     }
 }
 
@@ -2434,6 +2448,7 @@ fn token_usage_event_from_text_response(response: &crate::CandidateTextGenerateR
 fn prompt_inspect_event(
     assistant_message_id: Uuid,
     prompt: &str,
+    request: &CandidateTextGenerateRequest,
     generation: &crate::CandidateTextGenerateResponse,
 ) -> Value {
     let token_estimate = prompt.split_whitespace().count();
@@ -2443,8 +2458,10 @@ fn prompt_inspect_event(
             "provider": generation.provider,
             "model": generation.model,
             "base_url": null,
-            "temperature": 0.7,
-            "max_tokens": 4096,
+            "temperature": request.temperature,
+            "max_tokens": request.max_tokens,
+            "reasoning_effort": request.reasoning_effort,
+            "enable_thinking": request.enable_thinking,
             "token_estimate_mode": "rust_prompt_whitespace_estimate",
             "token_estimate_source": "blackbox-api-shell",
             "token_estimate_reason": "Rust public conversation SSE cutover uses candidate text generation with a conservative prompt estimate"
@@ -4093,23 +4110,25 @@ async fn materialize_chat_sse_response(
     } else {
         prompt
     };
+    let max_tokens = u32::try_from(context.generation_max_tokens)
+        .map_err(|_| ApiError::internal("Chat scheme max_tokens is invalid"))?;
+    let generation_request = CandidateTextGenerateRequest {
+        user_id,
+        conversation_id: Some(context.id),
+        task_type: "main_chat".to_string(),
+        prompt: prompt.clone(),
+        max_tokens,
+        temperature: context.generation_temperature,
+        reasoning_effort: context.reasoning_effort.clone(),
+        enable_thinking: context.enable_thinking,
+    };
 
-    match service
-        .generate_text(&CandidateTextGenerateRequest {
-            user_id,
-            conversation_id: Some(context.id),
-            task_type: "main_chat".to_string(),
-            prompt: prompt.clone(),
-            max_tokens: 4096,
-            temperature: 0.7,
-        })
-        .await
-    {
+    match service.generate_text(&generation_request).await {
         Ok(generation) => {
             frames.push_str(&sse_frame(
                 &mut seq,
                 "prompt_inspect",
-                prompt_inspect_event(assistant.id, &prompt, &generation),
+                prompt_inspect_event(assistant.id, &prompt, &generation_request, &generation),
             ));
 
             service
@@ -4124,6 +4143,10 @@ async fn materialize_chat_sse_response(
                                 "provider": generation.provider,
                                 "model": generation.model,
                                 "base_url": null,
+                                "temperature": generation_request.temperature,
+                                "max_tokens": generation_request.max_tokens,
+                                "reasoning_effort": generation_request.reasoning_effort,
+                                "enable_thinking": generation_request.enable_thinking,
                             },
                         },
                     })),
@@ -4933,6 +4956,13 @@ mod tests {
         assert!(query.contains("memory_write_enabled"));
         assert!(query.contains("memory_write_visible_in_chat"));
         assert!(query.contains("ch.user_id = c.user_id"));
+        assert!(query.contains("LEFT JOIN prompt_schemes ps"));
+        assert!(query.contains("ps.id = ch.chat_scheme_id"));
+        assert!(query.contains("ps.scope = 'chat'"));
+        assert!(query.contains("generation_temperature"));
+        assert!(query.contains("generation_max_tokens"));
+        assert!(query.contains("reasoning_effort"));
+        assert!(query.contains("enable_thinking"));
     }
 
     #[test]
@@ -4950,6 +4980,10 @@ mod tests {
             memory_recall_config: None,
             memory_write_enabled: true,
             memory_write_visible_in_chat: true,
+            generation_temperature: 0.7,
+            generation_max_tokens: 4096,
+            reasoning_effort: None,
+            enable_thinking: false,
         };
         let recall_config =
             crate::character_memory_recall::default_character_memory_recall_config_payload();
@@ -5093,6 +5127,10 @@ mod tests {
             memory_recall_config: None,
             memory_write_enabled: true,
             memory_write_visible_in_chat: true,
+            generation_temperature: 0.7,
+            generation_max_tokens: 4096,
+            reasoning_effort: None,
+            enable_thinking: false,
         };
 
         for base_query in [

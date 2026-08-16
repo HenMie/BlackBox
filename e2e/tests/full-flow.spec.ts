@@ -9,11 +9,20 @@ import { SettingsPage } from "../pages/settings.page";
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || "").trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || "").trim();
 const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || "").trim();
+const CHAT_REASONING_EFFORT = (
+  process.env.E2E_LLM_REASONING_EFFORT ||
+  process.env.LLM_REASONING_EFFORT ||
+  ""
+).trim();
 const NOVELAI_API_KEY =
   (process.env.E2E_NOVELAI_API_KEY || process.env.NOVELAI_API_KEY || "").trim();
 const MISSING_LLM_KEY_REASON = "Missing E2E_LLM_API_KEY (or LLM_API_KEY)";
 const MISSING_LLM_BASE_URL_REASON =
   "Missing E2E_LLM_BASE_URL (or LLM_BASE_URL)";
+const MISSING_LLM_MODEL_REASON = "Missing E2E_LLM_MODEL (or LLM_MODEL)";
+const MISSING_LLM_REASONING_REASON =
+  "Missing E2E_LLM_REASONING_EFFORT (or LLM_REASONING_EFFORT)";
+const VALID_REASONING_EFFORTS = new Set(["low", "medium", "high"]);
 const MISSING_NOVELAI_KEY_REASON =
   "Missing E2E_NOVELAI_API_KEY (or NOVELAI_API_KEY)";
 const CHAT_PROVIDER = "openai";
@@ -110,8 +119,18 @@ let exportJobId: string;
 // FULL-FLOW SEQUENTIAL E2E TEST
 // =====================================================================
 test.describe.serial("Full-Flow Simulation", () => {
+  if (
+    CHAT_REASONING_EFFORT &&
+    !VALID_REASONING_EFFORTS.has(CHAT_REASONING_EFFORT)
+  ) {
+    throw new Error(
+      "E2E_LLM_REASONING_EFFORT must be low, medium, or high",
+    );
+  }
   test.skip(!LLM_API_KEY, MISSING_LLM_KEY_REASON);
   test.skip(!LLM_BASE_URL, MISSING_LLM_BASE_URL_REASON);
+  test.skip(!CHAT_MODEL, MISSING_LLM_MODEL_REASON);
+  test.skip(!CHAT_REASONING_EFFORT, MISSING_LLM_REASONING_REASON);
 
   // ── Phase 1: Authentication ──────────────────────────────────────
 
@@ -367,7 +386,8 @@ test.describe.serial("Full-Flow Simulation", () => {
         temperature: 0.7,
         top_p: 1,
         max_tokens: 1024,
-        enable_thinking: false,
+        reasoning_effort: CHAT_REASONING_EFFORT,
+        enable_thinking: true,
       },
     });
     expect(schemeResp.status()).toBe(201);
@@ -467,8 +487,14 @@ test.describe.serial("Full-Flow Simulation", () => {
     );
 
     expect(raw).toContain("event: message_start");
+    expect(raw).toContain("event: prompt_inspect");
     expect(raw).toContain("event: content_chunk");
     expect(raw).toContain("event: done");
+    expect(raw).toContain(`\"model\":\"${CHAT_MODEL}\"`);
+    expect(raw).toContain(
+      `\"reasoning_effort\":\"${CHAT_REASONING_EFFORT}\"`,
+    );
+    expect(raw).toContain('\"enable_thinking\":true');
   });
 
   test("should verify messages are persisted", async ({ page }) => {

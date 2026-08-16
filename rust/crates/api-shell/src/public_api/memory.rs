@@ -2405,6 +2405,8 @@ async fn execute_table_fill_text_runtime(
         prompt,
         DEFAULT_TABLE_FILL_MAX_TOKENS,
         temperature,
+        None,
+        false,
     )
     .await
     .map_err(|_| ApiError::internal("Table fill generation failed"))

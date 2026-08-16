@@ -483,6 +483,8 @@ async fn execute_main_chat_text_runtime(
         prompt,
         DIARY_GENERATION_MAX_TOKENS,
         DIARY_GENERATION_TEMPERATURE,
+        None,
+        false,
     )
     .await
     .map_err(|_| ApiError::internal("Diary generation failed"))

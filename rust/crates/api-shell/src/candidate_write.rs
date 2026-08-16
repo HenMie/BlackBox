@@ -608,6 +608,10 @@ pub struct CandidateTextGenerateRequest {
     pub prompt: String,
     pub max_tokens: u32,
     pub temperature: f64,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub enable_thinking: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2873,6 +2877,8 @@ impl CandidateTextGateway for LiveCandidateTextGateway {
             &request.prompt,
             request.max_tokens,
             request.temperature,
+            request.reasoning_effort.as_deref(),
+            request.enable_thinking,
         )
         .await
         .map_err(CandidateWriteError::TextRuntime)?;
@@ -8731,6 +8737,8 @@ where
                 prompt,
                 max_tokens: max_chars,
                 temperature: 0.3,
+                reasoning_effort: None,
+                enable_thinking: false,
             })
             .await?;
         Ok(response.content.chars().take(max_chars as usize).collect())
@@ -9596,6 +9604,8 @@ where
                 prompt: request.prompt.clone(),
                 max_tokens: request.max_tokens,
                 temperature: request.temperature,
+                reasoning_effort: None,
+                enable_thinking: false,
             })
             .await?;
         let parsed = self.parse_memory_table_fill_response(&MemoryTableFillParseRequest {
@@ -10835,6 +10845,8 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
                     prompt: batch_runtime_input.prompt,
                     max_tokens: default_table_fill_max_tokens(),
                     temperature: batch_runtime_input.temperature,
+                    reasoning_effort: None,
+                    enable_thinking: false,
                 })
                 .await?;
             let parsed = self.parse_memory_table_fill_response(&MemoryTableFillParseRequest {

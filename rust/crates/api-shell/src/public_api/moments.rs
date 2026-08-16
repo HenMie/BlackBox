@@ -618,9 +618,17 @@ async fn execute_main_chat_text_runtime_with_options(
         state.openai_compat_litellm_enabled,
     )
     .map_err(|_| ApiError::internal("Moment generation failed"))?;
-    execute_text_runtime(&Client::new(), resolved, prompt, max_tokens, temperature)
-        .await
-        .map_err(|_| ApiError::internal("Moment generation failed"))
+    execute_text_runtime(
+        &Client::new(),
+        resolved,
+        prompt,
+        max_tokens,
+        temperature,
+        None,
+        false,
+    )
+    .await
+    .map_err(|_| ApiError::internal("Moment generation failed"))
 }
 
 async fn validate_and_lock_embedding_dim(

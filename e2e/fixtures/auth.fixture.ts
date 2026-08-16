@@ -3,6 +3,11 @@ import { test as base, expect, type Page } from '@playwright/test';
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || '').trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || '').trim();
 export const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || '').trim();
+export const CHAT_REASONING_EFFORT = (
+  process.env.E2E_LLM_REASONING_EFFORT ||
+  process.env.LLM_REASONING_EFFORT ||
+  ''
+).trim();
 export const EMBEDDING_MODEL = (
   process.env.E2E_EMBEDDING_MODEL ||
   process.env.EMBEDDING_MODEL ||
@@ -18,7 +23,7 @@ type BootstrapData = {
   adminToken: string;
   characterId: string;
   conversationId: string;
-  momentId?: string;
+  momentId: string;
 };
 
 let cachedBootstrap: BootstrapData | null = null;
@@ -113,6 +118,16 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     if (!CHAT_MODEL) {
       throw new Error('Missing E2E_LLM_MODEL (or LLM_MODEL)');
     }
+    if (!CHAT_REASONING_EFFORT) {
+      throw new Error(
+        'Missing E2E_LLM_REASONING_EFFORT (or LLM_REASONING_EFFORT)',
+      );
+    }
+    if (!['low', 'medium', 'high'].includes(CHAT_REASONING_EFFORT)) {
+      throw new Error(
+        'E2E_LLM_REASONING_EFFORT must be low, medium, or high',
+      );
+    }
     if (!EMBEDDING_MODEL) {
       throw new Error('Missing E2E_EMBEDDING_MODEL (or EMBEDDING_MODEL)');
     }
@@ -145,7 +160,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
-    let modelPresetId: string | undefined;
     const userTextPreset = await postJSON<{ id: string }>(
       baseURL + '/api/v1/model-presets',
       {
@@ -158,7 +172,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       },
       authHeaders,
     );
-    modelPresetId = userTextPreset.id;
 
     await patchJSON(
       baseURL + '/api/v1/settings/models/main_chat',
@@ -192,52 +205,47 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     );
 
     if (explicitAdminToken) {
-      try {
-        const textPreset = await postJSON<{ id: string }>(
-          baseURL + '/api/v1/admin/model-presets',
-          {
-            name: 'E2E GPT Chat Preset ' + suffix,
-            provider: CHAT_PROVIDER,
-            api_key: LLM_API_KEY,
-            model_name: CHAT_MODEL,
-            base_url: LLM_BASE_URL,
-            preset_type: 'text',
-          },
-          adminHeaders,
-        );
-        modelPresetId = textPreset.id;
+      const textPreset = await postJSON<{ id: string }>(
+        baseURL + '/api/v1/admin/model-presets',
+        {
+          name: 'E2E GPT Chat Preset ' + suffix,
+          provider: CHAT_PROVIDER,
+          api_key: LLM_API_KEY,
+          model_name: CHAT_MODEL,
+          base_url: LLM_BASE_URL,
+          preset_type: 'text',
+        },
+        adminHeaders,
+      );
 
-        await patchJSON(
-          baseURL + '/api/v1/admin/model-task-defaults/main_chat',
-          {
-            model_preset_id: textPreset.id,
-          },
-          adminHeaders,
-        );
+      await patchJSON(
+        baseURL + '/api/v1/admin/model-task-defaults/main_chat',
+        {
+          model_preset_id: textPreset.id,
+        },
+        adminHeaders,
+      );
 
-        const embeddingPreset = await postJSON<{ id: string }>(
-          baseURL + '/api/v1/admin/model-presets',
-          {
-            name: 'E2E Embedding Preset ' + suffix,
-            provider: CHAT_PROVIDER,
-            api_key: LLM_API_KEY,
-            model_name: EMBEDDING_MODEL,
-            base_url: LLM_BASE_URL,
-            preset_type: 'embedding',
-          },
-          adminHeaders,
-        );
+      const embeddingPreset = await postJSON<{ id: string }>(
+        baseURL + '/api/v1/admin/model-presets',
+        {
+          name: 'E2E Embedding Preset ' + suffix,
+          provider: CHAT_PROVIDER,
+          api_key: LLM_API_KEY,
+          model_name: EMBEDDING_MODEL,
+          base_url: LLM_BASE_URL,
+          preset_type: 'embedding',
+        },
+        adminHeaders,
+      );
 
-        await patchJSON(
-          baseURL + '/api/v1/admin/model-task-defaults/embedding',
-          {
-            model_preset_id: embeddingPreset.id,
-          },
-          adminHeaders,
-        );
-      } catch (error) {
-        console.warn('Skip global model preset setup in E2E bootstrap:', error);
-      }
+      await patchJSON(
+        baseURL + '/api/v1/admin/model-task-defaults/embedding',
+        {
+          model_preset_id: embeddingPreset.id,
+        },
+        adminHeaders,
+      );
     }
 
     const schemePayload: Record<string, unknown> = {
@@ -246,11 +254,10 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       temperature: 0.7,
       top_p: 1,
       max_tokens: 1024,
-      enable_thinking: false,
+      reasoning_effort: CHAT_REASONING_EFFORT,
+      enable_thinking: true,
+      model_preset_id: userTextPreset.id,
     };
-    if (modelPresetId) {
-      schemePayload.model_preset_id = modelPresetId;
-    }
 
     const scheme = await postJSON<{ id: string }>(
       baseURL + '/api/v1/prompt-schemes',
@@ -293,28 +300,22 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
-    let momentId: string | undefined;
-    try {
-      const moment = await postJSON<{ id: string }>(
-        baseURL + '/api/v1/moments/generate',
-        {
-          character_id: character.id,
-          trigger_type: 'manual',
-        },
-        authHeaders,
-        MOMENT_REQUEST_TIMEOUT_MS,
-      );
-      momentId = moment.id;
-    } catch {
-      // 动态生成依赖模型能力，失败时不阻塞主流程
-    }
+    const moment = await postJSON<{ id: string }>(
+      baseURL + '/api/v1/moments/generate',
+      {
+        character_id: character.id,
+        trigger_type: 'manual',
+      },
+      authHeaders,
+      MOMENT_REQUEST_TIMEOUT_MS,
+    );
 
     cachedBootstrap = {
       tokens,
       adminToken,
       characterId: character.id,
       conversationId: conversation.id,
-      momentId,
+      momentId: moment.id,
     };
 
     return cachedBootstrap;
@@ -333,7 +334,7 @@ type AuthFixtures = {
   adminToken: string;
   testCharacterId: string;
   testConversationId: string;
-  testMomentId?: string;
+  testMomentId: string;
 };
 
 export const test = base.extend<AuthFixtures>({

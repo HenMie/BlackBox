@@ -16120,6 +16120,8 @@ mod tests {
             prompt: "compress me".to_string(),
             max_tokens: 120,
             temperature: 0.3,
+            reasoning_effort: None,
+            enable_thinking: false,
         })
         .expect("text body should serialize");
         let text_response = app

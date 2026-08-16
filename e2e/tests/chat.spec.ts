@@ -1,6 +1,41 @@
-import { test, expect } from "../fixtures/auth.fixture";
+import {
+  CHAT_MODEL,
+  CHAT_REASONING_EFFORT,
+  EMBEDDING_MODEL,
+  expect,
+  test,
+} from "../fixtures/auth.fixture";
 import { ChatPage } from "../pages/chat.page";
 import type { Page } from "@playwright/test";
+
+type SseEvent = {
+  event: string;
+  data: Record<string, unknown>;
+};
+
+function parseSseEvents(raw: string): SseEvent[] {
+  return raw
+    .split(/\n\n+/)
+    .filter((frame) => frame.trim().length > 0)
+    .map((frame) => {
+      const eventLine = frame
+        .split("\n")
+        .find((line) => line.startsWith("event: "));
+      const dataLine = frame
+        .split("\n")
+        .find((line) => line.startsWith("data: "));
+      if (!eventLine || !dataLine) {
+        throw new Error(`Malformed SSE frame: ${frame}`);
+      }
+      return {
+        event: eventLine.slice("event: ".length),
+        data: JSON.parse(dataLine.slice("data: ".length)) as Record<
+          string,
+          unknown
+        >,
+      };
+    });
+}
 
 async function sendMessageViaSSE(
   authenticatedPage: Page,
@@ -92,7 +127,7 @@ test.describe("Chat Layout", () => {
 // ── 2.2 Message Send/Receive (API level) ─────────────────────────────
 
 test.describe("Message Send/Receive (API)", () => {
-  test("should send message via API and receive SSE stream with all 4 events", async ({
+  test("should stream from the configured real model with effective reasoning settings", async ({
     authenticatedPage,
     authToken,
     testConversationId,
@@ -105,12 +140,32 @@ test.describe("Message Send/Receive (API)", () => {
       testConversationId,
       userText,
     );
+    const events = parseSseEvents(raw);
 
-    // Verify all 4 SSE event types are present
+    // Verify the real provider stream and its effective model configuration.
     expect(raw).toContain("event: message_start");
+    expect(raw).toContain("event: prompt_inspect");
     expect(raw).toContain("event: content_chunk");
     expect(raw).toContain("event: token_usage");
     expect(raw).toContain("event: done");
+    expect(raw).toContain(`\"model\":\"${CHAT_MODEL}\"`);
+    expect(raw).toContain(
+      `\"reasoning_effort\":\"${CHAT_REASONING_EFFORT}\"`,
+    );
+    expect(raw).toContain('\"enable_thinking\":true');
+    expect(events.map((event) => event.event)).not.toContain("error");
+
+    const embeddingEvent = events.find(
+      (event) =>
+        event.event === "memory_recall_progress" &&
+        event.data.step === "embedding",
+    );
+    expect(embeddingEvent?.data.status).toBe("completed");
+    const embeddingDetail = embeddingEvent?.data.detail as
+      | Record<string, unknown>
+      | undefined;
+    expect(embeddingDetail?.model).toBe(EMBEDDING_MODEL);
+    expect(Number(embeddingDetail?.vector_dim)).toBeGreaterThan(0);
   });
 
   test("should persist messages after send", async ({
