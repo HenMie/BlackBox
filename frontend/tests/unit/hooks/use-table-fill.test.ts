@@ -10,6 +10,7 @@ import {
   type TableFillScheme,
 } from "@/hooks/use-table-fill";
 import { runSessionResets } from "@/lib/session-reset";
+import { useChatStore } from "@/stores/chat-store";
 import { server } from "../../mocks/server";
 
 const accountAScheme: TableFillScheme = {
@@ -56,6 +57,7 @@ function createApplyResult(recordId: string): ApplyResult {
 
 describe("useTableFill lifecycle", () => {
   beforeEach(() => {
+    runSessionResets();
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
   });
@@ -262,6 +264,50 @@ describe("useTableFill lifecycle", () => {
     expect(result.current.applying).toBe(false);
     expect(result.current.applyResult).toEqual(createApplyResult("second-record"));
     expect(result.current.error).toBeNull();
+  });
+
+  it("refreshes memory subscribers after at least one instruction writes successfully", async () => {
+    server.use(
+      http.post("/api/v1/memory/table-fill/apply", () => HttpResponse.json({
+        status: "partial_error",
+        results: [
+          { index: 0, success: false, error: "row locked" },
+          { index: 1, success: true, record_id: "second-record" },
+        ],
+        embedding_results: [],
+      })),
+    );
+    const { result } = renderHook(() => useTableFill("char-a"));
+    const initialVersion = useChatStore.getState().memoryVersion;
+
+    await act(async () => {
+      await result.current.apply([
+        { ...taskInstruction, data: { title: "First task" } },
+        { ...taskInstruction, data: { title: "Second task" } },
+      ]);
+    });
+
+    expect(useChatStore.getState().memoryVersion).toBe(initialVersion + 1);
+    expect(useChatStore.getState().memoryStatus.write).toBeUndefined();
+  });
+
+  it("does not publish a memory refresh when every instruction fails", async () => {
+    server.use(
+      http.post("/api/v1/memory/table-fill/apply", () => HttpResponse.json({
+        status: "partial_error",
+        results: [{ index: 0, success: false, error: "row locked" }],
+        embedding_results: [],
+      })),
+    );
+    const { result } = renderHook(() => useTableFill("char-a"));
+    const initialVersion = useChatStore.getState().memoryVersion;
+
+    await act(async () => {
+      await result.current.apply([taskInstruction]);
+    });
+
+    expect(useChatStore.getState().memoryVersion).toBe(initialVersion);
+    expect(useChatStore.getState().memoryStatus.write).toBeUndefined();
   });
 });
 

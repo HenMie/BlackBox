@@ -74,6 +74,7 @@ function applyCalls() {
 
 describe("useAutoTableFill lifecycle", () => {
   beforeEach(() => {
+    runSessionResets();
     apiMock.mockReset();
     configByCharacter.clear();
     configByCharacter.set("char-a", enabledConfig());
@@ -172,5 +173,58 @@ describe("useAutoTableFill lifecycle", () => {
     expect(applyCalls()).toHaveLength(0);
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(toastWarningMock).not.toHaveBeenCalled();
+  });
+
+  it("does not publish auto-filled state when every mutation fails", async () => {
+    const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+    const initialVersion = useChatStore.getState().memoryVersion;
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/v1/memory/table-fill/generate") {
+        return Promise.resolve(generationResponse());
+      }
+      if (path === "/v1/memory/table-fill/apply") {
+        return Promise.resolve({
+          status: "partial_error",
+          results: [{ index: 0, success: false, error: "row locked" }],
+          embedding_results: [],
+        });
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    renderHook(() => useAutoTableFill("char-a"));
+
+    try {
+      await completeMessageExchange();
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalled());
+
+      expect(useChatStore.getState().memoryVersion).toBe(initialVersion);
+      expect(useChatStore.getState().memoryStatus.write).toBeUndefined();
+    } finally {
+      diagnostic.mockRestore();
+    }
+  });
+
+  it("publishes auto-filled state after a mutation succeeds", async () => {
+    const initialVersion = useChatStore.getState().memoryVersion;
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/v1/memory/table-fill/generate") {
+        return Promise.resolve(generationResponse());
+      }
+      if (path === "/v1/memory/table-fill/apply") {
+        return Promise.resolve({
+          status: "ok",
+          results: [{ index: 0, success: true, record_id: "task-1" }],
+          embedding_results: [],
+        });
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    renderHook(() => useAutoTableFill("char-a"));
+
+    await completeMessageExchange();
+    await waitFor(() => {
+      expect(useChatStore.getState().memoryVersion).toBe(initialVersion + 1);
+    });
+    expect(useChatStore.getState().memoryStatus.write?.status).toBe("auto_filled");
   });
 });

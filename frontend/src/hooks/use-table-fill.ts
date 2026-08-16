@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 import { registerSessionReset } from "@/lib/session-reset";
+import { incrementMemoryVersion } from "@/stores/chat-store";
 
 export interface FillInstruction {
   op: "insert" | "update" | "delete";
@@ -42,6 +43,12 @@ export interface ApplyResult {
   status: "ok" | "partial_error";
   results: InstructionResult[];
   embedding_results: EmbeddingInstructionResult[];
+}
+
+export function hasSuccessfulTableFillMutation(
+  result: Pick<ApplyResult, "results">,
+): boolean {
+  return result.results.some((instruction) => instruction.success);
 }
 
 export interface TableFillGenerateOptions {
@@ -170,6 +177,9 @@ export function useTableFill(characterId: string | null) {
         applyRequestSeqRef.current !== requestSeq
       ) return;
       setApplyResult(data);
+      if (hasSuccessfulTableFillMutation(data)) {
+        incrementMemoryVersion();
+      }
     } catch (error) {
       if (
         workflowVersionRef.current !== workflowVersion ||

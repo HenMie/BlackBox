@@ -8,7 +8,11 @@ import { incrementMemoryVersion } from "@/stores/chat-store";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { api } from "@/lib/api";
 import { registerSessionReset } from "@/lib/session-reset";
-import type { ApplyResult, FillResponse } from "@/hooks/use-table-fill";
+import {
+  hasSuccessfulTableFillMutation,
+  type ApplyResult,
+  type FillResponse,
+} from "@/hooks/use-table-fill";
 
 export interface AutoTableFillApplyIssues {
   errors: string[];
@@ -190,8 +194,9 @@ export function useAutoTableFill(characterId: string | null) {
           warning: t("autoTableFillWarning"),
         });
 
-        // Notify memory-displaying components (e.g. MemoryHUD) to refresh
-        incrementMemoryVersion("auto_filled");
+        if (hasSuccessfulTableFillMutation(applyResult)) {
+          incrementMemoryVersion("auto_filled");
+        }
       }
 
       messageCountRef.current = Math.max(
