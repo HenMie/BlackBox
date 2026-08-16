@@ -172,6 +172,7 @@ describe("ContactList", () => {
     vi.clearAllMocks();
     mockSelectConversation.mockReset();
     mockSelectConversation.mockResolvedValue("applied");
+    mockCreateConversation.mockReset();
     mockLoadConversations = vi.fn().mockResolvedValue("applied");
     mockProfiles = [];
     mockCurrentConversationId = null;
@@ -208,8 +209,10 @@ describe("ContactList", () => {
     // Click on the conversation sub-item "Chat with Alice" (not the character name)
     await user.click(screen.getByText("Chat with Alice"));
 
-    expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
-    expect(onSelect).toHaveBeenCalledWith("conv-1");
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
+      expect(onSelect).toHaveBeenCalledWith("conv-1");
+    });
   });
 
   it("does not announce a superseded conversation selection as opened", async () => {
@@ -460,11 +463,11 @@ describe("ContactList", () => {
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
     const profileSelector = screen.getByRole("combobox", { name: "selectProfile" });
     await user.click(profileSelector);
-    await user.click(screen.getByRole("option", { name: "Archive" }));
+    await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() => {
-      expect(profileSelector).toHaveTextContent("Archive");
+      expect(screen.getByRole("combobox", { name: "selectProfile" })).toHaveTextContent("Archive");
     });
-    const preparationRow = profileSelector.parentElement;
+    const preparationRow = screen.getByRole("combobox", { name: "selectProfile" }).parentElement;
     expect(preparationRow).not.toBeNull();
     const createButton = within(preparationRow as HTMLElement).getByRole("button", {
       name: "newChat",
