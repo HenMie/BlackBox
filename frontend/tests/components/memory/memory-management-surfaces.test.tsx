@@ -506,24 +506,65 @@ describe("memory management surfaces", () => {
     expect(loadingStatus).toHaveTextContent("loading");
   });
 
-  it("keeps audit logs visible when audit refresh exposes a load error", () => {
+  it("keeps audit logs visible and retries when audit refresh exposes a load error", async () => {
+    const user = userEvent.setup();
     auditLogState.error = "audit log store unavailable";
 
     render(<MemoryAuditLog characterId="char-1" />);
 
     expect(
-      screen.getByRole("alert", { name: "memoryLoadFailed" }),
+      screen.getByRole("alert", { name: "auditLogLoadFailed" }),
     ).toHaveAccessibleDescription("audit log store unavailable");
     expect(screen.getByText("sourceUserManual")).toBeInTheDocument();
     expect(screen.getByText("Tasks")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {
+      name: "retryAuditLog: audit log store unavailable",
+    }));
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
-  it("names the audit log table filter", () => {
+  it("does not report an empty audit log when its initial request fails", () => {
+    auditLogState.logs = [];
+    auditLogState.error = "audit log store unavailable";
+
     render(<MemoryAuditLog characterId="char-1" />);
 
     expect(
-      screen.getByRole("combobox", { name: "auditLog" }),
-    ).toBeInTheDocument();
+      screen.getByRole("alert", { name: "auditLogLoadFailed" }),
+    ).toHaveAccessibleDescription("audit log store unavailable");
+    expect(screen.queryByText("noAuditLogs")).not.toBeInTheDocument();
+  });
+
+  it("names the audit log table filter and identifies its all-tables option", () => {
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    const tableFilter = screen.getByRole("combobox", { name: "auditLog" });
+    expect(tableFilter).toBeInTheDocument();
+    expect(tableFilter).toHaveTextContent("allMemoryTables");
+  });
+
+  it("translates every audit source emitted by the memory services", () => {
+    auditLogState.logs = [
+      "ai_table_fill",
+      "message_delete_stale",
+      "rebuild_clear",
+      "future_source",
+    ].map((source, index) => ({
+      id: `audit-${index}`,
+      table_name: "tasks",
+      record_id: `task-${index}`,
+      source,
+      change_patch: null,
+      created_at: "2026-01-01T00:00:00Z",
+    }));
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    expect(screen.getByText("sourceAiTableFill")).toBeInTheDocument();
+    expect(screen.getByText("sourceMessageDeleteStale")).toBeInTheDocument();
+    expect(screen.getByText("sourceRebuildClear")).toBeInTheDocument();
+    expect(screen.getByText("future_source")).toBeInTheDocument();
   });
 
   it("lets the table-scheme hook own audit-log and visibility initial requests", () => {
@@ -950,6 +991,25 @@ describe("memory management surfaces", () => {
       "data-character-id",
       "char-1",
     );
+  });
+
+  it("exposes audit history in both drawer navigations and renders it as an independent view", () => {
+    mockTableSchemes = [];
+    mockTableSchemesError = "table scheme service unavailable";
+    mockAutoFillConfig = null;
+    mockAutoFillConfigError = "auto-fill config unavailable";
+
+    render(<MemoryDrawer characterId="char-1" open initialView="audit" />);
+
+    const memoryNavigations = screen.getAllByRole("navigation", { name: "memorySections" });
+    expect(memoryNavigations).toHaveLength(2);
+    expect(memoryNavigations[1]).toHaveClass("min-h-0", "overflow-y-auto", "overscroll-contain");
+    expect(screen.getAllByRole("button", { name: "auditLog" })).toHaveLength(2);
+    expect(screen.getByRole("combobox", { name: "auditLog" })).toHaveTextContent(
+      "allMemoryTables",
+    );
+    expect(screen.getByText("sourceUserManual")).toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "loadAutoFillConfigError" })).not.toBeInTheDocument();
   });
 
   it("does not duplicate the table-scheme failure inside visibility config", () => {

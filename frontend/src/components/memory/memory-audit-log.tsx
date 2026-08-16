@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   useMemoryAuditLog,
 } from "@/hooks/use-memory";
@@ -16,18 +16,23 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
 import { MemoryInlineError } from "./memory-inline-error";
 import { MemoryLoadingStatus } from "./memory-loading-status";
+import { cn } from "@/lib/utils";
 
 function sourceBadgeVariant(source: string) {
   switch (source) {
     case "user_manual":
       return "secondary" as const;
     case "ai_auto":
+    case "ai_table_fill":
       return "default" as const;
     case "ai_auto_discarded":
+    case "message_delete_stale":
       return "destructive" as const;
+    case "rebuild_clear":
+      return "secondary" as const;
     default:
       return "outline" as const;
   }
@@ -41,9 +46,27 @@ function sourceLabel(source: string, t: (key: string) => string) {
       return t("sourceAiAuto");
     case "ai_auto_discarded":
       return t("sourceAiDiscarded");
+    case "ai_table_fill":
+      return t("sourceAiTableFill");
+    case "message_delete_stale":
+      return t("sourceMessageDeleteStale");
+    case "rebuild_clear":
+      return t("sourceRebuildClear");
     default:
       return source;
   }
+}
+
+function formatTimestamp(value: string, locale: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 }
 
 interface MemoryAuditLogProps {
@@ -53,6 +76,7 @@ interface MemoryAuditLogProps {
 export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const [tableFilter, setTableFilter] = useState<string>("all");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -82,7 +106,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   }, [schemeTables]);
 
   const filterKey = tableFilter === "all" ? undefined : tableFilter;
-  const { logs, loading, error } = useMemoryAuditLog(characterId, filterKey);
+  const { logs, loading, error, refresh } = useMemoryAuditLog(characterId, filterKey);
   const isInitialLoading = loading && logs.length === 0;
 
   function toggleExpanded(id: string) {
@@ -109,7 +133,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">{t("auditLog")}</SelectItem>
+            <SelectItem value="all">{t("allMemoryTables")}</SelectItem>
             {schemeTables.map((table) => (
               <SelectItem key={table.key} value={table.key}>
                 {table.displayName}
@@ -119,13 +143,35 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
         </Select>
       </div>
 
-      {error && (
-        <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
-      )}
+      {error ? (
+        <div className="space-y-3">
+          <MemoryInlineError title={t("auditLogLoadFailed")} detail={error} />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void refresh()}
+            disabled={loading}
+            aria-label={`${t("retryAuditLog")}: ${error}`}
+            aria-busy={loading}
+            title={`${t("retryAuditLog")}: ${error}`}
+            className="cursor-pointer disabled:cursor-not-allowed"
+          >
+            <RefreshCw
+              className={cn(
+                "h-4 w-4",
+                loading && "animate-spin motion-reduce:animate-none",
+              )}
+              aria-hidden="true"
+            />
+            {loading ? t("retryingAuditLog") : t("retryAuditLog")}
+          </Button>
+        </div>
+      ) : null}
 
-      {logs.length === 0 ? (
+      {logs.length === 0 && !error ? (
         <p className="text-sm text-muted-foreground">{t("noAuditLogs")}</p>
-      ) : (
+      ) : logs.length > 0 ? (
         <div className="space-y-2">
           {logs.map((log) => {
             const expanded = expandedIds.has(log.id);
@@ -139,7 +185,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
                     {tableDisplayNames[log.table_name] ?? log.table_name}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {new Date(log.created_at).toLocaleString()}
+                    {formatTimestamp(log.created_at, locale)}
                   </span>
                 </div>
                 {log.change_patch && (
@@ -166,7 +212,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
             );
           })}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

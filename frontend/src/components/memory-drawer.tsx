@@ -54,6 +54,7 @@ import {
   X,
   Database,
   Eye,
+  History,
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
@@ -67,6 +68,7 @@ import { TableFillPanel } from "@/components/memory/table-fill-panel";
 import { SchemeEditor } from "@/components/memory/scheme-editor";
 import { TableSchemeEditor } from "@/components/memory/table-scheme-editor";
 import { MemoryVectorViewer } from "@/components/memory/memory-vector-viewer";
+import { MemoryAuditLog } from "@/components/memory/memory-audit-log";
 import { MemoryVisibilityConfig } from "@/components/memory/memory-visibility-config";
 import { MemoryRecallConfig } from "@/components/memory/memory-recall-config";
 import { MemoryRebuildPanel } from "@/components/memory/memory-rebuild-panel";
@@ -115,6 +117,7 @@ const SPECIAL_MEMORY_VIEWS = new Set([
   "schemes",
   "table_schemes",
   "vectors",
+  "audit",
   "visibility",
   "rebuild",
   "recall_config",
@@ -338,6 +341,8 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
   // Find current dynamic table for passing singleRow / columns to editor
   const currentTable = dynamicTables.find((dt) => dt.key === resolvedActiveView);
   const vectorMemoryLabel = t("vectorMemory");
+  const auditLogLabel = t("auditLog");
+  const memorySectionsLabel = t("memorySections");
   const aiTableFillLabel = t("aiTableFill");
   const schemeEditorLabel = t("schemeEditor");
   const tableSchemeEditorLabel = t("tsEditor");
@@ -402,7 +407,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
         </div>
 
         {/* ── Mobile: pill navigation ─── */}
-        <div className="sm:hidden shrink-0 bg-paper/70">
+        <nav aria-label={memorySectionsLabel} className="sm:hidden shrink-0 bg-paper/70">
           <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
             {dynamicTables.map((table) => {
               const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
@@ -438,6 +443,20 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             >
               <Database className="h-3.5 w-3.5" />
               {vectorMemoryLabel}
+            </button>
+            <button
+              type="button"
+              title={auditLogLabel}
+              onClick={() => setActiveView("audit")}
+              className={cn(
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
+                resolvedActiveView === "audit"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/60 text-muted-foreground active:bg-muted"
+              )}
+            >
+              <History className="h-3.5 w-3.5" />
+              {auditLogLabel}
             </button>
             <button
               type="button"
@@ -524,12 +543,15 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               {recallConfigLabel}
             </button>
           </div>
-        </div>
+        </nav>
 
         {/* ── Body: sidebar + content ─── */}
         <div className="flex flex-1 min-h-0">
           {/* Desktop sidebar */}
-          <nav className="hidden w-52 shrink-0 flex-col bg-paper/58 py-3 sm:flex">
+          <nav
+            aria-label={memorySectionsLabel}
+            className="hidden min-h-0 w-52 shrink-0 flex-col overflow-y-auto overscroll-contain bg-paper/58 py-3 sm:flex"
+          >
             <div className="flex-1 px-3 space-y-1">
               {dynamicTables.map((table) => {
                 const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
@@ -565,6 +587,20 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               >
                 <Database className="h-4 w-4 shrink-0" />
                 {vectorMemoryLabel}
+              </button>
+              <button
+                type="button"
+                title={auditLogLabel}
+                onClick={() => setActiveView("audit")}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
+                  resolvedActiveView === "audit"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <History className="h-4 w-4 shrink-0" />
+                {auditLogLabel}
               </button>
             </div>
             <div className="my-2" />
@@ -685,6 +721,8 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
                     <TableSchemeEditor />
                   ) : resolvedActiveView === "vectors" ? (
                     <MemoryVectorViewer characterId={characterId} />
+                  ) : resolvedActiveView === "audit" ? (
+                    <MemoryAuditLog characterId={characterId} />
                   ) : resolvedActiveView === "visibility" ? (
                     <MemoryVisibilityConfig characterId={characterId} />
                   ) : resolvedActiveView === "rebuild" ? (
