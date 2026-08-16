@@ -49,6 +49,8 @@ export function useMemoryRebuild(characterId: string | null) {
   const jobIdRef = useRef<string | null>(null);
   const pollingGenerationRef = useRef(0);
   const pollingRequestRef = useRef<{ session: number; generation: number } | null>(null);
+  const activeLookupGenerationRef = useRef(0);
+  const startRequestRef = useRef<object | null>(null);
   const cancelRequestRef = useRef<object | null>(null);
   const sessionRef = useRef(0);
   const publishedTerminalJobsRef = useRef<ReadonlySet<string>>(new Set());
@@ -79,6 +81,10 @@ export function useMemoryRebuild(characterId: string | null) {
     pollingGenerationRef.current += 1;
     stopPolling();
   }, [stopPolling]);
+
+  const invalidateActiveLookup = useCallback(() => {
+    activeLookupGenerationRef.current += 1;
+  }, []);
 
   const scheduleNextPoll = useCallback((task: () => void) => {
     stopPolling();
@@ -155,11 +161,15 @@ export function useMemoryRebuild(characterId: string | null) {
   const fetchActiveJob = useCallback(async () => {
     if (!characterId) return;
     const session = getCurrentSession();
+    const generation = activeLookupGenerationRef.current;
     try {
       const data = await api<RebuildJob | null>(
         `/v1/memory/rebuild/${characterId}/active`
       );
-      if (isStaleSession(session)) return;
+      if (
+        isStaleSession(session) ||
+        generation !== activeLookupGenerationRef.current
+      ) return;
       if (data && data.job_id) {
         setActiveJob(data);
         jobIdRef.current = data.job_id;
@@ -171,14 +181,20 @@ export function useMemoryRebuild(characterId: string | null) {
         }
       }
     } catch (error) {
-      if (isStaleSession(session)) return;
+      if (
+        isStaleSession(session) ||
+        generation !== activeLookupGenerationRef.current
+      ) return;
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_STATUS));
     }
   }, [characterId, getCurrentSession, isStaleSession, publishTerminalJob, startPolling]);
 
   const startRebuild = useCallback(async (mode: "vectors" | "table_fill" | "all", startFrom?: number) => {
-    if (!characterId) return;
+    if (!characterId || startRequestRef.current) return;
     const session = getCurrentSession();
+    const request = {};
+    startRequestRef.current = request;
+    invalidateActiveLookup();
     setError(null);
     setIsRebuilding(true);
     setActiveJob(null);
@@ -202,8 +218,12 @@ export function useMemoryRebuild(characterId: string | null) {
       if (isStaleSession(session)) return;
       setIsRebuilding(false);
       setError(resolveMemoryRebuildErrorMessage(error, ERROR_START_REBUILD));
+    } finally {
+      if (startRequestRef.current === request) {
+        startRequestRef.current = null;
+      }
     }
-  }, [characterId, getCurrentSession, isStaleSession, startPolling]);
+  }, [characterId, getCurrentSession, invalidateActiveLookup, isStaleSession, startPolling]);
 
   const cancelRebuild = useCallback(async (discard: boolean = false) => {
     const jobId = jobIdRef.current;
@@ -252,20 +272,24 @@ export function useMemoryRebuild(characterId: string | null) {
     setIsCancelling(false);
     setError(null);
     jobIdRef.current = null;
+    startRequestRef.current = null;
     cancelRequestRef.current = null;
+    invalidateActiveLookup();
     invalidatePolling();
     fetchEstimate();
     fetchActiveJob();
-  }, [characterId, fetchEstimate, fetchActiveJob, invalidatePolling]);
+  }, [characterId, fetchEstimate, fetchActiveJob, invalidateActiveLookup, invalidatePolling]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       sessionRef.current += 1;
+      startRequestRef.current = null;
       cancelRequestRef.current = null;
+      invalidateActiveLookup();
       invalidatePolling();
     };
-  }, [invalidatePolling]);
+  }, [invalidateActiveLookup, invalidatePolling]);
 
   return {
     estimate,

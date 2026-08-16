@@ -560,6 +560,110 @@ describe("useMemoryRebuild", () => {
     expect(statusCalls).toBe(1);
   });
 
+  it("does not let the initial active-job lookup overwrite a rebuild started afterward", async () => {
+    const activeLookup = createDeferred<RebuildJobResponse>();
+    let activeLookupCalls = 0;
+    let activeLookupResponded = false;
+    const statusJobIds: string[] = [];
+
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/active", async () => {
+        activeLookupCalls += 1;
+        const response = await activeLookup.promise;
+        activeLookupResponded = true;
+        return HttpResponse.json(response);
+      }),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { job_id: SECOND_JOB_ID, status: "pending", mode: "vectors" },
+          { status: 201 },
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", ({ params }) => {
+        statusJobIds.push(String(params.jobId));
+        return HttpResponse.json(rebuildJob(String(params.jobId), "running"));
+      }),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+    await waitFor(() => expect(activeLookupCalls).toBe(1));
+
+    try {
+      await act(async () => {
+        await result.current.startRebuild("vectors");
+      });
+      await waitFor(() => expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID));
+
+      activeLookup.resolve(rebuildJob(JOB_ID, "running"));
+      await act(async () => {
+        await activeLookup.promise;
+      });
+      await waitFor(() => expect(activeLookupResponded).toBe(true));
+
+      expect(result.current.activeJob?.job_id).toBe(SECOND_JOB_ID);
+      expect(statusJobIds).toContain(SECOND_JOB_ID);
+      expect(statusJobIds).not.toContain(JOB_ID);
+    } finally {
+      activeLookup.resolve(rebuildJob(JOB_ID, "running"));
+    }
+  });
+
+  it("deduplicates rebuild starts while the first request is in flight", async () => {
+    const startRequest = createDeferred<{
+      job_id: string;
+      status: string;
+      mode: string;
+    }>();
+    let startCalls = 0;
+
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", async () => {
+        startCalls += 1;
+        return HttpResponse.json(await startRequest.promise, { status: 201 });
+      }),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () =>
+        HttpResponse.json(rebuildJob(JOB_ID, "running")),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+    await waitFor(() => expect(result.current.estimate).not.toBeNull());
+
+    let firstStart!: Promise<void>;
+    act(() => {
+      firstStart = result.current.startRebuild("vectors");
+      void result.current.startRebuild("all");
+    });
+    await waitFor(() => expect(startCalls).toBe(1));
+
+    startRequest.resolve({ job_id: JOB_ID, status: "pending", mode: "vectors" });
+    await act(async () => {
+      await firstStart;
+    });
+
+    expect(result.current.activeJob?.job_id).toBe(JOB_ID);
+    expect(result.current.activeJob?.mode).toBe("vectors");
+    expect(startCalls).toBe(1);
+  });
+
   it("starts polling the new character while the previous character poll is still in flight", async () => {
     const firstStatus = createDeferred<RebuildJobResponse>();
     let firstStatusCalls = 0;
