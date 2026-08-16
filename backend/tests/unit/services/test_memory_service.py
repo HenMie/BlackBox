@@ -23,6 +23,7 @@ from app.services.memory import (
     SINGLE_ROW_TABLES,
     VALID_TABLE_NAMES,
     ai_cas_update_record,
+    clear_character_vectors,
     cleanup_table_memory_by_message_ids,
     create_record,
     delete_record,
@@ -239,8 +240,11 @@ class TestUserUpdateRecord:
         ))
 
         new_content = {"new": "stuff"}
-        with patch("app.services.memory._write_audit_log", new_callable=AsyncMock) as audit, \
-             patch("app.services.memory._embed_record_text", new_callable=AsyncMock, return_value=None) as mock_embed:
+        with patch(
+            "app.services.memory._embed_record_text",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
             result = await user_update_record(
                 mock_db, MemoryCharacter, record_id, USER_ID, new_content, "characters"
             )
@@ -248,11 +252,11 @@ class TestUserUpdateRecord:
         assert result is record
         assert record.content == new_content
         assert record.version == 3
-        mock_db.commit.assert_awaited()
-        audit.assert_awaited_once()
-        # Verify audit log source
-        audit_kwargs = audit.call_args
-        assert audit_kwargs[1].get("source", audit_kwargs[0][4] if len(audit_kwargs[0]) > 4 else None) == "user_manual" or "user_manual" in str(audit.call_args)
+        mock_db.commit.assert_awaited_once()
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "user_manual"
+        assert audit.change_patch == {"old": {"old": "stuff"}, "new": new_content}
 
     @pytest.mark.asyncio
     async def test_update_accepts_explicit_audit_provenance(self, mock_db):
@@ -267,13 +271,10 @@ class TestUserUpdateRecord:
             scalar_one_or_none=MagicMock(return_value=record),
         ))
 
-        with (
-            patch("app.services.memory._write_audit_log", new_callable=AsyncMock) as audit,
-            patch(
-                "app.services.memory._embed_record_text",
-                new_callable=AsyncMock,
-                return_value=None,
-            ),
+        with patch(
+            "app.services.memory._embed_record_text",
+            new_callable=AsyncMock,
+            return_value=None,
         ):
             result = await user_update_record(
                 mock_db,
@@ -287,9 +288,11 @@ class TestUserUpdateRecord:
             )
 
         assert result is record
-        audit.assert_awaited_once()
-        assert audit.await_args.kwargs["source"] == "ai_table_fill"
-        assert audit.await_args.kwargs["source_message_ids"] == source_message_ids
+        mock_db.commit.assert_awaited_once()
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "ai_table_fill"
+        assert audit.source_message_ids == source_message_ids
 
     @pytest.mark.asyncio
     async def test_update_nonexistent_record_returns_none(self, mock_db):
@@ -327,14 +330,17 @@ class TestAiCasUpdate:
 
         mock_db.execute = AsyncMock(side_effect=[first_result, cas_result, final_result])
 
-        with patch("app.services.memory._write_audit_log", new_callable=AsyncMock):
-            success, updated = await ai_cas_update_record(
-                mock_db, MemoryWorldAnchor, record_id, USER_ID,
-                {"new": "content"}, expected_version=5, table_name="world_anchor"
-            )
+        success, updated = await ai_cas_update_record(
+            mock_db, MemoryWorldAnchor, record_id, USER_ID,
+            {"new": "content"}, expected_version=5, table_name="world_anchor"
+        )
 
         assert success is True
         assert updated is record
+        mock_db.commit.assert_awaited_once()
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "ai_auto"
 
     @pytest.mark.asyncio
     async def test_cas_conflict(self, mock_db):
@@ -349,17 +355,17 @@ class TestAiCasUpdate:
 
         mock_db.execute = AsyncMock(side_effect=[first_result, cas_result])
 
-        with patch("app.services.memory._write_audit_log", new_callable=AsyncMock) as audit:
-            success, updated = await ai_cas_update_record(
-                mock_db, MemoryWorldAnchor, record_id, USER_ID,
-                {"new": "content"}, expected_version=3, table_name="world_anchor"
-            )
+        success, updated = await ai_cas_update_record(
+            mock_db, MemoryWorldAnchor, record_id, USER_ID,
+            {"new": "content"}, expected_version=3, table_name="world_anchor"
+        )
 
         assert success is False
         assert updated is None
-        # Should log discarded audit entry
-        audit.assert_awaited_once()
-        assert "ai_auto_discarded" in str(audit.call_args)
+        mock_db.commit.assert_awaited_once()
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "ai_auto_discarded"
 
     @pytest.mark.asyncio
     async def test_cas_record_not_found(self, mock_db):
@@ -414,6 +420,30 @@ class TestDeleteRecord:
 
         assert result is False
         mock_db.delete.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# clear_character_vectors
+# ---------------------------------------------------------------------------
+
+class TestClearCharacterVectors:
+    @pytest.mark.asyncio
+    async def test_clear_stages_audit_and_commits_once(self, mock_db):
+        delete_result = MagicMock(rowcount=4)
+        mock_db.execute = AsyncMock(
+            side_effect=[delete_result, MagicMock(), MagicMock(), MagicMock(), MagicMock()]
+        )
+
+        deleted = await clear_character_vectors(mock_db, USER_ID, CHAR_ID)
+
+        assert deleted == 4
+        assert mock_db.execute.await_count == 5
+        mock_db.commit.assert_awaited_once()
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "user_vector_clear"
+        assert audit.table_name == "chat_memory_vectors"
+        assert audit.change_patch == {"deleted_count": 4}
 
 
 # ---------------------------------------------------------------------------

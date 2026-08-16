@@ -319,15 +319,18 @@ async def user_update_record(
         vec = await _embed_record_text(db, record.user_id, record.character_id, table_name, record)
         if vec is not None:
             record.embedding = vec
-    await db.commit()
-    await db.refresh(record)
-
-    await _write_audit_log(
-        db, user_id, record.character_id, table_name, record_id,
+    _stage_audit_log(
+        db,
+        user_id,
+        record.character_id,
+        table_name,
+        record_id,
         source=audit_source,
         change_patch={"old": old_content, "new": content},
         source_message_ids=source_message_ids,
     )
+    await db.commit()
+    await db.refresh(record)
 
     return record
 
@@ -363,18 +366,24 @@ async def ai_cas_update_record(
 
     if row is None:
         # CAS 失败：版本不匹配
-        await _write_audit_log(
-            db, user_id, character_id, table_name, record_id,
+        _stage_audit_log(
+            db,
+            user_id,
+            character_id,
+            table_name,
+            record_id,
             source="ai_auto_discarded",
             change_patch={"attempted": content, "expected_version": expected_version},
         )
         await db.commit()
         return False, None
 
-    await db.commit()
-
-    await _write_audit_log(
-        db, user_id, character_id, table_name, record_id,
+    _stage_audit_log(
+        db,
+        user_id,
+        character_id,
+        table_name,
+        record_id,
         source="ai_auto",
         change_patch={"new": content, "version": expected_version + 1},
     )
@@ -385,7 +394,9 @@ async def ai_cas_update_record(
         vec = await _embed_record_text(db, user_id, character_id, table_name, record)
         if vec is not None:
             record.embedding = vec
-            await db.commit()
+    await db.commit()
+    if record:
+        await db.refresh(record)
     return True, record
 
 
@@ -522,13 +533,16 @@ async def clear_character_vectors(
         .values(embedding_model=None, embedding_dim=4096)
     )
 
-    await db.commit()
-
-    await _write_audit_log(
-        db, user_id, character_id, "chat_memory_vectors", character_id,
+    _stage_audit_log(
+        db,
+        user_id,
+        character_id,
+        "chat_memory_vectors",
+        character_id,
         source="user_vector_clear",
         change_patch={"deleted_count": deleted_count},
     )
+    await db.commit()
 
     return deleted_count
 
