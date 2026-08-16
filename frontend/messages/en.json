@@ -663,6 +663,8 @@
     "visible": "Visible",
     "saveVisibility": "Save Visibility",
     "changePatch": "Change Details",
+    "recordId": "Record",
+    "historicalTableName": "{name} (history)",
     "key": "Key",
     "value": "Value",
     "customValue": "Custom Value",

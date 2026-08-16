@@ -576,6 +576,50 @@ describe("memory management surfaces", () => {
     expect(tableFilter).toHaveTextContent("allMemoryTables");
   });
 
+  it("keeps observed historical tables available in the audit filter", async () => {
+    const user = userEvent.setup();
+    auditLogState.logs = [
+      ...auditLogState.logs,
+      {
+        id: "audit-legacy",
+        table_name: "legacy_notes",
+        record_id: "legacy-1",
+        source: "user_manual",
+        change_patch: null,
+        created_at: "2025-12-01T00:00:00Z",
+      },
+    ];
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    await user.click(screen.getByRole("combobox", { name: "auditLog" }));
+    expect(
+      screen.getByRole("option", { name: "historicalTableName:legacy_notes" }),
+    ).toBeInTheDocument();
+  });
+
+  it("links each audit change detail to its full record identity", async () => {
+    const user = userEvent.setup();
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    expect(screen.getByLabelText("recordId: task-1")).toHaveAttribute(
+      "title",
+      "task-1",
+    );
+    const detailButton = screen.getByRole("button", {
+      name: "changePatch: recordId task-1",
+    });
+    expect(detailButton).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(detailButton);
+
+    expect(detailButton).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("region", { name: "changePatch: recordId task-1" }),
+    ).toHaveTextContent('"title": "Existing Task"');
+  });
+
   it("translates every audit source emitted by the memory services", () => {
     auditLogState.logs = [
       "ai_table_fill",

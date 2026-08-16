@@ -116,6 +116,24 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
     loadMore,
   } = useMemoryAuditLog(characterId, filterKey);
   const isInitialLoading = loading && logs.length === 0;
+  const filterTables = useMemo(() => {
+    const currentKeys = new Set(schemeTables.map((table) => table.key));
+    const historicalKeys = Array.from(
+      new Set(
+        logs
+          .map((log) => log.table_name)
+          .filter((tableName) => !currentKeys.has(tableName)),
+      ),
+    ).sort((a, b) => a.localeCompare(b));
+    return [
+      ...schemeTables.map((table) => ({ ...table, historical: false })),
+      ...historicalKeys.map((key) => ({
+        key,
+        displayName: t("historicalTableName", { name: key }),
+        historical: true,
+      })),
+    ];
+  }, [logs, schemeTables, t]);
 
   function toggleExpanded(id: string) {
     setExpandedIds((prev) => {
@@ -137,12 +155,12 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
     <div className="space-y-3">
       <div className="flex items-center gap-3">
         <Select value={tableFilter} onValueChange={setTableFilter}>
-          <SelectTrigger className="w-[180px]" aria-label={t("auditLog")}>
+          <SelectTrigger className="w-full sm:w-[220px]" aria-label={t("auditLog")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("allMemoryTables")}</SelectItem>
-            {schemeTables.map((table) => (
+            {filterTables.map((table) => (
               <SelectItem key={table.key} value={table.key}>
                 {table.displayName}
               </SelectItem>
@@ -183,36 +201,59 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
         <div className="space-y-2">
           {logs.map((log) => {
             const expanded = expandedIds.has(log.id);
+            const detailId = `audit-change-${log.id}`;
+            const detailLabel = `${t("changePatch")}: ${t("recordId")} ${log.record_id}`;
             return (
-              <div key={log.id} className="rounded-md border border-border/70 bg-card px-3 py-2">
-                <div className="flex items-center gap-2 flex-wrap">
+              <div key={log.id} className="overflow-hidden rounded-md border border-border/70 bg-card px-3 py-2">
+                <div className="flex min-w-0 items-center gap-2 flex-wrap">
                   <Badge variant={sourceBadgeVariant(log.source)} className="text-xs">
                     {sourceLabel(log.source, t)}
                   </Badge>
                   <span className="text-xs text-muted-foreground">
                     {tableDisplayNames[log.table_name] ?? log.table_name}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {formatTimestamp(log.created_at, locale)}
+                  <span
+                    className="max-w-full truncate font-mono text-xs text-muted-foreground"
+                    aria-label={`${t("recordId")}: ${log.record_id}`}
+                    title={log.record_id}
+                  >
+                    {t("recordId")} {log.record_id.slice(0, 8)}
                   </span>
+                  <time
+                    className="text-xs text-muted-foreground"
+                    dateTime={log.created_at}
+                    title={log.created_at}
+                  >
+                    {formatTimestamp(log.created_at, locale)}
+                  </time>
                 </div>
                 {log.change_patch && (
                   <Button
+                    type="button"
                     variant="ghost"
                     size="sm"
                     className="mt-1 h-6 px-1 text-xs text-muted-foreground"
                     onClick={() => toggleExpanded(log.id)}
+                    aria-label={detailLabel}
+                    aria-expanded={expanded}
+                    aria-controls={detailId}
                   >
                     {expanded ? (
-                      <ChevronDown className="h-3 w-3 mr-1" />
+                      <ChevronDown className="h-3 w-3 mr-1" aria-hidden="true" />
                     ) : (
-                      <ChevronRight className="h-3 w-3 mr-1" />
+                      <ChevronRight className="h-3 w-3 mr-1" aria-hidden="true" />
                     )}
                     {t("changePatch")}
                   </Button>
                 )}
                 {expanded && log.change_patch && (
-                  <pre className="mt-1 rounded bg-muted p-2 text-xs overflow-x-auto max-h-48">
+                  <pre
+                    id={detailId}
+                    role="region"
+                    aria-label={detailLabel}
+                    tabIndex={0}
+                    className="mt-1 max-h-48 overflow-auto rounded bg-muted p-2 text-xs"
+                  >
                     {JSON.stringify(log.change_patch, null, 2)}
                   </pre>
                 )}

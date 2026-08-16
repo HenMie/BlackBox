@@ -663,6 +663,8 @@
     "visible": "可见",
     "saveVisibility": "保存可见性",
     "changePatch": "变更内容",
+    "recordId": "记录",
+    "historicalTableName": "{name}（历史）",
     "key": "键",
     "value": "值",
     "customValue": "自定义值",
