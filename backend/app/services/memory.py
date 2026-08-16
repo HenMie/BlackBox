@@ -222,7 +222,7 @@ async def create_record(
                     if key in allowed:
                         setattr(existing, key, _coerce_typed_value(key, value, table_name))
             existing.version += 1
-            _stage_audit_log(
+            stage_audit_log(
                 db,
                 user_id,
                 character_id,
@@ -271,7 +271,7 @@ async def create_record(
         vec = await _embed_record_text(db, user_id, character_id, table_name, record)
         if vec is not None:
             record.embedding = vec
-    _stage_audit_log(
+    stage_audit_log(
         db,
         user_id,
         character_id,
@@ -319,7 +319,7 @@ async def user_update_record(
         vec = await _embed_record_text(db, record.user_id, record.character_id, table_name, record)
         if vec is not None:
             record.embedding = vec
-    _stage_audit_log(
+    stage_audit_log(
         db,
         user_id,
         record.character_id,
@@ -366,7 +366,7 @@ async def ai_cas_update_record(
 
     if row is None:
         # CAS 失败：版本不匹配
-        _stage_audit_log(
+        stage_audit_log(
             db,
             user_id,
             character_id,
@@ -378,7 +378,7 @@ async def ai_cas_update_record(
         await db.commit()
         return False, None
 
-    _stage_audit_log(
+    stage_audit_log(
         db,
         user_id,
         character_id,
@@ -414,7 +414,7 @@ async def delete_record(
     record = await get_record(db, model_cls, record_id, user_id)
     if not record:
         return False
-    _stage_audit_log(
+    stage_audit_log(
         db,
         user_id,
         record.character_id,
@@ -442,7 +442,7 @@ async def _write_audit_log(
     change_patch: dict,
     source_message_ids: list[str] | None = None,
 ):
-    _stage_audit_log(
+    stage_audit_log(
         db,
         user_id,
         character_id,
@@ -455,7 +455,7 @@ async def _write_audit_log(
     await db.commit()
 
 
-def _stage_audit_log(
+def stage_audit_log(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
@@ -465,6 +465,7 @@ def _stage_audit_log(
     change_patch: dict,
     source_message_ids: list[str] | None = None,
 ):
+    """Add an audit event to the caller's current transaction."""
     log = MemoryAuditLog(
         user_id=user_id,
         character_id=character_id,
@@ -533,7 +534,7 @@ async def clear_character_vectors(
         .values(embedding_model=None, embedding_dim=4096)
     )
 
-    _stage_audit_log(
+    stage_audit_log(
         db,
         user_id,
         character_id,

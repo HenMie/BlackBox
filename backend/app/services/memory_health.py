@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.constants import JobStatus, MemoryRebuildMode
 from app.models.memory_config import MemoryAuditLog
 from app.models.token_usage import AsyncJob
-from app.services.memory import _write_audit_log
+from app.services.memory import stage_audit_log
 
 MEMORY_HEALTH_AGGREGATE_TABLES = (
     "world_anchor",
@@ -56,7 +56,7 @@ async def mark_memory_health_stale(
 
     source_message_ids = [str(message_id) for message_id in message_ids]
     for table_name in MEMORY_HEALTH_AGGREGATE_TABLES:
-        await _write_audit_log(
+        stage_audit_log(
             db,
             user_id,
             character_id,
@@ -70,6 +70,7 @@ async def mark_memory_health_stale(
             },
             source_message_ids=source_message_ids,
         )
+    await db.commit()
 
     return list(MEMORY_HEALTH_AGGREGATE_TABLES)
 
@@ -195,7 +196,7 @@ async def _emit_rebuild_clear_events_if_needed(
             or stale_log.created_at > rebuild_job.updated_at
         ):
             continue
-        await _write_audit_log(
+        stage_audit_log(
             db,
             user_id,
             character_id,
@@ -211,4 +212,6 @@ async def _emit_rebuild_clear_events_if_needed(
         )
         cleared_any = True
 
+    if cleared_any:
+        await db.commit()
     return cleared_any

@@ -654,34 +654,40 @@ class TestMemoryHealth:
         query_result.scalar_one_or_none.return_value = rebuild_job
         mock_db.execute = AsyncMock(return_value=query_result)
 
-        with patch(
-            "app.services.memory_health._write_audit_log",
-            new_callable=AsyncMock,
-        ) as mock_audit:
-            cleared = await _emit_rebuild_clear_events_if_needed(
-                mock_db,
-                USER_ID,
-                CHAR_ID,
-                {"world_anchor": stale_log},
-            )
+        cleared = await _emit_rebuild_clear_events_if_needed(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            {"world_anchor": stale_log},
+        )
 
         assert cleared is expected
-        assert mock_audit.await_count == int(expected)
+        assert mock_db.add.call_count == int(expected)
+        assert mock_db.commit.await_count == int(expected)
+        if expected:
+            audit = mock_db.add.call_args.args[0]
+            assert isinstance(audit, MemoryAuditLog)
+            assert audit.source == MEMORY_HEALTH_REBUILD_CLEAR_SOURCE
 
     @pytest.mark.asyncio
     async def test_mark_memory_health_stale_writes_aggregate_logs(self, mock_db):
         message_ids = [uuid.uuid4(), uuid.uuid4()]
 
-        with patch("app.services.memory_health._write_audit_log", new_callable=AsyncMock) as mock_audit:
-            updated_tables = await mark_memory_health_stale(
-                mock_db, USER_ID, CHAR_ID, message_ids,
-            )
+        updated_tables = await mark_memory_health_stale(
+            mock_db, USER_ID, CHAR_ID, message_ids,
+        )
 
         assert updated_tables == list(MEMORY_HEALTH_AGGREGATE_TABLES)
-        assert mock_audit.await_count == len(MEMORY_HEALTH_AGGREGATE_TABLES)
-        first_call = mock_audit.await_args_list[0]
-        assert first_call.kwargs["source"] == MEMORY_HEALTH_STALE_SOURCE
-        assert first_call.kwargs["source_message_ids"] == [str(mid) for mid in message_ids]
+        assert mock_db.add.call_count == len(MEMORY_HEALTH_AGGREGATE_TABLES)
+        mock_db.commit.assert_awaited_once()
+        logs = [call.args[0] for call in mock_db.add.call_args_list]
+        assert all(isinstance(log, MemoryAuditLog) for log in logs)
+        assert [log.table_name for log in logs] == list(MEMORY_HEALTH_AGGREGATE_TABLES)
+        assert all(log.source == MEMORY_HEALTH_STALE_SOURCE for log in logs)
+        assert all(
+            log.source_message_ids == [str(message_id) for message_id in message_ids]
+            for log in logs
+        )
 
     @pytest.mark.asyncio
     async def test_get_memory_health_summary_uses_latest_events(self, mock_db):
