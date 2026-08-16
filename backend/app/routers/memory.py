@@ -1538,6 +1538,6 @@ async def delete_memory_record(
     db: AsyncSession = Depends(get_db),
 ):
     model_cls = _validate_table(table_name)
-    deleted = await delete_record(db, model_cls, record_id, user.id)
+    deleted = await delete_record(db, model_cls, record_id, user.id, table_name)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Record not found")

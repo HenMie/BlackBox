@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 function sourceBadgeVariant(source: string) {
   switch (source) {
     case "user_manual":
+    case "user_manual_create":
+    case "user_manual_delete":
       return "secondary" as const;
     case "ai_auto":
     case "ai_table_fill":
@@ -42,6 +44,10 @@ function sourceLabel(source: string, t: (key: string) => string) {
   switch (source) {
     case "user_manual":
       return t("sourceUserManual");
+    case "user_manual_create":
+      return t("sourceUserManualCreate");
+    case "user_manual_delete":
+      return t("sourceUserManualDelete");
     case "ai_auto":
       return t("sourceAiAuto");
     case "ai_auto_discarded":

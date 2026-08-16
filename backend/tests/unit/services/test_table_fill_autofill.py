@@ -283,6 +283,8 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
 
     captured_typed_fields: dict = {}
     captured_source_message_ids: list[str] | None = None
+    captured_audit_source: str | None = None
+    captured_audit_change_patch: dict | None = None
 
     async def _fake_create_record(
         db,
@@ -294,17 +296,21 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
         *,
         typed_fields=None,
         source_message_ids=None,
+        audit_source=None,
+        audit_change_patch=None,
     ):
-        nonlocal captured_source_message_ids
+        nonlocal captured_source_message_ids, captured_audit_source
+        nonlocal captured_audit_change_patch
         captured_typed_fields.update(typed_fields or {})
         captured_source_message_ids = source_message_ids
+        captured_audit_source = audit_source
+        captured_audit_change_patch = audit_change_patch
         record = MagicMock()
         record.id = uuid.uuid4()
         return record
 
     monkeypatch.setattr(table_fill_module, "get_model_class", lambda *_args, **_kwargs: object)
     monkeypatch.setattr(table_fill_module, "create_record", _fake_create_record)
-    monkeypatch.setattr(table_fill_module, "_write_audit_log", AsyncMock(return_value=None))
     monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
     rust_apply = AsyncMock(
         side_effect=AssertionError("Rust apply should not run outside candidate_write mode")
@@ -335,6 +341,11 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     assert captured_typed_fields["turn_end"] == 2
     assert captured_typed_fields["source_date"] == msg_end.created_at
     assert captured_source_message_ids == [str(msg_start.id), str(msg_end.id)]
+    assert captured_audit_source == "ai_table_fill"
+    assert captured_audit_change_patch == {
+        "op": "insert",
+        "data": {"content": {"summary": "聊天摘要"}},
+    }
     source_query, first_position_query, last_position_query = [
         call.args[0] for call in mock_db.execute.await_args_list
     ]
@@ -448,6 +459,52 @@ async def test_apply_fill_update_forwards_effective_audit_provenance(monkeypatch
     assert update_record.await_args.kwargs["source_message_ids"] == [
         str(source_message_id)
     ]
+
+
+@pytest.mark.asyncio
+async def test_apply_fill_delete_forwards_effective_audit_provenance(monkeypatch, mock_db):
+    source_message_id = uuid.uuid4()
+    record_id = uuid.uuid4()
+    normalize_context = AsyncMock(return_value=([str(source_message_id)], {}))
+    delete_record = AsyncMock(return_value=True)
+
+    monkeypatch.setattr(
+        table_fill_module,
+        "_build_chat_summary_source_context",
+        normalize_context,
+    )
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
+    monkeypatch.setattr(table_fill_module, "get_model_class", lambda *_args: object)
+    monkeypatch.setattr(table_fill_module, "delete_record", delete_record)
+
+    result = await table_fill_module.apply_fill_instructions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        [
+            TableFillInstruction(
+                op="delete",
+                table="tasks",
+                record_id=record_id,
+            )
+        ],
+        source_message_ids=[str(source_message_id)],
+        conversation_id=CONV_ID,
+    )
+
+    assert result.results[0].success is True
+    assert delete_record.await_args.args == (
+        mock_db,
+        object,
+        record_id,
+        USER_ID,
+        "tasks",
+    )
+    assert delete_record.await_args.kwargs == {
+        "audit_source": "ai_table_fill",
+        "audit_change_patch": {"op": "delete"},
+        "source_message_ids": [str(source_message_id)],
+    }
 
 
 @pytest.mark.asyncio

@@ -1983,12 +1983,8 @@ async def apply_fill_instructions(
                     db, model_cls, user_id, character_id,
                     content, table_name, typed_fields=typed_fields,
                     source_message_ids=effective_source_message_ids,
-                )
-                await _write_audit_log(
-                    db, user_id, character_id, table_name, record.id,
-                    source="ai_table_fill",
-                    change_patch={"op": "insert", "data": data},
-                    source_message_ids=effective_source_message_ids,
+                    audit_source="ai_table_fill",
+                    audit_change_patch={"op": "insert", "data": data},
                 )
                 results.append(InstructionResult(
                     index=i, success=True, record_id=record.id,
@@ -2042,18 +2038,21 @@ async def apply_fill_instructions(
                         index=i, success=False, error="record_id required for delete",
                     ))
                     continue
-                deleted = await delete_record(db, model_cls, inst.record_id, user_id)
+                deleted = await delete_record(
+                    db,
+                    model_cls,
+                    inst.record_id,
+                    user_id,
+                    table_name,
+                    audit_source="ai_table_fill",
+                    audit_change_patch={"op": "delete"},
+                    source_message_ids=effective_source_message_ids,
+                )
                 if not deleted:
                     results.append(InstructionResult(
                         index=i, success=False, error="Record not found",
                     ))
                     continue
-                await _write_audit_log(
-                    db, user_id, character_id, table_name, inst.record_id,
-                    source="ai_table_fill",
-                    change_patch={"op": "delete"},
-                    source_message_ids=effective_source_message_ids,
-                )
                 results.append(InstructionResult(
                     index=i, success=True, record_id=inst.record_id,
                 ))

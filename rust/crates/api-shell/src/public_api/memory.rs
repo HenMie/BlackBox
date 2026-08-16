@@ -4656,8 +4656,12 @@ pub async fn create_memory_record(
     let patch = parse_memory_record_typed_patch(&map)?;
     let pool = db_pool(&state)?;
     ensure_character_owned(pool, path.id, user.id).await?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create memory record"))?;
 
-    if table.is_single_row() {
+    let existing = if table.is_single_row() {
         let mut existing_builder = QueryBuilder::new(memory_record_select_sql(table));
         push_memory_record_scope(
             &mut existing_builder,
@@ -4666,33 +4670,59 @@ pub async fn create_memory_record(
             path.id,
             &path.table_name,
         );
-        existing_builder.push(" LIMIT 1");
-        if let Some(existing) = existing_builder
+        existing_builder.push(" LIMIT 1 FOR UPDATE");
+        existing_builder
             .build()
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("Failed to load memory record"))?
             .map(memory_record_row_from_pg)
-        {
-            update_memory_record_row(pool, table, existing.id, user.id, content, &patch, None)
-                .await?;
-            return Ok((
-                StatusCode::CREATED,
-                Json(fetch_memory_record_response(pool, table, existing.id, user.id).await?),
-            ));
-        }
-    }
+    } else {
+        None
+    };
 
-    let record_id = insert_memory_record(
-        pool,
-        table,
-        &path.table_name,
+    let (record_id, audit_source, audit_patch) = if let Some(existing) = existing {
+        update_memory_record_row(
+            &mut *tx,
+            table,
+            existing.id,
+            user.id,
+            content.clone(),
+            &patch,
+            None,
+        )
+        .await?;
+        (
+            existing.id,
+            "user_manual",
+            json!({ "old": existing.content, "new": content }),
+        )
+    } else {
+        let record_id = insert_memory_record(
+            &mut *tx,
+            table,
+            &path.table_name,
+            user.id,
+            path.id,
+            content.clone(),
+            &patch,
+        )
+        .await?;
+        (record_id, "user_manual_create", json!({ "new": content }))
+    };
+    write_memory_record_audit(
+        &mut *tx,
         user.id,
         path.id,
-        content,
-        &patch,
+        &path.table_name,
+        record_id,
+        audit_source,
+        audit_patch,
     )
     .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create memory record"))?;
     Ok((
         StatusCode::CREATED,
         Json(fetch_memory_record_response(pool, table, record_id, user.id).await?),
@@ -4834,21 +4864,40 @@ pub async fn delete_memory_record(
 ) -> Result<StatusCode, ApiError> {
     let table = MemoryRecordTable::from_route_name(&path.table_name)?;
     let pool = db_pool(&state)?;
-    let result = sqlx::query(
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete memory record"))?;
+    let deleted = sqlx::query(
         format!(
-            "DELETE FROM {} WHERE id = $1 AND user_id = $2",
+            "DELETE FROM {} WHERE id = $1 AND user_id = $2 RETURNING character_id, content",
             table.sql_table()
         )
         .as_str(),
     )
     .bind(path.id)
     .bind(user.id)
-    .execute(pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("Failed to delete memory record"))?;
-    if result.rows_affected() == 0 {
+    let Some(deleted) = deleted else {
         return Err(ApiError::not_found("Record not found"));
-    }
+    };
+    let character_id: Uuid = deleted.get("character_id");
+    let old_content: Value = deleted.get("content");
+    write_memory_record_audit(
+        &mut *tx,
+        user.id,
+        character_id,
+        &path.table_name,
+        path.id,
+        "user_manual_delete",
+        json!({ "old": old_content }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete memory record"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

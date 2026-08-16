@@ -16,6 +16,7 @@ from app.models.memory import (
     MemoryEvent,
 )
 from app.models.memory import MemoryGeneric
+from app.models.memory_config import MemoryAuditLog
 from app.services.memory import (
     BUILTIN_TABLE_MAP,
     BUILTIN_TABLE_NAMES,
@@ -159,7 +160,10 @@ class TestCreateRecord:
             mock_db, MemoryTask, USER_ID, CHAR_ID, content, "tasks"
         )
 
-        mock_db.add.assert_called_once()
+        assert isinstance(mock_db.add.call_args_list[0].args[0], MemoryTask)
+        audit = mock_db.add.call_args_list[1].args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "user_manual_create"
         mock_db.commit.assert_awaited()
         mock_db.refresh.assert_awaited()
 
@@ -175,13 +179,18 @@ class TestCreateRecord:
             mock_db, MemoryWorldAnchor, USER_ID, CHAR_ID, content, "world_anchor"
         )
 
-        mock_db.add.assert_called_once()
+        assert isinstance(mock_db.add.call_args_list[0].args[0], MemoryWorldAnchor)
+        audit = mock_db.add.call_args_list[1].args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "user_manual_create"
         mock_db.commit.assert_awaited()
 
     @pytest.mark.asyncio
     async def test_create_single_row_upserts_when_existing(self, mock_db):
         """Single-row table updates the existing record (version+1) instead of creating new."""
         existing = MagicMock()
+        existing.id = uuid.uuid4()
+        existing.character_id = CHAR_ID
         existing.content = {"old": "data"}
         existing.version = 3
 
@@ -194,8 +203,10 @@ class TestCreateRecord:
             mock_db, MemoryWorldAnchor, USER_ID, CHAR_ID, new_content, "world_anchor"
         )
 
-        # Should NOT call add (reusing existing record)
-        mock_db.add.assert_not_called()
+        # Reuses the existing record while appending a manual audit entry.
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "user_manual"
         assert existing.content == new_content
         assert existing.version == 4
         mock_db.commit.assert_awaited()
@@ -374,14 +385,21 @@ class TestDeleteRecord:
     @pytest.mark.asyncio
     async def test_delete_existing_record(self, mock_db):
         record = MagicMock()
+        record.character_id = CHAR_ID
+        record.content = {"title": "Old event"}
         mock_db.execute = AsyncMock(return_value=MagicMock(
             scalar_one_or_none=MagicMock(return_value=record),
         ))
 
-        result = await delete_record(mock_db, MemoryEvent, uuid.uuid4(), USER_ID)
+        result = await delete_record(
+            mock_db, MemoryEvent, uuid.uuid4(), USER_ID, "events"
+        )
 
         assert result is True
         mock_db.delete.assert_awaited_once_with(record)
+        audit = mock_db.add.call_args.args[0]
+        assert isinstance(audit, MemoryAuditLog)
+        assert audit.source == "user_manual_delete"
         mock_db.commit.assert_awaited()
 
     @pytest.mark.asyncio
@@ -390,7 +408,9 @@ class TestDeleteRecord:
             scalar_one_or_none=MagicMock(return_value=None),
         ))
 
-        result = await delete_record(mock_db, MemoryEvent, uuid.uuid4(), USER_ID)
+        result = await delete_record(
+            mock_db, MemoryEvent, uuid.uuid4(), USER_ID, "events"
+        )
 
         assert result is False
         mock_db.delete.assert_not_awaited()
@@ -536,7 +556,8 @@ class TestCreateRecordSourceMessageIds:
             source_message_ids=source_ids,
         )
 
-        mock_db.add.assert_called_once()
+        assert isinstance(mock_db.add.call_args_list[0].args[0], MemoryTask)
+        assert isinstance(mock_db.add.call_args_list[1].args[0], MemoryAuditLog)
         added_obj = mock_db.add.call_args[0][0]
         assert added_obj.source_message_ids == source_ids
 

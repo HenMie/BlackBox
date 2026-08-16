@@ -33,6 +33,8 @@ BUILTIN_TABLE_NAMES = set(BUILTIN_TABLE_MAP.keys())
 
 # Backward-compatible alias used by code that doesn't pass a scheme.
 VALID_TABLE_NAMES = BUILTIN_TABLE_NAMES
+USER_CREATE_AUDIT_SOURCE = "user_manual_create"
+USER_DELETE_AUDIT_SOURCE = "user_manual_delete"
 
 # Single-row tables: only one record per (user_id, character_id)
 SINGLE_ROW_TABLES = {"world_anchor", "mental_state"}
@@ -191,6 +193,9 @@ async def create_record(
     table_name: str,
     typed_fields: dict | None = None,
     source_message_ids: list[str] | None = None,
+    *,
+    audit_source: str | None = None,
+    audit_change_patch: dict | None = None,
 ):
     # For MemoryGeneric, handle single_row via table_name lookup
     is_single_row = table_name in SINGLE_ROW_TABLES
@@ -209,6 +214,7 @@ async def create_record(
         )
         existing = result.scalar_one_or_none()
         if existing:
+            old_content = existing.content
             existing.content = content
             if typed_fields:
                 allowed = TABLE_TYPED_FIELDS.get(table_name, [])
@@ -216,12 +222,27 @@ async def create_record(
                     if key in allowed:
                         setattr(existing, key, _coerce_typed_value(key, value, table_name))
             existing.version += 1
+            _stage_audit_log(
+                db,
+                user_id,
+                character_id,
+                table_name,
+                existing.id,
+                source=audit_source or "user_manual",
+                change_patch={
+                    **(audit_change_patch or {}),
+                    "old": old_content,
+                    "new": content,
+                },
+                source_message_ids=source_message_ids,
+            )
             await db.commit()
             await db.refresh(existing)
             return existing
 
     if model_cls is MemoryGeneric:
         record = MemoryGeneric(
+            id=uuid.uuid4(),
             user_id=user_id,
             character_id=character_id,
             table_name=table_name,
@@ -230,6 +251,7 @@ async def create_record(
         )
     else:
         record = model_cls(
+            id=uuid.uuid4(),
             user_id=user_id,
             character_id=character_id,
             content=content,
@@ -249,6 +271,19 @@ async def create_record(
         vec = await _embed_record_text(db, user_id, character_id, table_name, record)
         if vec is not None:
             record.embedding = vec
+    _stage_audit_log(
+        db,
+        user_id,
+        character_id,
+        table_name,
+        record.id,
+        source=audit_source or USER_CREATE_AUDIT_SOURCE,
+        change_patch={
+            **(audit_change_patch or {}),
+            "new": content,
+        },
+        source_message_ids=source_message_ids,
+    )
     await db.commit()
     await db.refresh(record)
     return record
@@ -355,17 +390,61 @@ async def ai_cas_update_record(
 
 
 async def delete_record(
-    db: AsyncSession, model_cls, record_id: uuid.UUID, user_id: uuid.UUID
+    db: AsyncSession,
+    model_cls,
+    record_id: uuid.UUID,
+    user_id: uuid.UUID,
+    table_name: str,
+    *,
+    audit_source: str = USER_DELETE_AUDIT_SOURCE,
+    audit_change_patch: dict | None = None,
+    source_message_ids: list[str] | None = None,
 ):
     record = await get_record(db, model_cls, record_id, user_id)
     if not record:
         return False
+    _stage_audit_log(
+        db,
+        user_id,
+        record.character_id,
+        table_name,
+        record_id,
+        source=audit_source,
+        change_patch={
+            **(audit_change_patch or {}),
+            "old": record.content,
+        },
+        source_message_ids=source_message_ids,
+    )
     await db.delete(record)
     await db.commit()
     return True
 
 
 async def _write_audit_log(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    table_name: str,
+    record_id: uuid.UUID,
+    source: str,
+    change_patch: dict,
+    source_message_ids: list[str] | None = None,
+):
+    _stage_audit_log(
+        db,
+        user_id,
+        character_id,
+        table_name,
+        record_id,
+        source,
+        change_patch,
+        source_message_ids,
+    )
+    await db.commit()
+
+
+def _stage_audit_log(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
@@ -385,7 +464,6 @@ async def _write_audit_log(
         source_message_ids=source_message_ids,
     )
     db.add(log)
-    await db.commit()
 
 
 async def list_audit_logs(

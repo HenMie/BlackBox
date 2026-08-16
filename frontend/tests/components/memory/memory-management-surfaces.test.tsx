@@ -625,6 +625,8 @@ describe("memory management surfaces", () => {
       "ai_table_fill",
       "message_delete_stale",
       "rebuild_clear",
+      "user_manual_create",
+      "user_manual_delete",
       "future_source",
     ].map((source, index) => ({
       id: `audit-${index}`,
@@ -640,6 +642,8 @@ describe("memory management surfaces", () => {
     expect(screen.getByText("sourceAiTableFill")).toBeInTheDocument();
     expect(screen.getByText("sourceMessageDeleteStale")).toBeInTheDocument();
     expect(screen.getByText("sourceRebuildClear")).toBeInTheDocument();
+    expect(screen.getByText("sourceUserManualCreate")).toBeInTheDocument();
+    expect(screen.getByText("sourceUserManualDelete")).toBeInTheDocument();
     expect(screen.getByText("future_source")).toBeInTheDocument();
   });
 

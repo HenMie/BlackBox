@@ -626,6 +626,8 @@
     "noAuditLogs": "No audit logs yet",
     "source": "Source",
     "sourceUserManual": "User Manual",
+    "sourceUserManualCreate": "Manual create",
+    "sourceUserManualDelete": "Manual delete",
     "sourceAiAuto": "AI Auto",
     "sourceAiDiscarded": "AI Discarded",
     "sourceAiTableFill": "AI Table Fill",

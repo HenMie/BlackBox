@@ -626,6 +626,8 @@
     "noAuditLogs": "暂无审计日志",
     "source": "来源",
     "sourceUserManual": "用户手动",
+    "sourceUserManualCreate": "手动创建",
+    "sourceUserManualDelete": "手动删除",
     "sourceAiAuto": "AI 自动",
     "sourceAiDiscarded": "AI 丢弃",
     "sourceAiTableFill": "AI 表格填充",
