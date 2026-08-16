@@ -643,6 +643,7 @@
     "memorySaveFailedFor": "Failed to save memory for {name}",
     "memoryDeleteFailed": "Failed to delete memory",
     "memoryStatusUpdateFailed": "Failed to update memory status",
+    "memoryStatusUpdating": "Updating status...",
     "closeDrawer": "Close memory drawer",
     "changeStatus": "Change status",
     "previousPage": "Previous page",

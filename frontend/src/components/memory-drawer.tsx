@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -1045,12 +1045,16 @@ function MultiRowEditor({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const savingIdsRef = useRef<ReadonlySet<string>>(new Set());
   const [savingCreate, setSavingCreate] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<MemoryDrawerActionErrorState | null>(null);
-  const [saveError, setSaveError] = useState<MemoryDrawerActionErrorState | null>(null);
+  const [createError, setCreateError] = useState<MemoryDrawerActionErrorState | null>(null);
+  const [recordSaveErrors, setRecordSaveErrors] = useState<
+    ReadonlyMap<string, MemoryDrawerActionErrorState>
+  >(() => new Map());
   const t = useTranslations("memory");
   const tc = useTranslations("common");
 
@@ -1059,32 +1063,71 @@ function MultiRowEditor({
   // Need either a dedicated form or columns for the generic form
   if (!FormComponent && !columns?.length) return null;
 
+  function beginRecordSave(recordId: string): boolean {
+    if (savingIdsRef.current.has(recordId)) return false;
+    const nextSavingIds = new Set(savingIdsRef.current);
+    nextSavingIds.add(recordId);
+    savingIdsRef.current = nextSavingIds;
+    setSavingIds(nextSavingIds);
+    return true;
+  }
+
+  function finishRecordSave(recordId: string) {
+    if (!savingIdsRef.current.has(recordId)) return;
+    const nextSavingIds = new Set(savingIdsRef.current);
+    nextSavingIds.delete(recordId);
+    savingIdsRef.current = nextSavingIds;
+    setSavingIds(nextSavingIds);
+  }
+
+  function clearRecordSaveError(recordId: string) {
+    setRecordSaveErrors((current) => {
+      if (!current.has(recordId)) return current;
+      const nextErrors = new Map(current);
+      nextErrors.delete(recordId);
+      return nextErrors;
+    });
+  }
+
+  function exposeRecordSaveError(recordId: string, error: MemoryDrawerActionErrorState) {
+    setRecordSaveErrors((current) => {
+      const nextErrors = new Map(current);
+      nextErrors.set(recordId, error);
+      return nextErrors;
+    });
+  }
+
   async function handleUpdate(recordId: string, data: Record<string, unknown>) {
-    setSavingId(recordId);
-    setSaveError(null);
+    if (!beginRecordSave(recordId)) return;
+    clearRecordSaveError(recordId);
     try {
       await onUpdate(recordId, data);
-      setEditingId(null);
+      setEditingId((current) => current === recordId ? null : current);
     } catch (error) {
-      const title = t("memorySaveFailed");
-      setSaveError({
+      const record = records.find((candidate) => candidate.id === recordId);
+      const title = record
+        ? t("memorySaveFailedFor", {
+            name: getMemoryRecordDisplayName(record, tableName, t),
+          })
+        : t("memorySaveFailed");
+      exposeRecordSaveError(recordId, {
         title,
         detail: resolveMemoryDrawerActionError(error, title),
       });
     } finally {
-      setSavingId(null);
+      finishRecordSave(recordId);
     }
   }
 
   async function handleCreate(data: Record<string, unknown>) {
     setSavingCreate(true);
-    setSaveError(null);
+    setCreateError(null);
     try {
       await onCreate(data);
       setCreating(false);
     } catch (error) {
       const title = t("memorySaveFailed");
-      setSaveError({
+      setCreateError({
         title,
         detail: resolveMemoryDrawerActionError(error, title),
       });
@@ -1094,23 +1137,23 @@ function MultiRowEditor({
   }
 
   async function handleStatusChange(recordId: string, status: string) {
-    setSavingId(recordId);
-    setSaveError(null);
+    if (!beginRecordSave(recordId)) return;
+    clearRecordSaveError(recordId);
     try {
       await onUpdate(recordId, { status });
     } catch (error) {
       const title = t("memoryStatusUpdateFailed");
-      setSaveError({
+      exposeRecordSaveError(recordId, {
         title,
         detail: resolveMemoryDrawerActionError(error, title),
       });
     } finally {
-      setSavingId(null);
+      finishRecordSave(recordId);
     }
   }
 
   async function handleConfirmDelete() {
-    if (!pendingDeleteId) return;
+    if (!pendingDeleteId || deletingId) return;
     const targetId = pendingDeleteId;
     setDeletingId(targetId);
     setDeleteError(null);
@@ -1156,13 +1199,6 @@ function MultiRowEditor({
   return (
     <>
       <div className="space-y-2">
-        {saveError ? (
-          <MemoryInlineError
-            title={saveError.title}
-            detail={saveError.detail}
-            className="rounded-xl"
-          />
-        ) : null}
         {records.length === 0 && !creating && (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <p className="text-sm text-muted-foreground mb-3">{t("noRecords")}</p>
@@ -1171,7 +1207,7 @@ function MultiRowEditor({
               size="sm"
               className="gap-1.5 cursor-pointer"
               onClick={() => {
-                setSaveError(null);
+                setCreateError(null);
                 setEditingId(null);
                 setCreating(true);
               }}
@@ -1188,6 +1224,8 @@ function MultiRowEditor({
           const editRecordLabel = t("editMemoryRecordFor", { name: recordName });
           const deleteRecordLabel = t("deleteMemoryRecordFor", { name: recordName });
           const editorPanelId = `memory-drawer-record-${record.id}-panel`;
+          const isSavingRecord = savingIds.has(record.id);
+          const recordSaveError = recordSaveErrors.get(record.id) ?? null;
 
           return (
             <div
@@ -1202,9 +1240,11 @@ function MultiRowEditor({
                   type="button"
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   onClick={() => {
-                    setSaveError(null);
+                    clearRecordSaveError(record.id);
                     setEditingId(isEditing ? null : record.id);
                   }}
+                  disabled={isSavingRecord || deletingId === record.id}
+                  aria-busy={isSavingRecord}
                   aria-expanded={isEditing}
                   aria-controls={editorPanelId}
                   aria-label={editRecordLabel}
@@ -1222,6 +1262,7 @@ function MultiRowEditor({
                 {tableName === "tasks" && record.status && (
                   <StatusBadge
                     status={record.status}
+                    saving={isSavingRecord}
                     onStatusChange={(newStatus) => void handleStatusChange(record.id, newStatus)}
                   />
                 )}
@@ -1234,9 +1275,9 @@ function MultiRowEditor({
                   className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
                   aria-label={deleteRecordLabel}
                   title={deleteRecordLabel}
-                  disabled={deletingId !== null}
+                  disabled={deletingId !== null || isSavingRecord}
                   onClick={() => {
-                    setSaveError(null);
+                    clearRecordSaveError(record.id);
                     setDeleteError(null);
                     setPendingDeleteId(record.id);
                   }}
@@ -1245,13 +1286,21 @@ function MultiRowEditor({
                 </Button>
               </div>
 
+              {recordSaveError ? (
+                <MemoryInlineError
+                  title={recordSaveError.title}
+                  detail={recordSaveError.detail}
+                  className="mx-3 mb-3 rounded-xl"
+                />
+              ) : null}
+
               {isEditing && (
                 <div id={editorPanelId} className="px-3 pb-3 pt-1">
                   {renderForm({
                     record,
                     onSave: (data) => handleUpdate(record.id, data),
                     onCancel: () => setEditingId(null),
-                    saving: savingId === record.id,
+                    saving: isSavingRecord,
                   })}
                 </div>
               )}
@@ -1262,6 +1311,13 @@ function MultiRowEditor({
         {creating ? (
           <div className="paper-note rounded-xl p-3">
             <p className="text-xs font-medium text-muted-foreground mb-3">{t("newRecordTitle")}</p>
+            {createError ? (
+              <MemoryInlineError
+                title={createError.title}
+                detail={createError.detail}
+                className="mb-3 rounded-xl"
+              />
+            ) : null}
             {renderForm({
               onSave: handleCreate,
               onCancel: () => setCreating(false),
@@ -1274,7 +1330,7 @@ function MultiRowEditor({
             size="sm"
             className="w-full gap-1.5 cursor-pointer"
             onClick={() => {
-              setSaveError(null);
+              setCreateError(null);
               setEditingId(null);
               setCreating(true);
             }}
@@ -1428,7 +1484,15 @@ function RecordCardSummary({
 
 const STATUS_OPTIONS = ["pending", "in_progress", "done"] as const;
 
-function StatusBadge({ status, onStatusChange }: { status: string; onStatusChange?: (status: string) => void }) {
+function StatusBadge({
+  status,
+  saving = false,
+  onStatusChange,
+}: {
+  status: string;
+  saving?: boolean;
+  onStatusChange?: (status: string) => void;
+}) {
   const t = useTranslations("memory");
 
   const labelMap: Record<string, string> = {
@@ -1444,6 +1508,7 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
   };
   const currentStatusLabel = labelMap[status] ?? status;
   const changeStatusLabel = `${t("changeStatus")}: ${currentStatusLabel}`;
+  const statusButtonLabel = saving ? t("memoryStatusUpdating") : changeStatusLabel;
 
   if (!onStatusChange) {
     return (
@@ -1458,8 +1523,10 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={changeStatusLabel}
-          title={changeStatusLabel}
+          aria-label={statusButtonLabel}
+          title={statusButtonLabel}
+          aria-busy={saving}
+          disabled={saving}
           className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <Badge
@@ -1474,7 +1541,7 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
         {STATUS_OPTIONS.map((opt) => (
           <DropdownMenuItem
             key={opt}
-            disabled={status === opt}
+            disabled={saving || status === opt}
             onSelect={() => onStatusChange(opt)}
           >
             <Badge variant={variantMap[opt] ?? "outline"} className="text-[10px] px-1.5 py-0">

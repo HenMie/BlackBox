@@ -643,6 +643,7 @@
     "memorySaveFailedFor": "保存 {name} 的记忆失败",
     "memoryDeleteFailed": "删除记忆失败",
     "memoryStatusUpdateFailed": "更新记忆状态失败",
+    "memoryStatusUpdating": "正在更新状态...",
     "closeDrawer": "关闭记忆抽屉",
     "changeStatus": "修改状态",
     "previousPage": "上一页",

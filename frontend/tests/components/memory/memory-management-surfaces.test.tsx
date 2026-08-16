@@ -11,9 +11,12 @@ import type {
   VisibilityConfig,
 } from "@/hooks/use-memory";
 
-const createMock = vi.fn<() => Promise<void>>();
-const updateMock = vi.fn<() => Promise<void>>();
-const removeMock = vi.fn<() => Promise<void>>();
+const createMock = vi.fn<(data: Record<string, unknown>) => Promise<void>>();
+const updateMock = vi.fn<(
+  recordId: string,
+  data: Record<string, unknown>,
+) => Promise<void>>();
+const removeMock = vi.fn<(recordId: string) => Promise<void>>();
 const refreshMock = vi.fn();
 const updateVisibilityMock = vi.fn<(
   tableName: string,
@@ -1036,11 +1039,128 @@ describe("memory management surfaces", () => {
     await user.click(screen.getByRole("button", { name: "mockSave" }));
 
     expect(
-      await screen.findByRole("alert", { name: "memorySaveFailed" }),
+      await screen.findByRole("alert", { name: "memorySaveFailedFor:Existing Task" }),
     ).toHaveAccessibleDescription("drawer table write locked");
     expect(screen.getByRole("button", { name: "mockCancel" })).toBeInTheDocument();
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
     expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
+  });
+
+  it("keeps concurrent drawer row saves owned by their records", async () => {
+    const user = userEvent.setup();
+    const firstSave = createDeferred<void>();
+    const secondSave = createDeferred<void>();
+    memoryTableState.records = [
+      buildTaskRecord(),
+      {
+        ...buildTaskRecord(),
+        id: "task-2",
+        title: "Second Task",
+        content: { title: "Second Task" },
+      },
+    ];
+    memoryTableState.total = 2;
+    updateMock.mockImplementation((recordId) => {
+      if (recordId === "task-1") return firstSave.promise;
+      if (recordId === "task-2") return secondSave.promise;
+      throw new Error(`Unexpected record: ${recordId}`);
+    });
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    await user.click(screen.getAllByRole("button", {
+      name: "changeStatus: statusPending",
+    })[0]);
+    await user.click(screen.getByRole("menuitem", { name: "statusInProgress" }));
+
+    expect(screen.getByRole("button", { name: "memoryStatusUpdating" })).toBeDisabled();
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Existing Task",
+    })).toBeDisabled();
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Second Task",
+    })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", {
+      name: "changeStatus: statusPending",
+    }));
+    await user.click(screen.getByRole("menuitem", { name: "statusDone" }));
+
+    expect(screen.getAllByRole("button", { name: "memoryStatusUpdating" })).toHaveLength(2);
+
+    await act(async () => {
+      firstSave.resolve();
+      await firstSave.promise;
+    });
+
+    expect(screen.getAllByRole("button", { name: "memoryStatusUpdating" })).toHaveLength(1);
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Existing Task",
+    })).toBeEnabled();
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Second Task",
+    })).toBeDisabled();
+
+    await act(async () => {
+      secondSave.reject(new Error("second task status write locked"));
+      try {
+        await secondSave.promise;
+      } catch {
+        // Expected rejection; the row must retain its concrete failure.
+      }
+    });
+
+    expect(
+      screen.getByRole("alert", { name: "memoryStatusUpdateFailed" }),
+    ).toHaveAccessibleDescription("second task status write locked");
+    expect(screen.queryByRole("button", { name: "memoryStatusUpdating" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Second Task",
+    })).toBeEnabled();
+  });
+
+  it("does not close a newer drawer editor when an older row save completes", async () => {
+    const user = userEvent.setup();
+    const firstSave = createDeferred<void>();
+    memoryTableState.records = [
+      buildTaskRecord(),
+      {
+        ...buildTaskRecord(),
+        id: "task-2",
+        title: "Second Task",
+        content: { title: "Second Task" },
+      },
+    ];
+    memoryTableState.total = 2;
+    updateMock.mockImplementation((recordId) => {
+      if (recordId === "task-1") return firstSave.promise;
+      return Promise.resolve();
+    });
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    await user.click(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Existing Task",
+    }));
+    await user.click(screen.getByRole("button", { name: "mockSave" }));
+    await user.click(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Second Task",
+    }));
+
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Second Task",
+    })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "mockSave" })).toBeEnabled();
+
+    await act(async () => {
+      firstSave.resolve();
+      await firstSave.promise;
+    });
+
+    expect(screen.getByRole("button", {
+      name: "editMemoryRecordFor:Second Task",
+    })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "mockSave" })).toBeEnabled();
   });
 
   it("drops stale drawer row editor state after switching characters", async () => {
