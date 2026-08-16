@@ -78,7 +78,6 @@ export function ContactList({
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingError, setLoadingError] = useState<ContactListErrorState | null>(null);
-  const [hasAnimated, setHasAnimated] = useState(false);
   const [conversationError, setConversationError] = useState<ContactListErrorState | null>(null);
   const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
   const [selectingConversationId, setSelectingConversationId] = useState<string | null>(null);
@@ -86,7 +85,6 @@ export function ContactList({
   const selectRequestSeqRef = useRef(0);
   const conversationLoadRequestSeqRef = useRef(0);
   const conversationLoadPendingRef = useRef(false);
-  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [collapsedOverrides, setCollapsedOverrides] = useState<Record<string, boolean>>({});
   // Track which character is showing the profile selector for new conversation
@@ -121,12 +119,6 @@ export function ContactList({
       if (conversationLoadRequestSeqRef.current === requestSeq) {
         conversationLoadPendingRef.current = false;
         setLoading(false);
-        if (animationTimerRef.current) {
-          clearTimeout(animationTimerRef.current);
-        }
-        animationTimerRef.current = setTimeout(() => {
-          setHasAnimated(true);
-        }, 500);
       }
     }
   }, [loadConversations, loadConversationsFailedText]);
@@ -136,10 +128,6 @@ export function ContactList({
     return () => {
       conversationLoadRequestSeqRef.current += 1;
       conversationLoadPendingRef.current = false;
-      if (animationTimerRef.current) {
-        clearTimeout(animationTimerRef.current);
-        animationTimerRef.current = null;
-      }
     };
   }, [loadConversationList]);
 
@@ -603,9 +591,7 @@ export function ContactList({
                 </section>
               );
 
-              return hasAnimated ? (
-                <div key={item.character.id}>{content}</div>
-              ) : (
+              return (
                 <FadeIn key={item.character.id} delay={i * 0.03}>
                   {content}
                 </FadeIn>

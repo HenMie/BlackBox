@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
@@ -168,6 +168,10 @@ vi.mock("@/stores/chat-store", () => ({
 }));
 
 describe("ContactList", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockSelectConversation.mockReset();
@@ -192,11 +196,36 @@ describe("ContactList", () => {
     });
   }
 
+  function getPreparedConversationButton() {
+    const profileSelector = screen.getByRole("combobox", { name: "selectProfile" });
+    const preparationRow = profileSelector.parentElement;
+    if (!preparationRow) throw new Error("Profile selector is missing its preparation row");
+    return within(preparationRow).getByRole("button", { name: "newChat" });
+  }
+
   it("renders character list", async () => {
     await renderContactList();
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Bob")).toBeInTheDocument();
+  });
+
+  it("keeps contact controls mounted after the initial animation window", async () => {
+    vi.useFakeTimers();
+    render(
+      <ContactList
+        characters={mockCharacters}
+        refreshCharacters={mockRefreshCharacters}
+      />
+    );
+    await act(async () => {
+      await Promise.resolve(mockLoadConversations.mock.results[0]?.value);
+    });
+
+    const initialControl = screen.getByTestId("new-conversation-row-char-1");
+    act(() => vi.advanceTimersByTime(600));
+
+    expect(screen.getByTestId("new-conversation-row-char-1")).toBe(initialControl);
   });
 
   it("calls onSelectConversation when a conversation sub-item is clicked", async () => {
@@ -467,11 +496,7 @@ describe("ContactList", () => {
     await waitFor(() => {
       expect(screen.getByRole("combobox", { name: "selectProfile" })).toHaveTextContent("Archive");
     });
-    const preparationRow = screen.getByRole("combobox", { name: "selectProfile" }).parentElement;
-    expect(preparationRow).not.toBeNull();
-    const createButton = within(preparationRow as HTMLElement).getByRole("button", {
-      name: "newChat",
-    });
+    const createButton = getPreparedConversationButton();
     await waitFor(() => {
       expect(createButton).toBeEnabled();
     });
@@ -497,7 +522,7 @@ describe("ContactList", () => {
     await renderContactList();
 
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+    await user.click(getPreparedConversationButton());
 
     await waitFor(() => {
       const alert = screen.getByRole("alert", { name: "newConversationFailed" });
@@ -518,7 +543,7 @@ describe("ContactList", () => {
     await renderContactList();
 
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+    await user.click(getPreparedConversationButton());
 
     await waitFor(() => {
       const alert = screen.getByRole("alert", { name: "selectConversationFailed" });
@@ -541,7 +566,7 @@ describe("ContactList", () => {
 
     await renderContactList({ onSelectConversation: onSelect });
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+    await user.click(getPreparedConversationButton());
 
     await waitFor(() => {
       expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
@@ -563,7 +588,7 @@ describe("ContactList", () => {
     await renderContactList();
 
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    const createButton = screen.getAllByRole("button", { name: "newChat" })[1];
+    const createButton = getPreparedConversationButton();
     await user.click(createButton);
 
     const busyCreateButton = await screen.findByRole("button", {
@@ -601,7 +626,7 @@ describe("ContactList", () => {
     });
 
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+    await user.click(getPreparedConversationButton());
     await waitFor(() => {
       expect(mockCreateConversation).toHaveBeenCalledTimes(1);
     });
@@ -628,7 +653,7 @@ describe("ContactList", () => {
     await renderContactList();
 
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    const createButton = screen.getAllByRole("button", { name: "newChat" })[1];
+    const createButton = getPreparedConversationButton();
     await user.click(createButton);
 
     await waitFor(() => {
