@@ -41,6 +41,7 @@ from app.services.memory_health import (
     MEMORY_HEALTH_REBUILD_CLEAR_SOURCE,
     MEMORY_HEALTH_STALE_SOURCE,
     _emit_rebuild_clear_events_if_needed,
+    _load_latest_memory_health_events,
     _rebuild_clears_table_health,
     get_memory_health_summary,
     mark_memory_health_stale,
@@ -593,6 +594,21 @@ class TestCreateRecordSourceMessageIds:
 
 
 class TestMemoryHealth:
+    @pytest.mark.asyncio
+    async def test_latest_events_use_id_as_timestamp_tiebreaker(self, mock_db):
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = []
+        mock_db.execute = AsyncMock(return_value=result)
+
+        await _load_latest_memory_health_events(mock_db, USER_ID, CHAR_ID)
+
+        query = mock_db.execute.await_args.args[0]
+        sql = str(query.compile(dialect=postgresql.dialect()))
+        assert (
+            "ORDER BY memory_audit_log.created_at DESC, memory_audit_log.id DESC"
+            in sql
+        )
+
     @pytest.mark.parametrize(
         ("mode", "result", "expected"),
         [

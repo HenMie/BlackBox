@@ -141,7 +141,7 @@ async def _load_latest_memory_health_events(
             MemoryAuditLog.table_name.in_(MEMORY_HEALTH_AGGREGATE_TABLES),
             MemoryAuditLog.source.in_(_MEMORY_HEALTH_RELEVANT_SOURCES),
         )
-        .order_by(MemoryAuditLog.created_at.desc())
+        .order_by(MemoryAuditLog.created_at.desc(), MemoryAuditLog.id.desc())
     )
     result = await db.execute(stmt)
     latest: dict[str, MemoryAuditLog] = {}

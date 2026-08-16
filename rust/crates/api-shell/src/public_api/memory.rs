@@ -1253,7 +1253,7 @@ fn memory_health_latest_events_query() -> &'static str {
        AND character_id = $2 \
        AND table_name IN ('world_anchor', 'mental_state', 'chat_summaries') \
        AND source IN ('message_delete_stale', 'rebuild_clear') \
-     ORDER BY table_name, created_at DESC"
+     ORDER BY table_name, created_at DESC, id DESC"
 }
 
 fn memory_health_completed_rebuild_job_query() -> &'static str {
@@ -6308,7 +6308,7 @@ mod tests {
                 .contains("table_name IN ('world_anchor', 'mental_state', 'chat_summaries')")
         );
         assert!(health_query.contains("source IN ('message_delete_stale', 'rebuild_clear')"));
-        assert!(health_query.contains("ORDER BY table_name, created_at DESC"));
+        assert!(health_query.contains("ORDER BY table_name, created_at DESC, id DESC"));
 
         let rebuild_query = memory_health_completed_rebuild_job_query();
         assert!(rebuild_query.contains("FROM async_jobs"));
