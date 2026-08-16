@@ -63,6 +63,12 @@ function sourceLabel(source: string, t: (key: string) => string) {
   }
 }
 
+function targetLabel(source: string, t: (key: string) => string) {
+  return source === "message_delete_stale" || source === "rebuild_clear"
+    ? t("memoryHealthTarget")
+    : t("recordId");
+}
+
 function formatTimestamp(value: string, locale: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -208,7 +214,8 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
           {logs.map((log) => {
             const expanded = expandedIds.has(log.id);
             const detailId = `audit-change-${log.id}`;
-            const detailLabel = `${t("changePatch")}: ${t("recordId")} ${log.record_id}`;
+            const auditTargetLabel = targetLabel(log.source, t);
+            const detailLabel = `${t("changePatch")}: ${auditTargetLabel} ${log.record_id}`;
             return (
               <div key={log.id} className="overflow-hidden rounded-md border border-border/70 bg-card px-3 py-2">
                 <div className="flex min-w-0 items-center gap-2 flex-wrap">
@@ -220,10 +227,10 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
                   </span>
                   <span
                     className="max-w-full truncate font-mono text-xs text-muted-foreground"
-                    aria-label={`${t("recordId")}: ${log.record_id}`}
+                    aria-label={`${auditTargetLabel}: ${log.record_id}`}
                     title={log.record_id}
                   >
-                    {t("recordId")} {log.record_id.slice(0, 8)}
+                    {auditTargetLabel} {log.record_id.slice(0, 8)}
                   </span>
                   <time
                     className="text-xs text-muted-foreground"

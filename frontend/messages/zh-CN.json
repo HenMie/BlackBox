@@ -666,6 +666,7 @@
     "saveVisibility": "保存可见性",
     "changePatch": "变更内容",
     "recordId": "记录",
+    "memoryHealthTarget": "角色记忆健康状态",
     "historicalTableName": "{name}（历史）",
     "key": "键",
     "value": "值",

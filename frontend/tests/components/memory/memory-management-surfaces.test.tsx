@@ -620,6 +620,31 @@ describe("memory management surfaces", () => {
     ).toHaveTextContent('"title": "Existing Task"');
   });
 
+  it("identifies aggregate health events as character health instead of records", () => {
+    auditLogState.logs = [
+      {
+        id: "audit-health",
+        table_name: "world_anchor",
+        record_id: "character-1",
+        source: "message_delete_stale",
+        change_patch: { status: "stale" },
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    render(<MemoryAuditLog characterId="character-1" />);
+
+    expect(
+      screen.getByLabelText("memoryHealthTarget: character-1"),
+    ).toHaveTextContent("memoryHealthTarget characte");
+    expect(
+      screen.getByRole("button", {
+        name: "changePatch: memoryHealthTarget character-1",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("recordId: character-1")).not.toBeInTheDocument();
+  });
+
   it("translates every audit source emitted by the memory services", () => {
     auditLogState.logs = [
       "ai_table_fill",

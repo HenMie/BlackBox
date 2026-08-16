@@ -666,6 +666,7 @@
     "saveVisibility": "Save Visibility",
     "changePatch": "Change Details",
     "recordId": "Record",
+    "memoryHealthTarget": "Character memory health",
     "historicalTableName": "{name} (history)",
     "key": "Key",
     "value": "Value",
