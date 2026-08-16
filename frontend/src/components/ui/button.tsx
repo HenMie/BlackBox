@@ -10,7 +10,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "ui-paper-button text-primary-foreground hover:bg-primary/95 active:scale-[0.98]",
+          "ui-paper-button text-primary-foreground active:scale-[0.98]",
         destructive:
           "rounded-lg border border-destructive/45 bg-destructive/92 text-white shadow-[0_4px_12px_oklch(0.55_0.18_28/0.12)] hover:bg-destructive/86 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
         outline:

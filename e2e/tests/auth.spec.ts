@@ -123,6 +123,53 @@ test.describe("Register Flow", () => {
 // ────────────────────────────────────────────────────────────────
 
 test.describe("Login Flow", () => {
+  test("should render visible login surfaces and controls", async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+
+    const loginPage = new LoginPage(page);
+    await loginPage.goto();
+
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect(loginPage.emailInput).toBeVisible();
+    await expect(loginPage.passwordInput).toBeVisible();
+    await expect(loginPage.submitButton).toBeVisible();
+
+    const visualContract = await page.evaluate(() => {
+      const stylesFor = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (!element) throw new Error(`Missing element for selector: ${selector}`);
+        const styles = getComputedStyle(element);
+        return {
+          backgroundColor: styles.backgroundColor,
+          borderTopColor: styles.borderTopColor,
+          borderTopWidth: styles.borderTopWidth,
+        };
+      };
+
+      return {
+        paperToken: getComputedStyle(document.documentElement).getPropertyValue("--paper").trim(),
+        card: stylesFor('[data-slot="card"]'),
+        email: stylesFor("#email"),
+        submit: stylesFor('form button[type="submit"]'),
+      };
+    });
+
+    const isTransparent = (color: string) =>
+      color === "transparent" || color === "rgba(0, 0, 0, 0)";
+
+    expect(visualContract.paperToken).not.toBe("");
+    expect(visualContract.card.borderTopWidth).toBe("1px");
+    expect(isTransparent(visualContract.card.backgroundColor)).toBe(false);
+    expect(visualContract.email.borderTopWidth).toBe("1px");
+    expect(isTransparent(visualContract.email.borderTopColor)).toBe(false);
+    expect(isTransparent(visualContract.email.backgroundColor)).toBe(false);
+    expect(visualContract.submit.borderTopWidth).toBe("1px");
+    expect(isTransparent(visualContract.submit.backgroundColor)).toBe(false);
+    expect(pageErrors).toEqual([]);
+  });
+
   test("should login with valid credentials", async ({ page }) => {
     const email = uniqueEmail("e2e-login");
 
