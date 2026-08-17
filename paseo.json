@@ -1,0 +1,46 @@
+{
+  "worktree": {
+    "setup": [
+      "if [ -f \"$PASEO_SOURCE_CHECKOUT_PATH/.env.dev\" ] && [ \"$PASEO_SOURCE_CHECKOUT_PATH\" != \"${PASEO_WORKTREE_PATH:-$PWD}\" ]; then cp \"$PASEO_SOURCE_CHECKOUT_PATH/.env.dev\" .env.dev; fi",
+      "make dev-setup",
+      "npm ci --prefix e2e"
+    ]
+  },
+  "scripts": {
+    "setup": {
+      "command": "make dev-setup"
+    },
+    "infra-up": {
+      "command": "make dev-infra"
+    },
+    "infra-down": {
+      "command": "make dev-infra-down"
+    },
+    "migrate": {
+      "command": "make dev-migrate"
+    },
+    "api": {
+      "type": "service",
+      "command": "set -a; . ./.env.dev; set +a; RUST_API_BIND_ADDR=\"127.0.0.1:${PASEO_PORT}\" cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell --bin blackbox-api-shell"
+    },
+    "web": {
+      "type": "service",
+      "command": "set -a; . ./.env.dev; set +a; cd frontend && BACKEND_ORIGIN=\"${PASEO_SERVICE_API_URL}\" NEXT_PUBLIC_API_URL=\"${NEXT_PUBLIC_API_URL:-/api}\" npm run dev -- --hostname 127.0.0.1 --port \"${PASEO_PORT}\""
+    },
+    "test": {
+      "command": "make test"
+    },
+    "test-backend": {
+      "command": "make test-backend"
+    },
+    "test-frontend": {
+      "command": "make test-frontend"
+    },
+    "test-e2e": {
+      "command": "make test-e2e"
+    },
+    "lint-frontend": {
+      "command": "cd frontend && npm run lint"
+    }
+  }
+}
