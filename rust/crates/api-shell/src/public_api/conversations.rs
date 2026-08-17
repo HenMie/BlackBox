@@ -630,16 +630,16 @@ fn recent_chat_summaries_recall_query() -> &'static str {
 
 fn source_messages_for_chunk_context_query() -> &'static str {
     "SELECT id, conversation_id, created_at \
-     FROM messages \
-     WHERE id::text = ANY($1::text[])"
+     FROM chat_messages \
+     WHERE id::text = ANY($1::text[]) AND deleted_at IS NULL"
 }
 
 fn message_turn_counts_for_chunk_query() -> &'static str {
     "SELECT \
-       (SELECT COUNT(*)::BIGINT FROM messages \
-        WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at < $2) AS before_count, \
-       (SELECT COUNT(*)::BIGINT FROM messages \
-        WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at <= $3) AS through_count"
+       (SELECT COUNT(*)::BIGINT FROM chat_messages \
+        WHERE conversation_id = $1 AND deleted_at IS NULL AND created_at < $2) AS before_count, \
+       (SELECT COUNT(*)::BIGINT FROM chat_messages \
+        WHERE conversation_id = $1 AND deleted_at IS NULL AND created_at <= $3) AS through_count"
 }
 
 fn previous_chat_summary_for_chunk_query() -> &'static str {
@@ -751,23 +751,24 @@ fn sticker_attachment_query() -> &'static str {
 }
 
 fn message_history_prompt_rows_query() -> &'static str {
-    "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
-       SELECT root.id, root.conversation_id FROM messages root \
-       WHERE root.conversation_id = $1 \
-         AND root.parent_id IS NULL \
-         AND root.is_active = TRUE AND root.is_deleted = FALSE \
+    "WITH RECURSIVE effective_active_messages(id, conversation_id, parent_id, role, parts, created_at) AS ( \
+       SELECT root.id, root.conversation_id, root.parent_id, root.role, root.parts, root.created_at \
+       FROM conversations conversation \
+       JOIN chat_messages root ON root.id = conversation.active_message_id \
+       WHERE conversation.id = $1 AND root.deleted_at IS NULL \
        UNION ALL \
-       SELECT child.id, child.conversation_id FROM messages child \
-       JOIN effective_active_messages parent \
-         ON child.parent_id = parent.id \
-        AND child.conversation_id = parent.conversation_id \
-       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+       SELECT parent.id, parent.conversation_id, parent.parent_id, parent.role, parent.parts, parent.created_at \
+       FROM chat_messages parent \
+       JOIN effective_active_messages child ON child.parent_id = parent.id \
+       WHERE parent.conversation_id = child.conversation_id AND parent.deleted_at IS NULL \
      ) \
-     SELECT message.role, COALESCE(message.content, '') AS content \
-     FROM messages message \
-     JOIN effective_active_messages active \
-       ON message.id = active.id AND message.conversation_id = active.conversation_id \
-     ORDER BY message.created_at"
+     SELECT active.role, COALESCE(( \
+       SELECT string_agg(part->>'text', '' ORDER BY part_index) \
+       FROM jsonb_array_elements(active.parts) WITH ORDINALITY AS item(part, part_index) \
+       WHERE part->>'type' = 'text' \
+     ), '') AS content \
+     FROM effective_active_messages active \
+     ORDER BY active.created_at"
 }
 
 fn regenerate_group_update_query() -> &'static str {
@@ -2372,7 +2373,7 @@ async fn load_prompt_history(
 }
 
 async fn count_message_media(pool: &PgPool, message_id: Uuid) -> Result<i64, ApiError> {
-    sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM message_media WHERE message_id = $1")
+    sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM chat_message_assets WHERE message_id = $1")
         .bind(message_id)
         .fetch_one(pool)
         .await
@@ -4861,18 +4862,14 @@ mod tests {
         let query = message_history_prompt_rows_query();
 
         assert!(query.contains("WITH RECURSIVE effective_active_messages"));
-        assert!(query.contains("root.conversation_id = $1"));
-        assert!(query.contains("root.parent_id IS NULL"));
-        assert!(query.contains("root.is_active = TRUE"));
-        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("conversation.active_message_id"));
+        assert!(query.contains("JOIN chat_messages root"));
         assert!(query.contains("child.parent_id = parent.id"));
-        assert!(query.contains("child.conversation_id = parent.conversation_id"));
-        assert!(query.contains("child.is_active = TRUE"));
-        assert!(query.contains("child.is_deleted = FALSE"));
-        assert!(query.contains("JOIN effective_active_messages active"));
-        assert!(query.contains("message.id = active.id"));
-        assert!(query.contains("message.conversation_id = active.conversation_id"));
-        assert!(query.contains("ORDER BY message.created_at"));
+        assert!(query.contains("parent.conversation_id = child.conversation_id"));
+        assert!(query.contains("deleted_at IS NULL"));
+        assert!(query.contains("jsonb_array_elements(active.parts)"));
+        assert!(query.contains("part->>'type' = 'text'"));
+        assert!(query.contains("ORDER BY active.created_at"));
     }
 
     #[test]
@@ -5317,7 +5314,8 @@ mod tests {
             next_chat_summary_for_chunk_query()
         );
 
-        assert!(joined.contains("FROM messages"));
+        assert!(joined.contains("FROM chat_messages"));
+        assert!(joined.contains("deleted_at IS NULL"));
         assert!(joined.contains("id::text = ANY($1::text[])"));
         assert!(joined.contains("created_at < $2"));
         assert!(joined.contains("created_at <= $3"));
