@@ -23,6 +23,7 @@ import {
   ToolGroupTrigger,
 } from "@/components/assistant-ui/tool-group";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { VirtualizedThreadMessages } from "@/components/assistant-ui/virtualized-thread-messages";
 import {
   blackBoxDataPartComponents,
   BlackBoxDataPartRegistry,
@@ -64,6 +65,7 @@ import {
 import {
   createContext,
   useContext,
+  useRef,
   type ComponentType,
   type FC,
   type PropsWithChildren,
@@ -118,6 +120,7 @@ export const Thread: FC<ThreadProps> = ({ components = EMPTY_COMPONENTS }) => {
 
 const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
   const { Welcome = ThreadWelcome } = useContext(ThreadComponentsContext);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
   return (
     <ThreadPrimitive.Root
@@ -131,6 +134,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
       }}
     >
       <ThreadPrimitive.Viewport
+        ref={viewportRef}
         turnAnchor="top"
         data-slot="aui_thread-viewport"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
@@ -145,14 +149,10 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
             <Welcome />
           </AuiIf>
 
-          <div
-            data-slot="aui_message-group"
-            className="mb-14 flex flex-col gap-y-6 empty:hidden"
-          >
-            <ThreadPrimitive.Messages>
-              {() => <ThreadMessage />}
-            </ThreadPrimitive.Messages>
-          </div>
+          <VirtualizedThreadMessages
+            viewportRef={viewportRef}
+            Message={ThreadMessage}
+          />
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
