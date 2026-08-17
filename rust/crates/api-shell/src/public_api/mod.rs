@@ -14,12 +14,13 @@ pub mod moments;
 pub mod prompts;
 pub mod providers;
 pub mod stickers;
+pub mod structured_messages;
 pub mod token_usage;
 pub mod user_profiles;
 
 use axum::{
     Router,
-    routing::{get, patch, post},
+    routing::{get, patch, post, put},
 };
 
 use crate::app::AppState;
@@ -87,7 +88,17 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages",
-            get(conversations::list_messages).post(conversations::send_message),
+            get(structured_messages::list_messages).post(conversations::send_message),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+            put(structured_messages::upsert_message)
+                .patch(structured_messages::edit_message)
+                .delete(structured_messages::delete_message),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/branches/head",
+            post(structured_messages::update_branch_head),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/branches",
@@ -107,7 +118,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages/delete-from",
-            post(conversations::delete_messages_from),
+            post(structured_messages::delete_messages_from),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/import",

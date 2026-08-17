@@ -1999,7 +1999,7 @@ async fn cleanup_table_memory_by_message_ids(
     Ok(())
 }
 
-async fn best_effort_conversation_delete_cleanup(
+pub(super) async fn best_effort_conversation_delete_cleanup(
     pool: &PgPool,
     user_id: Uuid,
     character_id: Uuid,
@@ -2009,15 +2009,20 @@ async fn best_effort_conversation_delete_cleanup(
         return;
     }
 
-    let _ = mark_memory_health_stale_after_conversation_delete(
-        pool,
-        user_id,
-        character_id,
-        message_ids,
-    )
-    .await;
-    let _ = delete_vectors_by_message_ids(pool, user_id, message_ids).await;
-    let _ = cleanup_table_memory_by_message_ids(pool, user_id, character_id, message_ids).await;
+    if let Err(error) =
+        mark_memory_health_stale_after_conversation_delete(pool, user_id, character_id, message_ids)
+            .await
+    {
+        eprintln!("message cleanup failed to mark memory health stale: {error}");
+    }
+    if let Err(error) = delete_vectors_by_message_ids(pool, user_id, message_ids).await {
+        eprintln!("message cleanup failed to delete vectors: {error}");
+    }
+    if let Err(error) =
+        cleanup_table_memory_by_message_ids(pool, user_id, character_id, message_ids).await
+    {
+        eprintln!("message cleanup failed to update table memories: {error}");
+    }
 }
 
 pub async fn delete_conversation(

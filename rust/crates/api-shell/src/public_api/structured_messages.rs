@@ -1,0 +1,730 @@
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sqlx::{FromRow, PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use uuid::Uuid;
+
+use super::{error::ApiError, middleware::AuthUser};
+use crate::app::AppState;
+
+const MESSAGE_FORMAT_VERSION: i32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", deny_unknown_fields)]
+pub enum MessagePart {
+    #[serde(rename = "text")]
+    Text { text: String },
+    #[serde(rename = "reasoning")]
+    Reasoning { text: String },
+    #[serde(rename = "image")]
+    Image {
+        image: String,
+        #[serde(default)]
+        filename: Option<String>,
+        #[serde(default)]
+        mime_type: Option<String>,
+        #[serde(default)]
+        provider_metadata: Option<Value>,
+    },
+    #[serde(rename = "file")]
+    File {
+        data: String,
+        #[serde(default)]
+        filename: Option<String>,
+        mime_type: String,
+        #[serde(default)]
+        provider_metadata: Option<Value>,
+    },
+    #[serde(rename = "data-sticker")]
+    Sticker { data: Value },
+    #[serde(rename = "data-prompt-inspect")]
+    PromptInspect { data: Value },
+    #[serde(rename = "data-memory-recall")]
+    MemoryRecall { data: Value },
+    #[serde(rename = "data-memory-write")]
+    MemoryWrite { data: Value },
+    #[serde(rename = "data-token-usage")]
+    TokenUsage { data: Value },
+    #[serde(rename = "data-image-job")]
+    ImageJob { data: Value },
+    #[serde(rename = "data-table-edit-suggestion")]
+    TableEditSuggestion { data: Value },
+    #[serde(rename = "source")]
+    Source {
+        id: String,
+        source_type: SourceType,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        metadata: Option<Value>,
+    },
+    #[serde(rename = "tool-call")]
+    ToolCall {
+        tool_call_id: String,
+        tool_name: String,
+        args: serde_json::Map<String, Value>,
+        #[serde(default)]
+        result: Option<Value>,
+        status: ToolCallStatus,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceType {
+    Url,
+    Document,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolCallStatus {
+    Running,
+    Complete,
+    Incomplete,
+    RequiresAction,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageRole {
+    User,
+    Assistant,
+    System,
+}
+
+impl MessageRole {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Assistant => "assistant",
+            Self::System => "system",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageStatus {
+    Complete,
+    Running,
+    Cancelled,
+    Error,
+    Incomplete,
+}
+
+impl MessageStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Complete => "complete",
+            Self::Running => "running",
+            Self::Cancelled => "cancelled",
+            Self::Error => "error",
+            Self::Incomplete => "incomplete",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageUpsertRequest {
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+    pub role: MessageRole,
+    pub parts: Vec<MessagePart>,
+    #[serde(default = "empty_object")]
+    pub metadata: Value,
+    pub status: MessageStatus,
+    pub format_version: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BranchHeadUpdateRequest {
+    pub message_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessagePartsPatchRequest {
+    pub parts: Vec<MessagePart>,
+    #[serde(default)]
+    pub metadata: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteFromRequest {
+    pub message_id: Uuid,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct DeleteFromResponse {
+    pub deleted_count: u64,
+}
+
+#[derive(Debug, Clone)]
+struct StoredMessageRow {
+    id: Uuid,
+    conversation_id: Uuid,
+    parent_id: Option<Uuid>,
+    role: String,
+    parts: Value,
+    metadata: Value,
+    status: String,
+    format_version: i32,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+struct OwnedConversationLock {
+    active_message_id: Option<Uuid>,
+    character_id: Uuid,
+}
+
+impl<'r> FromRow<'r, PgRow> for OwnedConversationLock {
+    fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            active_message_id: row.try_get("active_message_id")?,
+            character_id: row.try_get("character_id")?,
+        })
+    }
+}
+
+impl<'r> FromRow<'r, PgRow> for StoredMessageRow {
+    fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            conversation_id: row.try_get("conversation_id")?,
+            parent_id: row.try_get("parent_id")?,
+            role: row.try_get("role")?,
+            parts: row.try_get("parts")?,
+            metadata: row.try_get("metadata")?,
+            status: row.try_get("status")?,
+            format_version: row.try_get("format_version")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+        })
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct StoredMessageResponse {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub role: String,
+    pub parts: Vec<MessagePart>,
+    pub metadata: Value,
+    pub status: String,
+    pub format_version: i32,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct MessageHistoryResponse {
+    pub head_id: Option<Uuid>,
+    pub messages: Vec<StoredMessageResponse>,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+}
+
+fn empty_object() -> Value {
+    Value::Object(Default::default())
+}
+
+fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
+    state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))
+}
+
+fn validate_payload(payload: &MessageUpsertRequest) -> Result<(), ApiError> {
+    if payload.format_version != MESSAGE_FORMAT_VERSION {
+        return Err(ApiError::unprocessable(format!(
+            "Unsupported message format_version: {}",
+            payload.format_version
+        )));
+    }
+    if !payload.metadata.is_object() {
+        return Err(ApiError::unprocessable("metadata must be a JSON object"));
+    }
+    Ok(())
+}
+
+fn validate_patch(payload: &MessagePartsPatchRequest) -> Result<(), ApiError> {
+    if payload
+        .metadata
+        .as_ref()
+        .is_some_and(|value| !value.is_object())
+    {
+        return Err(ApiError::unprocessable("metadata must be a JSON object"));
+    }
+    Ok(())
+}
+
+fn media_asset_id_from_metadata(metadata: &Option<Value>) -> Option<Uuid> {
+    metadata
+        .as_ref()?
+        .get("blackbox")?
+        .get("media_asset_id")?
+        .as_str()
+        .and_then(|value| Uuid::parse_str(value).ok())
+}
+
+fn message_asset_references(parts: &[MessagePart]) -> Result<Vec<(i32, Uuid)>, ApiError> {
+    let mut references = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        let asset_id = match part {
+            MessagePart::Image {
+                provider_metadata, ..
+            }
+            | MessagePart::File {
+                provider_metadata, ..
+            } => media_asset_id_from_metadata(provider_metadata),
+            MessagePart::Sticker { data } => data
+                .get("media_asset_id")
+                .and_then(Value::as_str)
+                .map(Uuid::parse_str)
+                .transpose()
+                .map_err(|_| ApiError::unprocessable("Invalid sticker media_asset_id"))?,
+            _ => None,
+        };
+        if let Some(asset_id) = asset_id {
+            let part_index = i32::try_from(index)
+                .map_err(|_| ApiError::unprocessable("Too many message parts"))?;
+            references.push((part_index, asset_id));
+        }
+    }
+    Ok(references)
+}
+
+async fn lock_owned_conversation(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<OwnedConversationLock>, ApiError> {
+    sqlx::query_as::<_, OwnedConversationLock>(
+        "SELECT active_message_id, character_id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE",
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_optional(tx.as_mut())
+    .await
+    .map_err(ApiError::from)
+}
+
+async fn ensure_message_belongs(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: Uuid,
+    message_id: Uuid,
+) -> Result<(), ApiError> {
+    let exists = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL)",
+    )
+    .bind(message_id)
+    .bind(conversation_id)
+    .fetch_one(tx.as_mut())
+    .await?;
+    if !exists {
+        return Err(ApiError::bad_request(
+            "message_id not found in this conversation",
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_asset_ownership(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    references: &[(i32, Uuid)],
+) -> Result<(), ApiError> {
+    let requested: std::collections::HashSet<_> =
+        references.iter().map(|(_, asset_id)| *asset_id).collect();
+    if requested.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<_> = requested.iter().copied().collect();
+    let owned = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM media_assets WHERE user_id = $1 AND id = ANY($2)",
+    )
+    .bind(user_id)
+    .bind(&ids)
+    .fetch_all(tx.as_mut())
+    .await?;
+    if owned.into_iter().collect::<std::collections::HashSet<_>>() != requested {
+        return Err(ApiError::unprocessable(
+            "Message references a missing or cross-user media asset",
+        ));
+    }
+    Ok(())
+}
+
+async fn replace_asset_references(
+    tx: &mut Transaction<'_, Postgres>,
+    message_id: Uuid,
+    references: &[(i32, Uuid)],
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM chat_message_assets WHERE message_id = $1")
+        .bind(message_id)
+        .execute(tx.as_mut())
+        .await?;
+    for (display_order, (part_index, asset_id)) in references.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO chat_message_assets (id, message_id, media_asset_id, part_index, display_order, created_at) VALUES ($1, $2, $3, $4, $5, NOW())",
+        )
+        .bind(Uuid::new_v4())
+        .bind(message_id)
+        .bind(asset_id)
+        .bind(part_index)
+        .bind(i32::try_from(display_order).map_err(|_| ApiError::unprocessable("Too many message assets"))?)
+        .execute(tx.as_mut())
+        .await?;
+    }
+    Ok(())
+}
+
+fn response_from_row(row: StoredMessageRow) -> Result<StoredMessageResponse, ApiError> {
+    let parts = serde_json::from_value(row.parts)
+        .map_err(|err| ApiError::internal(format!("Stored message parts are invalid: {err}")))?;
+    Ok(StoredMessageResponse {
+        id: row.id,
+        conversation_id: row.conversation_id,
+        parent_id: row.parent_id,
+        role: row.role,
+        parts,
+        metadata: row.metadata,
+        status: row.status,
+        format_version: row.format_version,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    })
+}
+
+pub async fn list_messages(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<MessageHistoryResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let head_id = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2",
+    )
+    .bind(conversation_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    let rows = sqlx::query_as::<_, StoredMessageRow>(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE conversation_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC, id ASC",
+    )
+    .bind(conversation_id)
+    .fetch_all(pool)
+    .await?;
+    let messages = rows
+        .into_iter()
+        .map(response_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(MessageHistoryResponse {
+        head_id,
+        messages,
+        next_cursor: None,
+        has_more: false,
+    }))
+}
+
+pub async fn upsert_message(
+    Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MessageUpsertRequest>,
+) -> Result<Json<StoredMessageResponse>, ApiError> {
+    validate_payload(&body)?;
+    let pool = db_pool(&state)?;
+    let references = message_asset_references(&body.parts)?;
+    let parts = serde_json::to_value(&body.parts)
+        .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
+    let mut tx = pool.begin().await?;
+    lock_owned_conversation(&mut tx, conversation_id, user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    if let Some(parent_id) = body.parent_id {
+        ensure_message_belongs(&mut tx, conversation_id, parent_id).await?;
+    }
+    validate_asset_ownership(&mut tx, user.id, &references).await?;
+    let existing = sqlx::query_as::<_, StoredMessageRow>(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE id = $1 FOR UPDATE",
+    )
+    .bind(message_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    if let Some(existing) = &existing {
+        if existing.conversation_id != conversation_id {
+            return Err(ApiError::conflict(
+                "Message ID already belongs to another conversation",
+            ));
+        }
+        if existing.role != body.role.as_str() || existing.parent_id != body.parent_id {
+            return Err(ApiError::conflict(
+                "Idempotent message upsert cannot change role or parent_id",
+            ));
+        }
+        sqlx::query(
+            "UPDATE chat_messages SET parts = $2, metadata = $3, status = $4, format_version = $5, deleted_at = NULL, updated_at = NOW() WHERE id = $1",
+        )
+        .bind(message_id)
+        .bind(&parts)
+        .bind(&body.metadata)
+        .bind(body.status.as_str())
+        .bind(MESSAGE_FORMAT_VERSION)
+        .execute(tx.as_mut())
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())",
+        )
+        .bind(message_id)
+        .bind(conversation_id)
+        .bind(body.parent_id)
+        .bind(body.role.as_str())
+        .bind(&parts)
+        .bind(&body.metadata)
+        .bind(body.status.as_str())
+        .bind(MESSAGE_FORMAT_VERSION)
+        .execute(tx.as_mut())
+        .await?;
+    }
+    replace_asset_references(&mut tx, message_id, &references).await?;
+    let row = sqlx::query_as::<_, StoredMessageRow>(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE id = $1",
+    )
+    .bind(message_id)
+    .fetch_one(tx.as_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(Json(response_from_row(row)?))
+}
+
+pub async fn update_branch_head(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<BranchHeadUpdateRequest>,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool.begin().await?;
+    lock_owned_conversation(&mut tx, conversation_id, user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    if let Some(message_id) = body.message_id {
+        ensure_message_belongs(&mut tx, conversation_id, message_id).await?;
+    }
+    sqlx::query(
+        "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(conversation_id)
+    .bind(body.message_id)
+    .execute(tx.as_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn edit_message(
+    Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MessagePartsPatchRequest>,
+) -> Result<Json<StoredMessageResponse>, ApiError> {
+    validate_patch(&body)?;
+    let pool = db_pool(&state)?;
+    let references = message_asset_references(&body.parts)?;
+    let parts = serde_json::to_value(&body.parts)
+        .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
+    let mut tx = pool.begin().await?;
+    lock_owned_conversation(&mut tx, conversation_id, user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    validate_asset_ownership(&mut tx, user.id, &references).await?;
+    let result = sqlx::query(
+        "UPDATE chat_messages SET parts = $3, metadata = COALESCE($4, metadata), updated_at = NOW() WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(message_id)
+    .bind(conversation_id)
+    .bind(&parts)
+    .bind(&body.metadata)
+    .execute(tx.as_mut())
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::not_found("Message not found"));
+    }
+    replace_asset_references(&mut tx, message_id, &references).await?;
+    let row = sqlx::query_as::<_, StoredMessageRow>(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE id = $1",
+    )
+    .bind(message_id)
+    .fetch_one(tx.as_mut())
+    .await?;
+    tx.commit().await?;
+    Ok(Json(response_from_row(row)?))
+}
+
+pub async fn delete_message(
+    Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool.begin().await?;
+    let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    let parent_id = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT parent_id FROM chat_messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(message_id)
+    .bind(conversation_id)
+    .fetch_optional(tx.as_mut())
+    .await?
+    .ok_or_else(|| ApiError::not_found("Message not found"))?;
+    sqlx::query("UPDATE chat_messages SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1")
+        .bind(message_id)
+        .execute(tx.as_mut())
+        .await?;
+    if conversation.active_message_id == Some(message_id) {
+        sqlx::query(
+            "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
+        )
+        .bind(conversation_id)
+        .bind(parent_id)
+        .execute(tx.as_mut())
+        .await?;
+    }
+    tx.commit().await?;
+    super::conversations::best_effort_conversation_delete_cleanup(
+        pool,
+        user.id,
+        conversation.character_id,
+        &[message_id],
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete_messages_from(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<DeleteFromRequest>,
+) -> Result<Json<DeleteFromResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool.begin().await?;
+    let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    let parent_id = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT parent_id FROM chat_messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(body.message_id)
+    .bind(conversation_id)
+    .fetch_optional(tx.as_mut())
+    .await?
+    .ok_or_else(|| ApiError::not_found("Message not found"))?;
+    let deleted_ids = sqlx::query_scalar::<_, Uuid>(
+        "WITH RECURSIVE deleted_tree AS (SELECT id FROM chat_messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL UNION ALL SELECT child.id FROM chat_messages child JOIN deleted_tree parent ON child.parent_id = parent.id WHERE child.conversation_id = $2 AND child.deleted_at IS NULL) SELECT id FROM deleted_tree",
+    )
+    .bind(body.message_id)
+    .bind(conversation_id)
+    .fetch_all(tx.as_mut())
+    .await?;
+    let result = sqlx::query(
+        "UPDATE chat_messages SET deleted_at = NOW(), updated_at = NOW() WHERE id = ANY($1)",
+    )
+    .bind(&deleted_ids)
+    .execute(tx.as_mut())
+    .await?;
+    sqlx::query(
+        "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(conversation_id)
+    .bind(parent_id)
+    .execute(tx.as_mut())
+    .await?;
+    tx.commit().await?;
+    super::conversations::best_effort_conversation_delete_cleanup(
+        pool,
+        user.id,
+        conversation.character_id,
+        &deleted_ids,
+    )
+    .await;
+    Ok(Json(DeleteFromResponse {
+        deleted_count: result.rows_affected(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unknown_message_part_types() {
+        let result = serde_json::from_value::<Vec<MessagePart>>(serde_json::json!([
+            {"type": "data-unknown", "data": {}}
+        ]));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn extracts_image_file_and_sticker_asset_references_in_part_order() {
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        let third = Uuid::new_v4();
+        let parts = serde_json::from_value::<Vec<MessagePart>>(serde_json::json!([
+            {"type": "image", "image": "/image", "provider_metadata": {"blackbox": {"media_asset_id": first}}},
+            {"type": "text", "text": "hello"},
+            {"type": "file", "data": "/file", "mime_type": "text/plain", "provider_metadata": {"blackbox": {"media_asset_id": second}}},
+            {"type": "data-sticker", "data": {"media_asset_id": third}}
+        ]))
+        .expect("parts must deserialize");
+        assert_eq!(
+            message_asset_references(&parts).expect("references must validate"),
+            vec![(0, first), (2, second), (3, third)]
+        );
+    }
+
+    #[test]
+    fn rejects_non_object_metadata_and_unknown_format_version() {
+        let invalid_metadata = MessageUpsertRequest {
+            parent_id: None,
+            role: MessageRole::User,
+            parts: vec![],
+            metadata: Value::Null,
+            status: MessageStatus::Complete,
+            format_version: MESSAGE_FORMAT_VERSION,
+        };
+        assert_eq!(
+            validate_payload(&invalid_metadata).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let invalid_version = MessageUpsertRequest {
+            metadata: empty_object(),
+            format_version: 2,
+            ..invalid_metadata
+        };
+        assert_eq!(
+            validate_payload(&invalid_version).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+}
