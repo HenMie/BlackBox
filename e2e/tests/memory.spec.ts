@@ -19,24 +19,24 @@ test.describe("Memory Drawer", () => {
     const drawer = authenticatedPage.locator("[data-state='open']").first();
     await expect(drawer).toBeVisible();
 
-    // Verify all 6 memory table tabs are visible
+    // Verify all 6 memory table navigation controls are visible.
     await expect(
-      authenticatedPage.getByRole("tab", { name: /world anchor|世界锚点/i }),
+      authenticatedPage.getByRole("button", { name: /world anchor|世界锚点/i }),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("tab", { name: /mental state|心理状态/i }),
+      authenticatedPage.getByRole("button", { name: /mental state|身心状态/i }),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("tab", { name: /characters|角色/i }),
+      authenticatedPage.getByRole("button", { name: /characters|重要人物/i }),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("tab", { name: /tasks|任务/i }),
+      authenticatedPage.getByRole("button", { name: /tasks|任务/i }),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("tab", { name: /chat summar|对话摘要/i }),
+      authenticatedPage.getByRole("button", { name: /chat summar|摘要/i }),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("tab", { name: /events|事件/i }),
+      authenticatedPage.getByRole("button", { name: /events|事件/i }),
     ).toBeVisible();
   });
 
@@ -53,35 +53,36 @@ test.describe("Memory Drawer", () => {
     const drawer = authenticatedPage.locator("[data-state='open']").first();
     await expect(drawer).toBeVisible();
 
-    // Default tab should be world_anchor (first tab, aria-selected=true)
-    const worldAnchorTab = authenticatedPage.getByRole("tab", {
+    // The selected memory section is exposed through aria-current.
+    const worldAnchorTab = authenticatedPage.getByRole("button", {
       name: /world anchor|世界锚点/i,
     });
-    await expect(worldAnchorTab).toHaveAttribute("aria-selected", "true");
+    await worldAnchorTab.click();
+    await expect(worldAnchorTab).toHaveAttribute("aria-current", "page");
 
     // Click on mental_state tab
-    const mentalStateTab = authenticatedPage.getByRole("tab", {
-      name: /mental state|心理状态/i,
+    const mentalStateTab = authenticatedPage.getByRole("button", {
+      name: /mental state|身心状态/i,
     });
     await mentalStateTab.click();
-    await expect(mentalStateTab).toHaveAttribute("aria-selected", "true");
-    await expect(worldAnchorTab).toHaveAttribute("aria-selected", "false");
+    await expect(mentalStateTab).toHaveAttribute("aria-current", "page");
+    await expect(worldAnchorTab).not.toHaveAttribute("aria-current");
 
     // Click on events tab
-    const eventsTab = authenticatedPage.getByRole("tab", {
+    const eventsTab = authenticatedPage.getByRole("button", {
       name: /events|事件/i,
     });
     await eventsTab.click();
-    await expect(eventsTab).toHaveAttribute("aria-selected", "true");
-    await expect(mentalStateTab).toHaveAttribute("aria-selected", "false");
+    await expect(eventsTab).toHaveAttribute("aria-current", "page");
+    await expect(mentalStateTab).not.toHaveAttribute("aria-current");
 
     // Click on characters tab
-    const charactersTab = authenticatedPage.getByRole("tab", {
-      name: /characters|角色/i,
+    const charactersTab = authenticatedPage.getByRole("button", {
+      name: /characters|重要人物/i,
     });
     await charactersTab.click();
-    await expect(charactersTab).toHaveAttribute("aria-selected", "true");
-    await expect(eventsTab).toHaveAttribute("aria-selected", "false");
+    await expect(charactersTab).toHaveAttribute("aria-current", "page");
+    await expect(eventsTab).not.toHaveAttribute("aria-current");
   });
 });
 

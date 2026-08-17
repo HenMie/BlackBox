@@ -417,6 +417,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
                   key={table.key}
                   type="button"
                   title={table.displayName}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setActiveView(table.key)}
                   className={cn(
                     "flex min-h-[2.75rem] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
@@ -433,6 +434,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={vectorMemoryLabel}
+              aria-current={resolvedActiveView === "vectors" ? "page" : undefined}
               onClick={() => setActiveView("vectors")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -447,6 +449,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={auditLogLabel}
+              aria-current={resolvedActiveView === "audit" ? "page" : undefined}
               onClick={() => setActiveView("audit")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -461,6 +464,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={aiTableFillLabel}
+              aria-current={resolvedActiveView === "ai_fill" ? "page" : undefined}
               onClick={() => setActiveView("ai_fill")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -475,6 +479,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={schemeEditorLabel}
+              aria-current={resolvedActiveView === "schemes" ? "page" : undefined}
               onClick={() => setActiveView("schemes")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -489,6 +494,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={tableSchemeEditorLabel}
+              aria-current={resolvedActiveView === "table_schemes" ? "page" : undefined}
               onClick={() => setActiveView("table_schemes")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -503,6 +509,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={visibilityConfigLabel}
+              aria-current={resolvedActiveView === "visibility" ? "page" : undefined}
               onClick={() => setActiveView("visibility")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -517,6 +524,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={rebuildLabel}
+              aria-current={resolvedActiveView === "rebuild" ? "page" : undefined}
               onClick={() => setActiveView("rebuild")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -531,6 +539,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
             <button
               type="button"
               title={recallConfigLabel}
+              aria-current={resolvedActiveView === "recall_config" ? "page" : undefined}
               onClick={() => setActiveView("recall_config")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -561,6 +570,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
                     key={table.key}
                     type="button"
                     title={table.displayName}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => setActiveView(table.key)}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -577,6 +587,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={vectorMemoryLabel}
+                aria-current={resolvedActiveView === "vectors" ? "page" : undefined}
                 onClick={() => setActiveView("vectors")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -591,6 +602,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={auditLogLabel}
+                aria-current={resolvedActiveView === "audit" ? "page" : undefined}
                 onClick={() => setActiveView("audit")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -608,6 +620,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={aiTableFillLabel}
+                aria-current={resolvedActiveView === "ai_fill" ? "page" : undefined}
                 onClick={() => setActiveView("ai_fill")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -622,6 +635,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={schemeEditorLabel}
+                aria-current={resolvedActiveView === "schemes" ? "page" : undefined}
                 onClick={() => setActiveView("schemes")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -636,6 +650,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={tableSchemeEditorLabel}
+                aria-current={resolvedActiveView === "table_schemes" ? "page" : undefined}
                 onClick={() => setActiveView("table_schemes")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -650,6 +665,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={visibilityConfigLabel}
+                aria-current={resolvedActiveView === "visibility" ? "page" : undefined}
                 onClick={() => setActiveView("visibility")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -664,6 +680,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={rebuildLabel}
+                aria-current={resolvedActiveView === "rebuild" ? "page" : undefined}
                 onClick={() => setActiveView("rebuild")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -678,6 +695,7 @@ function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: M
               <button
                 type="button"
                 title={recallConfigLabel}
+                aria-current={resolvedActiveView === "recall_config" ? "page" : undefined}
                 onClick={() => setActiveView("recall_config")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
