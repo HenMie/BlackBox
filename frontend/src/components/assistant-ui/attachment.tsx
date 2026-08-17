@@ -40,6 +40,7 @@ import {
   AvatarFallback,
 } from "@/components/ui/avatar";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { getMediaUrl } from "@/hooks/use-media";
 import { cn } from "@/lib/utils";
 
 const useFileSrc = (file: File | undefined) => {
@@ -60,6 +61,18 @@ const useFileSrc = (file: File | undefined) => {
 const useAttachmentSrc = () => {
   const { file, src } = useAuiState(
     useShallow((s): { file?: File; src?: string } => {
+      if (s.attachment.type === "sticker") {
+        const stickerPart = s.attachment.content?.find(
+          (part) => part.type === "data" && part.name === "sticker",
+        );
+        if (stickerPart?.type !== "data") return {};
+        const data = stickerPart.data;
+        if (data === null || typeof data !== "object" || Array.isArray(data)) return {};
+        const mediaAssetId = (data as Record<string, unknown>).media_asset_id;
+        return typeof mediaAssetId === "string"
+          ? { src: getMediaUrl(mediaAssetId) }
+          : {};
+      }
       if (s.attachment.type !== "image") return {};
       if (s.attachment.file) return { file: s.attachment.file };
       const src = s.attachment.content?.filter((c) => c.type === "image")[0]
@@ -79,6 +92,8 @@ type AttachmentPreviewProps = {
 const AttachmentPreview: FC<AttachmentPreviewProps> = ({ src }) => {
   const [isLoaded, setIsLoaded] = useState(false);
   return (
+    // Blob URLs and authenticated media URLs cannot be optimized by next/image.
+    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={src}
       alt="Attachment preview"
@@ -139,7 +154,9 @@ const AttachmentUI: FC = () => {
   const aui = useAui();
   const isComposer = aui.attachment.source !== "message";
 
-  const isImage = useAuiState((s) => s.attachment.type === "image");
+  const isImage = useAuiState(
+    (s) => s.attachment.type === "image" || s.attachment.type === "sticker",
+  );
   const typeLabel = useAuiState((s) => {
     const type = s.attachment.type;
     switch (type) {
@@ -149,6 +166,8 @@ const AttachmentUI: FC = () => {
         return "Document";
       case "file":
         return "File";
+      case "sticker":
+        return "Sticker";
       default:
         return type;
     }
