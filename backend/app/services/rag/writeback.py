@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db import async_session
 from app.models.ai_character import AICharacter
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.models.vector import ChatMemoryVector
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts

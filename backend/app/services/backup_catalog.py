@@ -17,7 +17,7 @@ from app.constants import JobStatus, JobType
 from app.models.ai_character import AICharacter
 from app.models.auto_fill_config import AutoFillConfig
 from app.models.calendar import FestivalPreference
-from app.models.conversation import Conversation, Message, MessageMedia
+from app.models.conversation import Conversation, ChatMessage, ChatMessageAsset
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.memory import (
     MemoryCharacter,
@@ -82,8 +82,8 @@ _USER_TABLES = [
     AutoFillConfig,
     AICharacter,
     Conversation,
-    Message,
-    MessageMedia,
+    ChatMessage,
+    ChatMessageAsset,
     MediaAsset,
     StickerPack,
     Sticker,
@@ -142,8 +142,8 @@ _DIRECT_USER_ID_TABLES = {
 _INDIRECT_TABLES = {
     PromptBlock: ("template_id", PromptTemplate, "id"),
     TableFillSchemeBlock: ("scheme_id", TableFillScheme, "id"),
-    Message: ("conversation_id", Conversation, "id"),
-    MessageMedia: ("message_id", Message, "id"),
+    ChatMessage: ("conversation_id", Conversation, "id"),
+    ChatMessageAsset: ("message_id", ChatMessage, "id"),
     Sticker: ("pack_id", StickerPack, "id"),
     AIMomentMedia: ("moment_id", AIMoment, "id"),
 }

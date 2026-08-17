@@ -10,7 +10,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 import pytest
 
 from app.models.ai_character import AICharacter
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.models.memory import MemoryGeneric
 from app.models.user_profile import UserProfile
 from app.services.backup_restore import (
@@ -189,7 +189,7 @@ def test_normalize_import_rows_preserves_structured_messages_without_mutating_so
         }
     ]
 
-    normalized = _normalize_import_rows(Message, rows, None, USER_ID)
+    normalized = _normalize_import_rows(ChatMessage, rows, None, USER_ID)
 
     assert normalized == rows
     assert normalized is not rows

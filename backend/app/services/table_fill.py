@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import NotFoundError
 from app.models.ai_character import AICharacter
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
 from app.models.auto_fill_config import AutoFillConfig
 from app.schemas.table_fill import (
@@ -1514,17 +1514,17 @@ async def _load_effective_table_fill_messages(
 ) -> list[dict]:
     effective_message_ids = effective_active_message_ids_query(conversation_id)
     result = await db.execute(
-        select(Message)
-        .join(Conversation, Message.conversation_id == Conversation.id)
+        select(ChatMessage)
+        .join(Conversation, ChatMessage.conversation_id == Conversation.id)
         .join(
             effective_message_ids,
-            Message.id == effective_message_ids.c.id,
+            ChatMessage.id == effective_message_ids.c.id,
         )
         .where(
-            Message.conversation_id == conversation_id,
+            ChatMessage.conversation_id == conversation_id,
             Conversation.user_id == user_id,
         )
-        .order_by(Message.created_at.desc())
+        .order_by(ChatMessage.created_at.desc())
         .limit(context_depth * 2)
     )
     messages = list(reversed(result.scalars().all()))
@@ -1857,18 +1857,18 @@ async def _build_chat_summary_source_context(
         return [], {}
 
     effective_message_ids = effective_character_message_ids_query(user_id, character_id)
-    source_filters = [Message.id.in_(parsed_ids)]
+    source_filters = [ChatMessage.id.in_(parsed_ids)]
     if conversation_id is not None:
-        source_filters.append(Message.conversation_id == conversation_id)
+        source_filters.append(ChatMessage.conversation_id == conversation_id)
     msg_result = await db.execute(
-        select(Message)
+        select(ChatMessage)
         .join(
             effective_message_ids,
-            (Message.id == effective_message_ids.c.id)
-            & (Message.conversation_id == effective_message_ids.c.conversation_id),
+            (ChatMessage.id == effective_message_ids.c.id)
+            & (ChatMessage.conversation_id == effective_message_ids.c.conversation_id),
         )
         .where(*source_filters)
-        .order_by(Message.created_at, Message.id)
+        .order_by(ChatMessage.created_at, ChatMessage.id)
     )
     messages = list(msg_result.scalars().all())
     if not messages:
@@ -1888,20 +1888,20 @@ async def _build_chat_summary_source_context(
 
     conversation_message_ids = effective_active_message_ids_query(resolved_conversation_id)
     first_pos_result = await db.execute(
-        select(func.count(Message.id))
-        .join(conversation_message_ids, Message.id == conversation_message_ids.c.id)
+        select(func.count(ChatMessage.id))
+        .join(conversation_message_ids, ChatMessage.id == conversation_message_ids.c.id)
         .where(
-            Message.conversation_id == resolved_conversation_id,
-            tuple_(Message.created_at, Message.id)
+            ChatMessage.conversation_id == resolved_conversation_id,
+            tuple_(ChatMessage.created_at, ChatMessage.id)
             <= tuple_(first_msg.created_at, first_msg.id),
         )
     )
     last_pos_result = await db.execute(
-        select(func.count(Message.id))
-        .join(conversation_message_ids, Message.id == conversation_message_ids.c.id)
+        select(func.count(ChatMessage.id))
+        .join(conversation_message_ids, ChatMessage.id == conversation_message_ids.c.id)
         .where(
-            Message.conversation_id == resolved_conversation_id,
-            tuple_(Message.created_at, Message.id)
+            ChatMessage.conversation_id == resolved_conversation_id,
+            tuple_(ChatMessage.created_at, ChatMessage.id)
             <= tuple_(last_msg.created_at, last_msg.id),
         )
     )
@@ -2151,19 +2151,19 @@ async def _count_messages_since(
     effective_message_ids = effective_active_message_ids_query(conversation_id)
     stmt = (
         select(func.count())
-        .select_from(Message)
-        .join(Conversation, Message.conversation_id == Conversation.id)
+        .select_from(ChatMessage)
+        .join(Conversation, ChatMessage.conversation_id == Conversation.id)
         .join(
             effective_message_ids,
-            Message.id == effective_message_ids.c.id,
+            ChatMessage.id == effective_message_ids.c.id,
         )
         .where(
-            Message.conversation_id == conversation_id,
+            ChatMessage.conversation_id == conversation_id,
             Conversation.user_id == user_id,
         )
     )
     if since:
-        stmt = stmt.where(Message.created_at > since)
+        stmt = stmt.where(ChatMessage.created_at > since)
     result = await db.execute(stmt)
     return result.scalar() or 0
 

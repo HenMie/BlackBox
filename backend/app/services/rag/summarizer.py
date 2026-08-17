@@ -11,7 +11,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.conversation import Message
+from app.models.conversation import ChatMessage
 from app.models.memory import MemoryChatSummary
 from app.services.token_usage_runtime import safe_record_usage
 
@@ -56,10 +56,10 @@ async def generate_summary_if_due(
 
     # Count messages since the last summarized turn
     msg_count_result = await db.execute(
-        select(func.count(Message.id))
+        select(func.count(ChatMessage.id))
         .where(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
+            ChatMessage.conversation_id == conversation_id,
+            ChatMessage.is_deleted == False,  # noqa: E712
         )
     )
     total_messages = msg_count_result.scalar() or 0
@@ -76,12 +76,12 @@ async def generate_summary_if_due(
     turn_end = current_turn
     # Load messages: skip first (last_turn*2) messages, take up to (unsummarized_turns*2)
     stmt = (
-        select(Message)
+        select(ChatMessage)
         .where(
-            Message.conversation_id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
+            ChatMessage.conversation_id == conversation_id,
+            ChatMessage.is_deleted == False,  # noqa: E712
         )
-        .order_by(Message.created_at)
+        .order_by(ChatMessage.created_at)
         .offset(last_turn * 2)
         .limit(unsummarized_turns * 2)
     )

@@ -125,8 +125,3 @@ class ChatMessageAsset(IDMixin, CreatedAtMixin, Base):
     )
     part_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     display_order: Mapped[int] = mapped_column(Integer, default=0)
-
-
-# Keep import names stable while the service layer moves to the new repository.
-Message = ChatMessage
-MessageMedia = ChatMessageAsset

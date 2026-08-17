@@ -512,7 +512,7 @@ async def test_execute_image_job_candidate_write_refuses_to_delete_unmarked_gene
 
     assert updated.status == "failed"
     assert updated.error_message.startswith(
-        "Rust generated image MessageMedia link failed and upload rollback failed: "
+        "Rust generated image ChatMessageAsset link failed and upload rollback failed: "
     )
     assert "link failed" in updated.error_message
     assert "refused to delete unmarked generated-image upload" in updated.error_message
@@ -548,7 +548,7 @@ async def test_execute_image_job_candidate_write_reports_generated_image_upload_
 
     assert updated.status == "failed"
     assert updated.error_message.startswith(
-        "Rust generated image MessageMedia link failed and upload rollback failed: "
+        "Rust generated image ChatMessageAsset link failed and upload rollback failed: "
     )
     assert "link failed" in updated.error_message
     assert "rollback did not delete visible asset" in updated.error_message

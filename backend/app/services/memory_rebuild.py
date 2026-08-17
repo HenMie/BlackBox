@@ -12,7 +12,7 @@ from app.constants import JobStatus, MemoryRebuildMode
 from app.db import async_session
 from app.models.ai_character import AICharacter
 from app.models.auto_fill_config import AutoFillConfig
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.models.token_usage import AsyncJob
 from app.models.user_profile import UserProfile
 from app.models.vector import ChatMemoryVector
@@ -42,7 +42,7 @@ async def _load_all_messages(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
-) -> list[tuple[uuid.UUID, list[Message]]]:
+) -> list[tuple[uuid.UUID, list[ChatMessage]]]:
     """Load all active messages for a character, grouped by conversation.
 
     Only includes the effective active chain from active conversations.
@@ -54,17 +54,17 @@ async def _load_all_messages(
         character_id,
     )
     stmt = (
-        select(Message)
+        select(ChatMessage)
         .join(
             effective_active_message_ids,
-            (Message.id == effective_active_message_ids.c.id)
+            (ChatMessage.id == effective_active_message_ids.c.id)
             & (
-                Message.conversation_id
+                ChatMessage.conversation_id
                 == effective_active_message_ids.c.conversation_id
             ),
         )
-        .join(Conversation, Message.conversation_id == Conversation.id)
-        .order_by(Conversation.created_at, Message.created_at)
+        .join(Conversation, ChatMessage.conversation_id == Conversation.id)
+        .order_by(Conversation.created_at, ChatMessage.created_at)
     )
     result = await db.execute(stmt)
     messages = list(result.scalars().all())
@@ -73,7 +73,7 @@ async def _load_all_messages(
         return []
 
     # Group by conversation_id preserving order
-    groups_map: dict[uuid.UUID, list[Message]] = defaultdict(list)
+    groups_map: dict[uuid.UUID, list[ChatMessage]] = defaultdict(list)
     ordered_conv_ids: list[uuid.UUID] = []
     for msg in messages:
         if msg.conversation_id not in groups_map:
@@ -278,7 +278,7 @@ async def _plan_table_fill_batches(
     return candidate_batches
 
 
-def _table_fill_batch_source_message_ids(messages: list[Message]) -> list[str]:
+def _table_fill_batch_source_message_ids(messages: list[ChatMessage]) -> list[str]:
     """Return source message ids only when a table-fill batch has one owner conversation.
 
     Candidate Rust table-fill apply can run vectorized row embedding side effects only
@@ -472,7 +472,7 @@ async def rebuild_vectors(
 
     # 2b. Apply start_from offset if partial
     if is_partial:
-        all_msgs: list[Message] = []
+        all_msgs: list[ChatMessage] = []
         for _cid, msgs in conv_messages:
             all_msgs.extend(msgs)
         all_msgs.sort(key=lambda m: m.created_at)
@@ -488,7 +488,7 @@ async def rebuild_vectors(
             }
 
         # Re-group by conversation_id
-        groups_map: dict[uuid.UUID, list[Message]] = defaultdict(list)
+        groups_map: dict[uuid.UUID, list[ChatMessage]] = defaultdict(list)
         ordered_conv_ids: list[uuid.UUID] = []
         for msg in all_msgs:
             if msg.conversation_id not in groups_map:
@@ -667,7 +667,7 @@ async def rebuild_table_fill(
         }
 
     # Flatten and sort all messages by created_at
-    all_messages: list[Message] = []
+    all_messages: list[ChatMessage] = []
     for _conv_id, msgs in conv_messages:
         all_messages.extend(msgs)
     all_messages.sort(key=lambda m: m.created_at)

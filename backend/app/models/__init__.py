@@ -16,8 +16,6 @@ from app.models.conversation import (
     ChatMessage,
     ChatMessageAsset,
     Conversation,
-    Message,
-    MessageMedia,
 )
 from app.models.media import MediaAsset, StickerPack, Sticker
 from app.models.social import AIDiaryEntry, AIMoment, AIMomentMedia, AIMomentInteraction
@@ -51,8 +49,6 @@ __all__ = [
     "Conversation",
     "ChatMessage",
     "ChatMessageAsset",
-    "Message",
-    "MessageMedia",
     "MediaAsset",
     "StickerPack",
     "Sticker",

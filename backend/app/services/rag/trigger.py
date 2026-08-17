@@ -346,7 +346,7 @@ async def load_summaries_for_vector_hits(
     chunks: list,
 ) -> list[dict]:
     """Load neighboring summaries for retrieved chunks in ranked-chunk order."""
-    from app.models.conversation import Message
+    from app.models.conversation import ChatMessage
     from sqlalchemy import func
 
     if not chunks:
@@ -363,8 +363,8 @@ async def load_summaries_for_vector_hits(
         return []
 
     msg_result = await db.execute(
-        select(Message.id, Message.conversation_id, Message.created_at)
-        .where(Message.id.in_(all_msg_ids))
+        select(ChatMessage.id, ChatMessage.conversation_id, ChatMessage.created_at)
+        .where(ChatMessage.id.in_(all_msg_ids))
     )
     msg_rows = {
         msg_id: (conv_id, created_at)
@@ -395,18 +395,18 @@ async def load_summaries_for_vector_hits(
         latest = max(timestamps)
 
         before_count_result = await db.execute(
-            select(func.count(Message.id)).where(
-                Message.conversation_id == conv_id,
-                Message.is_deleted == False,  # noqa: E712
-                Message.created_at < earliest,
+            select(func.count(ChatMessage.id)).where(
+                ChatMessage.conversation_id == conv_id,
+                ChatMessage.is_deleted == False,  # noqa: E712
+                ChatMessage.created_at < earliest,
             )
         )
         before_count = before_count_result.scalar() or 0
         through_count_result = await db.execute(
-            select(func.count(Message.id)).where(
-                Message.conversation_id == conv_id,
-                Message.is_deleted == False,  # noqa: E712
-                Message.created_at <= latest,
+            select(func.count(ChatMessage.id)).where(
+                ChatMessage.conversation_id == conv_id,
+                ChatMessage.is_deleted == False,  # noqa: E712
+                ChatMessage.created_at <= latest,
             )
         )
         turn_start = before_count // 2 + 1

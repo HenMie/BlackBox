@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq import TaskiqMessage
 
 from app.db import get_db
-from app.models.conversation import Message
+from app.models.conversation import ChatMessage
 from app.models.vector import ChatMemoryVector
 from app.redis import redis_client
 from app.services.embedding import validate_and_lock_embedding_dim
@@ -294,12 +294,12 @@ async def _load_message_or_404(
     message_id: uuid.UUID,
     *,
     writable_assistant: bool = False,
-) -> Message:
-    statement = select(Message).where(Message.id == message_id)
+) -> ChatMessage:
+    statement = select(ChatMessage).where(ChatMessage.id == message_id)
     if writable_assistant:
         statement = statement.where(
-            Message.role == "assistant",
-            Message.is_deleted == False,  # noqa: E712
+            ChatMessage.role == "assistant",
+            ChatMessage.is_deleted == False,  # noqa: E712
         ).with_for_update()
     result = await db.execute(statement)
     message = result.scalar_one_or_none()
@@ -368,7 +368,7 @@ async def _record_token_usage_ledger(
 class _PreparedMemoryWritebackContext:
     progress_message_id: uuid.UUID | None
     user_profile_id: uuid.UUID | None
-    messages: list[Message]
+    messages: list[ChatMessage]
     chunks: list[Any]
     skip_reason: str | None
 

@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.models.conversation import Message
+from app.models.conversation import ChatMessage
 
 
 @dataclass
@@ -17,7 +17,7 @@ class TextChunk:
 
 
 def chunk_by_turns(
-    messages: list[Message],
+    messages: list[ChatMessage],
     max_chunk_chars: int = 2000,
     speaker_labels: dict[str, str] | None = None,
 ) -> list[TextChunk]:

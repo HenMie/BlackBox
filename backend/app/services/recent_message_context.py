@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.conversation import Message
+from app.models.conversation import ChatMessage
 from app.services.message_branch import effective_character_message_ids_query
 
 
@@ -20,13 +20,13 @@ async def load_recent_effective_active_messages_text(
         character_id,
     )
     result = await db.execute(
-        select(Message)
+        select(ChatMessage)
         .join(
             effective_message_ids,
-            (Message.id == effective_message_ids.c.id)
-            & (Message.conversation_id == effective_message_ids.c.conversation_id),
+            (ChatMessage.id == effective_message_ids.c.id)
+            & (ChatMessage.conversation_id == effective_message_ids.c.conversation_id),
         )
-        .order_by(Message.created_at.desc())
+        .order_by(ChatMessage.created_at.desc())
         .limit(count)
     )
     messages = list(reversed(result.scalars().all()))

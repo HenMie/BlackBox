@@ -20,7 +20,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.conversation import MessageMedia
+from app.models.conversation import ChatMessageAsset
 from app.models.media import MediaAsset
 from app.models.token_usage import AsyncJob
 from app.services.llm.gateway import ModelPolicy
@@ -343,7 +343,7 @@ async def execute_image_job(
                 db, job.user_id, image_resp.image_data, image_resp.content_type,
             )
 
-            # Link to message via MessageMedia
+            # Link to message via ChatMessageAsset
             message_id = payload.get("message_id")
             if message_id:
                 message_uuid = uuid.UUID(message_id)
@@ -360,13 +360,13 @@ async def execute_image_job(
                             await _rollback_generated_image_candidate_upload(job.user_id, asset)
                         except Exception as rollback_error:
                             raise RuntimeError(
-                                "Rust generated image MessageMedia link failed "
+                                "Rust generated image ChatMessageAsset link failed "
                                 "and upload rollback failed: "
                                 f"{link_error}; rollback: {rollback_error}"
                             ) from link_error
                         raise
                 else:
-                    db.add(MessageMedia(
+                    db.add(ChatMessageAsset(
                         message_id=message_uuid,
                         media_asset_id=asset.id,
                         part_index=0,

@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy.sql import Select
 
 from app.config import get_settings
-from app.models.conversation import MessageMedia
+from app.models.conversation import ChatMessageAsset
 from app.models.memory import MemoryGeneric
 from app.models.token_usage import AsyncJob
 from app.services.backup import (
@@ -254,8 +254,8 @@ class TestExportUserData:
     def test_indirect_message_media_uses_recursive_owner_subquery(self):
         from app.services.backup_catalog import _owned_ids_subquery
 
-        assert _INDIRECT_TABLES[MessageMedia][0] == "message_id"
-        query = _owned_ids_subquery(MessageMedia, USER_ID)
+        assert _INDIRECT_TABLES[ChatMessageAsset][0] == "message_id"
+        query = _owned_ids_subquery(ChatMessageAsset, USER_ID)
         assert isinstance(query, Select)
         compiled = str(query.compile(compile_kwargs={"literal_binds": True}))
         assert "chat_message_assets.id" in compiled
@@ -384,7 +384,7 @@ class TestPublicExportErrors:
     def test_export_job_error_message_is_sanitized(self):
         job = _make_job(
             status="failed",
-            error_message="type object 'Message' has no attribute 'user_id'",
+            error_message="type object 'ChatMessage' has no attribute 'user_id'",
         )
         assert public_job_error_message(job) == EXPORT_FAILURE_MESSAGE
 
@@ -395,7 +395,7 @@ class TestPublicExportErrors:
     def test_export_record_uses_public_error_message(self):
         job = _make_job(
             status="failed",
-            error_message="type object 'Message' has no attribute 'user_id'",
+            error_message="type object 'ChatMessage' has no attribute 'user_id'",
         )
         record = export_record_from_job(job)
         assert record.error_message == EXPORT_FAILURE_MESSAGE
@@ -533,7 +533,7 @@ class TestDeleteUserData:
 
     @pytest.mark.asyncio
     async def test_delete_handles_indirect_tables(self, mock_db):
-        """Indirect tables (Message, Sticker, PromptBlock, etc.) should be deleted via subqueries."""
+        """Indirect tables (ChatMessage, Sticker, PromptBlock, etc.) should be deleted via subqueries."""
         mock_db.execute = AsyncMock(return_value=MagicMock())
 
         await _delete_user_data(mock_db, USER_ID)

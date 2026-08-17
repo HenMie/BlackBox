@@ -1061,7 +1061,7 @@ async def validate_message_media_owner_gate_for_candidate_runtime(
     message_id: uuid.UUID,
     media_asset_id: uuid.UUID,
 ) -> bool:
-    """Exercise the Rust MessageMedia owner gate without inserting a link row."""
+    """Exercise the Rust chat-message asset owner gate without inserting a link row."""
     payload = await validate_candidate_message_media_owner_gate(
         user_id=user_id,
         message_id=message_id,

@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.services.message_branch import effective_active_message_ids_query
 
 
@@ -16,19 +16,19 @@ async def load_effective_writeback_messages(
     character_id: uuid.UUID,
     conversation_id: uuid.UUID,
     message_ids: list[uuid.UUID],
-) -> list[Message]:
+) -> list[ChatMessage]:
     effective_message_ids = effective_active_message_ids_query(conversation_id)
     result = await db.execute(
-        select(Message)
-        .join(effective_message_ids, Message.id == effective_message_ids.c.id)
-        .join(Conversation, Message.conversation_id == Conversation.id)
+        select(ChatMessage)
+        .join(effective_message_ids, ChatMessage.id == effective_message_ids.c.id)
+        .join(Conversation, ChatMessage.conversation_id == Conversation.id)
         .where(
             Conversation.id == conversation_id,
             Conversation.user_id == user_id,
             Conversation.character_id == character_id,
-            Message.id.in_(message_ids),
-            Message.role.in_(("user", "assistant")),
+            ChatMessage.id.in_(message_ids),
+            ChatMessage.role.in_(("user", "assistant")),
         )
-        .order_by(Message.created_at, Message.id)
+        .order_by(ChatMessage.created_at, ChatMessage.id)
     )
     return list(result.scalars().all())

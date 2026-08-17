@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.selectable import CTE
 
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 
 
 class MessageBranchNotFoundError(Exception):
@@ -22,17 +22,17 @@ class MessageBranchConflictError(Exception):
 def effective_active_message_ids_query(conversation_id: uuid.UUID) -> CTE:
     active_message_ids = (
         select(
-            Message.id.label("id"),
-            Message.parent_id.label("parent_id"),
+            ChatMessage.id.label("id"),
+            ChatMessage.parent_id.label("parent_id"),
         )
-        .join(Conversation, Conversation.active_message_id == Message.id)
+        .join(Conversation, Conversation.active_message_id == ChatMessage.id)
         .where(
             Conversation.id == conversation_id,
-            Message.is_deleted == False,  # noqa: E712
+            ChatMessage.is_deleted == False,  # noqa: E712
         )
         .cte("effective_active_messages", recursive=True)
     )
-    parent = aliased(Message)
+    parent = aliased(ChatMessage)
     return active_message_ids.union_all(
         select(
             parent.id.label("id"),
@@ -55,8 +55,8 @@ def _effective_owned_message_ids_query(
 ) -> CTE:
     conversation_filters = [
         Conversation.user_id == user_id,
-        Conversation.active_message_id == Message.id,
-        Message.is_deleted == False,  # noqa: E712
+        Conversation.active_message_id == ChatMessage.id,
+        ChatMessage.is_deleted == False,  # noqa: E712
     ]
     if character_id is not None:
         conversation_filters.append(Conversation.character_id == character_id)
@@ -67,15 +67,15 @@ def _effective_owned_message_ids_query(
 
     active_message_ids = (
         select(
-            Message.id.label("id"),
-            Message.parent_id.label("parent_id"),
-            Message.conversation_id.label("conversation_id"),
+            ChatMessage.id.label("id"),
+            ChatMessage.parent_id.label("parent_id"),
+            ChatMessage.conversation_id.label("conversation_id"),
         )
-        .join(Conversation, Message.conversation_id == Conversation.id)
+        .join(Conversation, ChatMessage.conversation_id == Conversation.id)
         .where(*conversation_filters)
         .cte("effective_active_messages", recursive=True)
     )
-    parent = aliased(Message)
+    parent = aliased(ChatMessage)
     return active_message_ids.union_all(
         select(
             parent.id.label("id"),
@@ -135,7 +135,7 @@ async def create_active_assistant_message(
     conversation_id: uuid.UUID,
     parent_id: uuid.UUID,
     message_id: uuid.UUID | None = None,
-) -> Message:
+) -> ChatMessage:
     conversation_result = await db.execute(
         select(Conversation)
         .where(Conversation.id == conversation_id)
@@ -146,12 +146,12 @@ async def create_active_assistant_message(
         raise MessageBranchNotFoundError("Conversation not found")
 
     parent_result = await db.execute(
-        select(Message.id)
+        select(ChatMessage.id)
         .where(
-            Message.id == parent_id,
-            Message.conversation_id == conversation_id,
-            Message.role == "user",
-            Message.is_deleted == False,  # noqa: E712
+            ChatMessage.id == parent_id,
+            ChatMessage.conversation_id == conversation_id,
+            ChatMessage.role == "user",
+            ChatMessage.is_deleted == False,  # noqa: E712
         )
         .with_for_update()
     )
@@ -161,7 +161,7 @@ async def create_active_assistant_message(
     if conversation.active_message_id != parent_id:
         raise MessageBranchConflictError("Parent message is no longer active")
 
-    assistant_message = Message(
+    assistant_message = ChatMessage(
         id=message_id or uuid.uuid4(),
         conversation_id=conversation_id,
         parent_id=parent_id,

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import async_session
 from app.config import get_settings
 from app.models.ai_character import AICharacter
-from app.models.conversation import Message
+from app.models.conversation import ChatMessage
 from app.models.social import AIDiaryEntry
 from app.models.user import User
 from app.models.vector import ChatMemoryVector
@@ -107,15 +107,15 @@ async def _has_interactions(
         character_id,
     )
     matching_message = (
-        select(Message.id)
+        select(ChatMessage.id)
         .join(
             effective_message_ids,
-            (Message.id == effective_message_ids.c.id)
-            & (Message.conversation_id == effective_message_ids.c.conversation_id),
+            (ChatMessage.id == effective_message_ids.c.id)
+            & (ChatMessage.conversation_id == effective_message_ids.c.conversation_id),
         )
         .where(
-            Message.created_at >= day_start,
-            Message.created_at < day_end,
+            ChatMessage.created_at >= day_start,
+            ChatMessage.created_at < day_end,
         )
         .exists()
     )

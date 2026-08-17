@@ -8,7 +8,7 @@ from app.auth import hash_password
 from app.constants import UserRole, UserStatus
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.models.admin_audit_log import AdminAuditLog
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.models.provider import ModelPreset
 from app.models.user import User
 from app.schemas.model_preset import ModelPresetCreate, ModelPresetUpdate
@@ -538,7 +538,7 @@ async def get_system_stats(db: AsyncSession) -> dict:
         select(func.count()).select_from(Conversation)
     ) or 0
     total_messages = await db.scalar(
-        select(func.count()).select_from(Message)
+        select(func.count()).select_from(ChatMessage)
     ) or 0
 
     return {

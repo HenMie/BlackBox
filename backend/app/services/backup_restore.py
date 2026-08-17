@@ -16,7 +16,7 @@ from app.constants import JobStatus, JobType, MemoryRebuildMode
 from app.models.ai_character import AICharacter
 from app.models.auto_fill_config import AutoFillConfig
 from app.models.calendar import FestivalPreference
-from app.models.conversation import Conversation, Message, MessageMedia
+from app.models.conversation import Conversation, ChatMessage, ChatMessageAsset
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.memory import (
     MemoryCharacter,
@@ -941,8 +941,8 @@ _IMPORT_ORDER = [
     (AIMoment, "ai_moments"),
     (AutoFillConfig, "auto_fill_configs"),
     (FestivalPreference, "calendar_festival_preferences"),
-    (Message, "chat_messages"),
-    (MessageMedia, "chat_message_assets"),
+    (ChatMessage, "chat_messages"),
+    (ChatMessageAsset, "chat_message_assets"),
     (Sticker, "stickers"),
     (PromptBlock, "prompt_blocks"),
     (TableFillSchemeBlock, "table_fill_scheme_blocks"),
@@ -1045,9 +1045,9 @@ async def _delete_user_data(
     await db.execute(delete(AIMomentInteraction).where(AIMomentInteraction.moment_id.in_(moment_ids)))
 
     conv_ids = select(Conversation.id).where(Conversation.user_id == user_id)
-    msg_ids = select(Message.id).where(Message.conversation_id.in_(conv_ids))
-    await db.execute(delete(MessageMedia).where(MessageMedia.message_id.in_(msg_ids)))
-    await db.execute(delete(Message).where(Message.conversation_id.in_(conv_ids)))
+    msg_ids = select(ChatMessage.id).where(ChatMessage.conversation_id.in_(conv_ids))
+    await db.execute(delete(ChatMessageAsset).where(ChatMessageAsset.message_id.in_(msg_ids)))
+    await db.execute(delete(ChatMessage).where(ChatMessage.conversation_id.in_(conv_ids)))
 
     tmpl_ids = select(PromptTemplate.id).where(PromptTemplate.user_id == user_id)
     await db.execute(delete(PromptBlock).where(PromptBlock.template_id.in_(tmpl_ids)))

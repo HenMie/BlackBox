@@ -84,7 +84,7 @@ app.taskiq_broker.broker = MagicMock()
 from app.models.user import User
 from app.models.ai_character import AICharacter
 from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, ChatMessage
 from app.models.memory import (
     MemoryWorldAnchor,
     MemoryMentalState,
@@ -339,7 +339,7 @@ def make_conversation(**overrides) -> Conversation:
     return conv
 
 
-def make_message(**overrides) -> Message:
+def make_message(**overrides) -> ChatMessage:
     defaults = dict(
         id=MSG_ID,
         conversation_id=CONV_ID,
@@ -356,7 +356,7 @@ def make_message(**overrides) -> Message:
     content = overrides.pop("content", None)
     thinking = overrides.pop("thinking", None)
     defaults.update(overrides)
-    msg = Message()
+    msg = ChatMessage()
     for k, v in defaults.items():
         setattr(msg, k, v)
     if content is not None:
