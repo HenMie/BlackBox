@@ -60,7 +60,7 @@ describe("ConversationProfileSelector", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "changeProfile: noProfileBound" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "noProfileBound" })).toHaveAttribute(
       "title",
       "changeProfile: noProfileBound",
     );
@@ -137,7 +137,7 @@ describe("ConversationProfileSelector", () => {
       const status = within(dialog).getByRole("status", { name: "changingProfile" });
       expect(status).toHaveAttribute("aria-busy", "true");
       expect(status).toHaveTextContent("changingProfile");
-      expect(screen.getByRole("button", { name: "changingProfile" })).toHaveAttribute(
+      expect(screen.getByTitle("changingProfile")).toHaveAttribute(
         "title",
         "changingProfile",
       );
@@ -243,7 +243,7 @@ describe("ConversationProfileSelector", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "changeProfile: noProfileBound" }));
+    await user.click(screen.getByRole("button", { name: "noProfileBound" }));
     const noProfileDialog = await screen.findByRole("dialog");
     expect(within(noProfileDialog).queryByRole("button", { name: "editCurrentProfile" })).not.toBeInTheDocument();
   });

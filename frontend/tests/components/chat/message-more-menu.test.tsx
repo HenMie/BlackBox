@@ -24,6 +24,7 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/assistant-ui/runtime", () => ({
   useBlackBoxAssistantRuntimeActions: () => ({
     reloadThread: mocks.reloadThread,
+    resolveMessageId: (messageId: string) => messageId,
   }),
 }));
 

@@ -227,9 +227,9 @@ describe("MemoryHUD", () => {
 
     render(<MemoryHUD characterId="char-1" />);
 
-    await user.click(screen.getByRole("button", {
-      name: "World: hudTableLoadFailed",
-    }));
+    const trigger = screen.getByRole("button", { name: "World" });
+    expect(trigger).toHaveAttribute("title", "World: hudTableLoadFailed");
+    await user.click(trigger);
 
     expect(screen.getByText("Tokyo")).toBeInTheDocument();
     expect(screen.getByRole("alert", { name: "hudTableLoadFailed" })).toHaveAccessibleDescription(
