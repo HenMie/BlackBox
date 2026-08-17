@@ -2420,18 +2420,50 @@ async fn build_chat_generation_prompt(
     Ok(lines.join("\n").trim().to_string())
 }
 
-fn sse_frame(seq: &mut u64, event: &str, data: Value) -> String {
+fn assistant_stream_frame(seq: &mut u64, event: &str, data: Value) -> String {
     *seq += 1;
-    let data = serde_json::to_string(&data).unwrap_or_else(|_| "{}".to_string());
-    format!("id: {seq}\nevent: {event}\ndata: {data}\n\n")
+    let (frame_type, value) = match event {
+        "message_start" => ("f", json!({ "messageId": data["message_id"] })),
+        "thinking_chunk" => ("g", data.get("content").cloned().unwrap_or(json!(""))),
+        "content_chunk" => ("0", data.get("content").cloned().unwrap_or(json!(""))),
+        "token_usage" => ("aui-data", json!({ "name": "token-usage", "data": data })),
+        "memory_recall_progress" => ("aui-data", json!({ "name": "memory-recall", "data": data })),
+        "memory_trigger" | "memory_update" => {
+            ("aui-data", json!({ "name": "memory-write", "data": data }))
+        }
+        "prompt_inspect" => (
+            "aui-data",
+            json!({ "name": "prompt-inspect", "data": data }),
+        ),
+        "image_job" => ("aui-data", json!({ "name": "image-job", "data": data })),
+        "table_edit_suggestion" => (
+            "aui-data",
+            json!({ "name": "table-edit-suggestion", "data": data }),
+        ),
+        "error" => (
+            "3",
+            data.get("error")
+                .cloned()
+                .unwrap_or(json!("Chat run failed")),
+        ),
+        "done" => ("d", data),
+        unknown => (
+            "3",
+            json!(format!("Unsupported assistant stream event: {unknown}")),
+        ),
+    };
+    let value = serde_json::to_string(&value)
+        .expect("assistant stream values are JSON-serializable by construction");
+    format!("{frame_type}:{value}\n")
 }
 
-fn sse_response(frames: String) -> Response {
+fn assistant_stream_response(frames: String) -> Response {
     (
         [
-            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-cache"),
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache, no-transform"),
             (HeaderName::from_static("x-accel-buffering"), "no"),
+            (HeaderName::from_static("x-vercel-ai-data-stream"), "v1"),
         ],
         frames,
     )
@@ -2503,7 +2535,7 @@ fn append_memory_recall_progress(
     status: &str,
     detail: Value,
 ) {
-    frames.push_str(&sse_frame(
+    frames.push_str(&assistant_stream_frame(
         seq,
         "memory_recall_progress",
         json!({
@@ -2531,7 +2563,7 @@ fn append_memory_trigger(
         return;
     }
 
-    frames.push_str(&sse_frame(
+    frames.push_str(&assistant_stream_frame(
         seq,
         "memory_trigger",
         json!({
@@ -4046,6 +4078,8 @@ async fn materialize_chat_sse_response(
 ) -> Result<Response, ApiError> {
     let mut seq = 0_u64;
     let mut frames = String::new();
+    let mut finish_reason = "stop";
+    let mut usage = json!({ "inputTokens": 0, "outputTokens": 0 });
 
     let service = state
         .candidate_write
@@ -4082,7 +4116,11 @@ async fn materialize_chat_sse_response(
     if let Some(regen_group_id) = regen_group_id {
         start_data["regen_group_id"] = json!(regen_group_id.to_string());
     }
-    frames.push_str(&sse_frame(&mut seq, "message_start", start_data));
+    frames.push_str(&assistant_stream_frame(
+        &mut seq,
+        "message_start",
+        start_data,
+    ));
 
     let recall_outcome = if context.memory_recall_enabled {
         Some(
@@ -4132,7 +4170,7 @@ async fn materialize_chat_sse_response(
 
     match service.generate_text(&generation_request).await {
         Ok(generation) => {
-            frames.push_str(&sse_frame(
+            frames.push_str(&assistant_stream_frame(
                 &mut seq,
                 "prompt_inspect",
                 prompt_inspect_event(assistant.id, &prompt, &generation_request, &generation),
@@ -4165,7 +4203,7 @@ async fn materialize_chat_sse_response(
                 })?;
 
             if !generation.content.is_empty() {
-                frames.push_str(&sse_frame(
+                frames.push_str(&assistant_stream_frame(
                     &mut seq,
                     "content_chunk",
                     json!({
@@ -4188,7 +4226,7 @@ async fn materialize_chat_sse_response(
                     .await
                     && context.memory_write_visible_in_chat
                 {
-                    frames.push_str(&sse_frame(
+                    frames.push_str(&assistant_stream_frame(
                         &mut seq,
                         "memory_update",
                         json!({
@@ -4199,14 +4237,20 @@ async fn materialize_chat_sse_response(
                 }
             }
 
-            frames.push_str(&sse_frame(
+            let token_usage = token_usage_event_from_text_response(&generation);
+            usage = json!({
+                "inputTokens": token_usage["input_tokens"],
+                "outputTokens": token_usage["output_tokens"],
+            });
+            frames.push_str(&assistant_stream_frame(
                 &mut seq,
                 "token_usage",
-                token_usage_event_from_text_response(&generation),
+                token_usage,
             ));
         }
         Err(err) => {
-            frames.push_str(&sse_frame(
+            finish_reason = "error";
+            frames.push_str(&assistant_stream_frame(
                 &mut seq,
                 "error",
                 json!({
@@ -4217,12 +4261,12 @@ async fn materialize_chat_sse_response(
         }
     }
 
-    frames.push_str(&sse_frame(
+    frames.push_str(&assistant_stream_frame(
         &mut seq,
         "done",
-        json!({ "message_id": assistant.id.to_string() }),
+        json!({ "finishReason": finish_reason, "usage": usage }),
     ));
-    Ok(sse_response(frames))
+    Ok(assistant_stream_response(frames))
 }
 
 fn map_candidate_message_start_error(err: crate::CandidateWriteError) -> ApiError {
@@ -4770,11 +4814,12 @@ mod tests {
         ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
         NullablePatchField, RustPublicStructuredCharacter, RustPublicStructuredEvent,
         RustPublicStructuredRecallContext, RustPublicStructuredTask, activate_message_query,
-        batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
-        chat_import_existing_active_messages_query, chat_import_insert_message_query,
-        chat_import_regen_siblings_query, chat_import_update_parent_query,
-        chat_vector_recall_base_query, chunk_turn_range_counts, combine_memory_recall_context,
-        conversation_create_fields, conversation_delete_inventory_query, conversation_detail_query,
+        assistant_stream_frame, batch_delete_inventory_query, batch_delete_update_query,
+        bounded_message_limit, chat_import_existing_active_messages_query,
+        chat_import_insert_message_query, chat_import_regen_siblings_query,
+        chat_import_update_parent_query, chat_vector_recall_base_query, chunk_turn_range_counts,
+        combine_memory_recall_context, conversation_create_fields,
+        conversation_delete_inventory_query, conversation_detail_query,
         conversation_stream_context_query, conversation_update_fields, create_conversation,
         create_conversation_query, delete_conversation, delete_conversation_query, delete_message,
         delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
@@ -4829,6 +4874,45 @@ mod tests {
 
         assert_eq!(error.status, StatusCode::CONFLICT);
         assert_eq!(error.detail, "Parent message is no longer active");
+    }
+
+    #[test]
+    fn assistant_stream_frames_preserve_data_parts_and_finish_state() {
+        let mut seq = 0;
+        assert_eq!(
+            assistant_stream_frame(
+                &mut seq,
+                "message_start",
+                json!({"message_id": "message-1"}),
+            ),
+            "f:{\"messageId\":\"message-1\"}\n"
+        );
+        assert_eq!(
+            assistant_stream_frame(
+                &mut seq,
+                "memory_recall_progress",
+                json!({"status": "running"}),
+            ),
+            "aui-data:{\"data\":{\"status\":\"running\"},\"name\":\"memory-recall\"}\n"
+        );
+        assert_eq!(
+            assistant_stream_frame(
+                &mut seq,
+                "done",
+                json!({"finishReason": "error", "usage": {"inputTokens": 0, "outputTokens": 0}}),
+            ),
+            "d:{\"finishReason\":\"error\",\"usage\":{\"inputTokens\":0,\"outputTokens\":0}}\n"
+        );
+        assert_eq!(seq, 3);
+    }
+
+    #[test]
+    fn assistant_stream_unknown_events_fail_explicitly() {
+        let mut seq = 0;
+        assert_eq!(
+            assistant_stream_frame(&mut seq, "unexpected", json!({})),
+            "3:\"Unsupported assistant stream event: unexpected\"\n"
+        );
     }
 
     fn ts(value: &str) -> DateTime<Utc> {
