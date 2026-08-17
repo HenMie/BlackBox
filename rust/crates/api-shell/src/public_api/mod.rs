@@ -88,7 +88,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages",
-            get(structured_messages::list_messages).post(conversations::send_message),
+            get(structured_messages::list_messages),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages/{message_id}",
@@ -103,22 +103,6 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/conversations/{conversation_id}/runs",
             post(structured_messages::create_run),
-        )
-        .route(
-            "/api/v1/conversations/{conversation_id}/branches",
-            get(conversations::list_branches),
-        )
-        .route(
-            "/api/v1/conversations/{conversation_id}/branches/switch",
-            post(conversations::switch_branch),
-        )
-        .route(
-            "/api/v1/conversations/messages/{message_id}",
-            patch(conversations::edit_message).delete(conversations::delete_message),
-        )
-        .route(
-            "/api/v1/conversations/messages/{message_id}/regenerate",
-            post(conversations::regenerate_message),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages/delete-from",

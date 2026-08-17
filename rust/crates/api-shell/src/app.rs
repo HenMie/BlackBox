@@ -7830,7 +7830,6 @@ mod tests {
             "/api/v1/conversations?status_filter=active",
             &format!("/api/v1/conversations/{conversation_id}"),
             &format!("/api/v1/conversations/{conversation_id}/messages?limit=20"),
-            &format!("/api/v1/conversations/{conversation_id}/branches"),
         ] {
             assert_public_sidecar_route_requires_db(Method::GET, path, Body::empty()).await;
         }
@@ -7855,11 +7854,63 @@ mod tests {
         )
         .await;
         assert_public_sidecar_route_requires_db(
+            Method::PUT,
+            &format!(
+                "/api/v1/conversations/{conversation_id}/messages/00000000-0000-0000-0000-000000000d02"
+            ),
+            Body::from(
+                r#"{"parent_id":null,"role":"user","parts":[{"type":"text","text":"hello"}],"metadata":{},"status":"complete","format_version":1}"#,
+            ),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/conversations/{conversation_id}/branches/head"),
+            Body::from(r#"{"message_id":null}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/conversations/{conversation_id}/runs"),
+            Body::from(
+                r#"{"parent_id":null,"user_message_id":"00000000-0000-0000-0000-000000000d02","assistant_message_id":"00000000-0000-0000-0000-000000000d03","parts":[{"type":"text","text":"hello"}]}"#,
+            ),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::POST,
             &format!("/api/v1/conversations/{conversation_id}/import?format=sillytavern"),
             Body::empty(),
         )
         .await;
+
+        for (method, path) in [
+            (
+                Method::GET,
+                format!("/api/v1/conversations/{conversation_id}/branches"),
+            ),
+            (
+                Method::POST,
+                format!("/api/v1/conversations/{conversation_id}/branches/switch"),
+            ),
+            (
+                Method::POST,
+                "/api/v1/conversations/messages/00000000-0000-0000-0000-000000000d03/regenerate"
+                    .to_string(),
+            ),
+        ] {
+            let response = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity))
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
     }
 
     #[tokio::test]
