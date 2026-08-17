@@ -54,16 +54,14 @@ def test_effective_active_character_message_ids_query_scopes_recursive_chain():
     assert f"conversations.user_id = '{USER_ID}'" in sql
     assert f"conversations.character_id = '{CHAR_ID}'" in sql
     assert "conversations.status = 'active'" in sql
-    assert "messages.parent_id IS NULL" in sql
-    assert "messages.is_active = true" in sql
-    assert "messages.is_deleted = false" in sql
-    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "conversations.active_message_id = chat_messages.id" in sql
+    assert "(chat_messages.deleted_at IS NOT NULL) = false" in sql
+    assert "chat_messages_1.id = effective_active_messages.parent_id" in sql
     assert (
-        "messages_1.conversation_id = effective_active_messages.conversation_id"
+        "chat_messages_1.conversation_id = effective_active_messages.conversation_id"
         in sql
     )
-    assert "messages_1.is_active = true" in sql
-    assert "messages_1.is_deleted = false" in sql
+    assert "(chat_messages_1.deleted_at IS NOT NULL) = false" in sql
 
 
 class TestGetRebuildEstimate:
@@ -370,12 +368,12 @@ class TestLoadAllMessages:
         assert result == []
         query = mock_db.execute.await_args.args[0]
         sql = str(query.compile(dialect=postgresql.dialect()))
-        assert "messages.id = effective_active_messages.id" in sql
+        assert "chat_messages.id = effective_active_messages.id" in sql
         assert (
-            "messages.conversation_id = effective_active_messages.conversation_id"
+            "chat_messages.conversation_id = effective_active_messages.conversation_id"
             in sql
         )
-        assert "ORDER BY conversations.created_at, messages.created_at" in sql
+        assert "ORDER BY conversations.created_at, chat_messages.created_at" in sql
 
     @pytest.mark.asyncio
     async def test_groups_by_conversation(self, mock_db):

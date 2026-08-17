@@ -258,9 +258,9 @@ class TestExportUserData:
         query = _owned_ids_subquery(MessageMedia, USER_ID)
         assert isinstance(query, Select)
         compiled = str(query.compile(compile_kwargs={"literal_binds": True}))
-        assert "message_media.id" in compiled
-        assert "message_media.message_id" in compiled
-        assert "messages.conversation_id" in compiled
+        assert "chat_message_assets.id" in compiled
+        assert "chat_message_assets.message_id" in compiled
+        assert "chat_messages.conversation_id" in compiled
         assert "conversations.user_id" in compiled
 
 
@@ -1820,7 +1820,7 @@ class TestImportUserData:
         work_dir.mkdir(parents=True, exist_ok=True)
         tar_path = work_dir / "import.tar.gz"
         with tarfile.open(tar_path, "w:gz") as tar:
-            payload = b"{}"
+            payload = json.dumps({"chat_format_version": 1}).encode("utf-8")
             info = tarfile.TarInfo(name="data.json")
             info.size = len(payload)
             tar.addfile(info, io.BytesIO(payload))
@@ -1854,6 +1854,7 @@ class TestImportUserData:
         work_dir.mkdir(parents=True, exist_ok=True)
         tar_path = work_dir / "import.tar.gz"
         payload = {
+            "chat_format_version": 1,
             "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
             "ai_characters": [
                 {"id": "00000000-0000-0000-0000-000000000010"},
@@ -1929,6 +1930,7 @@ class TestImportUserData:
         uploads_dir.mkdir(parents=True, exist_ok=True)
         tar_path = tmp_dir / f"import-{USER_ID}-incoming.tar.gz"
         payload = {
+            "chat_format_version": 1,
             "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
             "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
         }
@@ -1951,7 +1953,7 @@ class TestImportUserData:
             return_value={
                 "user_id": str(USER_ID),
                 "filename": tar_path.name,
-                "data_json_tables": ["ai_characters", "user"],
+                "data_json_tables": ["ai_characters", "chat_format_version", "user"],
                 "upload_file_entries": ["uploads/images/photo.png"],
                 "import_table_rows": [{"table_name": "ai_characters", "row_count": 1}],
                 "rebuild_character_ids": ["00000000-0000-0000-0000-000000000010"],
@@ -2051,6 +2053,7 @@ class TestImportUserData:
         work_dir.mkdir(parents=True, exist_ok=True)
         tar_path = work_dir / "import.tar.gz"
         payload = {
+            "chat_format_version": 1,
             "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
             "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
         }

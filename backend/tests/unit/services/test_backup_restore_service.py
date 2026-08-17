@@ -19,24 +19,97 @@ from app.services.backup_restore import (
     _candidate_restore_upload_stage_or_false,
     _candidate_restore_same_effects_python_rollback_visibility_matches_packet,
     _candidate_restore_same_effects_python_rollback_visibility_packet,
+    _expected_restore_archive_preflight_payload,
     _load_default_profile_id,
     _normalize_import_rows,
     _validate_accessible_restore_model_preset_references,
     _validate_accessible_restore_user_profile_references,
-    _validate_message_import_graph,
-    _validate_restore_import_graph,
+    _validate_message_import_graph as _validate_message_import_graph_impl,
+    _validate_restore_import_graph as _validate_restore_import_graph_impl,
     _wipe_and_import,
     enqueue_vector_rebuilds,
     import_user_data,
     restore_from_backup,
 )
+from app.services.backup_catalog import CHAT_BACKUP_FORMAT_VERSION
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID
 
 
+def _structured_archive(
+    payload: dict[str, object],
+    *,
+    ensure_conversation_owners: bool = False,
+) -> dict[str, object]:
+    """Translate legacy-shaped test data into the versioned archive contract."""
+    archive = {
+        key: [dict(row) for row in value] if isinstance(value, list) else value
+        for key, value in payload.items()
+    }
+    archive["chat_format_version"] = CHAT_BACKUP_FORMAT_VERSION
+
+    if ensure_conversation_owners and isinstance(archive.get("conversations"), list):
+        character_rows = archive.setdefault("ai_characters", [])
+        known_character_ids = {
+            row.get("id") for row in character_rows if isinstance(row, dict)
+        }
+        for conversation in archive["conversations"]:
+            if conversation.get("character_id") is None:
+                character_id = str(uuid.uuid4())
+                conversation["character_id"] = character_id
+                if character_id not in known_character_ids:
+                    character_rows.append({"id": character_id})
+                    known_character_ids.add(character_id)
+
+    if "messages" in archive and "chat_messages" not in archive:
+        structured_messages: list[dict[str, object]] = []
+        for source in archive.pop("messages", []):
+            row = dict(source)
+            parts: list[dict[str, object]] = []
+            thinking = row.pop("thinking", None)
+            content = row.pop("content", None)
+            if isinstance(thinking, str) and thinking:
+                parts.append({"type": "reasoning", "text": thinking})
+            if isinstance(content, str) and content:
+                parts.append({"type": "text", "text": content})
+            deleted = row.pop("is_deleted", False)
+            row.pop("is_active", None)
+            row.pop("regen_group_id", None)
+            row.setdefault("parts", parts)
+            row.setdefault("metadata", {})
+            row.setdefault("status", "complete")
+            row.setdefault("format_version", CHAT_BACKUP_FORMAT_VERSION)
+            row.setdefault(
+                "deleted_at",
+                "2026-01-01T00:00:00+00:00" if deleted is True else None,
+            )
+            structured_messages.append(row)
+        archive["chat_messages"] = structured_messages
+
+    if "message_media" in archive and "chat_message_assets" not in archive:
+        structured_assets: list[dict[str, object]] = []
+        for source in archive.pop("message_media", []):
+            row = dict(source)
+            row.setdefault("part_index", 0)
+            row.setdefault("display_order", 0)
+            structured_assets.append(row)
+        archive["chat_message_assets"] = structured_assets
+    return archive
+
+
+def _validate_message_import_graph(payload: dict[str, object]) -> None:
+    _validate_message_import_graph_impl(_structured_archive(payload))
+
+
+def _validate_restore_import_graph(payload: dict[str, object]):
+    return _validate_restore_import_graph_impl(_structured_archive(payload))
+
+
 def _write_restore_archive(path: Path, payload: dict[str, object]) -> None:
     with tarfile.open(path, "w:gz") as tar:
-        encoded = json.dumps(payload).encode("utf-8")
+        encoded = json.dumps(
+            _structured_archive(payload, ensure_conversation_owners=True)
+        ).encode("utf-8")
         info = tarfile.TarInfo(name="data.json")
         info.size = len(encoded)
         tar.addfile(info, io.BytesIO(encoded))
@@ -107,7 +180,7 @@ def test_normalize_import_rows_binds_direct_rows_to_authenticated_user():
     assert generic_rows[0]["user_id"] == str(foreign_user_id)
 
 
-def test_normalize_import_rows_applies_message_defaults_without_mutating_source():
+def test_normalize_import_rows_preserves_structured_messages_without_mutating_source():
     rows = [
         {
             "id": str(uuid.uuid4()),
@@ -118,15 +191,7 @@ def test_normalize_import_rows_applies_message_defaults_without_mutating_source(
 
     normalized = _normalize_import_rows(Message, rows, None, USER_ID)
 
-    assert normalized == [
-        {
-            **rows[0],
-            "is_active": True,
-            "is_deleted": False,
-        }
-    ]
-    assert "is_active" not in rows[0]
-    assert "is_deleted" not in rows[0]
+    assert normalized == rows
     assert normalized is not rows
     assert normalized[0] is not rows[0]
 
@@ -271,6 +336,16 @@ def test_validate_message_import_graph_accepts_closed_multi_conversation_graph()
             ],
         }
     )
+
+
+def test_validate_message_import_graph_rejects_unversioned_legacy_archive():
+    with pytest.raises(ValueError, match="Unsupported chat backup format"):
+        _validate_message_import_graph_impl(
+            {
+                "conversations": [],
+                "messages": [],
+            }
+        )
 
 
 def test_validate_message_import_graph_accepts_long_forward_parent_chain():
@@ -1063,8 +1138,8 @@ async def test_import_rejects_unavailable_user_profile_before_status_or_wipe(
         ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
         ("auto_fill_configs", "table_scheme_id", "table_schemes"),
         ("token_usage_ledger", "conversation_id", "conversations"),
-        ("message_media", "message_id", "messages"),
-        ("message_media", "media_asset_id", "media_assets"),
+        ("chat_message_assets", "message_id", "chat_messages"),
+        ("chat_message_assets", "media_asset_id", "media_assets"),
         ("stickers", "pack_id", "sticker_packs"),
         ("stickers", "media_asset_id", "media_assets"),
         ("prompt_blocks", "template_id", "prompt_templates"),
@@ -1082,7 +1157,7 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
     child_id = str(uuid.uuid4())
     child_row = {"id": child_id, field_name: str(uuid.uuid4())}
     payload = {child_table: [child_row]}
-    if child_table == "message_media" and field_name == "media_asset_id":
+    if child_table == "chat_message_assets" and field_name == "media_asset_id":
         conversation_id = str(uuid.uuid4())
         character_id = str(uuid.uuid4())
         message_id = str(uuid.uuid4())
@@ -1093,11 +1168,15 @@ def test_validate_restore_import_graph_rejects_external_internal_foreign_keys(
                 "conversations": [
                     {"id": conversation_id, "character_id": character_id}
                 ],
-                "messages": [
+                "chat_messages": [
                     {
                         "id": message_id,
                         "conversation_id": conversation_id,
                         "role": "user",
+                        "parts": [],
+                        "metadata": {},
+                        "status": "complete",
+                        "format_version": CHAT_BACKUP_FORMAT_VERSION,
                     }
                 ],
             }
@@ -1378,78 +1457,6 @@ def test_validate_restore_import_graph_rejects_invalid_character_ids_without_con
             },
             "parent graph contains a cycle",
         ),
-        (
-            {
-                "conversations": [
-                    {"id": "00000000-0000-0000-0000-000000000001"}
-                ],
-                "messages": [
-                    {
-                        "id": "00000000-0000-0000-0000-000000000010",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                    },
-                    {
-                        "id": "00000000-0000-0000-0000-000000000011",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                    },
-                ],
-            },
-            "multiple active messages for root",
-        ),
-        (
-            {
-                "conversations": [
-                    {"id": "00000000-0000-0000-0000-000000000001"}
-                ],
-                "messages": [
-                    {
-                        "id": "00000000-0000-0000-0000-000000000010",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                    },
-                    {
-                        "id": "00000000-0000-0000-0000-000000000011",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                        "parent_id": "00000000-0000-0000-0000-000000000010",
-                    },
-                    {
-                        "id": "00000000-0000-0000-0000-000000000012",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                        "parent_id": "00000000-0000-0000-0000-000000000010",
-                    },
-                ],
-            },
-            "multiple active messages for parent",
-        ),
-        (
-            {
-                "conversations": [
-                    {"id": "00000000-0000-0000-0000-000000000001"}
-                ],
-                "messages": [
-                    {
-                        "id": "00000000-0000-0000-0000-000000000010",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                        "is_active": "true",
-                    }
-                ],
-            },
-            "messages.is_active must be a boolean",
-        ),
-        (
-            {
-                "conversations": [
-                    {"id": "00000000-0000-0000-0000-000000000001"}
-                ],
-                "messages": [
-                    {
-                        "id": "00000000-0000-0000-0000-000000000010",
-                        "conversation_id": "00000000-0000-0000-0000-000000000001",
-                        "is_deleted": None,
-                    }
-                ],
-            },
-            "messages.is_deleted must be a boolean",
-        ),
     ],
 )
 def test_validate_message_import_graph_rejects_invalid_graphs(payload, error):
@@ -1464,9 +1471,7 @@ def test_validate_message_import_graph_rejects_invalid_graphs(payload, error):
         pytest.param({"role": None}, id="null"),
         {"role": 1},
         {"role": ""},
-        {"role": "system"},
         {"role": "tool"},
-        {"role": "system", "is_active": False},
         {"role": "tool", "is_deleted": True},
         {"role": "User"},
         {"role": " user"},
@@ -1481,7 +1486,7 @@ def test_validate_message_import_graph_rejects_invalid_roles(role_fields):
 
     with pytest.raises(
         ValueError,
-        match="Restore messages.role must be 'user' or 'assistant'",
+        match="Restore chat_messages.role must be 'user', 'assistant', or 'system'",
     ):
         _validate_message_import_graph(
             {
@@ -1498,8 +1503,8 @@ def test_validate_message_import_graph_rejects_invalid_roles(role_fields):
     ("message_fields", "expected_error"),
     [
         (
-            {"role": "system"},
-            "messages.role must be 'user' or 'assistant'",
+            {"role": "tool"},
+            "chat_messages.role must be 'user', 'assistant', or 'system'",
         ),
         (
             {
@@ -1550,8 +1555,8 @@ async def test_import_rejects_invalid_message_graph_before_user_or_data_mutation
     ("message_fields", "expected_error"),
     [
         (
-            {"role": "system"},
-            "messages.role must be 'user' or 'assistant'",
+            {"role": "tool"},
+            "chat_messages.role must be 'user', 'assistant', or 'system'",
         ),
         (
             {
@@ -1623,7 +1628,7 @@ async def test_restore_rejects_invalid_message_graph_without_changing_user_statu
                     }
                 ]
             },
-            "references messages outside the archive",
+            "references chat_messages outside the archive",
         ),
         (
             {
@@ -1739,7 +1744,7 @@ async def test_import_rejects_external_internal_foreign_key_before_data_mutation
                     }
                 ]
             },
-            "references messages outside the archive",
+            "references chat_messages outside the archive",
         ),
         (
             {
@@ -1953,8 +1958,10 @@ async def test_wipe_and_import_rebinds_rows_before_persistence(monkeypatch, tmp_
     monkeypatch.setattr("app.services.backup_restore._import_table_data", import_table_data)
     monkeypatch.setattr("app.services.backup_restore._extract_upload_files", extract_upload_files)
 
+    db = MagicMock()
+    db.flush = AsyncMock()
     await _wipe_and_import(
-        MagicMock(),
+        db,
         USER_ID,
         {
             "user_profiles": [
@@ -2018,6 +2025,7 @@ async def test_wipe_and_import_locks_retained_profiles_before_deleting_rows(
     )
 
     db = MagicMock()
+    db.flush = AsyncMock()
     await _wipe_and_import(
         db,
         USER_ID,
@@ -2302,7 +2310,21 @@ async def test_restore_from_backup_candidate_write_uses_rust_archive_preflight_s
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=user)
     mock_db.execute = AsyncMock(return_value=result)
-    preflight = AsyncMock(return_value=_restore_archive_preflight_payload())
+    archive_payload = _structured_archive(
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        }
+    )
+    preflight = AsyncMock(
+        return_value=_expected_restore_archive_preflight_payload(
+            user_id=USER_ID,
+            filename=filename,
+            backup_data=archive_payload,
+            upload_file_entries=[],
+            uploads_dir_exists=False,
+        )
+    )
     wipe_and_import = AsyncMock()
     enqueue = AsyncMock(
         return_value=RebuildQueueResult(
@@ -2848,8 +2870,10 @@ async def test_wipe_and_import_candidate_import_uses_rust_upload_stage_when_uplo
     monkeypatch.setattr("app.services.backup_restore.settings.STORAGE_PATH", str(storage_root))
     monkeypatch.setattr("app.services.backup_restore.rust_candidate_write_enabled", lambda: True)
 
+    db = MagicMock()
+    db.flush = AsyncMock()
     await _wipe_and_import(
-        MagicMock(),
+        db,
         USER_ID,
         {"user": {"username": "Recovered"}},
         lambda: tarfile.open(archive_path, "r:gz"),
@@ -3058,7 +3082,21 @@ async def test_import_user_data_candidate_write_uses_rust_archive_preflight_shap
     result = MagicMock()
     result.scalar_one = MagicMock(return_value=user)
     mock_db.execute = AsyncMock(return_value=result)
-    preflight = AsyncMock(return_value=_restore_archive_preflight_payload(filename=archive_path.name))
+    archive_payload = _structured_archive(
+        {
+            "user": {"username": "Recovered"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        }
+    )
+    preflight = AsyncMock(
+        return_value=_expected_restore_archive_preflight_payload(
+            user_id=USER_ID,
+            filename=archive_path.name,
+            backup_data=archive_payload,
+            upload_file_entries=[],
+            uploads_dir_exists=False,
+        )
+    )
     wipe_and_import = AsyncMock()
     enqueue = AsyncMock(
         return_value=RebuildQueueResult(

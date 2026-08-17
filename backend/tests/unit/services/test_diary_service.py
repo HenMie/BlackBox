@@ -42,21 +42,20 @@ async def test_has_interactions_queries_effective_branches_with_local_day_bounds
     assert "conversations.user_id = %(user_id_1)s::UUID" in sql
     assert "conversations.character_id = %(character_id_1)s::UUID" in sql
     assert "conversations.status" not in sql
-    assert "messages.parent_id IS NULL" in sql
-    assert "messages.is_active = true" in sql
-    assert "messages.is_deleted = false" in sql
-    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "conversations.active_message_id = chat_messages.id" in sql
+    assert "(chat_messages.deleted_at IS NOT NULL) = false" in sql
+    assert "chat_messages_1.id = effective_active_messages.parent_id" in sql
     assert (
-        "messages_1.conversation_id = effective_active_messages.conversation_id"
+        "chat_messages_1.conversation_id = effective_active_messages.conversation_id"
         in sql
     )
-    assert "messages.id = effective_active_messages.id" in sql
-    assert "messages.conversation_id = effective_active_messages.conversation_id" in sql
+    assert "chat_messages.id = effective_active_messages.id" in sql
+    assert "chat_messages.conversation_id = effective_active_messages.conversation_id" in sql
     assert "SELECT EXISTS" in sql
     cte_sql, interaction_sql = sql.split("SELECT EXISTS", maxsplit=1)
-    assert "messages.created_at" not in cte_sql
-    assert "messages.created_at" in interaction_sql
-    assert "messages.conversation_id IN" not in sql
+    assert "chat_messages.created_at" not in cte_sql
+    assert "chat_messages.created_at" in interaction_sql
+    assert "chat_messages.conversation_id IN" not in sql
     assert compiled.params["created_at_1"] == datetime(
         2026, 2, 8, 16, 0, tzinfo=timezone.utc
     )

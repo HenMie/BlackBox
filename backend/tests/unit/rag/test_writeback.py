@@ -52,20 +52,18 @@ async def test_load_effective_writeback_messages_scopes_owned_active_branch():
     statement = db.execute.await_args.args[0]
     sql = str(statement.compile(dialect=postgresql.dialect()))
     assert "WITH RECURSIVE effective_active_messages" in sql
-    assert "messages.parent_id IS NULL" in sql
-    assert "messages.is_active = true" in sql
-    assert "messages.is_deleted = false" in sql
-    assert "messages_1.parent_id = effective_active_messages.id" in sql
-    assert "messages_1.is_active = true" in sql
-    assert "messages_1.is_deleted = false" in sql
-    assert "JOIN effective_active_messages ON messages.id = effective_active_messages.id" in sql
-    assert "JOIN conversations ON messages.conversation_id = conversations.id" in sql
+    assert "conversations.active_message_id = chat_messages.id" in sql
+    assert "(chat_messages.deleted_at IS NOT NULL) = false" in sql
+    assert "chat_messages_1.id = effective_active_messages.parent_id" in sql
+    assert "(chat_messages_1.deleted_at IS NOT NULL) = false" in sql
+    assert "JOIN effective_active_messages ON chat_messages.id = effective_active_messages.id" in sql
+    assert "JOIN conversations ON chat_messages.conversation_id = conversations.id" in sql
     assert "conversations.id =" in sql
     assert "conversations.user_id =" in sql
     assert "conversations.character_id =" in sql
-    assert "messages.role IN" in sql
+    assert "chat_messages.role IN" in sql
     assert "conversations.status" not in sql
-    assert "ORDER BY messages.created_at, messages.id" in sql
+    assert "ORDER BY chat_messages.created_at, chat_messages.id" in sql
 
 
 @pytest.mark.asyncio

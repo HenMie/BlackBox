@@ -35,14 +35,14 @@ async def test_recent_message_text_queries_effective_branches_across_all_convers
     assert "conversations.user_id = %(user_id_1)s::UUID" in sql
     assert "conversations.character_id = %(character_id_1)s::UUID" in sql
     assert "conversations.status" not in sql
-    assert "messages.parent_id IS NULL" in sql
-    assert "messages_1.parent_id = effective_active_messages.id" in sql
+    assert "conversations.active_message_id = chat_messages.id" in sql
+    assert "chat_messages_1.id = effective_active_messages.parent_id" in sql
     assert (
-        "messages_1.conversation_id = effective_active_messages.conversation_id"
+        "chat_messages_1.conversation_id = effective_active_messages.conversation_id"
         in sql
     )
-    assert "messages.id = effective_active_messages.id" in sql
-    assert "ORDER BY messages.created_at DESC" in sql
+    assert "chat_messages.id = effective_active_messages.id" in sql
+    assert "ORDER BY chat_messages.created_at DESC" in sql
     assert "LIMIT %(param_1)s" in sql
 
 

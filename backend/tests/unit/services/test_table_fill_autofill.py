@@ -51,15 +51,14 @@ async def test_table_fill_context_uses_recent_effective_branch_messages(mock_db)
     query = mock_db.execute.await_args.args[0]
     sql = str(query.compile(dialect=postgresql.dialect()))
     assert "WITH RECURSIVE effective_active_messages" in sql
-    assert "messages.parent_id IS NULL" in sql
-    assert "messages.is_active = true" in sql
-    assert "messages.is_deleted = false" in sql
-    assert "messages_1.parent_id = effective_active_messages.id" in sql
-    assert "messages_1.conversation_id = %(conversation_id_2)s::UUID" in sql
-    assert "messages.id = effective_active_messages.id" in sql
+    assert "conversations.active_message_id = chat_messages.id" in sql
+    assert "(chat_messages.deleted_at IS NOT NULL) = false" in sql
+    assert "chat_messages_1.id = effective_active_messages.parent_id" in sql
+    assert "chat_messages_1.conversation_id = %(conversation_id_" in sql
+    assert "chat_messages.id = effective_active_messages.id" in sql
     assert "conversations.user_id = %(user_id_1)s::UUID" in sql
     assert "conversations.status" not in sql
-    assert "ORDER BY messages.created_at DESC" in sql
+    assert "ORDER BY chat_messages.created_at DESC" in sql
     assert "LIMIT %(param_1)s" in sql
 
 
@@ -79,15 +78,14 @@ async def test_auto_fill_count_uses_effective_branch_before_timestamp_filter(moc
     query = mock_db.execute.await_args.args[0]
     sql = str(query.compile(dialect=postgresql.dialect()))
     assert "WITH RECURSIVE effective_active_messages" in sql
-    assert "messages.parent_id IS NULL" in sql
-    assert "messages.is_active = true" in sql
-    assert "messages.is_deleted = false" in sql
-    assert "messages_1.parent_id = effective_active_messages.id" in sql
-    assert "messages.id = effective_active_messages.id" in sql
+    assert "conversations.active_message_id = chat_messages.id" in sql
+    assert "(chat_messages.deleted_at IS NOT NULL) = false" in sql
+    assert "chat_messages_1.id = effective_active_messages.parent_id" in sql
+    assert "chat_messages.id = effective_active_messages.id" in sql
     assert "conversations.user_id = %(user_id_1)s::UUID" in sql
     cte_sql, count_sql = sql.split("SELECT count(*)", maxsplit=1)
-    assert "messages.created_at" not in cte_sql
-    assert "messages.created_at >" in count_sql
+    assert "chat_messages.created_at" not in cte_sql
+    assert "chat_messages.created_at >" in count_sql
 
 
 def test_normalize_chat_summaries_config_forces_enabled():
@@ -354,17 +352,17 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     assert "conversations.user_id" in source_sql
     assert "conversations.character_id" in source_sql
     assert "conversations.status" not in source_sql
-    assert "messages.id = effective_active_messages.id" in source_sql
-    assert "messages.conversation_id = effective_active_messages.conversation_id" in source_sql
-    assert "ORDER BY messages.created_at, messages.id" in source_sql
+    assert "chat_messages.id = effective_active_messages.id" in source_sql
+    assert "chat_messages.conversation_id = effective_active_messages.conversation_id" in source_sql
+    assert "ORDER BY chat_messages.created_at, chat_messages.id" in source_sql
     assert "LIMIT" not in source_sql
     for position_query in (first_position_query, last_position_query):
         position_sql = str(position_query.compile(dialect=postgresql.dialect()))
         assert "WITH RECURSIVE effective_active_messages" in position_sql
-        assert "messages_1.parent_id = effective_active_messages.id" in position_sql
-        cte_sql, count_sql = position_sql.split("SELECT count(messages.id)", maxsplit=1)
-        assert "messages.created_at" not in cte_sql
-        assert "(messages.created_at, messages.id) <=" in count_sql
+        assert "chat_messages_1.id = effective_active_messages.parent_id" in position_sql
+        cte_sql, count_sql = position_sql.split("SELECT count(chat_messages.id)", maxsplit=1)
+        assert "chat_messages.created_at" not in cte_sql
+        assert "(chat_messages.created_at, chat_messages.id) <=" in count_sql
     rust_apply.assert_not_awaited()
 
 

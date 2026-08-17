@@ -98,20 +98,6 @@ class ChatMessage(IDMixin, TimestampMixin, Base):
     def thinking(self, value: str | None) -> None:
         self.parts = _replace_text_part(self.parts, part_type="reasoning", value=value)
 
-    @property
-    def regen_group_id(self) -> uuid.UUID | None:
-        raw = self.metadata_.get("legacy_regen_group_id") if self.metadata_ else None
-        return uuid.UUID(str(raw)) if raw else None
-
-    @regen_group_id.setter
-    def regen_group_id(self, value: uuid.UUID | None) -> None:
-        metadata = dict(self.metadata_ or {})
-        if value is None:
-            metadata.pop("legacy_regen_group_id", None)
-        else:
-            metadata["legacy_regen_group_id"] = str(value)
-        self.metadata_ = metadata
-
     @hybrid_property
     def is_deleted(self) -> bool:
         return self.deleted_at is not None
