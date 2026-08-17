@@ -414,23 +414,23 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
 }
 
 const EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL: &str = "LEFT JOIN LATERAL ( \
-       WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
-         SELECT root.id, root.conversation_id FROM messages root \
-         WHERE root.conversation_id = c.id \
-           AND root.parent_id IS NULL \
-           AND root.is_active = TRUE AND root.is_deleted = FALSE \
+       WITH RECURSIVE effective_active_messages(id, conversation_id, parent_id, parts, created_at) AS ( \
+         SELECT root.id, root.conversation_id, root.parent_id, root.parts, root.created_at \
+         FROM chat_messages root \
+         WHERE root.id = c.active_message_id AND root.conversation_id = c.id \
+           AND root.deleted_at IS NULL \
          UNION ALL \
-         SELECT child.id, child.conversation_id FROM messages child \
-         JOIN effective_active_messages parent \
-           ON child.parent_id = parent.id \
-          AND child.conversation_id = parent.conversation_id \
-         WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+         SELECT parent.id, parent.conversation_id, parent.parent_id, parent.parts, parent.created_at \
+         FROM chat_messages parent \
+         JOIN effective_active_messages child ON child.parent_id = parent.id \
+         WHERE parent.conversation_id = child.conversation_id AND parent.deleted_at IS NULL \
        ) \
        SELECT \
-         (SELECT message.content FROM messages message \
-          JOIN effective_active_messages active \
-            ON message.id = active.id AND message.conversation_id = active.conversation_id \
-          ORDER BY message.created_at DESC, message.id DESC LIMIT 1) AS last_message_content, \
+         (SELECT COALESCE((SELECT string_agg(part->>'text', '' ORDER BY part_index) \
+                           FROM jsonb_array_elements(active.parts) WITH ORDINALITY AS item(part, part_index) \
+                           WHERE part->>'type' = 'text'), '') \
+          FROM effective_active_messages active \
+          ORDER BY active.created_at DESC, active.id DESC LIMIT 1) AS last_message_content, \
          (SELECT COUNT(*)::BIGINT FROM effective_active_messages) AS message_count \
      ) active_stats ON TRUE ";
 
@@ -490,7 +490,7 @@ fn update_conversation_returning_select_suffix() -> String {
 fn conversation_delete_inventory_query() -> &'static str {
     "SELECT c.character_id, m.id AS message_id \
      FROM conversations c \
-     LEFT JOIN messages m ON m.conversation_id = c.id AND m.is_deleted = FALSE \
+     LEFT JOIN chat_messages m ON m.conversation_id = c.id AND m.deleted_at IS NULL \
      WHERE c.id = $1 AND c.user_id = $2"
 }
 
@@ -5499,13 +5499,11 @@ mod tests {
         assert!(joined.contains("JOIN user_profiles"));
         assert!(joined.contains("LEFT JOIN LATERAL"));
         assert!(joined.contains("LEFT(active_stats.last_message_content, 100)"));
-        assert!(joined.contains("FROM messages"));
+        assert!(joined.contains("FROM chat_messages"));
         assert!(joined.contains("WITH RECURSIVE effective_active_messages"));
-        assert!(joined.contains("root.parent_id IS NULL"));
+        assert!(joined.contains("root.id = c.active_message_id"));
         assert!(joined.contains("child.parent_id = parent.id"));
-        assert!(joined.contains("child.conversation_id = parent.conversation_id"));
-        assert!(joined.contains("child.is_active = TRUE"));
-        assert!(joined.contains("child.is_deleted = FALSE"));
+        assert!(joined.contains("parent.conversation_id = child.conversation_id"));
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
@@ -5521,15 +5519,15 @@ mod tests {
 
         for query in queries {
             assert!(query.contains("WITH RECURSIVE effective_active_messages"));
+            assert!(query.contains("root.id = c.active_message_id"));
             assert!(query.contains("root.conversation_id = c.id"));
-            assert!(query.contains("root.parent_id IS NULL"));
-            assert!(query.contains("root.is_active = TRUE AND root.is_deleted = FALSE"));
+            assert!(query.contains("root.deleted_at IS NULL"));
             assert!(query.contains("child.parent_id = parent.id"));
-            assert!(query.contains("child.conversation_id = parent.conversation_id"));
-            assert!(query.contains("child.is_active = TRUE AND child.is_deleted = FALSE"));
-            assert!(query.contains("ORDER BY message.created_at DESC, message.id DESC LIMIT 1"));
+            assert!(query.contains("parent.conversation_id = child.conversation_id"));
+            assert!(query.contains("parent.deleted_at IS NULL"));
+            assert!(query.contains("jsonb_array_elements(active.parts)"));
+            assert!(query.contains("ORDER BY active.created_at DESC, active.id DESC LIMIT 1"));
             assert!(query.contains("COUNT(*)::BIGINT FROM effective_active_messages"));
-            assert!(!query.contains("WHERE m.conversation_id = c.id AND m.is_deleted = FALSE"));
         }
     }
 
@@ -5690,8 +5688,8 @@ mod tests {
         let delete_query = delete_conversation_query();
 
         assert!(inventory_query.contains("FROM conversations c"));
-        assert!(inventory_query.contains("LEFT JOIN messages m"));
-        assert!(inventory_query.contains("m.is_deleted = FALSE"));
+        assert!(inventory_query.contains("LEFT JOIN chat_messages m"));
+        assert!(inventory_query.contains("m.deleted_at IS NULL"));
         assert!(inventory_query.contains("c.id = $1"));
         assert!(inventory_query.contains("c.user_id = $2"));
         assert_eq!(
