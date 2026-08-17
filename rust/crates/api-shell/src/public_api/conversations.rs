@@ -3500,7 +3500,6 @@ async fn materialize_chat_sse_response(
         .create_message_start(&crate::CandidateMessageStartRequest {
             conversation_id: context.id,
             parent_id: parent_message.id,
-            regen_group_id: None,
             message_id: assistant_message_id,
         })
         .await

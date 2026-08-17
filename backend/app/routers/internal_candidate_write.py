@@ -96,14 +96,12 @@ class CandidateTokenLedgerEntryPayload(BaseModel):
 class CandidateMessageStartRequestPayload(BaseModel):
     conversation_id: uuid.UUID
     parent_id: uuid.UUID
-    regen_group_id: uuid.UUID | None = None
 
 
 class CandidateMessageStartResponsePayload(BaseModel):
     message_id: uuid.UUID
     conversation_id: uuid.UUID
     role: str
-    regen_group_id: uuid.UUID | None = None
 
 
 class CandidateMessageContentRequestPayload(BaseModel):
@@ -430,7 +428,6 @@ async def candidate_write_message_start(
             db,
             conversation_id=body.conversation_id,
             parent_id=body.parent_id,
-            regen_group_id=body.regen_group_id,
         )
     except MessageBranchNotFoundError as err:
         await db.rollback()
@@ -445,7 +442,6 @@ async def candidate_write_message_start(
         message_id=assistant_msg.id,
         conversation_id=assistant_msg.conversation_id,
         role=assistant_msg.role,
-        regen_group_id=assistant_msg.regen_group_id,
     )
 
 

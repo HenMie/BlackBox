@@ -195,7 +195,6 @@ pub(crate) fn is_restore_archive_filename(filename: &str) -> bool {
 pub struct CandidateMessageStartRequest {
     pub conversation_id: Uuid,
     pub parent_id: Uuid,
-    pub regen_group_id: Option<Uuid>,
     pub message_id: Option<Uuid>,
 }
 
@@ -204,7 +203,6 @@ pub struct CandidateMessageStartResponse {
     pub message_id: Uuid,
     pub conversation_id: Uuid,
     pub role: &'static str,
-    pub regen_group_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -815,13 +813,7 @@ pub struct CandidateTokenLedgerEntry {
 pub struct CandidateMessageRecord {
     pub id: Uuid,
     pub conversation_id: Uuid,
-    pub parent_id: Option<Uuid>,
-    pub regen_group_id: Option<Uuid>,
     pub role: String,
-    pub content: Option<String>,
-    pub is_active: bool,
-    pub is_deleted: bool,
-    pub thinking: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -5449,19 +5441,13 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             "INSERT INTO chat_messages
              (id, conversation_id, parent_id, role, parts, metadata, status, format_version,
               created_at, updated_at)
-             VALUES (
-                 $1, $2, $3, 'assistant', '[]'::jsonb,
-                 CASE WHEN $4::uuid IS NULL THEN '{}'::jsonb
-                      ELSE jsonb_build_object('legacy_regen_group_id', $4::text)
-                 END,
-                 'running', 1, NOW(), NOW()
-             )
+             VALUES ($1, $2, $3, 'assistant', '[]'::jsonb, '{}'::jsonb,
+                     'running', 1, NOW(), NOW())
              RETURNING id, conversation_id, parent_id, role",
         )
         .bind(message_id)
         .bind(request.conversation_id)
         .bind(request.parent_id)
-        .bind(request.regen_group_id)
         .fetch_one(tx.as_mut())
         .await?;
 
@@ -5477,13 +5463,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         Ok(CandidateMessageRecord {
             id: row.get("id"),
             conversation_id: row.get("conversation_id"),
-            parent_id: row.get("parent_id"),
-            regen_group_id: request.regen_group_id,
             role: row.get("role"),
-            content: None,
-            is_active: true,
-            is_deleted: false,
-            thinking: None,
         })
     }
 
@@ -9078,7 +9058,6 @@ where
             message_id: record.id,
             conversation_id: record.conversation_id,
             role: "assistant",
-            regen_group_id: record.regen_group_id,
         })
     }
 
@@ -18972,13 +18951,7 @@ mod tests {
             Ok(CandidateMessageRecord {
                 id: Uuid::new_v4(),
                 conversation_id: request.conversation_id,
-                parent_id: Some(request.parent_id),
-                regen_group_id: request.regen_group_id,
                 role: "assistant".to_string(),
-                content: Some(String::new()),
-                is_active: true,
-                is_deleted: false,
-                thinking: None,
             })
         }
 
@@ -19498,7 +19471,6 @@ mod tests {
             .create_message_start(&CandidateMessageStartRequest {
                 conversation_id: Uuid::new_v4(),
                 parent_id: Uuid::new_v4(),
-                regen_group_id: Some(Uuid::new_v4()),
                 message_id: None,
             })
             .await

@@ -359,14 +359,12 @@ async def _create_assistant_placeholder(
     candidate_write_active: bool,
     conversation: Conversation,
     parent_message: Message,
-    regen_group_id: uuid.UUID | None,
     message_id: uuid.UUID | None,
 ) -> Message:
     if candidate_write_active:
         start_payload = await create_candidate_message_start(
             conversation_id=conversation.id,
             parent_id=parent_message.id,
-            regen_group_id=regen_group_id,
             message_id=message_id,
         )
         return await load_message_by_id(
@@ -378,7 +376,6 @@ async def _create_assistant_placeholder(
         db,
         conversation_id=conversation.id,
         parent_id=parent_message.id,
-        regen_group_id=regen_group_id,
         message_id=message_id,
     )
     await db.commit()
@@ -452,7 +449,6 @@ async def stream_chat_response(
             candidate_write_active=candidate_write_active,
             conversation=conversation,
             parent_message=parent_message,
-            regen_group_id=regen_group_id,
             message_id=assistant_message_id,
         )
     )

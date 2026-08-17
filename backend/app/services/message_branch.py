@@ -134,7 +134,6 @@ async def create_active_assistant_message(
     *,
     conversation_id: uuid.UUID,
     parent_id: uuid.UUID,
-    regen_group_id: uuid.UUID | None,
     message_id: uuid.UUID | None = None,
 ) -> Message:
     conversation_result = await db.execute(
@@ -168,11 +167,7 @@ async def create_active_assistant_message(
         parent_id=parent_id,
         role="assistant",
         parts=[],
-        metadata_=(
-            {"legacy_regen_group_id": str(regen_group_id)}
-            if regen_group_id
-            else {}
-        ),
+        metadata_={},
         status="running",
         is_deleted=False,
     )

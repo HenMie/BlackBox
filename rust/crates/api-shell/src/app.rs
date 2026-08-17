@@ -4499,7 +4499,6 @@ mod tests {
                     .expect("uuid should parse"),
                 conversation_id: request.conversation_id,
                 role: "assistant",
-                regen_group_id: request.regen_group_id,
             })
         }
 
@@ -15457,8 +15456,7 @@ mod tests {
                     .body(Body::from(
                         serde_json::json!({
                             "conversation_id": "00000000-0000-0000-0000-000000000001",
-                            "parent_id": null,
-                            "regen_group_id": null
+                            "parent_id": null
                         })
                         .to_string(),
                     ))
@@ -15487,8 +15485,7 @@ mod tests {
                     .body(Body::from(
                         serde_json::json!({
                             "conversation_id": "00000000-0000-0000-0000-000000000001",
-                            "parent_id": null,
-                            "regen_group_id": null
+                            "parent_id": null
                         })
                         .to_string(),
                     ))
@@ -15505,8 +15502,7 @@ mod tests {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
         let body = serde_json::json!({
             "conversation_id": "00000000-0000-0000-0000-000000000001",
-            "parent_id": "00000000-0000-0000-0000-000000000002",
-            "regen_group_id": null
+            "parent_id": "00000000-0000-0000-0000-000000000002"
         });
         let response = app
             .oneshot(
@@ -15532,8 +15528,7 @@ mod tests {
 
         let start_body = serde_json::json!({
             "conversation_id": "00000000-0000-0000-0000-000000000010",
-            "parent_id": "00000000-0000-0000-0000-000000000011",
-            "regen_group_id": "00000000-0000-0000-0000-000000000012"
+            "parent_id": "00000000-0000-0000-0000-000000000011"
         });
         let start_response = app
             .clone()
@@ -15555,6 +15550,7 @@ mod tests {
         )
         .expect("json");
         assert_eq!(start_json["role"], "assistant");
+        assert!(start_json.get("regen_group_id").is_none());
 
         let finalize_body = serde_json::to_string(&CandidateChatFinalizeRequest {
             assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")

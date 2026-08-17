@@ -40,14 +40,12 @@ async def test_internal_candidate_message_start_creates_assistant_message(
     created_id = uuid.uuid4()
     conversation_id = uuid.uuid4()
     parent_id = uuid.uuid4()
-    regen_group_id = uuid.uuid4()
 
-    sibling = SimpleNamespace(is_active=True)
+    conversation = SimpleNamespace(id=conversation_id, active_message_id=parent_id)
     mock_db.execute = AsyncMock(
         side_effect=[
-            _scalar_result(conversation_id),
-            _scalar_result(True),
-            _scalars_result([sibling]),
+            _scalar_result(conversation),
+            _scalar_result(parent_id),
         ]
     )
 
@@ -57,7 +55,6 @@ async def test_internal_candidate_message_start_creates_assistant_message(
             json={
                 "conversation_id": str(conversation_id),
                 "parent_id": str(parent_id),
-                "regen_group_id": str(regen_group_id),
             },
         )
 
@@ -66,14 +63,13 @@ async def test_internal_candidate_message_start_creates_assistant_message(
         "message_id": str(created_id),
         "conversation_id": str(conversation_id),
         "role": "assistant",
-        "regen_group_id": str(regen_group_id),
     }
     mock_db.add.assert_called_once()
     mock_db.flush.assert_awaited_once()
     mock_db.commit.assert_awaited_once()
     mock_db.refresh.assert_awaited_once()
-    assert mock_db.execute.await_count == 3
-    assert sibling.is_active is False
+    assert mock_db.execute.await_count == 2
+    assert conversation.active_message_id == created_id
 
 
 @pytest.mark.asyncio
@@ -83,10 +79,11 @@ async def test_internal_candidate_message_start_rejects_inactive_parent(
 ):
     conversation_id = uuid.uuid4()
     parent_id = uuid.uuid4()
+    conversation = SimpleNamespace(id=conversation_id, active_message_id=uuid.uuid4())
     mock_db.execute = AsyncMock(
         side_effect=[
-            _scalar_result(conversation_id),
-            _scalar_result(False),
+            _scalar_result(conversation),
+            _scalar_result(parent_id),
         ]
     )
 
@@ -95,7 +92,6 @@ async def test_internal_candidate_message_start_rejects_inactive_parent(
         json={
             "conversation_id": str(conversation_id),
             "parent_id": str(parent_id),
-            "regen_group_id": None,
         },
     )
 
