@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/message-send-boundary/preflight";
-pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists, ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM messages m WHERE m.id = $3 AND m.conversation_id = $1 AND m.is_deleted = FALSE)) AS parent_exists, ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM stickers s JOIN sticker_packs sp ON sp.id = s.pack_id WHERE s.id = $4 AND sp.user_id = $2)) AS sticker_exists, NOT EXISTS(SELECT 1 FROM unnest($5::uuid[]) AS requested(asset_id) LEFT JOIN media_assets ma ON ma.id = requested.asset_id AND ma.user_id = $2 WHERE ma.id IS NULL) AS media_assets_owned";
+pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists, ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM chat_messages m WHERE m.id = $3 AND m.conversation_id = $1 AND m.deleted_at IS NULL)) AS parent_exists, ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM stickers s JOIN sticker_packs sp ON sp.id = s.pack_id WHERE s.id = $4 AND sp.user_id = $2)) AS sticker_exists, NOT EXISTS(SELECT 1 FROM unnest($5::uuid[]) AS requested(asset_id) LEFT JOIN media_assets ma ON ma.id = requested.asset_id AND ma.user_id = $2 WHERE ma.id IS NULL) AS media_assets_owned";
 pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE: &str = "Rust preflight is non-mutating validation shared by the Rust public send handler and Python compatibility/reference path: it validates owned conversation, non-empty content/sticker/media boundary, optional parent message, user-owned media assets, and user-owned sticker gate; the preflight itself must not insert Message rows, attach MessageMedia rows, commit or refresh, deactivate siblings, call materialize_chat_sse_response, emit SSE, or widen broad /api; it does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +168,7 @@ mod tests {
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("user_id = $2"));
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("messages m"));
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("m.id = $3"));
-        assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("m.is_deleted = FALSE"));
+        assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("m.deleted_at IS NULL"));
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("sticker_packs sp"));
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("media_assets ma"));
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("unnest($5::uuid[])"));

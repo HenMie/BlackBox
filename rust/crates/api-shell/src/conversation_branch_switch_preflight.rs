@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 pub const CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/branch-switch-boundary/preflight";
-pub const CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND m.conversation_id = $2 AND c.user_id = $3 AND m.is_deleted = FALSE) AS owned_message_exists";
+pub const CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND m.conversation_id = $2 AND c.user_id = $3 AND m.deleted_at IS NULL) AS owned_message_exists";
 pub const CONVERSATION_BRANCH_SWITCH_PREFLIGHT_STOP_LINE: &str = "Conversation branch-switch preflight is non-mutating internal prep only: it validates the owned message-in-conversation permission gate, but it does not deactivate siblings, does not mark messages active, does not commit or refresh, does not enrich media, does not add a gateway branch-switch POST exception, does not cut over broad /api, and does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +113,7 @@ mod tests {
         assert!(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("m.id = $1"));
         assert!(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("m.conversation_id = $2"));
         assert!(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("c.user_id = $3"));
-        assert!(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("m.is_deleted = FALSE"));
+        assert!(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("m.deleted_at IS NULL"));
         assert!(!CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
         assert!(!CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL.contains("DELETE FROM"));
         assert!(

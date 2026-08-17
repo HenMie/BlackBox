@@ -115,10 +115,11 @@ pub async fn validate_message_media_link_owner_gate(
     let row = sqlx::query(
         "SELECT EXISTS(
             SELECT 1
-            FROM messages
-            JOIN conversations ON messages.conversation_id = conversations.id
+            FROM chat_messages
+            JOIN conversations ON chat_messages.conversation_id = conversations.id
             JOIN media_assets ON media_assets.id = $3
-            WHERE messages.id = $2
+            WHERE chat_messages.id = $2
+              AND chat_messages.deleted_at IS NULL
               AND conversations.user_id = $1
               AND media_assets.user_id = $1
         ) AS same_user_owner",
@@ -158,9 +159,9 @@ pub async fn link_message_media(
     .await?;
     let link_id = Uuid::new_v4();
     let row = sqlx::query(
-        "INSERT INTO message_media
-         (id, message_id, media_asset_id, display_order)
-         VALUES ($1, $2, $3, $4)
+        "INSERT INTO chat_message_assets
+         (id, message_id, media_asset_id, part_index, display_order, created_at)
+         VALUES ($1, $2, $3, $4, $4, NOW())
          RETURNING id, message_id, media_asset_id, display_order, created_at",
     )
     .bind(link_id)

@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 pub const CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/message-batch-delete-boundary/preflight";
-pub const CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND m.conversation_id = $2 AND c.user_id = $3 AND m.is_deleted = FALSE) AS owned_anchor_exists";
+pub const CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND m.conversation_id = $2 AND c.user_id = $3 AND m.deleted_at IS NULL) AS owned_anchor_exists";
 pub const CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_STOP_LINE: &str = "Conversation message batch-delete preflight is non-mutating internal prep only: it validates the owned anchor message-in-conversation permission gate, but it does not collect message ids, does not update is_deleted, does not commit or refresh, does not mark memory health stale, does not delete vectors or clean table memory, does not add a gateway delete-from exception, does not cut over broad /api, and does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,7 +126,7 @@ mod tests {
         );
         assert!(CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL.contains("c.user_id = $3"));
         assert!(
-            CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL.contains("m.is_deleted = FALSE")
+            CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL.contains("m.deleted_at IS NULL")
         );
         assert!(!CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
         assert!(!CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL.contains("DELETE FROM"));

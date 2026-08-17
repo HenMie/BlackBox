@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/message-regenerate-boundary/preflight";
-pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE) AS owned_message_exists, EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE AND m.role = 'assistant') AS assistant_message_exists, EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE AND m.role = 'assistant' AND m.parent_id IS NOT NULL) AS parent_pointer_exists, EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN messages parent ON parent.id = m.parent_id AND parent.conversation_id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE AND m.role = 'assistant' AND parent.is_deleted = FALSE) AS parent_message_exists";
+pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.deleted_at IS NULL) AS owned_message_exists, EXISTS(SELECT 1 FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.deleted_at IS NULL AND m.role = 'assistant') AS assistant_message_exists, EXISTS(SELECT 1 FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.deleted_at IS NULL AND m.role = 'assistant' AND m.parent_id IS NOT NULL) AS parent_pointer_exists, EXISTS(SELECT 1 FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id JOIN chat_messages parent ON parent.id = m.parent_id AND parent.conversation_id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.deleted_at IS NULL AND m.role = 'assistant' AND parent.deleted_at IS NULL) AS parent_message_exists";
 pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE: &str = "Rust preflight is non-mutating validation shared by the Rust public regenerate handler and Python compatibility/reference path: it validates the owned assistant message and parent-message gate; the preflight itself must not assign regen_group_id, mark the original inactive, commit or refresh, load the parent message for streaming, call materialize_chat_sse_response, emit SSE, or widen broad /api; it does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ mod tests {
         );
         assert!(
             CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL
-                .contains("parent.is_deleted = FALSE")
+                .contains("parent.deleted_at IS NULL")
         );
         assert!(!CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
         assert!(!CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL.contains("DELETE FROM"));
