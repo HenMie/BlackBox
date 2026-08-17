@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { PromptInspector } from "@/components/chat/prompt-inspector";
-import type { PromptInspectData } from "@/stores/chat-store";
+import {
+  PromptInspector,
+  type PromptInspectData,
+} from "@/components/chat/prompt-inspector";
 
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: ({ children }: { children: React.ReactNode }) => <div data-slot="dialog">{children}</div>,

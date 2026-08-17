@@ -2,7 +2,6 @@
 
 import { create } from "zustand";
 
-import type { FillInstruction } from "@/hooks/use-table-fill";
 import { api } from "@/lib/api";
 import { registerSessionReset } from "@/lib/session-reset";
 
@@ -20,53 +19,6 @@ export interface Conversation {
 }
 
 export type ConversationLoadResult = "applied" | "superseded";
-
-export interface MediaAttachment {
-  id: string;
-  media_asset_id: string;
-  mime_type: string;
-  filename: string;
-  display_order: number;
-}
-
-export interface ImageJobState {
-  status: "pending" | "running" | "completed" | "failed";
-  url?: string;
-  width?: number;
-  height?: number;
-  error?: string;
-}
-
-export interface PromptInspectSection {
-  key: string;
-  content: string;
-  char_count: number;
-  token_estimate: number;
-  message_count?: number;
-}
-
-export interface PromptInspectMessage {
-  role: string;
-  content: string;
-  token_estimate: number;
-}
-
-export interface PromptInspectData {
-  model_info: {
-    provider: string;
-    model: string;
-    base_url?: string | null;
-    temperature: number;
-    max_tokens: number;
-    top_p: number;
-    token_estimate_mode?: string;
-    token_estimate_source?: string;
-    token_estimate_reason?: string | null;
-  };
-  sections: PromptInspectSection[];
-  messages: PromptInspectMessage[];
-  total_token_estimate: number;
-}
 
 export interface MemoryRecallStep {
   step: string;
@@ -114,9 +66,6 @@ interface ChatShellState {
   memoryStatus: MemoryStatus;
   memoryVisibility: MemoryVisibility;
   memoryVersion: number;
-  imageJobs: Record<string, ImageJobState>;
-  pendingTableEdits: Record<string, FillInstruction[]>;
-  promptInspectData: Record<string, PromptInspectData>;
   loadConversations: (statusFilter?: ConversationStatusFilter) => Promise<ConversationLoadResult>;
   fetchConversations: (statusFilter?: ConversationStatusFilter) => Promise<Conversation[]>;
   createConversation: (
@@ -135,7 +84,6 @@ interface ChatShellState {
   ) => Promise<Conversation>;
   loadConversationsByCharacter: (characterId: string) => Promise<Conversation[]>;
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
-  clearPendingTableEdits: (messageId: string) => void;
 }
 
 const initialMemoryStatus = (): MemoryStatus => ({
@@ -163,9 +111,6 @@ function resetConversationPresentation() {
   return {
     lastTokenUsage: null,
     memoryStatus: initialMemoryStatus(),
-    imageJobs: {},
-    pendingTableEdits: {},
-    promptInspectData: {},
   };
 }
 
@@ -180,9 +125,6 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
   memoryStatus: initialMemoryStatus(),
   memoryVisibility: { recallVisible: true, writeVisible: true },
   memoryVersion: 0,
-  imageJobs: {},
-  pendingTableEdits: {},
-  promptInspectData: {},
 
   fetchConversations: async (statusFilter = "active") => {
     const query = new URLSearchParams({ status_filter: statusFilter });
@@ -301,13 +243,6 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
     }));
   },
 
-  clearPendingTableEdits: (messageId) => {
-    set((state) => {
-      const pendingTableEdits = { ...state.pendingTableEdits };
-      delete pendingTableEdits[messageId];
-      return { pendingTableEdits };
-    });
-  },
 }));
 
 export function ingestAssistantDataPart(name: string, data: unknown) {
@@ -384,20 +319,6 @@ export function ingestAssistantDataPart(name: string, data: unknown) {
     return;
   }
 
-  if (name === "image-job" && typeof payload.job_id === "string") {
-    useChatStore.setState((state) => ({
-      imageJobs: {
-        ...state.imageJobs,
-        [payload.job_id as string]: {
-          status: payload.status as ImageJobState["status"],
-          url: typeof payload.url === "string" ? payload.url : undefined,
-          width: typeof payload.width === "number" ? payload.width : undefined,
-          height: typeof payload.height === "number" ? payload.height : undefined,
-          error: typeof payload.error === "string" ? payload.error : undefined,
-        },
-      },
-    }));
-  }
 }
 
 export function incrementMemoryVersion(writeStatus?: string) {

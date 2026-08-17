@@ -18,12 +18,15 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { ImageGenPlaceholder } from "@/components/chat/image-gen-placeholder";
-import { PromptInspector } from "@/components/chat/prompt-inspector";
+import {
+  PromptInspector,
+  type PromptInspectData,
+} from "@/components/chat/prompt-inspector";
 import { TableFillPreview } from "@/components/memory/table-fill-preview";
 import { Button } from "@/components/ui/button";
 import { getMediaUrl } from "@/hooks/use-media";
 import { useTableFill, type FillInstruction } from "@/hooks/use-table-fill";
-import { useChatStore, type PromptInspectData } from "@/stores/chat-store";
+import { useChatStore } from "@/stores/chat-store";
 import { cn } from "@/lib/utils";
 
 type UnknownRecord = Readonly<Record<string, unknown>>;

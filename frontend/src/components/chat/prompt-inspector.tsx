@@ -15,7 +15,37 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
-import type { PromptInspectData } from "@/stores/chat-store";
+
+export interface PromptInspectSection {
+  key: string;
+  content: string;
+  char_count: number;
+  token_estimate: number;
+  message_count?: number;
+}
+
+export interface PromptInspectMessage {
+  role: string;
+  content: string;
+  token_estimate: number;
+}
+
+export interface PromptInspectData {
+  model_info: {
+    provider: string;
+    model: string;
+    base_url?: string | null;
+    temperature: number;
+    max_tokens: number;
+    top_p: number;
+    token_estimate_mode?: string;
+    token_estimate_source?: string;
+    token_estimate_reason?: string | null;
+  };
+  sections: PromptInspectSection[];
+  messages: PromptInspectMessage[];
+  total_token_estimate: number;
+}
 
 interface PromptInspectorProps {
   open: boolean;

@@ -5,24 +5,15 @@ import { Streamdown } from "streamdown";
 import { code } from "@streamdown/code";
 import { cjk } from "@streamdown/cjk";
 import "streamdown/styles.css";
-import { ImageGenPlaceholder } from "./image-gen-placeholder";
-import type { ImageJobState } from "@/stores/chat-store";
 import type { Components } from "streamdown";
 
 interface MarkdownRendererProps {
   content: string;
   isStreaming?: boolean;
-  imageJobs?: Record<string, ImageJobState>;
 }
 
-const IMAGE_PLACEHOLDER_RE = /\[generating_image:([a-f0-9-]+)\]/g;
-
-/** Replace [generating_image:uuid] with Markdown image syntax for Streamdown interception. */
 export function preprocessContent(content: string): string {
-  let result = content.replace(
-    IMAGE_PLACEHOLDER_RE,
-    "![generating_image](IMG_PLACEHOLDER:$1)",
-  );
+  let result = content;
 
   // SillyTavern-style quote highlighting:
   // Wrap "double quoted" text in <qdq> tags for dialogue styling
@@ -49,7 +40,6 @@ const allowedTags = {
 export function MarkdownRenderer({
   content,
   isStreaming,
-  imageJobs,
 }: MarkdownRendererProps) {
   const processed = useMemo(() => preprocessContent(content), [content]);
 
@@ -57,19 +47,6 @@ export function MarkdownRenderer({
     () => ({
       img: ({ src, alt, ...props }) => {
         const srcStr = typeof src === "string" ? src : "";
-        if (srcStr.startsWith("IMG_PLACEHOLDER:")) {
-          const jobId = srcStr.slice("IMG_PLACEHOLDER:".length);
-          return (
-            <ImageGenPlaceholder
-              jobId={jobId}
-              status={imageJobs?.[jobId]?.status ?? "pending"}
-              url={imageJobs?.[jobId]?.url}
-              width={imageJobs?.[jobId]?.width}
-              height={imageJobs?.[jobId]?.height}
-              error={imageJobs?.[jobId]?.error}
-            />
-          );
-        }
         // eslint-disable-next-line @next/next/no-img-element
         return <img src={srcStr} alt={alt} className="max-w-full rounded-md" {...props} />;
       },
@@ -176,7 +153,7 @@ export function MarkdownRenderer({
         <span className="text-[oklch(0.58_0.14_330)] dark:text-[oklch(0.74_0.12_330)]">{children}</span>
       ),
     }),
-    [imageJobs],
+    [],
   );
 
   return (
