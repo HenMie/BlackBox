@@ -45,16 +45,10 @@ pub mod cleanup_partial_artifact_matrix;
 pub mod cleanup_partial_artifact_matrix_readiness;
 pub mod cleanup_plan;
 pub mod config;
-pub mod conversation_branch_switch_preflight;
 pub mod conversation_chat_import_preflight;
 pub mod conversation_create_preflight;
 pub mod conversation_delete_preflight;
 pub mod conversation_http_errors;
-pub mod conversation_message_batch_delete_preflight;
-pub mod conversation_message_delete_preflight;
-pub mod conversation_message_edit_preflight;
-pub mod conversation_message_regenerate_preflight;
-pub mod conversation_message_send_preflight;
 pub mod conversation_read_contracts;
 pub mod conversation_update_preflight;
 mod effective_active_message_queries;
@@ -465,12 +459,6 @@ pub use config::{
     ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,
     RuntimeOwnershipMode,
 };
-pub use conversation_branch_switch_preflight::{
-    CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE, CONVERSATION_BRANCH_SWITCH_PREFLIGHT_SELECT_SQL,
-    CONVERSATION_BRANCH_SWITCH_PREFLIGHT_STOP_LINE, ConversationBranchSwitchPreflightError,
-    ConversationBranchSwitchPreflightRequest, ConversationBranchSwitchPreflightResponse,
-    preflight_conversation_branch_switch,
-};
 pub use conversation_chat_import_preflight::{
     CONVERSATION_CHAT_IMPORT_ALLOWED_FORMATS, CONVERSATION_CHAT_IMPORT_MAX_SIZE_BYTES,
     CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE, CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL,
@@ -493,38 +481,6 @@ pub use conversation_delete_preflight::{
 pub use conversation_http_errors::{
     ConversationHttpErrorCase, ConversationHttpErrorContracts, conversation_http_error_contracts,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
-};
-pub use conversation_message_batch_delete_preflight::{
-    CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
-    CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_SELECT_SQL,
-    CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_STOP_LINE,
-    ConversationMessageBatchDeletePreflightError, ConversationMessageBatchDeletePreflightRequest,
-    ConversationMessageBatchDeletePreflightResponse, preflight_conversation_message_batch_delete,
-};
-pub use conversation_message_delete_preflight::{
-    CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_DELETE_PREFLIGHT_SELECT_SQL,
-    CONVERSATION_MESSAGE_DELETE_PREFLIGHT_STOP_LINE, ConversationMessageDeletePreflightError,
-    ConversationMessageDeletePreflightRequest, ConversationMessageDeletePreflightResponse,
-    preflight_conversation_message_delete,
-};
-pub use conversation_message_edit_preflight::{
-    CONVERSATION_MESSAGE_EDIT_ALLOWED_FIELDS, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
-    CONVERSATION_MESSAGE_EDIT_PREFLIGHT_SELECT_SQL, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_STOP_LINE,
-    ConversationMessageEditPreflightError, ConversationMessageEditPreflightRequest,
-    ConversationMessageEditPreflightResponse, preflight_conversation_message_edit,
-};
-pub use conversation_message_regenerate_preflight::{
-    CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE,
-    CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL,
-    CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE,
-    ConversationMessageRegeneratePreflightError, ConversationMessageRegeneratePreflightRequest,
-    ConversationMessageRegeneratePreflightResponse, preflight_conversation_message_regenerate,
-};
-pub use conversation_message_send_preflight::{
-    CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL,
-    CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE, ConversationMessageSendPreflightError,
-    ConversationMessageSendPreflightRequest, ConversationMessageSendPreflightResponse,
-    preflight_conversation_message_send,
 };
 pub use conversation_read_contracts::{
     ConversationReadContracts, ConversationReadResponseContract, conversation_read_contracts,

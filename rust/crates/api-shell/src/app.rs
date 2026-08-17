@@ -80,17 +80,14 @@ use crate::{
     BackupListMaterializeRequest, BackupListResponseContract, BackupStartContracts,
     BackupStartMaterializeRequest, CHARACTER_CREATE_PREFLIGHT_ROUTE,
     CHARACTER_DELETE_PREFLIGHT_ROUTE, CHARACTER_UPDATE_PREFLIGHT_ROUTE,
-    CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE, CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
-    CONVERSATION_CREATE_PREFLIGHT_ROUTE, CONVERSATION_DELETE_PREFLIGHT_ROUTE,
-    CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE,
-    CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE,
-    CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE, CONVERSATION_UPDATE_PREFLIGHT_ROUTE,
-    CalendarContracts, CharacterConversationContracts, CharacterCreatePreflightError,
-    CharacterCreatePreflightRequest, CharacterDeletePreflightError,
-    CharacterDeletePreflightRequest, CharacterHttpErrorCase, CharacterHttpErrorContracts,
-    CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
-    CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
-    CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
+    CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE, CONVERSATION_CREATE_PREFLIGHT_ROUTE,
+    CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_UPDATE_PREFLIGHT_ROUTE, CalendarContracts,
+    CharacterConversationContracts, CharacterCreatePreflightError, CharacterCreatePreflightRequest,
+    CharacterDeletePreflightError, CharacterDeletePreflightRequest, CharacterHttpErrorCase,
+    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
+    CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
+    CharacterMemoryToggleState, CharacterReadContracts, CharacterUpdatePreflightError,
+    CharacterUpdatePreflightRequest, CharacterWriteContracts,
     CleanupArtifactClassPrerequisiteMatrix,
     CleanupArtifactClassPrerequisiteMatrixMaterializeRequest,
     CleanupArtifactClassPrerequisiteMatrixRequest, CleanupArtifactClassPrerequisitePacket,
@@ -106,17 +103,10 @@ use crate::{
     CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationContract,
     CleanupPartialArtifactWriteObservationRequest,
     CleanupRollbackDiscoverabilityArtifactObservationContract,
-    CleanupRollbackDiscoverabilityArtifactObservationRequest,
-    ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
-    ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
-    ConversationCreatePreflightError, ConversationCreatePreflightRequest,
-    ConversationDeletePreflightError, ConversationDeletePreflightRequest,
-    ConversationHttpErrorCase, ConversationHttpErrorContracts,
-    ConversationMessageBatchDeletePreflightError, ConversationMessageBatchDeletePreflightRequest,
-    ConversationMessageDeletePreflightError, ConversationMessageDeletePreflightRequest,
-    ConversationMessageEditPreflightError, ConversationMessageEditPreflightRequest,
-    ConversationMessageRegeneratePreflightError, ConversationMessageRegeneratePreflightRequest,
-    ConversationMessageSendPreflightError, ConversationMessageSendPreflightRequest,
+    CleanupRollbackDiscoverabilityArtifactObservationRequest, ConversationChatImportPreflightError,
+    ConversationChatImportPreflightRequest, ConversationCreatePreflightError,
+    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
+    ConversationDeletePreflightRequest, ConversationHttpErrorCase, ConversationHttpErrorContracts,
     ConversationReadContracts, ConversationUpdatePreflightError,
     ConversationUpdatePreflightRequest, ErrorLogCleanupHandoffEvidenceDecision,
     ErrorLogCleanupHandoffEvidenceInput, ErrorReportContracts,
@@ -265,12 +255,9 @@ use crate::{
     message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
     model_preset_read_contracts, plan_memory_table_fill_batches, plan_restore_archive_preflight,
     plan_restore_runtime_closeout_for_task, preflight_character_create, preflight_character_delete,
-    preflight_character_update, preflight_conversation_branch_switch,
-    preflight_conversation_chat_import, preflight_conversation_create,
-    preflight_conversation_delete, preflight_conversation_message_batch_delete,
-    preflight_conversation_message_delete, preflight_conversation_message_edit,
-    preflight_conversation_message_regenerate, preflight_conversation_message_send,
-    preflight_conversation_update, preflight_memory_table_fill_auto_config_upsert,
+    preflight_character_update, preflight_conversation_chat_import, preflight_conversation_create,
+    preflight_conversation_delete, preflight_conversation_update,
+    preflight_memory_table_fill_auto_config_upsert,
     preflight_memory_table_fill_scheme_block_create,
     preflight_memory_table_fill_scheme_block_delete,
     preflight_memory_table_fill_scheme_block_reorder,
@@ -1101,30 +1088,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CONVERSATION_UPDATE_PREFLIGHT_ROUTE,
             post(conversation_update_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE,
-            post(conversation_branch_switch_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
-            post(conversation_message_edit_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE,
-            post(conversation_message_delete_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
-            post(conversation_message_batch_delete_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE,
-            post(conversation_message_regenerate_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE,
-            post(conversation_message_send_boundary_preflight),
         )
         .route(
             CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
@@ -3367,100 +3330,6 @@ async fn conversation_delete_boundary_preflight(
         .map_err(map_conversation_delete_preflight_error)
 }
 
-async fn conversation_branch_switch_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationBranchSwitchPreflightRequest>,
-) -> Result<Json<crate::ConversationBranchSwitchPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_branch_switch(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_branch_switch_preflight_error)
-}
-
-async fn conversation_message_edit_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationMessageEditPreflightRequest>,
-) -> Result<Json<crate::ConversationMessageEditPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_message_edit(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_message_edit_preflight_error)
-}
-
-async fn conversation_message_delete_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationMessageDeletePreflightRequest>,
-) -> Result<Json<crate::ConversationMessageDeletePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_message_delete(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_message_delete_preflight_error)
-}
-
-async fn conversation_message_batch_delete_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationMessageBatchDeletePreflightRequest>,
-) -> Result<
-    Json<crate::ConversationMessageBatchDeletePreflightResponse>,
-    (StatusCode, Json<ErrorPayload>),
-> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_message_batch_delete(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_message_batch_delete_preflight_error)
-}
-
-async fn conversation_message_regenerate_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationMessageRegeneratePreflightRequest>,
-) -> Result<
-    Json<crate::ConversationMessageRegeneratePreflightResponse>,
-    (StatusCode, Json<ErrorPayload>),
-> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_message_regenerate(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_message_regenerate_preflight_error)
-}
-
-async fn conversation_message_send_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationMessageSendPreflightRequest>,
-) -> Result<Json<crate::ConversationMessageSendPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_message_send(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_message_send_preflight_error)
-}
-
 async fn conversation_chat_import_boundary_preflight(
     State(state): State<AppState>,
     Json(request): Json<ConversationChatImportPreflightRequest>,
@@ -3768,110 +3637,6 @@ fn map_conversation_update_preflight_error(
         ConversationUpdatePreflightError::NotFound => StatusCode::NOT_FOUND,
         ConversationUpdatePreflightError::InvalidField(_) => StatusCode::UNPROCESSABLE_ENTITY,
         ConversationUpdatePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_branch_switch_preflight_error(
-    err: ConversationBranchSwitchPreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationBranchSwitchPreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationBranchSwitchPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_message_edit_preflight_error(
-    err: ConversationMessageEditPreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationMessageEditPreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationMessageEditPreflightError::InvalidField(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        ConversationMessageEditPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_message_delete_preflight_error(
-    err: ConversationMessageDeletePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationMessageDeletePreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationMessageDeletePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_message_batch_delete_preflight_error(
-    err: ConversationMessageBatchDeletePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationMessageBatchDeletePreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationMessageBatchDeletePreflightError::Database(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_message_regenerate_preflight_error(
-    err: ConversationMessageRegeneratePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationMessageRegeneratePreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationMessageRegeneratePreflightError::InvalidRole
-        | ConversationMessageRegeneratePreflightError::MissingParentPointer
-        | ConversationMessageRegeneratePreflightError::MissingParentMessage => {
-            StatusCode::BAD_REQUEST
-        }
-        ConversationMessageRegeneratePreflightError::Database(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_message_send_preflight_error(
-    err: ConversationMessageSendPreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationMessageSendPreflightError::ConversationNotFound => StatusCode::NOT_FOUND,
-        ConversationMessageSendPreflightError::MissingContentOrAttachment
-        | ConversationMessageSendPreflightError::ParentNotFound
-        | ConversationMessageSendPreflightError::MediaAssetsNotFound => StatusCode::BAD_REQUEST,
-        ConversationMessageSendPreflightError::StickerNotFound => StatusCode::NOT_FOUND,
-        ConversationMessageSendPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (
         status,
@@ -4257,11 +4022,8 @@ mod tests {
     };
     use crate::{
         CHARACTER_CREATE_PREFLIGHT_ROUTE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
-        CHARACTER_UPDATE_PREFLIGHT_ROUTE, CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE,
-        CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE, CONVERSATION_CREATE_PREFLIGHT_ROUTE,
-        CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE,
-        CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE,
-        CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE, CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE,
+        CHARACTER_UPDATE_PREFLIGHT_ROUTE, CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
+        CONVERSATION_CREATE_PREFLIGHT_ROUTE, CONVERSATION_DELETE_PREFLIGHT_ROUTE,
         CONVERSATION_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
@@ -9961,206 +9723,6 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri(CONVERSATION_DELETE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_branch_switch_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333",
-            "message_id": "00000000-0000-0000-0000-000000000444"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_BRANCH_SWITCH_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_message_edit_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "message_id": "00000000-0000-0000-0000-000000000444",
-            "update_fields": ["content"]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_MESSAGE_EDIT_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_message_delete_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333",
-            "message_id": "00000000-0000-0000-0000-000000000444"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_MESSAGE_DELETE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_message_batch_delete_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333",
-            "anchor_message_id": "00000000-0000-0000-0000-000000000444"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_MESSAGE_BATCH_DELETE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_message_regenerate_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "message_id": "00000000-0000-0000-0000-000000000444"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_message_send_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333",
-            "parent_id": null,
-            "has_content": true,
-            "sticker_id": null,
-            "media_asset_ids": ["00000000-0000-0000-0000-000000000555"]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE)
                     .header("content-type", "application/json")
                     .body(Body::from(body.to_string()))
                     .expect("request"),
