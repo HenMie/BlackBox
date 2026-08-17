@@ -21524,8 +21524,8 @@ mod tests {
         assert_eq!(generic_memory[0]["user_id"], user_id.to_string());
         assert!(messages[0].get("user_id").is_none());
         assert_eq!(messages[0]["conversation_id"], conversation_id.to_string());
-        assert_eq!(messages[0]["is_active"], true);
-        assert_eq!(messages[0]["is_deleted"], false);
+        assert!(messages[0].get("is_active").is_none());
+        assert!(messages[0].get("is_deleted").is_none());
     }
 
     #[test]

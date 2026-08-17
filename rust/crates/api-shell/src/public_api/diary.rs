@@ -189,7 +189,7 @@ fn diary_interactions_query() -> String {
     format!(
         "{effective_messages_cte}\
          SELECT EXISTS ( \
-           SELECT 1 FROM messages \
+           SELECT 1 FROM chat_messages messages \
            JOIN effective_active_messages active \
              ON messages.id = active.id \
             AND messages.conversation_id = active.conversation_id \
@@ -857,10 +857,9 @@ mod tests {
         assert!(query.contains("$3::date"));
         assert!(query.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
         assert!(query.contains("INTERVAL '1 day'"));
-        assert!(query.contains("root.is_active = TRUE"));
-        assert!(query.contains("root.is_deleted = FALSE"));
-        assert!(query.contains("child.is_active = TRUE"));
-        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(query.contains("conversations.active_message_id"));
+        assert!(query.contains("head.deleted_at IS NULL"));
+        assert!(query.contains("parent.deleted_at IS NULL"));
         assert!(!query.contains("conversations.status"));
         assert!(query.contains("SELECT EXISTS"));
         assert!(query.contains("JOIN effective_active_messages active"));
@@ -940,9 +939,9 @@ mod tests {
         assert!(!dates.contains("ORDER BY entry_date DESC"));
 
         assert!(joined.contains("FROM ai_characters"));
-        assert!(joined.contains("FROM messages"));
-        assert!(joined.contains("root.is_deleted = FALSE"));
-        assert!(joined.contains("child.is_deleted = FALSE"));
+        assert!(joined.contains("FROM chat_messages"));
+        assert!(joined.contains("head.deleted_at IS NULL"));
+        assert!(joined.contains("parent.deleted_at IS NULL"));
         assert!(joined.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
         assert!(joined.contains("FROM chat_memory_vectors"));
         assert!(joined.contains("INSERT INTO ai_diary_entries"));

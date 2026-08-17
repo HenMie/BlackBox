@@ -193,13 +193,11 @@ mod tests {
             assert!(query.contains("conversations.user_id = $1"));
             assert!(query.contains("conversations.character_id = $2"));
             assert!(query.contains("conversations.status = 'active'"));
-            assert!(query.contains("root.parent_id IS NULL"));
-            assert!(query.contains("root.is_active = TRUE"));
-            assert!(query.contains("root.is_deleted = FALSE"));
+            assert!(query.contains("conversations.active_message_id"));
+            assert!(query.contains("head.deleted_at IS NULL"));
             assert!(query.contains("child.parent_id = parent.id"));
             assert!(query.contains("child.conversation_id = parent.conversation_id"));
-            assert!(query.contains("child.is_active = TRUE"));
-            assert!(query.contains("child.is_deleted = FALSE"));
+            assert!(query.contains("parent.deleted_at IS NULL"));
         }
     }
 
@@ -236,13 +234,11 @@ mod tests {
         assert!(query.contains("conversations.user_id = $1"));
         assert!(query.contains("conversations.character_id = $2"));
         assert!(!query.contains("conversations.status"));
-        assert!(query.contains("root.parent_id IS NULL"));
-        assert!(query.contains("root.is_active = TRUE"));
-        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("conversations.active_message_id"));
+        assert!(query.contains("head.deleted_at IS NULL"));
         assert!(query.contains("child.parent_id = parent.id"));
         assert!(query.contains("child.conversation_id = parent.conversation_id"));
-        assert!(query.contains("child.is_active = TRUE"));
-        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(query.contains("parent.deleted_at IS NULL"));
     }
 
     #[test]
@@ -250,17 +246,15 @@ mod tests {
         let query = table_fill_conversation_messages_query();
 
         assert!(query.contains("WITH RECURSIVE effective_active_messages"));
-        assert!(query.contains("root.conversation_id = $1"));
+        assert!(query.contains("conversations.id = $1"));
         assert!(query.contains("conversations.user_id = $2"));
         assert!(!query.contains("conversations.status"));
-        assert!(query.contains("root.parent_id IS NULL"));
-        assert!(query.contains("root.is_active = TRUE"));
-        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("conversations.active_message_id"));
+        assert!(query.contains("head.deleted_at IS NULL"));
         assert!(query.contains("child.parent_id = parent.id"));
         assert!(query.contains("child.conversation_id = parent.conversation_id"));
-        assert!(query.contains("child.conversation_id = $1"));
-        assert!(query.contains("child.is_active = TRUE"));
-        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(query.contains("parent.conversation_id = $1"));
+        assert!(query.contains("parent.deleted_at IS NULL"));
         assert!(query.contains("JOIN effective_active_messages active"));
         assert!(query.contains("messages.id = active.id"));
         assert!(query.contains("messages.conversation_id = active.conversation_id"));
@@ -273,17 +267,15 @@ mod tests {
         let query = memory_writeback_source_messages_query();
 
         assert!(query.contains("WITH RECURSIVE effective_active_messages"));
-        assert!(query.contains("root.conversation_id = $1"));
+        assert!(query.contains("conversations.id = $1"));
         assert!(query.contains("conversations.user_id = $2"));
         assert!(query.contains("conversations.character_id = $4"));
         assert!(!query.contains("conversations.status"));
-        assert!(query.contains("root.parent_id IS NULL"));
-        assert!(query.contains("root.is_active = TRUE"));
-        assert!(query.contains("root.is_deleted = FALSE"));
+        assert!(query.contains("conversations.active_message_id"));
+        assert!(query.contains("head.deleted_at IS NULL"));
         assert!(query.contains("child.parent_id = parent.id"));
         assert!(query.contains("child.conversation_id = parent.conversation_id"));
-        assert!(query.contains("child.is_active = TRUE"));
-        assert!(query.contains("child.is_deleted = FALSE"));
+        assert!(query.contains("parent.deleted_at IS NULL"));
         assert!(query.contains("JOIN effective_active_messages active"));
         assert!(query.contains("messages.id = active.id"));
         assert!(query.contains("messages.conversation_id = active.conversation_id"));
@@ -301,15 +293,14 @@ mod tests {
             table_fill_conversation_messages_since_query(),
         ] {
             assert!(query.contains("WITH RECURSIVE effective_active_messages"));
-            assert!(query.contains("root.conversation_id = $1"));
+            assert!(query.contains("conversations.id = $1"));
             assert!(query.contains("conversations.user_id = $2"));
             assert!(!query.contains("conversations.status"));
-            assert!(query.contains("root.is_active = TRUE"));
-            assert!(query.contains("root.is_deleted = FALSE"));
+            assert!(query.contains("conversations.active_message_id"));
+            assert!(query.contains("head.deleted_at IS NULL"));
             assert!(query.contains("child.parent_id = parent.id"));
             assert!(query.contains("child.conversation_id = parent.conversation_id"));
-            assert!(query.contains("child.is_active = TRUE"));
-            assert!(query.contains("child.is_deleted = FALSE"));
+            assert!(query.contains("parent.deleted_at IS NULL"));
             assert!(query.contains("JOIN effective_active_messages active"));
             assert!(query.contains("messages.id = active.id"));
             assert!(query.contains("messages.conversation_id = active.conversation_id"));
@@ -331,16 +322,14 @@ mod tests {
 
         for query in [&source_query, &position_query] {
             assert!(query.contains("WITH RECURSIVE effective_active_messages"));
-            assert!(query.contains("root.conversation_id = $1"));
+            assert!(query.contains("conversations.id = $1"));
             assert!(query.contains("conversations.user_id = $2"));
             assert!(!query.contains("conversations.status"));
-            assert!(query.contains("root.parent_id IS NULL"));
-            assert!(query.contains("root.is_active = TRUE"));
-            assert!(query.contains("root.is_deleted = FALSE"));
+            assert!(query.contains("conversations.active_message_id"));
+            assert!(query.contains("head.deleted_at IS NULL"));
             assert!(query.contains("child.parent_id = parent.id"));
             assert!(query.contains("child.conversation_id = parent.conversation_id"));
-            assert!(query.contains("child.is_active = TRUE"));
-            assert!(query.contains("child.is_deleted = FALSE"));
+            assert!(query.contains("parent.deleted_at IS NULL"));
             assert!(query.contains("messages.id = active.id"));
             assert!(query.contains("messages.conversation_id = active.conversation_id"));
             assert!(!query.contains("LIMIT"));
