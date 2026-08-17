@@ -15,7 +15,14 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import type { AssistantStream, AssistantStreamChunk } from "assistant-stream";
-import { useEffect, useMemo, useRef, type PropsWithChildren } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type PropsWithChildren,
+} from "react";
 import { toast } from "sonner";
 
 import { API_BASE, api, apiResponse } from "@/lib/api";
@@ -40,6 +47,21 @@ type MediaAssetRecord = Readonly<{
   filename: string;
   mime_type: string;
 }>;
+
+type BlackBoxAssistantRuntimeActions = Readonly<{
+  reloadThread: () => Promise<void>;
+}>;
+
+const BlackBoxAssistantRuntimeActionsContext =
+  createContext<BlackBoxAssistantRuntimeActions | null>(null);
+
+export function useBlackBoxAssistantRuntimeActions() {
+  const actions = useContext(BlackBoxAssistantRuntimeActionsContext);
+  if (!actions) {
+    throw new Error("BlackBox assistant runtime actions are unavailable");
+  }
+  return actions;
+}
 
 function messageStatus(status: BlackBoxStoredMessage["status"]) {
   if (status === "running") return { type: "running" as const };
@@ -419,5 +441,16 @@ export function BlackBoxAssistantRuntimeProvider({
     });
   }, [conversationId, runtime]);
 
-  return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
+  const actions = useMemo<BlackBoxAssistantRuntimeActions>(
+    () => ({
+      reloadThread: () => runtime.threads.reloadMainThread(),
+    }),
+    [runtime],
+  );
+
+  return (
+    <BlackBoxAssistantRuntimeActionsContext.Provider value={actions}>
+      <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>
+    </BlackBoxAssistantRuntimeActionsContext.Provider>
+  );
 }
