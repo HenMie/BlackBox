@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   clearTokens: vi.fn(),
   profileMounted: vi.fn(),
   replace: vi.fn(),
+  role: "user",
   searchParams: new URLSearchParams(),
 }));
 
@@ -56,7 +57,7 @@ vi.mock("@/hooks/use-auth-guard", () => ({
 
 vi.mock("@/lib/auth", () => ({
   clearTokens: mocks.clearTokens,
-  getUserRole: () => "user",
+  getUserRole: () => mocks.role,
 }));
 
 vi.mock("@/components/settings/user-profiles-panel", () => ({
@@ -94,6 +95,7 @@ describe("SettingsWorkspace", () => {
     mocks.replace.mockReset();
     mocks.clearTokens.mockReset();
     mocks.profileMounted.mockReset();
+    mocks.role = "user";
   });
 
   it("renders the requested panel on first paint", async () => {
@@ -110,6 +112,9 @@ describe("SettingsWorkspace", () => {
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
     expect(screen.getAllByText("settings.overviewHeroTitle").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("settings.overviewRhythmTitle").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("settings.overviewRhythmBody").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("settings.overviewRhythmFootnote").length).toBeGreaterThan(0);
     expect(
       screen.getByRole("button", { name: /settings\.overviewTitle/i }),
     ).toHaveAttribute("aria-current", "page");
@@ -195,6 +200,14 @@ describe("SettingsWorkspace", () => {
     expect(mocks.replace).toHaveBeenCalledWith("/auth/login");
   });
 
+  it("renders the localized admin description for admin users", () => {
+    mocks.role = "admin";
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    expect(screen.getAllByText("settings.overviewAdminDesc").length).toBeGreaterThan(0);
+  });
+
   it("does not show prompt or sticker panels in settings nav", () => {
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
@@ -202,7 +215,7 @@ describe("SettingsWorkspace", () => {
     expect(screen.queryByText("settings.managementTitle")).not.toBeInTheDocument();
   });
 
-  it("keeps overview navigation translation keys available in supported locales", () => {
+  it("keeps settings overview translation keys available in supported locales", () => {
     const requiredKeys = [
       "groupIdentity",
       "groupIdentityDesc",
@@ -214,6 +227,12 @@ describe("SettingsWorkspace", () => {
       "groupTrust",
       "groupTrustDesc",
       "panelSwitcher",
+      "overviewRhythmTitle",
+      "overviewRhythmBody",
+      "overviewRhythmFootnote",
+      "overviewSafetyTitle",
+      "overviewSafetyBody",
+      "overviewAdminDesc",
     ] as const;
 
     for (const messages of [enMessages, zhMessages]) {

@@ -438,20 +438,6 @@ function SettingsOverview({
   adminLabel: string;
 }) {
   const t = useTranslations("settings");
-  const guideSteps = [
-    {
-      title: t("overviewGuideStepIdentityTitle"),
-      body: t("overviewGuideStepIdentityBody"),
-    },
-    {
-      title: t("overviewGuideStepAppearanceTitle"),
-      body: t("overviewGuideStepAppearanceBody"),
-    },
-    {
-      title: t("overviewGuideStepAIAndSafetyTitle"),
-      body: t("overviewGuideStepAIAndSafetyBody"),
-    },
-  ];
 
   return (
     <div className="space-y-6">
@@ -517,21 +503,12 @@ function SettingsOverview({
         <aside className="space-y-4">
           <section className="rounded-[28px] border border-border/55 bg-background/92 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              {t("overviewGuideTitle")}
+              {t("overviewRhythmTitle")}
             </p>
-            <ol className="mt-4 space-y-4">
-              {guideSteps.map((step, index) => (
-                <li key={step.title} className="flex items-start gap-3">
-                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-xs font-semibold text-[color:var(--theme-shell-accent)]">
-                    {index + 1}
-                  </span>
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium text-foreground">{step.title}</p>
-                    <p className="text-sm leading-6 text-muted-foreground">{step.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
+              <p>{t("overviewRhythmBody")}</p>
+              <p>{t("overviewRhythmFootnote")}</p>
+            </div>
           </section>
 
           <section className="rounded-[28px] border border-border/55 bg-background/92 p-5">
