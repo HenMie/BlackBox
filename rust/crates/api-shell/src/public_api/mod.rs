@@ -101,6 +101,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             post(structured_messages::update_branch_head),
         )
         .route(
+            "/api/v1/conversations/{conversation_id}/runs",
+            post(structured_messages::create_run),
+        )
+        .route(
             "/api/v1/conversations/{conversation_id}/branches",
             get(conversations::list_branches),
         )

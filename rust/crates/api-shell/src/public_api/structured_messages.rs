@@ -2,6 +2,7 @@ use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
+    response::Response,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -165,6 +166,22 @@ pub struct DeleteFromRequest {
     pub message_id: Uuid,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunCreateRequest {
+    #[serde(default)]
+    pub parent_id: Option<Uuid>,
+    pub user_message_id: Uuid,
+    pub assistant_message_id: Uuid,
+    pub parts: Vec<MessagePart>,
+    #[serde(default)]
+    pub model_preset_id: Option<Uuid>,
+    #[serde(default)]
+    pub prompt_template_id: Option<Uuid>,
+    #[serde(default = "default_true")]
+    pub memory_enabled: bool,
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct DeleteFromResponse {
     pub deleted_count: u64,
@@ -242,6 +259,10 @@ fn empty_object() -> Value {
     Value::Object(Default::default())
 }
 
+const fn default_true() -> bool {
+    true
+}
+
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
         .db_pool
@@ -269,6 +290,25 @@ fn validate_patch(payload: &MessagePartsPatchRequest) -> Result<(), ApiError> {
         .is_some_and(|value| !value.is_object())
     {
         return Err(ApiError::unprocessable("metadata must be a JSON object"));
+    }
+    Ok(())
+}
+
+fn validate_run_request(body: &RunCreateRequest) -> Result<(), ApiError> {
+    if body.model_preset_id.is_some() || body.prompt_template_id.is_some() {
+        return Err(ApiError::unprocessable(
+            "Per-run model_preset_id and prompt_template_id are not supported by the Rust runtime",
+        ));
+    }
+    if body.user_message_id == body.assistant_message_id {
+        return Err(ApiError::unprocessable(
+            "user_message_id and assistant_message_id must be different",
+        ));
+    }
+    if body.parts.is_empty() {
+        return Err(ApiError::unprocessable(
+            "A run requires at least one user message part",
+        ));
     }
     Ok(())
 }
@@ -540,6 +580,87 @@ pub async fn update_branch_head(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn create_run(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<RunCreateRequest>,
+) -> Result<Response, ApiError> {
+    validate_run_request(&body)?;
+    let pool = db_pool(&state)?;
+    let references = message_asset_references(&body.parts)?;
+    let parts = serde_json::to_value(&body.parts)
+        .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
+    let mut tx = pool.begin().await?;
+    let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    if conversation.active_message_id != body.parent_id {
+        return Err(ApiError::conflict(
+            "Run parent_id is no longer the active conversation head",
+        ));
+    }
+    if let Some(parent_id) = body.parent_id {
+        ensure_message_belongs(&mut tx, conversation_id, parent_id).await?;
+    }
+    validate_asset_ownership(&mut tx, user.id, &references).await?;
+    let existing = sqlx::query_as::<_, StoredMessageRow>(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE id = $1 FOR UPDATE",
+    )
+    .bind(body.user_message_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    if let Some(existing) = existing {
+        if existing.conversation_id != conversation_id
+            || existing.parent_id != body.parent_id
+            || existing.role != "user"
+        {
+            return Err(ApiError::conflict(
+                "User message ID conflicts with an existing message",
+            ));
+        }
+        sqlx::query(
+            "UPDATE chat_messages SET parts = $2, metadata = '{}'::jsonb, status = 'complete', format_version = $3, deleted_at = NULL, updated_at = NOW() WHERE id = $1",
+        )
+        .bind(body.user_message_id)
+        .bind(&parts)
+        .bind(MESSAGE_FORMAT_VERSION)
+        .execute(tx.as_mut())
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO chat_messages (id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at) VALUES ($1, $2, $3, 'user', $4, '{}'::jsonb, 'complete', $5, NOW(), NOW())",
+        )
+        .bind(body.user_message_id)
+        .bind(conversation_id)
+        .bind(body.parent_id)
+        .bind(&parts)
+        .bind(MESSAGE_FORMAT_VERSION)
+        .execute(tx.as_mut())
+        .await?;
+    }
+    replace_asset_references(&mut tx, body.user_message_id, &references).await?;
+    sqlx::query(
+        "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(conversation_id)
+    .bind(body.user_message_id)
+    .execute(tx.as_mut())
+    .await?;
+    tx.commit().await?;
+
+    super::conversations::run_structured_chat(
+        &state,
+        pool,
+        user.id,
+        conversation_id,
+        body.user_message_id,
+        body.assistant_message_id,
+        body.memory_enabled,
+    )
+    .await
+}
+
 pub async fn edit_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -724,6 +845,29 @@ mod tests {
         };
         assert_eq!(
             validate_payload(&invalid_version).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[test]
+    fn run_contract_defaults_memory_and_rejects_ambiguous_ids() {
+        let user_message_id = Uuid::new_v4();
+        let run = serde_json::from_value::<RunCreateRequest>(serde_json::json!({
+            "parent_id": null,
+            "user_message_id": user_message_id,
+            "assistant_message_id": Uuid::new_v4(),
+            "parts": [{"type": "text", "text": "hello"}]
+        }))
+        .expect("run request must deserialize");
+        assert!(run.memory_enabled);
+        validate_run_request(&run).expect("run request must validate");
+
+        let invalid = RunCreateRequest {
+            assistant_message_id: user_message_id,
+            ..run
+        };
+        assert_eq!(
+            validate_run_request(&invalid).unwrap_err().status,
             StatusCode::UNPROCESSABLE_ENTITY
         );
     }

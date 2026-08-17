@@ -4075,6 +4075,7 @@ async fn materialize_chat_sse_response(
     context: ConversationStreamContext,
     parent_message: MessageRow,
     regen_group_id: Option<Uuid>,
+    assistant_message_id: Option<Uuid>,
 ) -> Result<Response, ApiError> {
     let mut seq = 0_u64;
     let mut frames = String::new();
@@ -4090,7 +4091,7 @@ async fn materialize_chat_sse_response(
             conversation_id: context.id,
             parent_id: parent_message.id,
             regen_group_id,
-            message_id: None,
+            message_id: assistant_message_id,
         })
         .await
         .map_err(map_candidate_message_start_error)?;
@@ -4250,6 +4251,21 @@ async fn materialize_chat_sse_response(
         }
         Err(err) => {
             finish_reason = "error";
+            service
+                .cancel_chat_message(&crate::CandidateMessageCancelRequest {
+                    assistant_message_id: assistant.id,
+                    conversation_id: context.id,
+                    parent_message_id: parent_message.id,
+                    partial_content: String::new(),
+                    thinking: None,
+                    restore_message_id: Some(parent_message.id),
+                })
+                .await
+                .map_err(|cancel_error| {
+                    ApiError::internal(format!(
+                        "Chat generation failed ({err}) and assistant cleanup failed: {cancel_error}"
+                    ))
+                })?;
             frames.push_str(&assistant_stream_frame(
                 &mut seq,
                 "error",
@@ -4267,6 +4283,58 @@ async fn materialize_chat_sse_response(
         json!({ "finishReason": finish_reason, "usage": usage }),
     ));
     Ok(assistant_stream_response(frames))
+}
+
+pub(super) async fn run_structured_chat(
+    state: &AppState,
+    pool: &PgPool,
+    user_id: Uuid,
+    conversation_id: Uuid,
+    user_message_id: Uuid,
+    assistant_message_id: Uuid,
+    memory_enabled: bool,
+) -> Result<Response, ApiError> {
+    let mut context = load_conversation_stream_context(pool, conversation_id, user_id).await?;
+    if !memory_enabled {
+        context.memory_recall_enabled = false;
+        context.memory_write_enabled = false;
+    }
+    let row = sqlx::query(
+        "SELECT id, conversation_id, parent_id, role, created_at, metadata,
+                COALESCE((SELECT string_agg(part->>'text', '' ORDER BY part_index)
+                          FROM jsonb_array_elements(message.parts) WITH ORDINALITY AS item(part, part_index)
+                          WHERE part->>'type' = 'text'), '') AS content
+         FROM chat_messages message
+         WHERE id = $1 AND conversation_id = $2 AND role = 'user' AND deleted_at IS NULL",
+    )
+    .bind(user_message_id)
+    .bind(conversation_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::not_found("User message not found"))?;
+    let parent_message = MessageRow {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        conversation_id: row.get("conversation_id"),
+        parent_id: row.get("parent_id"),
+        regen_group_id: None,
+        role: row.get("role"),
+        content: row.get("content"),
+        is_active: true,
+        is_deleted: false,
+        thinking: None,
+        metadata: row.get("metadata"),
+    };
+    materialize_chat_sse_response(
+        state,
+        pool,
+        user_id,
+        context,
+        parent_message,
+        None,
+        Some(assistant_message_id),
+    )
+    .await
 }
 
 fn map_candidate_message_start_error(err: crate::CandidateWriteError) -> ApiError {
@@ -4422,7 +4490,7 @@ pub async fn send_message(
         .await
         .map_err(|_| ApiError::internal("Failed to commit message send"))?;
 
-    materialize_chat_sse_response(&state, pool, user.id, context, user_message, None).await
+    materialize_chat_sse_response(&state, pool, user.id, context, user_message, None, None).await
 }
 
 pub async fn list_branches(
@@ -4515,6 +4583,7 @@ pub async fn regenerate_message(
         context,
         parent.message,
         Some(regen_group_id),
+        None,
     )
     .await
 }
