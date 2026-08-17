@@ -21,6 +21,7 @@ import {
   useAuiState,
   useAui,
 } from "@assistant-ui/react";
+import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/shallow";
 import {
   Tooltip,
@@ -152,27 +153,13 @@ const AttachmentThumb: FC = () => {
 
 const AttachmentUI: FC = () => {
   const aui = useAui();
+  const t = useTranslations("chat");
   const isComposer = aui.attachment.source !== "message";
+  const attachmentName = useAuiState((s) => s.attachment.name);
 
   const isImage = useAuiState(
     (s) => s.attachment.type === "image" || s.attachment.type === "sticker",
   );
-  const typeLabel = useAuiState((s) => {
-    const type = s.attachment.type;
-    switch (type) {
-      case "image":
-        return "Image";
-      case "document":
-        return "Document";
-      case "file":
-        return "File";
-      case "sticker":
-        return "Sticker";
-      default:
-        return type;
-    }
-  });
-
   const uploadState = useAuiState((s) =>
     s.attachment.status.type === "running"
       ? "uploading"
@@ -187,7 +174,7 @@ const AttachmentUI: FC = () => {
   const errorMessage = useAuiState((s) =>
     s.attachment.status.type === "incomplete" &&
     s.attachment.status.reason === "error"
-      ? (s.attachment.status.message ?? "Upload failed")
+      ? (s.attachment.status.message ?? t("attachmentUploadFailed"))
       : undefined,
   );
 
@@ -225,9 +212,13 @@ const AttachmentUI: FC = () => {
                 onKeyUp={(e) => {
                   if (e.key === " ") e.currentTarget.click();
                 }}
-                aria-label={`${typeLabel} attachment${
-                  isError ? ", upload failed" : isUploading ? ", uploading" : ""
-                }`}
+                aria-label={
+                  isError
+                    ? `${attachmentName}，${t("attachmentUploadFailed")}`
+                    : isUploading
+                      ? `${attachmentName}，${t("uploadingAttachments")}`
+                      : attachmentName
+                }
               >
                 <AttachmentThumb />
                 {isUploading && (
@@ -263,10 +254,12 @@ const AttachmentUI: FC = () => {
 };
 
 const AttachmentRemove: FC = () => {
+  const t = useTranslations("chat");
+  const attachmentName = useAuiState((s) => s.attachment.name);
   return (
     <AttachmentPrimitive.Remove asChild>
       <TooltipIconButton
-        tooltip="Remove file"
+        tooltip={t("removeAttachment", { name: attachmentName })}
         className="aui-attachment-tile-remove absolute end-1 top-1 size-5 rounded-full bg-black/50! text-white backdrop-blur-sm after:absolute after:-inset-1.5 hover:bg-black/70! hover:text-white! active:scale-[0.96] motion-reduce:transition-none"
         side="top"
       >
@@ -297,15 +290,16 @@ export const ComposerAttachments: FC = () => {
 };
 
 export const ComposerAddAttachment: FC = () => {
+  const t = useTranslations("chat");
   return (
     <ComposerPrimitive.AddAttachment asChild>
       <TooltipIconButton
-        tooltip="Add Attachment"
+        tooltip={t("uploadFile")}
         side="bottom"
         variant="ghost"
         size="icon"
         className="aui-composer-add-attachment hover:bg-muted-foreground/15 dark:border-muted-foreground/15 dark:hover:bg-muted-foreground/30 size-7 rounded-full p-1 text-xs font-semibold active:scale-[0.96] motion-reduce:transition-none"
-        aria-label="Add Attachment"
+        aria-label={t("uploadFile")}
       >
         <PlusIcon className="aui-attachment-add-icon size-4.5 stroke-[1.5px]" />
       </TooltipIconButton>

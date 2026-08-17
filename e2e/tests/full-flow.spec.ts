@@ -563,7 +563,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     await regenBtn.waitFor({ state: "visible", timeout: 10_000 });
 
     // Verify chat input area exists
-    const editor = page.getByRole("textbox", { name: "Message input" });
+    const editor = page.getByRole("textbox", { name: /message input|消息输入框/i });
     await editor.waitFor({ state: "attached", timeout: 10_000 });
   });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useAui } from "@assistant-ui/react";
+import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { toast } from "sonner";
 
@@ -9,6 +10,7 @@ import type { Sticker } from "@/hooks/use-stickers";
 
 export function StickerComposerButton() {
   const aui = useAui();
+  const t = useTranslations("chat");
   const handleSelect = useCallback(
     (sticker: Sticker) => {
       void aui.composer.addAttachment({
@@ -28,10 +30,10 @@ export function StickerComposerButton() {
           },
         ],
       }).catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : "Failed to add sticker");
+        toast.error(error instanceof Error ? error.message : t("attachmentUploadFailed"));
       });
     },
-    [aui],
+    [aui, t],
   );
 
   return (

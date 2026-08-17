@@ -376,7 +376,11 @@ function HUDItem({
     .map((pair) => pair.value)
     .join(" · ");
   const errorTitle = t("hudTableLoadFailed");
-  const triggerLabel = error ? `${displayName}: ${errorTitle}` : displayName;
+  const triggerLabel = error
+    ? `${displayName}: ${errorTitle}`
+    : summary
+      ? `${displayName} · ${summary}`
+      : displayName;
   const retryLabel = error
     ? `${t("hudRetryTable", { table: displayName })}: ${error}`
     : t("hudRetryTable", { table: displayName });
@@ -398,7 +402,6 @@ function HUDItem({
           type="button"
           variant="ghost"
           size="xs"
-          aria-label={triggerLabel}
           title={triggerLabel}
           aria-busy={loading}
           className={cn(
