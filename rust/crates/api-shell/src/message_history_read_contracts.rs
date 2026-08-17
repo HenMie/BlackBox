@@ -2,32 +2,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MessageHistoryAttachmentContract {
-    pub id: String,
-    pub media_asset_id: String,
-    pub mime_type: String,
-    pub filename: String,
-    pub display_order: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MessageHistoryMessageContract {
     pub id: String,
-    pub created_at: String,
     pub conversation_id: String,
     pub parent_id: Option<String>,
-    pub regen_group_id: Option<String>,
     pub role: String,
-    pub content: Option<String>,
-    pub is_active: bool,
-    pub is_deleted: bool,
-    pub thinking: Option<String>,
-    pub metadata: Option<Value>,
-    pub media: Vec<MessageHistoryAttachmentContract>,
+    pub parts: Vec<Value>,
+    pub metadata: Value,
+    pub status: String,
+    pub format_version: u32,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MessageHistoryPageContract {
+    pub head_id: Option<String>,
     pub messages: Vec<MessageHistoryMessageContract>,
     pub next_cursor: Option<String>,
     pub has_more: bool,
@@ -35,34 +25,34 @@ pub struct MessageHistoryPageContract {
 
 pub fn message_history_read_contracts() -> MessageHistoryPageContract {
     MessageHistoryPageContract {
+        head_id: Some("00000000-0000-0000-0000-000000000061".to_string()),
         messages: vec![
             MessageHistoryMessageContract {
                 id: "00000000-0000-0000-0000-000000000060".to_string(),
-                created_at: "2026-01-01T02:00:00Z".to_string(),
                 conversation_id: "00000000-0000-0000-0000-000000000010".to_string(),
                 parent_id: None,
-                regen_group_id: None,
-                role: "assistant".to_string(),
-                content: Some("final answer".to_string()),
-                is_active: true,
-                is_deleted: false,
-                thinking: Some("internal chain".to_string()),
-                metadata: Some(serde_json::json!({"source": "history"})),
-                media: vec![],
+                role: "user".to_string(),
+                parts: vec![serde_json::json!({"type": "text", "text": "Hello world"})],
+                metadata: serde_json::json!({}),
+                status: "complete".to_string(),
+                format_version: 1,
+                created_at: "2026-01-01T01:59:00Z".to_string(),
+                updated_at: "2026-01-01T01:59:00Z".to_string(),
             },
             MessageHistoryMessageContract {
                 id: "00000000-0000-0000-0000-000000000061".to_string(),
-                created_at: "2026-01-01T01:59:00Z".to_string(),
                 conversation_id: "00000000-0000-0000-0000-000000000010".to_string(),
                 parent_id: Some("00000000-0000-0000-0000-000000000060".to_string()),
-                regen_group_id: None,
-                role: "user".to_string(),
-                content: Some("Hello world".to_string()),
-                is_active: true,
-                is_deleted: false,
-                thinking: None,
-                metadata: None,
-                media: vec![],
+                role: "assistant".to_string(),
+                parts: vec![
+                    serde_json::json!({"type": "reasoning", "text": "internal chain"}),
+                    serde_json::json!({"type": "text", "text": "final answer"}),
+                ],
+                metadata: serde_json::json!({"source": "history"}),
+                status: "complete".to_string(),
+                format_version: 1,
+                created_at: "2026-01-01T02:00:00Z".to_string(),
+                updated_at: "2026-01-01T02:00:00Z".to_string(),
             },
         ],
         next_cursor: None,

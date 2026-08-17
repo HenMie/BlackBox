@@ -713,8 +713,7 @@ pub use memory_vector_clear_preflight::{
     preflight_memory_vector_clear,
 };
 pub use message_history_read_contracts::{
-    MessageHistoryAttachmentContract, MessageHistoryMessageContract, MessageHistoryPageContract,
-    message_history_read_contracts,
+    MessageHistoryMessageContract, MessageHistoryPageContract, message_history_read_contracts,
 };
 pub use message_media::{
     MessageMediaError, MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest,

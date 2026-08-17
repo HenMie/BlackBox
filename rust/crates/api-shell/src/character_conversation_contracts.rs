@@ -1537,10 +1537,8 @@ mod tests {
             3
         );
         assert_eq!(
-            message_history_read_contracts().messages[0]
-                .thinking
-                .as_deref(),
-            Some("internal chain")
+            message_history_read_contracts().messages[1].parts[0]["type"],
+            "reasoning"
         );
     }
 

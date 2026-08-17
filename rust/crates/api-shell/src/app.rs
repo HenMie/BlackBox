@@ -8529,8 +8529,12 @@ mod tests {
             "Message not found"
         );
         assert_eq!(
-            json["message_history_read_contracts"]["messages"][0]["thinking"],
-            "internal chain"
+            json["message_history_read_contracts"]["messages"][1]["parts"][0]["type"],
+            "reasoning"
+        );
+        assert_eq!(
+            json["message_history_read_contracts"]["head_id"],
+            "00000000-0000-0000-0000-000000000061"
         );
         assert_eq!(json["message_history_read_contracts"]["has_more"], false);
         assert_eq!(
@@ -10293,8 +10297,9 @@ mod tests {
                 .expect("body bytes"),
         )
         .expect("json");
-        assert_eq!(json["messages"][0]["thinking"], "internal chain");
-        assert_eq!(json["messages"][1]["role"], "user");
+        assert_eq!(json["messages"][0]["role"], "user");
+        assert_eq!(json["messages"][1]["parts"][0]["type"], "reasoning");
+        assert_eq!(json["head_id"], "00000000-0000-0000-0000-000000000061");
         assert_eq!(json["next_cursor"], Value::Null);
         assert_eq!(json["has_more"], false);
     }
