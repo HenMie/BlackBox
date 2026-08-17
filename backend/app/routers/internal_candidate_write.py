@@ -36,11 +36,6 @@ from app.services.message_branch import (
 )
 from app.services.llm.gateway import ModelPolicy
 from app.services.llm.base import UsageInfo
-from app.services.rust_candidate_write import (
-    CandidateWriteClientError,
-    materialize_candidate_message_not_found_detail,
-    rust_candidate_write_enabled,
-)
 from app.services.token_usage import record_usage
 from app.services.token_usage_runtime import merge_usage_infos, safe_record_usage
 from app.taskiq_broker import broker as taskiq_broker
@@ -255,40 +250,6 @@ class CandidateChatFinalizeResponsePayload(BaseModel):
     memory_update_event: CandidateMemoryUpdateEventPayload | None = None
 
 
-def _raise_candidate_write_control_plane_error(err: CandidateWriteClientError) -> None:
-    detail = None
-    if isinstance(err.body, dict):
-        detail = err.body.get("error") or err.body.get("detail")
-    raise HTTPException(
-        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
-        detail=detail or str(err),
-    )
-
-
-def _validate_candidate_write_http_error_detail(
-    payload: dict[str, object],
-    *,
-    error_message: str,
-) -> tuple[int, str]:
-    status_code = payload.get("status_code")
-    detail = payload.get("detail")
-    if not isinstance(status_code, int) or not isinstance(detail, str):
-        raise CandidateWriteClientError(
-            error_message,
-            status_code=502,
-            body={"error": error_message},
-        )
-    return status_code, detail
-
-
-async def _materialize_message_not_found_detail() -> tuple[int, str]:
-    payload = await materialize_candidate_message_not_found_detail()
-    return _validate_candidate_write_http_error_detail(
-        payload,
-        error_message="Rust internal candidate-write message-not-found response validation failed",
-    )
-
-
 async def _load_message_or_404(
     db: AsyncSession,
     message_id: uuid.UUID,
@@ -304,12 +265,6 @@ async def _load_message_or_404(
     result = await db.execute(statement)
     message = result.scalar_one_or_none()
     if message is None:
-        if rust_candidate_write_enabled():
-            try:
-                status_code, detail = await _materialize_message_not_found_detail()
-            except CandidateWriteClientError as err:
-                _raise_candidate_write_control_plane_error(err)
-            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=404, detail="Message not found")
     return message
 

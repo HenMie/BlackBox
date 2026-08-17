@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-pub const CONVERSATION_UPDATE_PREFLIGHT_ROUTE: &str =
-    "/_internal/conversations/update-boundary/preflight";
 pub const CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
 pub const CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE: &str = "Conversation UPDATE preflight is non-mutating internal prep only: it validates the owned-conversation permission gate and sparse update-field allowlist, but the preflight itself does not execute UPDATE, does not validate user_profile_id ownership, does not set title/status/profile bindings, does not commit or materialize the response, does not route gateway traffic, does not cut over chat import/SSE/message writes, does not cut over broad /api, and does not retire Python; public Rust PATCH ownership lives in public_api::conversations::update_conversation.";
 pub const CONVERSATION_UPDATE_ALLOWED_FIELDS: [&str; 3] = ["title", "status", "user_profile_id"];

@@ -206,9 +206,7 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
             assert "no mounted Python conversation/chat-import rollback target" in row[
                 "traffic_owner"
             ]
-            assert row["rollback_target"].startswith(
-                "No Python conversation/chat-import rollback target"
-            )
+            assert row["rollback_target"].startswith("Database snapshot")
         elif route_family == "/api/v1/stickers":
             assert "no mounted Python sticker rollback target" in row["traffic_owner"]
             assert row["rollback_target"].startswith(
@@ -395,28 +393,19 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "memory-write side-effect ownership beyond character row/default auto-fill config setup" in characters["stop_line"]
     assert conversation["traffic_owner"].startswith("Rust-owned route-family")
     assert "no mounted Python conversation/chat-import rollback target" in conversation["traffic_owner"]
-    assert conversation["rollback_target"].startswith("No Python conversation/chat-import rollback target")
+    assert conversation["python_router"].startswith("Removed:")
+    assert conversation["rollback_target"].startswith("Database snapshot")
     assert conversation["readiness_mode"] == "route_family_retired_python_rollback"
     assert "GET/POST/OPTIONS /api/v1/conversations" in conversation["gateway_surface"]
-    assert "POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch" in conversation["gateway_surface"]
-    assert "PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}" in conversation["gateway_surface"]
+    assert "PUT/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}/messages/{message_id}" in conversation["gateway_surface"]
+    assert "POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/head" in conversation["gateway_surface"]
+    assert "POST/OPTIONS /api/v1/conversations/{conversation_id}/runs" in conversation["gateway_surface"]
     assert "POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from" in conversation["gateway_surface"]
-    assert "DEFAULT_API_UPSTREAM" in conversation["gateway_surface"]
-    assert "Rust-owned conversation/chat-import route-family" in conversation[
-        "parity_status"
-    ]
-    assert "Python conversations/chat_import routers are compatibility/reference only" in conversation[
-        "parity_status"
-    ]
-    assert "Conversation/chat-import route-family Python rollback dependency is retired" in conversation[
-        "stop_line"
-    ]
-    assert "conversation-delete cleanup parity" in conversation["db_write_owner"]
-    assert "POST/OPTIONS branch-switch" in conversation["parity_status"]
-    assert "PATCH/DELETE/OPTIONS message edit/delete" in conversation["parity_status"]
-    assert "POST/OPTIONS delete-from" in conversation["parity_status"]
-    assert "not table_fill/all or writeback runtime ownership" in conversation["stop_line"]
-    assert "not approval/review closure" in conversation["stop_line"]
+    assert "Structured conversation route-family is Rust-owned" in conversation["parity_status"]
+    assert "active_message_id" in conversation["parity_status"]
+    assert "idempotent chat-message upsert" in conversation["db_write_owner"]
+    assert "compatibility routes are retired" in conversation["stop_line"]
+    assert "migration snapshot and previous image" in conversation["stop_line"]
     assert moments_diary["traffic_owner"].startswith("Rust-owned public HTTP route-family")
     assert "no mounted Python diary/moments rollback target" in moments_diary["traffic_owner"]
     assert "compatibility/reference only; not mounted" in moments_diary["python_router"]

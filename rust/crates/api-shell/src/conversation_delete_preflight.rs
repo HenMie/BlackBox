@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-pub const CONVERSATION_DELETE_PREFLIGHT_ROUTE: &str =
-    "/_internal/conversations/delete-boundary/preflight";
 pub const CONVERSATION_DELETE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
 pub const CONVERSATION_DELETE_MUTATION_SQL_SHAPE: &str =
     "DELETE FROM conversations WHERE id = $1 AND user_id = $2";

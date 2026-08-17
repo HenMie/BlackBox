@@ -79,15 +79,12 @@ use crate::{
     BackupListContracts, BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
     BackupListMaterializeRequest, BackupListResponseContract, BackupStartContracts,
     BackupStartMaterializeRequest, CHARACTER_CREATE_PREFLIGHT_ROUTE,
-    CHARACTER_DELETE_PREFLIGHT_ROUTE, CHARACTER_UPDATE_PREFLIGHT_ROUTE,
-    CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE, CONVERSATION_CREATE_PREFLIGHT_ROUTE,
-    CONVERSATION_DELETE_PREFLIGHT_ROUTE, CONVERSATION_UPDATE_PREFLIGHT_ROUTE, CalendarContracts,
-    CharacterConversationContracts, CharacterCreatePreflightError, CharacterCreatePreflightRequest,
-    CharacterDeletePreflightError, CharacterDeletePreflightRequest, CharacterHttpErrorCase,
-    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
-    CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, CharacterReadContracts, CharacterUpdatePreflightError,
-    CharacterUpdatePreflightRequest, CharacterWriteContracts,
+    CHARACTER_DELETE_PREFLIGHT_ROUTE, CHARACTER_UPDATE_PREFLIGHT_ROUTE, CalendarContracts,
+    CharacterCreatePreflightError, CharacterCreatePreflightRequest, CharacterDeletePreflightError,
+    CharacterDeletePreflightRequest, CharacterHttpErrorCase, CharacterHttpErrorContracts,
+    CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
+    CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
+    CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
     CleanupArtifactClassPrerequisiteMatrix,
     CleanupArtifactClassPrerequisiteMatrixMaterializeRequest,
     CleanupArtifactClassPrerequisiteMatrixRequest, CleanupArtifactClassPrerequisitePacket,
@@ -103,12 +100,8 @@ use crate::{
     CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationContract,
     CleanupPartialArtifactWriteObservationRequest,
     CleanupRollbackDiscoverabilityArtifactObservationContract,
-    CleanupRollbackDiscoverabilityArtifactObservationRequest, ConversationChatImportPreflightError,
-    ConversationChatImportPreflightRequest, ConversationCreatePreflightError,
-    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
-    ConversationDeletePreflightRequest, ConversationHttpErrorCase, ConversationHttpErrorContracts,
-    ConversationReadContracts, ConversationUpdatePreflightError,
-    ConversationUpdatePreflightRequest, ErrorLogCleanupHandoffEvidenceDecision,
+    CleanupRollbackDiscoverabilityArtifactObservationRequest, ConversationHttpErrorContracts,
+    ConversationReadContracts, ErrorLogCleanupHandoffEvidenceDecision,
     ErrorLogCleanupHandoffEvidenceInput, ErrorReportContracts,
     ExportArtifactCleanupEvidenceContract, ExportArtifactCleanupEvidenceRequest,
     ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
@@ -202,8 +195,8 @@ use crate::{
     build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
     build_character_update_memory_recall_payload, build_character_update_write_defaults_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
-    character_conversation_contracts, character_http_error_contracts, character_read_contracts,
-    character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
+    character_http_error_contracts, character_read_contracts, character_write_contracts,
+    conversation_http_error_contracts, conversation_read_contracts,
     create_generated_image_upload_and_link_message_media, create_media_asset, create_media_upload,
     delete_media_asset, delete_media_file, delete_media_upload, error_report_contracts,
     evaluate_cleanup_handoff_evidence, evaluate_error_log_cleanup_handoff_evidence,
@@ -227,7 +220,6 @@ use crate::{
     materialize_cleanup_partial_artifact_write_matrix,
     materialize_cleanup_partial_artifact_write_observation,
     materialize_cleanup_rollback_artifact_discoverability_observation,
-    materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     materialize_export_artifact_cleanup_evidence, materialize_export_download_missing_file_detail,
     materialize_export_download_not_ready_detail, materialize_export_history_response,
     materialize_export_start_response, materialize_generated_image_rollback_visibility_prepare,
@@ -255,9 +247,7 @@ use crate::{
     message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
     model_preset_read_contracts, plan_memory_table_fill_batches, plan_restore_archive_preflight,
     plan_restore_runtime_closeout_for_task, preflight_character_create, preflight_character_delete,
-    preflight_character_update, preflight_conversation_chat_import, preflight_conversation_create,
-    preflight_conversation_delete, preflight_conversation_update,
-    preflight_memory_table_fill_auto_config_upsert,
+    preflight_character_update, preflight_memory_table_fill_auto_config_upsert,
     preflight_memory_table_fill_scheme_block_create,
     preflight_memory_table_fill_scheme_block_delete,
     preflight_memory_table_fill_scheme_block_reorder,
@@ -404,7 +394,6 @@ pub struct ParityContractsPayload {
     pub user_profile_contracts: UserProfileContracts,
     pub character_read_contracts: CharacterReadContracts,
     pub character_write_contracts: CharacterWriteContracts,
-    pub character_conversation_contracts: CharacterConversationContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
     pub prompt_read_contracts: PromptReadContracts,
@@ -468,7 +457,6 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         user_profile_contracts: user_profile_contracts(),
         character_read_contracts: character_read_contracts(),
         character_write_contracts: character_write_contracts(),
-        character_conversation_contracts: character_conversation_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
         prompt_read_contracts: prompt_read_contracts(),
@@ -1074,28 +1062,8 @@ pub fn build_router(state: AppState) -> Router {
             post(character_delete_boundary_preflight),
         )
         .route(
-            "/_internal/character-conversations/contracts",
-            get(|| async move { Json(character_conversation_contracts()) }),
-        )
-        .route(
             "/_internal/conversations/read-contracts",
             get(|| async move { Json(conversation_read_contracts()) }),
-        )
-        .route(
-            CONVERSATION_CREATE_PREFLIGHT_ROUTE,
-            post(conversation_create_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_UPDATE_PREFLIGHT_ROUTE,
-            post(conversation_update_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
-            post(conversation_chat_import_boundary_preflight),
-        )
-        .route(
-            CONVERSATION_DELETE_PREFLIGHT_ROUTE,
-            post(conversation_delete_boundary_preflight),
         )
         .route(
             "/_internal/characters/error/not-found/materialize",
@@ -1104,14 +1072,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/conversations/message-history/read-contracts",
             get(|| async move { Json(message_history_read_contracts()) }),
-        )
-        .route(
-            "/_internal/conversations/error/not-found/materialize",
-            post(conversation_not_found_materialize),
-        )
-        .route(
-            "/_internal/conversations/error/message-not-found/materialize",
-            post(conversation_message_not_found_materialize),
         )
         .route(
             "/_internal/parity-contracts",
@@ -3294,57 +3254,6 @@ async fn character_delete_boundary_preflight(
         .map_err(map_character_delete_preflight_error)
 }
 
-async fn conversation_create_boundary_preflight(
-    Json(request): Json<ConversationCreatePreflightRequest>,
-) -> Result<Json<crate::ConversationCreatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    preflight_conversation_create(&request)
-        .map(Json)
-        .map_err(map_conversation_create_preflight_error)
-}
-
-async fn conversation_update_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationUpdatePreflightRequest>,
-) -> Result<Json<crate::ConversationUpdatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_update(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_update_preflight_error)
-}
-
-async fn conversation_delete_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationDeletePreflightRequest>,
-) -> Result<Json<crate::ConversationDeletePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_delete(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_delete_preflight_error)
-}
-
-async fn conversation_chat_import_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<ConversationChatImportPreflightRequest>,
-) -> Result<Json<crate::ConversationChatImportPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_conversation_chat_import(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_conversation_chat_import_preflight_error)
-}
-
 async fn character_memory_recall_update_payload(
     Json(request): Json<CharacterMemoryRecallUpdateRequest>,
 ) -> Result<Json<Option<Value>>, (StatusCode, Json<ErrorPayload>)> {
@@ -3380,14 +3289,6 @@ async fn character_memory_toggle_apply(
 
 async fn character_not_found_materialize() -> Json<CharacterHttpErrorCase> {
     Json(materialize_character_not_found_error())
-}
-
-async fn conversation_not_found_materialize() -> Json<ConversationHttpErrorCase> {
-    Json(materialize_conversation_not_found_error())
-}
-
-async fn conversation_message_not_found_materialize() -> Json<ConversationHttpErrorCase> {
-    Json(materialize_conversation_message_not_found_error())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -3595,67 +3496,6 @@ fn map_character_delete_preflight_error(
     let status = match err {
         CharacterDeletePreflightError::NotFound => StatusCode::NOT_FOUND,
         CharacterDeletePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_delete_preflight_error(
-    err: ConversationDeletePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationDeletePreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationDeletePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_create_preflight_error(
-    err: ConversationCreatePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_update_preflight_error(
-    err: ConversationUpdatePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationUpdatePreflightError::NotFound => StatusCode::NOT_FOUND,
-        ConversationUpdatePreflightError::InvalidField(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        ConversationUpdatePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_conversation_chat_import_preflight_error(
-    err: ConversationChatImportPreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        ConversationChatImportPreflightError::ConversationNotFound => StatusCode::NOT_FOUND,
-        ConversationChatImportPreflightError::InvalidFormat(_)
-        | ConversationChatImportPreflightError::InvalidFilename { .. }
-        | ConversationChatImportPreflightError::FileTooLarge
-        | ConversationChatImportPreflightError::InvalidFileSize => StatusCode::BAD_REQUEST,
-        ConversationChatImportPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (
         status,
@@ -4022,9 +3862,7 @@ mod tests {
     };
     use crate::{
         CHARACTER_CREATE_PREFLIGHT_ROUTE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
-        CHARACTER_UPDATE_PREFLIGHT_ROUTE, CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE,
-        CONVERSATION_CREATE_PREFLIGHT_ROUTE, CONVERSATION_DELETE_PREFLIGHT_ROUTE,
-        CONVERSATION_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
+        CHARACTER_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
         MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
@@ -4037,11 +3875,10 @@ mod tests {
     };
     use crate::{
         async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-        calendar_contracts, character_conversation_contracts, character_http_error_contracts,
-        character_read_contracts, character_write_contracts, conversation_http_error_contracts,
-        conversation_read_contracts, error_report_contracts,
-        export_download_missing_file_contracts, export_download_not_ready_contracts,
-        export_history_contracts, export_start_contracts,
+        calendar_contracts, character_http_error_contracts, character_read_contracts,
+        character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
+        error_report_contracts, export_download_missing_file_contracts,
+        export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
         hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
         import_success_contracts, memory_rebuild_contract_catalog, memory_route_family_contracts,
         memory_table_fill_http_error_contracts, message_history_read_contracts,
@@ -7968,10 +7805,6 @@ mod tests {
             character_write_contracts()
         );
         assert_eq!(
-            payload.character_conversation_contracts,
-            character_conversation_contracts()
-        );
-        assert_eq!(
             payload.provider_credential_read_contracts,
             provider_credential_read_contracts()
         );
@@ -8419,97 +8252,6 @@ mod tests {
                 .unwrap()
                 .iter()
                 .any(|claim| claim == "not broad public /api cutover")
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["surfaces"][0]["route_family"],
-            "/api/v1/characters memory-toggle writes"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["surfaces"][1]["route_family"],
-            "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["surfaces"][2]["route_family"],
-            "/api/v1/conversations + chat import"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["surfaces"][0]["rust_public_router"],
-            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs; Python characters router is not mounted"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
-            "GET/POST /api/v1/characters plus GET/PATCH/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; create/update/exact DELETE are gateway-routed to Rust; Python characters router is not mounted"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
-            "GET/POST/OPTIONS /api/v1/conversations, GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}, GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages, GET/OPTIONS /api/v1/conversations/{conversation_id}/branches, POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch, PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}, POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate, POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from, and POST/OPTIONS /api/v1/conversations/{conversation_id}/import in rust/crates/api-shell/src/public_api/mod.rs; Python conversations/chat_import routers are not mounted"
-        );
-        assert!(
-            json["character_conversation_contracts"]["surfaces"][2]["rust_internal_helpers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|helper| helper == "/_internal/conversations/delete-boundary/preflight")
-        );
-        assert!(
-            json["character_conversation_contracts"]["surfaces"][2]["rust_internal_helpers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|helper| helper == "/_internal/conversations/update-boundary/preflight")
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["character_delete_boundary"]["route"],
-            "DELETE /api/v1/characters/{character_id}"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["conversation_delete_boundary"]["route"],
-            "DELETE /api/v1/conversations/{conversation_id}"
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["conversation_update_boundary"]["route"],
-            "PATCH /api/v1/conversations/{conversation_id}"
-        );
-        assert!(
-            json["character_conversation_contracts"]["conversation_delete_boundary"]["stop_line"]
-                .as_str()
-                .unwrap()
-                .contains("gateway-routed Rust DELETE ownership")
-        );
-        assert_eq!(
-            json["character_conversation_contracts"]["character_delete_boundary"]["cascade_tables"]
-                .as_array()
-                .unwrap()
-                .len(),
-            16
-        );
-        assert!(
-            json["character_conversation_contracts"]["non_claims"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|claim| claim == "not table_fill/all runtime ownership")
-        );
-        assert!(
-            json["character_conversation_contracts"]["non_claims"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|claim| claim == "not broad public /api cutover")
-        );
-        assert!(
-            json["character_conversation_contracts"]["non_claims"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|claim| claim == "not storage/artifact handoff")
-        );
-        assert!(
-            json["character_conversation_contracts"]["non_claims"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|claim| claim == "not Python retirement")
         );
         assert_eq!(
             json["conversation_read_contracts"]["detail_response"]["title"],
@@ -9645,143 +9387,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_serves_internal_conversation_create_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "create_fields": ["character_id", "title", "user_profile_id"]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_CREATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["create_allowed"], serde_json::json!(true));
-        assert_eq!(json["non_mutating"], serde_json::json!(true));
-        assert_eq!(json["required_fields"], serde_json::json!(["character_id"]));
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop_line string")
-                .contains("does not route gateway traffic")
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_update_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333",
-            "update_fields": ["title", "user_profile_id"]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_UPDATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_delete_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_DELETE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_conversation_chat_import_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "conversation_id": "00000000-0000-0000-0000-000000000333",
-            "import_format": "sillytavern",
-            "filename": "chat.jsonl",
-            "file_size_bytes": 1024
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
     async fn router_rejects_internal_character_update_preflight_without_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
@@ -10161,96 +9766,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_serves_internal_character_conversation_contracts() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/_internal/character-conversations/contracts")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json["surfaces"][0]["route_family"],
-            "/api/v1/characters memory-toggle writes"
-        );
-        assert_eq!(
-            json["surfaces"][1]["route_family"],
-            "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
-        );
-        assert_eq!(
-            json["surfaces"][2]["route_family"],
-            "/api/v1/conversations + chat import"
-        );
-        assert_eq!(
-            json["surfaces"][0]["traffic_owner"],
-            "Rust-owned route-family (memory-toggle path regex exception -> Rust; no mounted Python characters rollback target)"
-        );
-        assert_eq!(
-            json["surfaces"][0]["rust_public_router"],
-            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs; Python characters router is not mounted"
-        );
-        assert_eq!(
-            json["surfaces"][1]["rust_public_router"],
-            "GET/POST /api/v1/characters plus GET/PATCH/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; create/update/exact DELETE are gateway-routed to Rust; Python characters router is not mounted"
-        );
-        assert_eq!(
-            json["character_delete_boundary"]["rust_sidecar_query"],
-            "DELETE FROM ai_characters WHERE id = $1 AND user_id = $2"
-        );
-        assert!(
-            json["character_delete_boundary"]["stop_line"]
-                .as_str()
-                .unwrap()
-                .contains("not create/update ownership")
-        );
-        assert_eq!(
-            json["conversation_delete_boundary"]["route"],
-            "DELETE /api/v1/conversations/{conversation_id}"
-        );
-        assert!(
-            json["conversation_delete_boundary"]["rust_preflight_stop_line"]
-                .as_str()
-                .unwrap()
-                .contains("non-mutating internal prep only")
-        );
-        assert!(
-            json["conversation_delete_boundary"]["stop_line"]
-                .as_str()
-                .unwrap()
-                .contains("gateway-routed Rust DELETE ownership")
-        );
-        assert_eq!(
-            json["surfaces"][2]["rust_public_router"],
-            "GET/POST/OPTIONS /api/v1/conversations, GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}, GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages, GET/OPTIONS /api/v1/conversations/{conversation_id}/branches, POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch, PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}, POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate, POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from, and POST/OPTIONS /api/v1/conversations/{conversation_id}/import in rust/crates/api-shell/src/public_api/mod.rs; Python conversations/chat_import routers are not mounted"
-        );
-        assert!(
-            json["surfaces"][2]["rust_internal_helpers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|helper| helper == "/_internal/conversations/delete-boundary/preflight")
-        );
-        assert_eq!(json["surfaces"][2]["cutover_ready"], false);
-        assert!(
-            json["non_claims"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|claim| claim == "not broad public /api cutover")
-        );
-    }
-
-    #[tokio::test]
     async fn router_serves_internal_conversation_read_contracts() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
@@ -10506,64 +10021,6 @@ mod tests {
             serde_json::json!({
                 "status_code": 404,
                 "detail": "Ai Character not found"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_conversation_not_found_detail() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/conversations/error/not-found/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 404,
-                "detail": "Conversation not found"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_conversation_message_not_found_detail() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/conversations/error/message-not-found/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 404,
-                "detail": "Message not found"
             })
         );
     }

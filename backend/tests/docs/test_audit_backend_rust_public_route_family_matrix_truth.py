@@ -68,6 +68,11 @@ def _summary(module, **overrides):
         ).read_text(),
         "rust_public_conversations": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
+        ).read_text()
+        + "\n"
+        + (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/public_api/structured_messages.rs"
         ).read_text(),
         "rust_public_calendar": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/calendar.rs"

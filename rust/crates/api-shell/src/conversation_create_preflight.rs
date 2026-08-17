@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const CONVERSATION_CREATE_PREFLIGHT_ROUTE: &str =
-    "/_internal/conversations/create-boundary/preflight";
 pub const CONVERSATION_CREATE_PREFLIGHT_STOP_LINE: &str = "Conversation CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required character_id boundary, but the preflight itself does not validate character ownership, does not resolve user_profile_id, does not insert Conversation rows, does not commit or refresh, does not materialize ConversationResponse, does not route gateway traffic, does not cut over chat import/SSE/message writes, does not cut over broad /api, and does not retire Python; public Rust POST ownership lives in public_api::conversations::create_conversation.";
 pub const CONVERSATION_CREATE_ALLOWED_FIELDS: [&str; 3] =
     ["character_id", "title", "user_profile_id"];

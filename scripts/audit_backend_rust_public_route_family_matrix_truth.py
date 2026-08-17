@@ -36,6 +36,9 @@ RUST_PUBLIC_ADMIN = REPO_ROOT / "rust/crates/api-shell/src/public_api/admin.rs"
 RUST_PUBLIC_CONVERSATIONS = (
     REPO_ROOT / "rust/crates/api-shell/src/public_api/conversations.rs"
 )
+RUST_PUBLIC_STRUCTURED_MESSAGES = (
+    REPO_ROOT / "rust/crates/api-shell/src/public_api/structured_messages.rs"
+)
 RUST_PUBLIC_CALENDAR = REPO_ROOT / "rust/crates/api-shell/src/public_api/calendar.rs"
 PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
@@ -592,16 +595,17 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "gateway-routed Rust GET/PATCH/OPTIONS system-settings, GET/POST/OPTIONS admin user list/create, GET/PATCH/DELETE/OPTIONS admin user detail/update/delete, GET/POST/OPTIONS admin model-preset list/create, GET/PATCH/DELETE/OPTIONS admin model-preset detail/update/delete, POST/OPTIONS admin model-preset validate/decrypt",
             "broad admin audit-write transfer",
             "maintenance-worker cleanup runtime",
-            "gateway-routed Rust GET/POST/OPTIONS conversation list/create, GET/PATCH/DELETE/OPTIONS detail/update/delete, GET/POST/OPTIONS messages, GET/OPTIONS branches, POST/OPTIONS branch-switch, PATCH/DELETE/OPTIONS message edit/delete, POST/OPTIONS message send/regenerate, POST/OPTIONS delete-from, and POST/OPTIONS chat-import handlers",
-            "internal non-mutating MESSAGE-SEND/CHAT-IMPORT/MESSAGE-REGENERATE preflights remain prep helpers",
-            "Python conversations/chat_import routers are compatibility/reference only",
-            "streaming message send/regeneration SSE",
-            "Conversation/chat-import route-family Python rollback dependency is retired",
+            "GET/OPTIONS /api/v1/conversations/{conversation_id}/messages",
+            "PUT/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}/messages/{message_id}",
+            "POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/head",
+            "POST/OPTIONS /api/v1/conversations/{conversation_id}/runs",
+            "Removed: backend/app/routers/conversations.py and backend/app/routers/chat_import.py",
+            "idempotent chat-message upsert",
+            "Conversation/chat-import compatibility routes are retired",
             "no mounted Python conversation/chat-import rollback target",
             "not broad /api cutover",
             "not storage/artifact handoff",
-            "not schedulers/workers ownership",
-            "not table_fill/all or writeback runtime ownership",
+            "unrelated scheduler/worker ownership",
             "not Python retirement",
             "admin user create/update/delete",
             "maintenance-worker cleanup runtime is Rust-owned; Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
@@ -690,17 +694,17 @@ def audit_rust_public_routes(
             "patch(conversations::update_conversation)",
             "delete(conversations::delete_conversation)",
             '"/api/v1/conversations/{conversation_id}/messages"',
-            "get(conversations::list_messages).post(conversations::send_message)",
-            '"/api/v1/conversations/{conversation_id}/branches"',
-            "get(conversations::list_branches)",
-            '"/api/v1/conversations/{conversation_id}/branches/switch"',
-            "post(conversations::switch_branch)",
-            '"/api/v1/conversations/messages/{message_id}"',
-            "patch(conversations::edit_message).delete(conversations::delete_message)",
-            '"/api/v1/conversations/messages/{message_id}/regenerate"',
-            "post(conversations::regenerate_message)",
+            "get(structured_messages::list_messages)",
+            '"/api/v1/conversations/{conversation_id}/messages/{message_id}"',
+            "put(structured_messages::upsert_message)",
+            ".patch(structured_messages::edit_message)",
+            ".delete(structured_messages::delete_message)",
+            '"/api/v1/conversations/{conversation_id}/branches/head"',
+            "post(structured_messages::update_branch_head)",
+            '"/api/v1/conversations/{conversation_id}/runs"',
+            "post(structured_messages::create_run)",
             '"/api/v1/conversations/{conversation_id}/messages/delete-from"',
-            "post(conversations::delete_messages_from)",
+            "post(structured_messages::delete_messages_from)",
             '"/api/v1/conversations/{conversation_id}/import"',
             "post(conversations::import_chat_history)",
             '"/api/v1/calendar/{character_id}"',
@@ -945,15 +949,17 @@ def audit_rust_public_routes(
         and "post(conversations::create_conversation)" in public_mod
         and "patch(conversations::update_conversation)" in public_mod
         and "delete(conversations::delete_conversation)" in public_mod
-        and public_mod.count("post(conversations::") == 6
-        and "post(conversations::send_message)" in public_mod
-        and "post(conversations::switch_branch)" in public_mod
-        and "post(conversations::regenerate_message)" in public_mod
-        and "post(conversations::delete_messages_from)" in public_mod
-        and public_mod.count("patch(conversations::") == 2
-        and "patch(conversations::edit_message)" in public_mod
-        and public_mod.count("delete(conversations::") == 2
-        and "delete(conversations::delete_message)" in public_mod
+        and public_mod.count("post(conversations::") == 2
+        and "post(conversations::import_chat_history)" in public_mod
+        and public_mod.count("post(structured_messages::") == 3
+        and "post(structured_messages::update_branch_head)" in public_mod
+        and "post(structured_messages::create_run)" in public_mod
+        and "post(structured_messages::delete_messages_from)" in public_mod
+        and "put(structured_messages::upsert_message)" in public_mod
+        and public_mod.count("patch(structured_messages::") == 1
+        and "patch(structured_messages::edit_message)" in public_mod
+        and public_mod.count("delete(structured_messages::") == 1
+        and "delete(structured_messages::delete_message)" in public_mod
         and '"/api/v1/conversations/{conversation_id}/import"' in public_mod,
         "rust_public_route_sources_keep_restore_and_storage_nonclaims": _has_all(
             rust_public_api_source,
@@ -1057,13 +1063,15 @@ def audit_rust_public_routes(
             "pub async fn list_conversations(",
             "pub async fn get_conversation(",
             "pub async fn list_messages(",
-            "pub async fn list_branches(",
-            "conversation_public_handler_prep_names_read_only_query_shape",
-            "message_branches_public_handler_prep_matches_python_parent_filter",
-            "list_conversations_valid_request_reaches_db_pool_boundary",
-            "get_conversation_valid_request_reaches_db_pool_boundary",
-            "list_messages_valid_request_reaches_db_pool_boundary",
-            "list_branches_valid_request_reaches_db_pool_boundary",
+            "pub async fn upsert_message(",
+            "pub async fn update_branch_head(",
+            "pub async fn create_run(",
+            "pub async fn edit_message(",
+            "pub async fn delete_message(",
+            "pub async fn delete_messages_from(",
+            "FROM chat_messages",
+            "active_message_id",
+            "assistant stream",
             "create_anniversary_valid_request_reaches_db_pool_boundary",
             "update_anniversary_valid_request_reaches_db_pool_boundary",
             "delete_anniversary_valid_request_reaches_db_pool_boundary",
@@ -1181,9 +1189,9 @@ def audit_python_gateway_truth(
             "location = /api/v1/conversations {",
             "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$\" {",
-            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches$\" {",
-            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches/switch$\" {",
-            "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches/head$\" {",
+            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/runs$\" {",
             "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages/delete-from$\" {",
             "location = /api/v1/diary {",
             "location = /api/v1/diary/list {",
@@ -1638,7 +1646,11 @@ def main() -> int:
         rust_public_diary=_read(RUST_PUBLIC_DIARY),
         rust_public_moments=_read(RUST_PUBLIC_MOMENTS),
         rust_public_admin=_read(RUST_PUBLIC_ADMIN),
-        rust_public_conversations=_read(RUST_PUBLIC_CONVERSATIONS),
+        rust_public_conversations=(
+            _read(RUST_PUBLIC_CONVERSATIONS)
+            + "\n"
+            + _read(RUST_PUBLIC_STRUCTURED_MESSAGES)
+        ),
         rust_public_calendar=_read(RUST_PUBLIC_CALENDAR),
         python_main=_read(PYTHON_MAIN),
         nginx_conf=_read(NGINX_CONF),

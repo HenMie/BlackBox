@@ -2,12 +2,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE: &str =
-    "/_internal/conversations/chat-import-boundary/preflight";
 pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
 pub const CONVERSATION_CHAT_IMPORT_MAX_SIZE_BYTES: i64 = 50 * 1024 * 1024;
 pub const CONVERSATION_CHAT_IMPORT_ALLOWED_FORMATS: [&str; 2] = ["sillytavern", "lobehub"];
-pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE: &str = "Conversation chat-import preflight is non-mutating validation shared by the Rust public import handler and Python compatibility/reference path: it validates owned conversation, allowed import format, filename extension, and file size boundary, but it does not parse uploaded content, does not call parse_sillytavern or parse_lobehub, does not call merge_into_conversation, does not insert or update Message rows, does not rebuild parent chains or regen sibling parents, does not commit or refresh, does not transfer SSE/message send/regeneration ownership, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE: &str = "Conversation chat-import preflight is non-mutating validation used by the Rust public import handler: it validates owned conversation, allowed import format, filename extension, and file size boundary, but it does not parse uploaded content, does not call parse_sillytavern or parse_lobehub, does not call merge_into_conversation, does not insert or update chat messages, does not rebuild parent chains, and does not commit or refresh.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationChatImportPreflightRequest {
@@ -216,9 +214,11 @@ mod tests {
         );
         assert!(
             CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE
-                .contains("does not transfer SSE/message send/regeneration ownership")
+                .contains("does not insert or update chat messages")
         );
-        assert!(CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
+        assert!(
+            CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE.contains("does not commit or refresh")
+        );
     }
 
     #[test]
@@ -247,7 +247,7 @@ mod tests {
         assert!(
             response
                 .stop_line
-                .contains("non-mutating validation shared")
+                .contains("non-mutating validation used by the Rust public import handler")
         );
         assert!(
             response
@@ -257,9 +257,9 @@ mod tests {
         assert!(
             response
                 .stop_line
-                .contains("does not insert or update Message rows")
+                .contains("does not insert or update chat messages")
         );
-        assert!(response.stop_line.contains("does not cut over broad /api"));
+        assert!(response.stop_line.contains("does not commit or refresh"));
     }
 
     #[test]
