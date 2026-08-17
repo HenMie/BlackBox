@@ -182,6 +182,8 @@ function ImagePreview({
           <ImageOffIcon className="text-muted-foreground size-8" />
         </div>
       ) : (
+        // Sources can be blob/data URLs or authenticated media endpoints and cannot use next/image.
+        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={src}
           alt={alt}
@@ -279,6 +281,8 @@ function ImageZoom({ src, alt = "Image preview", children }: ImageZoomProps) {
             onKeyDown={(e) => e.key === "Enter" && handleClose()}
             aria-label="Close zoomed image"
           >
+            {/* The zoom view preserves the original authenticated/blob source. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               data-slot="image-zoom-content"
               src={src}
