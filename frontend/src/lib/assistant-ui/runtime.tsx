@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, type PropsWithChildren } from "react";
 import { toast } from "sonner";
 
 import { API_BASE, api, apiResponse } from "@/lib/api";
+import { ingestAssistantDataPart } from "@/stores/chat-store";
 import type {
   BlackBoxMessagePart,
   BlackBoxMessagePage,
@@ -276,6 +277,7 @@ function createModelAdapter(conversationId: string): ChatModelAdapter {
           else if (frame.type === "g") appendText("reasoning", String(frame.value));
           else if (frame.type === "aui-data") {
             const value = frame.value as { name: string; data: unknown };
+            ingestAssistantDataPart(value.name, value.data);
             content = [...content, { type: "data", name: value.name, data: value.data }];
           } else if (frame.type === "3") {
             throw new Error(String(frame.value));
@@ -291,6 +293,9 @@ function createModelAdapter(conversationId: string): ChatModelAdapter {
         content,
         status: { type: "complete", reason: "stop" },
       };
+      window.dispatchEvent(new CustomEvent("blackbox:chat-run-complete", {
+        detail: { conversationId },
+      }));
       return;
     },
   };

@@ -11,11 +11,8 @@ import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import type { Character } from "@/hooks/use-characters";
 import type {
   Conversation,
-  SendMessagePayload,
-  SendMessageReceipt,
 } from "@/stores/chat-store";
 
-const mockMessageList = vi.fn();
 const mockAssistantChatSurface = vi.fn();
 const mockConversationProfileSelector = vi.fn();
 
@@ -61,13 +58,6 @@ vi.mock("@/components/token-display", () => ({
 
 vi.mock("@/components/chat/scheme-model-warning", () => ({
   SchemeModelWarning: () => <div data-testid="scheme-model-warning" />,
-}));
-
-vi.mock("@/components/chat/message-list", () => ({
-  MessageList: (props: unknown) => {
-    mockMessageList(props);
-    return <div data-testid="message-list" />;
-  },
 }));
 
 vi.mock("@/components/chat/assistant-chat-surface", () => ({
@@ -157,18 +147,6 @@ const mockConversation: Conversation = {
   updated_at: "2026-02-01T12:00:00Z",
 };
 
-function ChatInputStub({
-  onSend,
-}: {
-  onSend: (payload: SendMessagePayload) => Promise<SendMessageReceipt>;
-}) {
-  return (
-    <button type="button" onClick={() => void onSend({ content: "hello" })}>
-      send
-    </button>
-  );
-}
-
 function buildDesktopProps(
   overrides: Partial<ComponentProps<typeof DesktopChatView>> = {}
 ): ComponentProps<typeof DesktopChatView> {
@@ -176,11 +154,6 @@ function buildDesktopProps(
     conversationId: mockConversation.id,
     conv: mockConversation,
     character: mockCharacter,
-    ChatInputComponent: ChatInputStub,
-    sendMessage: vi.fn(),
-    cancelGeneration: vi.fn(),
-    canCancelGeneration: true,
-    sending: false,
     lastTokenUsage: null,
     t: ((key: string) => key) as ComponentProps<typeof DesktopChatView>["t"],
     onMemoryOpen: vi.fn(),

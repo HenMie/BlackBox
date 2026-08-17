@@ -201,12 +201,6 @@ vi.mock("@/components/chat/scheme-model-warning", () => ({
   SchemeModelWarning: () => null,
 }));
 
-vi.mock("@/components/chat/message-list", () => ({
-  MessageList: ({ userProfileName }: { userProfileName?: string | null }) => (
-    <div data-testid="message-list-profile-name">{userProfileName}</div>
-  ),
-}));
-
 vi.mock("@/components/avatar-uploader", () => ({
   AvatarUploader: () => <div data-testid="avatar-uploader" />,
 }));

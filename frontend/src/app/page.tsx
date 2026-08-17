@@ -83,19 +83,6 @@ export default function Home() {
   const [resumingLatestConversation, setResumingLatestConversation] = useState(false);
   const authed = useAuthGuard();
 
-  useEffect(() => {
-    if (typeof requestIdleCallback !== "undefined") {
-      const id = requestIdleCallback(() => {
-        import("@/components/chat/chat-input");
-      });
-      return () => cancelIdleCallback(id);
-    }
-    const id = setTimeout(() => {
-      import("@/components/chat/chat-input");
-    }, 1);
-    return () => clearTimeout(id);
-  }, []);
-
   const currentConv = currentConversation;
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
   const currentUserProfile = useMemo(() => {

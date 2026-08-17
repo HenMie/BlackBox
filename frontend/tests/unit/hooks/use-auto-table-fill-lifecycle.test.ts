@@ -55,8 +55,9 @@ function generationResponse(instructionCount = 1): FillResponse {
 }
 
 async function completeMessageExchange() {
-  act(() => useChatStore.setState({ sending: true }));
-  act(() => useChatStore.setState({ sending: false }));
+  act(() => window.dispatchEvent(new CustomEvent("blackbox:chat-run-complete", {
+    detail: { conversationId: useChatStore.getState().currentConversationId },
+  })));
   await Promise.resolve();
 }
 
@@ -83,7 +84,6 @@ describe("useAutoTableFill lifecycle", () => {
     toastWarningMock.mockReset();
     useChatStore.setState({
       currentConversationId: "conv-a",
-      sending: false,
     });
   });
 

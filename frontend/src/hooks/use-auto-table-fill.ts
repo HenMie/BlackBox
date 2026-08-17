@@ -107,7 +107,6 @@ export function notifyAutoTableFillFailure(
  */
 export function useAutoTableFill(characterId: string | null) {
   const t = useTranslations("memory");
-  const sending = useChatStore((s) => s.sending);
   const conversationId = useChatStore((s) => s.currentConversationId);
   const { config } = useAutoFillConfig(characterId);
 
@@ -115,14 +114,12 @@ export function useAutoTableFill(characterId: string | null) {
   const lifecycleVersionRef = useRef(0);
   const runningLifecycleRef = useRef<number | null>(null);
   const pendingRef = useRef(false);
-  const prevSendingRef = useRef(false);
 
   const invalidateLifecycle = useCallback(() => {
     lifecycleVersionRef.current += 1;
     messageCountRef.current = 0;
     runningLifecycleRef.current = null;
     pendingRef.current = false;
-    prevSendingRef.current = false;
   }, []);
 
   const triggerAutoFill = useCallback(async () => {
@@ -222,16 +219,18 @@ export function useAutoTableFill(characterId: string | null) {
     }
   }, [characterId, conversationId, config, t]);
 
-  // Watch for sending transitions: true -> false means a message exchange completed
+  // assistant-ui owns the run lifecycle and emits one completion event per exchange.
   useEffect(() => {
-    const wasSending = prevSendingRef.current;
-    prevSendingRef.current = sending;
-
-    if (wasSending && !sending) {
+    const handleRunComplete = (event: Event) => {
+      const completedConversationId = (event as CustomEvent<{ conversationId?: string }>).detail
+        ?.conversationId;
+      if (!conversationId || completedConversationId !== conversationId) return;
       messageCountRef.current += 1;
-      triggerAutoFill();
-    }
-  }, [sending, triggerAutoFill]);
+      void triggerAutoFill();
+    };
+    window.addEventListener("blackbox:chat-run-complete", handleRunComplete);
+    return () => window.removeEventListener("blackbox:chat-run-complete", handleRunComplete);
+  }, [conversationId, triggerAutoFill]);
 
   // Reset counters when character changes
   useEffect(() => {
