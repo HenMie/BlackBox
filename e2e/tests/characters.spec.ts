@@ -96,7 +96,9 @@ test.describe("Character Settings Side Panel", () => {
     const characterSection = characterRow.locator("xpath=ancestor::section[1]");
     const editButton = characterSection.getByLabel(/编辑角色|Edit character/i);
     await editButton.click({ force: true });
-    const panel = authenticatedPage.locator("section[aria-label='character-settings']");
+    const panel = authenticatedPage.getByRole("region", {
+      name: /角色设置|Character Settings/i,
+    });
     await expect(panel).toBeVisible({ timeout: 20_000 });
     return { panel, characterId: resolvedCharacterId! };
   }

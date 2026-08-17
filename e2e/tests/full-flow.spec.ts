@@ -77,13 +77,19 @@ async function sendStructuredMessage(
   userMessageId = crypto.randomUUID(),
 ) {
   const history = await getStructuredHistory(page, conversationId, token);
+  const existingUserMessage = history.messages.find(
+    (message) => message.id === userMessageId && message.role === "user",
+  );
+  const parentId = existingUserMessage
+    ? existingUserMessage.parent_id
+    : history.head_id;
   const assistantMessageId = crypto.randomUUID();
   const response = await page.request.post(
     `/api/v1/conversations/${conversationId}/runs`,
     {
       headers: { ...apiHeaders(token), Accept: "text/plain" },
       data: {
-        parent_id: history.head_id,
+        parent_id: parentId,
         user_message_id: userMessageId,
         assistant_message_id: assistantMessageId,
         parts: [{ type: "text", text: content }],
@@ -92,12 +98,16 @@ async function sendStructuredMessage(
       timeout: 120_000,
     },
   );
-  expect(response.ok()).toBeTruthy();
+  if (!response.ok()) {
+    throw new Error(
+      `POST /runs failed: ${response.status()} ${await response.text()}`,
+    );
+  }
   return {
     raw: await response.text(),
     userMessageId,
     assistantMessageId,
-    parentId: history.head_id,
+    parentId,
   };
 }
 
@@ -542,21 +552,17 @@ test.describe.serial("Full-Flow Simulation", () => {
     );
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    // Wait for sidebar and click our character's conversation
+    // Wait for sidebar and open the exact conversation created by this flow.
     await page.locator("aside").waitFor({ state: "visible", timeout: 15_000 });
-    const contactItem = page
-      .locator("aside button[data-testid^='character-row-']")
-      .filter({ hasText: characterName });
-    await contactItem.first().waitFor({ state: "visible", timeout: 20_000 });
-    await contactItem.first().click({ timeout: 10_000 });
+    const conversationItem = page.getByTestId(`conversation-item-${conversationId}`);
+    await conversationItem.waitFor({ state: "visible", timeout: 20_000 });
+    await conversationItem.click({ timeout: 10_000 });
 
     // Verify chat area loads with messages from SSE tests
-    await page.waitForTimeout(2000);
-    // Chat messages should render avatar components
-    const messageAvatars = page.locator("main [data-slot='avatar']");
-    await messageAvatars.first().waitFor({ state: "visible", timeout: 30_000 });
-    const count = await messageAvatars.count();
-    expect(count).toBeGreaterThanOrEqual(1);
+    const userMessages = page.locator("main [data-role='user']");
+    const assistantMessages = page.locator("main [data-role='assistant']");
+    await userMessages.first().waitFor({ state: "visible", timeout: 30_000 });
+    await assistantMessages.first().waitFor({ state: "visible", timeout: 30_000 });
 
     // Verify regenerate button exists (only on assistant messages)
     const regenBtn = page.getByRole("button", { name: /regenerate|重新生成/i }).first();
@@ -741,7 +747,6 @@ test.describe.serial("Full-Flow Simulation", () => {
       },
       data: {
         name: `E2E贴纸包 ${uniqueSuffix()}`,
-        description: "E2E测试用贴纸包",
       },
     });
     expect(resp.status()).toBe(201);
@@ -966,7 +971,6 @@ test.describe.serial("Full-Flow Simulation", () => {
         data: {
           title: "E2E测试纪念日",
           date: "2026-02-14",
-          recurrence: "yearly",
         },
       },
     );
