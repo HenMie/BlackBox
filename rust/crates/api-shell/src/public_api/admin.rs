@@ -527,7 +527,7 @@ fn admin_stats_query() -> &'static str {
             (SELECT COUNT(*)::BIGINT FROM users WHERE status = 'disabled') AS disabled_users, \
             (SELECT COUNT(*)::BIGINT FROM users WHERE role = 'admin') AS admin_users, \
             (SELECT COUNT(*)::BIGINT FROM conversations) AS total_conversations, \
-            (SELECT COUNT(*)::BIGINT FROM messages) AS total_messages"
+            (SELECT COUNT(*)::BIGINT FROM chat_messages) AS total_messages"
 }
 
 fn admin_user_detail_query() -> &'static str {
@@ -3120,7 +3120,7 @@ mod tests {
 
         assert!(query.contains("FROM users"));
         assert!(query.contains("FROM conversations"));
-        assert!(query.contains("FROM messages"));
+        assert!(query.contains("FROM chat_messages"));
         assert!(query.contains("status = 'active'"));
         assert!(query.contains("status = 'disabled'"));
         assert!(query.contains("role = 'admin'"));

@@ -3980,13 +3980,13 @@ fn push_chat_summary_rebind_lock_ctes(
                FOR UPDATE OF locked_summary \
              ), message_scope AS MATERIALIZED ( \
                SELECT scoped_message.id \
-               FROM messages AS scoped_message \
+               FROM chat_messages AS scoped_message \
                JOIN next_conversation_scope \
                  ON next_conversation_scope.id = scoped_message.conversation_id \
                JOIN target_scope \
                  ON scoped_message.id = target_scope.message_id_start \
                  OR scoped_message.id = target_scope.message_id_end \
-               WHERE scoped_message.is_deleted = FALSE \
+               WHERE scoped_message.deleted_at IS NULL \
                ORDER BY scoped_message.id \
                FOR UPDATE OF scoped_message \
              ) ",
@@ -6562,7 +6562,8 @@ mod tests {
         assert!(update_sql.contains("target_scope AS MATERIALIZED"));
         assert!(update_sql.contains("message_scope AS MATERIALIZED"));
         assert!(update_sql.contains("FROM conversations AS scoped_conversation"));
-        assert!(update_sql.contains("FROM messages AS scoped_message"));
+        assert!(update_sql.contains("FROM chat_messages AS scoped_message"));
+        assert!(update_sql.contains("scoped_message.deleted_at IS NULL"));
         assert!(update_sql.contains("ORDER BY scoped_conversation.id"));
         assert!(update_sql.contains("ORDER BY scoped_message.id"));
         assert!(update_sql.contains("IS NOT DISTINCT FROM"));
