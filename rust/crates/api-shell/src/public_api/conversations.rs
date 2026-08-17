@@ -10,31 +10,22 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use pgvector::Vector;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
+use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
 use crate::{
     CandidateMemoryWritebackEmbedRequest, CandidateMessageContentRequest,
-    CandidateTextGenerateRequest, CandidateWritePort, ConversationBranchSwitchPreflightError,
-    ConversationBranchSwitchPreflightRequest, ConversationChatImportPreflightError,
+    CandidateTextGenerateRequest, CandidateWritePort, ConversationChatImportPreflightError,
     ConversationChatImportPreflightRequest, ConversationCreatePreflightRequest,
     ConversationDeletePreflightError, ConversationDeletePreflightRequest,
-    ConversationMessageBatchDeletePreflightError, ConversationMessageBatchDeletePreflightRequest,
-    ConversationMessageDeletePreflightError, ConversationMessageDeletePreflightRequest,
-    ConversationMessageEditPreflightError, ConversationMessageEditPreflightRequest,
-    ConversationMessageRegeneratePreflightError, ConversationMessageRegeneratePreflightRequest,
-    ConversationMessageSendPreflightError, ConversationMessageSendPreflightRequest,
     ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
     app::AppState,
     character_memory_recall::{
         CharacterMemoryRecallConfigPayload, build_character_response_memory_recall_payload,
     },
-    preflight_conversation_branch_switch, preflight_conversation_chat_import,
-    preflight_conversation_create, preflight_conversation_delete,
-    preflight_conversation_message_batch_delete, preflight_conversation_message_delete,
-    preflight_conversation_message_edit, preflight_conversation_message_regenerate,
-    preflight_conversation_message_send, preflight_conversation_update,
+    preflight_conversation_chat_import, preflight_conversation_create,
+    preflight_conversation_delete, preflight_conversation_update,
 };
 use blackbox_runtime_kernel::MemoryWritebackCommand;
 
@@ -42,17 +33,6 @@ use blackbox_runtime_kernel::MemoryWritebackCommand;
 pub struct ConversationsQuery {
     pub status_filter: Option<String>,
     pub character_id: Option<Uuid>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-pub struct MessagesQuery {
-    pub before: Option<String>,
-    pub limit: Option<i64>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-pub struct BranchesQuery {
-    pub parent_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,35 +52,6 @@ pub struct ConversationUpdateRequest {
     pub status: NullablePatchField<String>,
     #[serde(default)]
     pub user_profile_id: NullablePatchField<Uuid>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct BranchSwitchRequest {
-    pub message_id: Uuid,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MessageEditRequest {
-    pub content: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MessageCreateRequest {
-    pub content: Option<String>,
-    pub parent_id: Option<Uuid>,
-    pub sticker_id: Option<Uuid>,
-    #[serde(default)]
-    pub media_asset_ids: Vec<Uuid>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct BatchDeleteFromHereRequest {
-    pub message_id: Uuid,
-}
-
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
-pub struct BatchDeleteResultResponse {
-    pub deleted_count: u64,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -132,7 +83,6 @@ struct ImportExistingMessage {
     id: Uuid,
     created_at: DateTime<Utc>,
     parent_id: Option<Uuid>,
-    regen_group_id: Option<Uuid>,
     content: Option<String>,
 }
 
@@ -143,16 +93,15 @@ struct ImportPersistMessage {
     content: String,
     created_at: DateTime<Utc>,
     parent_id: Option<Uuid>,
-    regen_group_id: Option<Uuid>,
-    is_active: bool,
+    branch_anchor_id: Option<Uuid>,
     thinking: Option<String>,
     metadata: Value,
 }
 
 #[derive(Debug, Clone)]
-struct ImportRegenSibling {
+struct ImportBranchSibling {
     id: Uuid,
-    regen_group_id: Uuid,
+    active_message_id: Uuid,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -160,7 +109,8 @@ struct ChatImportMergePlan {
     new_active_messages: Vec<ImportPersistMessage>,
     swipe_extra_messages: Vec<ImportPersistMessage>,
     existing_parent_updates: Vec<(Uuid, Option<Uuid>)>,
-    existing_regen_sibling_parent_updates: Vec<(Uuid, Option<Uuid>)>,
+    existing_sibling_parent_updates: Vec<(Uuid, Option<Uuid>)>,
+    active_head_id: Option<Uuid>,
     skipped_count: usize,
 }
 
@@ -169,7 +119,6 @@ struct ActiveChainItem {
     id: Uuid,
     created_at: DateTime<Utc>,
     parent_id: Option<Uuid>,
-    regen_group_id: Option<Uuid>,
     is_existing: bool,
 }
 
@@ -222,24 +171,9 @@ struct UserProfileBinding {
 }
 
 #[derive(Debug, Clone)]
-struct MessageRow {
+struct ChatGenerationMessage {
     id: Uuid,
-    created_at: DateTime<Utc>,
-    conversation_id: Uuid,
-    parent_id: Option<Uuid>,
-    regen_group_id: Option<Uuid>,
-    role: String,
     content: Option<String>,
-    is_active: bool,
-    is_deleted: bool,
-    thinking: Option<String>,
-    metadata: Option<Value>,
-}
-
-#[derive(Debug, Clone)]
-struct OwnedMessageRow {
-    message: MessageRow,
-    character_id: Uuid,
 }
 
 #[derive(Debug, Clone)]
@@ -259,25 +193,9 @@ struct ConversationStreamContext {
 }
 
 #[derive(Debug, Clone)]
-struct StickerAttachment {
-    media_asset_id: Uuid,
-    metadata: Value,
-}
-
-#[derive(Debug, Clone)]
 struct MessagePromptRow {
     role: String,
     content: String,
-}
-
-#[derive(Debug, Clone)]
-struct MessageMediaRow {
-    id: Uuid,
-    message_id: Uuid,
-    media_asset_id: Uuid,
-    mime_type: String,
-    filename: String,
-    display_order: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -372,38 +290,6 @@ pub struct ConversationResponse {
     pub user_profile_name: String,
     pub last_message_content: Option<String>,
     pub message_count: i64,
-}
-
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
-pub struct MediaAttachmentResponse {
-    pub id: Uuid,
-    pub media_asset_id: Uuid,
-    pub mime_type: String,
-    pub filename: String,
-    pub display_order: i32,
-}
-
-#[derive(Debug, serde::Serialize, PartialEq)]
-pub struct MessageResponse {
-    pub id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub conversation_id: Uuid,
-    pub parent_id: Option<Uuid>,
-    pub regen_group_id: Option<Uuid>,
-    pub role: String,
-    pub content: Option<String>,
-    pub is_active: bool,
-    pub is_deleted: bool,
-    pub thinking: Option<String>,
-    pub metadata: Option<Value>,
-    pub media: Vec<MediaAttachmentResponse>,
-}
-
-#[derive(Debug, serde::Serialize, PartialEq)]
-pub struct MessagePageResponse {
-    pub messages: Vec<MessageResponse>,
-    pub next_cursor: Option<String>,
-    pub has_more: bool,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -556,41 +442,6 @@ fn table_memory_remove_deleted_source_ids_query(table_name: &str) -> String {
     )
 }
 
-fn message_page_base_query() -> &'static str {
-    "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
-       SELECT root.id, root.conversation_id FROM messages root \
-       WHERE root.conversation_id = "
-}
-
-fn message_page_recursive_query() -> &'static str {
-    " AND root.parent_id IS NULL \
-       AND root.is_active = TRUE AND root.is_deleted = FALSE \
-       UNION ALL \
-       SELECT child.id, child.conversation_id FROM messages child \
-       JOIN effective_active_messages parent \
-         ON child.parent_id = parent.id \
-        AND child.conversation_id = parent.conversation_id \
-       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
-     ) \
-     SELECT message.id, message.created_at, message.conversation_id, message.parent_id, \
-       message.regen_group_id, message.role, message.content, message.is_active, \
-       message.is_deleted, message.thinking, message.metadata \
-     FROM messages message \
-     JOIN effective_active_messages active \
-       ON message.id = active.id AND message.conversation_id = active.conversation_id \
-     WHERE TRUE"
-}
-
-fn owned_message_base_query() -> &'static str {
-    "SELECT m.id, m.created_at, m.conversation_id, m.parent_id, m.regen_group_id, \
-     m.role, m.content, m.is_active, m.is_deleted, m.thinking, m.metadata, \
-     c.character_id \
-     FROM messages m \
-     JOIN conversations c ON c.id = m.conversation_id \
-     WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE \
-     LIMIT 1"
-}
-
 fn conversation_stream_context_query() -> &'static str {
     "SELECT c.id, c.character_id, c.user_profile_id, \
        COALESCE(ch.memory_recall_enabled, FALSE) AS memory_recall_enabled, \
@@ -708,46 +559,8 @@ fn memory_events_vector_recall_base_query() -> &'static str {
      WHERE user_id = "
 }
 
-fn message_send_insert_user_query() -> &'static str {
-    "INSERT INTO messages \
-       (id, conversation_id, parent_id, role, content, is_active, is_deleted, metadata) \
-     VALUES ($1, $2, $3, 'user', $4, TRUE, FALSE, $5) \
-     RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
-       is_active, is_deleted, thinking, metadata"
-}
-
 fn owned_conversation_lock_query() -> &'static str {
     "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE"
-}
-
-fn message_send_parent_lock_query() -> &'static str {
-    "SELECT id FROM messages \
-     WHERE id = $1 AND conversation_id = $2 AND is_deleted = FALSE \
-     FOR UPDATE"
-}
-
-fn message_send_sibling_lock_query() -> &'static str {
-    "SELECT id FROM messages \
-     WHERE conversation_id = $1 AND parent_id = $2 \
-     ORDER BY id FOR UPDATE"
-}
-
-fn message_send_deactivate_siblings_query() -> &'static str {
-    "UPDATE messages SET is_active = FALSE \
-     WHERE conversation_id = $1 AND parent_id = $2 \
-       AND id != $3 AND is_active = TRUE"
-}
-
-fn message_media_insert_query() -> &'static str {
-    "INSERT INTO message_media (id, message_id, media_asset_id, display_order) \
-     VALUES ($1, $2, $3, $4)"
-}
-
-fn sticker_attachment_query() -> &'static str {
-    "SELECT s.media_asset_id, s.tags \
-     FROM stickers s \
-     JOIN sticker_packs sp ON sp.id = s.pack_id \
-     WHERE s.id = $1 AND sp.user_id = $2 LIMIT 1"
 }
 
 fn message_history_prompt_rows_query() -> &'static str {
@@ -771,114 +584,61 @@ fn message_history_prompt_rows_query() -> &'static str {
      ORDER BY active.created_at"
 }
 
-fn regenerate_group_update_query() -> &'static str {
-    "UPDATE messages \
-     SET regen_group_id = COALESCE(regen_group_id, $1) \
-     WHERE id = $2 \
-     RETURNING regen_group_id"
-}
-
-fn update_message_content_query() -> &'static str {
-    "UPDATE messages \
-     SET content = $1 \
-     WHERE id = $2 \
-     RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
-       is_active, is_deleted, thinking, metadata"
-}
-
-fn soft_delete_message_query() -> &'static str {
-    "UPDATE messages SET is_deleted = TRUE WHERE id = $1 AND is_deleted = FALSE"
-}
-
-fn batch_delete_inventory_query() -> &'static str {
-    "SELECT id FROM messages \
-     WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at >= $2 \
-     ORDER BY id FOR UPDATE"
-}
-
-fn batch_delete_update_query() -> &'static str {
-    "UPDATE messages \
-     SET is_deleted = TRUE \
-     WHERE conversation_id = $1 AND id = ANY($2) AND is_deleted = FALSE"
-}
-
 const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_IMPORT_MESSAGES: usize = 10_000;
 const MAX_SWIPE_ALTERNATIVES: usize = 50;
 
 fn chat_import_existing_active_messages_query() -> &'static str {
-    "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
-       SELECT root.id, root.conversation_id FROM messages root \
-       WHERE root.conversation_id = $1 \
-         AND root.parent_id IS NULL \
-         AND root.is_active = TRUE AND root.is_deleted = FALSE \
+    "WITH RECURSIVE active_path(id, parent_id) AS ( \
+       SELECT message.id, message.parent_id \
+       FROM conversations conversation \
+       JOIN chat_messages message ON message.id = conversation.active_message_id \
+       WHERE conversation.id = $1 AND message.deleted_at IS NULL \
        UNION ALL \
-       SELECT child.id, child.conversation_id FROM messages child \
-       JOIN effective_active_messages parent \
-         ON child.parent_id = parent.id \
-        AND child.conversation_id = parent.conversation_id \
-       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+       SELECT parent.id, parent.parent_id \
+       FROM chat_messages parent \
+       JOIN active_path child ON child.parent_id = parent.id \
+       WHERE parent.deleted_at IS NULL \
      ) \
      SELECT message.id, message.created_at, message.parent_id, \
-       message.regen_group_id, message.content \
-     FROM messages message \
-     JOIN effective_active_messages active \
-       ON message.id = active.id AND message.conversation_id = active.conversation_id \
+       text_parts.content \
+     FROM chat_messages message \
+     JOIN active_path active ON message.id = active.id \
+     LEFT JOIN LATERAL ( \
+       SELECT NULLIF(string_agg(part.value->>'text', '' ORDER BY part.ordinal), '') AS content \
+       FROM jsonb_array_elements(message.parts) WITH ORDINALITY AS part(value, ordinal) \
+       WHERE part.value->>'type' = 'text' \
+     ) text_parts ON TRUE \
      ORDER BY message.created_at, message.id \
      FOR UPDATE OF message"
 }
 
-fn chat_import_regen_siblings_query() -> &'static str {
-    "SELECT id, regen_group_id \
-     FROM messages \
-     WHERE conversation_id = $1 \
-       AND regen_group_id = ANY($2::uuid[]) \
-       AND is_deleted = FALSE \
-       AND is_active = FALSE \
-     ORDER BY id FOR UPDATE"
+fn chat_import_branch_siblings_query() -> &'static str {
+    "SELECT sibling.id, active.id AS active_message_id \
+     FROM chat_messages active \
+     JOIN chat_messages sibling \
+       ON sibling.conversation_id = active.conversation_id \
+      AND sibling.parent_id IS NOT DISTINCT FROM active.parent_id \
+      AND sibling.role = active.role \
+      AND sibling.id != active.id \
+      AND sibling.deleted_at IS NULL \
+     WHERE active.conversation_id = $1 \
+       AND active.id = ANY($2::uuid[]) \
+     ORDER BY active.id, sibling.id FOR UPDATE OF sibling"
 }
 
 fn chat_import_insert_message_query() -> &'static str {
-    "INSERT INTO messages \
-       (id, conversation_id, parent_id, regen_group_id, role, content, is_active, is_deleted, metadata, thinking, created_at) \
-     VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, $8, $9, $10)"
+    "INSERT INTO chat_messages \
+       (id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at) \
+     VALUES ($1, $2, $3, $4, $5, $6, 'complete', 1, $7, $7)"
 }
 
 fn chat_import_update_parent_query() -> &'static str {
-    "UPDATE messages SET parent_id = $1 WHERE id = $2"
+    "UPDATE chat_messages SET parent_id = $1, updated_at = NOW() WHERE id = $2"
 }
 
-fn activate_message_query() -> &'static str {
-    "UPDATE messages \
-     SET is_active = TRUE \
-     WHERE id = $1 \
-       AND conversation_id = $2 \
-       AND parent_id IS NOT DISTINCT FROM $3 \
-       AND is_deleted = FALSE \
-     RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
-       is_active, is_deleted, thinking, metadata"
-}
-
-fn switch_branch_sibling_lock_query() -> &'static str {
-    "SELECT id FROM messages \
-     WHERE conversation_id = $1 AND parent_id IS NOT DISTINCT FROM $2 \
-     ORDER BY id FOR UPDATE"
-}
-
-fn switch_branch_deactivate_query() -> &'static str {
-    "UPDATE messages SET is_active = FALSE \
-     WHERE conversation_id = $1 \
-       AND parent_id IS NOT DISTINCT FROM $2 \
-       AND id != $3 \
-       AND is_active = TRUE \
-       AND is_deleted = FALSE"
-}
-
-fn message_branches_base_query() -> &'static str {
-    "SELECT id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
-     is_active, is_deleted, thinking, metadata \
-     FROM messages \
-     WHERE conversation_id = "
+fn chat_import_update_head_query() -> &'static str {
+    "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1"
 }
 
 fn normalized_import_format(value: &str) -> String {
@@ -1179,22 +939,20 @@ fn import_existing_message_from_pg(row: sqlx::postgres::PgRow) -> ImportExisting
         id: row.get("id"),
         created_at: row.get("created_at"),
         parent_id: row.get("parent_id"),
-        regen_group_id: row.get("regen_group_id"),
         content: row.get("content"),
     }
 }
 
-fn import_regen_sibling_from_pg(row: sqlx::postgres::PgRow) -> Option<ImportRegenSibling> {
-    row.get::<Option<Uuid>, _>("regen_group_id")
-        .map(|regen_group_id| ImportRegenSibling {
-            id: row.get("id"),
-            regen_group_id,
-        })
+fn import_branch_sibling_from_pg(row: sqlx::postgres::PgRow) -> ImportBranchSibling {
+    ImportBranchSibling {
+        id: row.get("id"),
+        active_message_id: row.get("active_message_id"),
+    }
 }
 
 fn plan_chat_import_merge(
     existing: &[ImportExistingMessage],
-    regen_siblings: &[ImportRegenSibling],
+    branch_siblings: &[ImportBranchSibling],
     imported: Vec<ImportedChatMessage>,
 ) -> ChatImportMergePlan {
     if imported.is_empty() {
@@ -1248,41 +1006,36 @@ fn plan_chat_import_merge(
     let mut swipe_extra_messages = Vec::new();
     for message in unique_imported {
         let active_id = Uuid::new_v4();
-        let regen_group_id = (!message.swipe_alternatives.is_empty()).then(Uuid::new_v4);
         new_active_messages.push(ImportPersistMessage {
             id: active_id,
             role: message.role.clone(),
             content: message.content.clone(),
             created_at: message.created_at,
             parent_id: None,
-            regen_group_id,
-            is_active: true,
+            branch_anchor_id: None,
             thinking: message.thinking.clone(),
             metadata: message.metadata.clone(),
         });
 
-        if let Some(regen_group_id) = regen_group_id {
-            for alt_content in message.swipe_alternatives {
-                swipe_extra_messages.push(ImportPersistMessage {
-                    id: Uuid::new_v4(),
-                    role: message.role.clone(),
-                    content: alt_content,
-                    created_at: message.created_at,
-                    parent_id: None,
-                    regen_group_id: Some(regen_group_id),
-                    is_active: false,
-                    thinking: None,
-                    metadata: message.metadata.clone(),
-                });
-            }
+        for alt_content in message.swipe_alternatives {
+            swipe_extra_messages.push(ImportPersistMessage {
+                id: Uuid::new_v4(),
+                role: message.role.clone(),
+                content: alt_content,
+                created_at: message.created_at,
+                parent_id: None,
+                branch_anchor_id: Some(active_id),
+                thinking: None,
+                metadata: message.metadata.clone(),
+            });
         }
     }
 
-    let sibling_map = regen_siblings.iter().fold(
+    let sibling_map = branch_siblings.iter().fold(
         HashMap::<Uuid, Vec<Uuid>>::new(),
         |mut sibling_map, sibling| {
             sibling_map
-                .entry(sibling.regen_group_id)
+                .entry(sibling.active_message_id)
                 .or_default()
                 .push(sibling.id);
             sibling_map
@@ -1294,21 +1047,19 @@ fn plan_chat_import_merge(
             id: message.id,
             created_at: message.created_at,
             parent_id: message.parent_id,
-            regen_group_id: message.regen_group_id,
             is_existing: true,
         })
         .chain(new_active_messages.iter().map(|message| ActiveChainItem {
             id: message.id,
             created_at: message.created_at,
             parent_id: message.parent_id,
-            regen_group_id: message.regen_group_id,
             is_existing: false,
         }))
         .collect::<Vec<_>>();
     active_chain.sort_by_key(|message| message.created_at);
 
     let mut existing_parent_updates = Vec::new();
-    let mut existing_regen_sibling_parent_updates = Vec::new();
+    let mut existing_sibling_parent_updates = Vec::new();
     let mut new_parent_map = HashMap::<Uuid, Option<Uuid>>::new();
     let mut previous_id = None;
     for message in active_chain {
@@ -1316,10 +1067,8 @@ fn plan_chat_import_merge(
         if message.is_existing {
             if message.parent_id != next_parent_id {
                 existing_parent_updates.push((message.id, next_parent_id));
-                if let Some(regen_group_id) = message.regen_group_id
-                    && let Some(sibling_ids) = sibling_map.get(&regen_group_id)
-                {
-                    existing_regen_sibling_parent_updates
+                if let Some(sibling_ids) = sibling_map.get(&message.id) {
+                    existing_sibling_parent_updates
                         .extend(sibling_ids.iter().copied().map(|id| (id, next_parent_id)));
                 }
             }
@@ -1332,17 +1081,13 @@ fn plan_chat_import_merge(
     for message in &mut new_active_messages {
         message.parent_id = new_parent_map.get(&message.id).copied().flatten();
     }
-    let swipe_parent_map = new_active_messages
+    let active_parent_map = new_active_messages
         .iter()
-        .filter_map(|message| {
-            message
-                .regen_group_id
-                .map(|regen_group_id| (regen_group_id, message.parent_id))
-        })
+        .map(|message| (message.id, message.parent_id))
         .collect::<HashMap<_, _>>();
     for message in &mut swipe_extra_messages {
-        if let Some(regen_group_id) = message.regen_group_id {
-            message.parent_id = swipe_parent_map.get(&regen_group_id).copied().flatten();
+        if let Some(active_id) = message.branch_anchor_id {
+            message.parent_id = active_parent_map.get(&active_id).copied().flatten();
         }
     }
 
@@ -1353,9 +1098,24 @@ fn plan_chat_import_merge(
         new_active_messages,
         swipe_extra_messages,
         existing_parent_updates,
-        existing_regen_sibling_parent_updates,
+        existing_sibling_parent_updates,
+        active_head_id: previous_id,
         skipped_count,
     }
+}
+
+fn import_message_parts(message: &ImportPersistMessage) -> Value {
+    let mut parts = Vec::new();
+    if let Some(thinking) = message
+        .thinking
+        .as_deref()
+        .map(str::trim)
+        .filter(|thinking| !thinking.is_empty())
+    {
+        parts.push(json!({"type": "reasoning", "text": thinking}));
+    }
+    parts.push(json!({"type": "text", "text": message.content}));
+    Value::Array(parts)
 }
 
 async fn insert_import_message(
@@ -1367,12 +1127,9 @@ async fn insert_import_message(
         .bind(message.id)
         .bind(conversation_id)
         .bind(message.parent_id)
-        .bind(message.regen_group_id)
         .bind(&message.role)
-        .bind(&message.content)
-        .bind(message.is_active)
+        .bind(import_message_parts(message))
         .bind(&message.metadata)
-        .bind(&message.thinking)
         .bind(message.created_at)
         .execute(&mut **transaction)
         .await?;
@@ -1393,11 +1150,18 @@ async fn apply_chat_import_merge_plan(
     for (message_id, parent_id) in plan
         .existing_parent_updates
         .iter()
-        .chain(plan.existing_regen_sibling_parent_updates.iter())
+        .chain(plan.existing_sibling_parent_updates.iter())
     {
         sqlx::query(chat_import_update_parent_query())
             .bind(parent_id)
             .bind(message_id)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    if let Some(active_head_id) = plan.active_head_id {
+        sqlx::query(chat_import_update_head_query())
+            .bind(conversation_id)
+            .bind(active_head_id)
             .execute(&mut **transaction)
             .await?;
     }
@@ -1448,25 +1212,25 @@ async fn merge_imported_into_conversation(
         .into_iter()
         .map(import_existing_message_from_pg)
         .collect::<Vec<_>>();
-    let existing_regen_group_ids = existing
+    let existing_active_ids = existing
         .iter()
-        .filter_map(|message| message.regen_group_id)
+        .map(|message| message.id)
         .collect::<Vec<_>>();
-    let regen_siblings = if existing_regen_group_ids.is_empty() {
+    let branch_siblings = if existing_active_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query(chat_import_regen_siblings_query())
+        sqlx::query(chat_import_branch_siblings_query())
             .bind(conversation_id)
-            .bind(&existing_regen_group_ids)
+            .bind(&existing_active_ids)
             .fetch_all(&mut *transaction)
             .await
             .map_err(|_| ApiError::internal("Failed to load conversation regen siblings"))?
             .into_iter()
-            .filter_map(import_regen_sibling_from_pg)
+            .map(import_branch_sibling_from_pg)
             .collect::<Vec<_>>()
     };
 
-    let plan = plan_chat_import_merge(&existing, &regen_siblings, imported);
+    let plan = plan_chat_import_merge(&existing, &branch_siblings, imported);
     let stats = apply_chat_import_merge_plan(&mut transaction, conversation_id, &plan)
         .await
         .map_err(|_| ApiError::internal("Failed to merge chat import into conversation"))?;
@@ -1492,41 +1256,6 @@ fn conversation_row_from_pg(row: sqlx::postgres::PgRow) -> ConversationRow {
     }
 }
 
-fn message_row_from_pg(row: sqlx::postgres::PgRow) -> MessageRow {
-    MessageRow {
-        id: row.get("id"),
-        created_at: row.get("created_at"),
-        conversation_id: row.get("conversation_id"),
-        parent_id: row.get("parent_id"),
-        regen_group_id: row.get("regen_group_id"),
-        role: row.get("role"),
-        content: row.get("content"),
-        is_active: row.get("is_active"),
-        is_deleted: row.get("is_deleted"),
-        thinking: row.get("thinking"),
-        metadata: row.get("metadata"),
-    }
-}
-
-fn media_row_from_pg(row: sqlx::postgres::PgRow) -> MessageMediaRow {
-    MessageMediaRow {
-        id: row.get("id"),
-        message_id: row.get("message_id"),
-        media_asset_id: row.get("media_asset_id"),
-        mime_type: row.get("mime_type"),
-        filename: row.get("filename"),
-        display_order: row.get("display_order"),
-    }
-}
-
-fn owned_message_row_from_pg(row: sqlx::postgres::PgRow) -> OwnedMessageRow {
-    let character_id = row.get("character_id");
-    OwnedMessageRow {
-        message: message_row_from_pg(row),
-        character_id,
-    }
-}
-
 fn response_from_conversation_row(row: ConversationRow) -> Result<ConversationResponse, ApiError> {
     let user_profile_name = row
         .user_profile_name
@@ -1545,36 +1274,6 @@ fn response_from_conversation_row(row: ConversationRow) -> Result<ConversationRe
         last_message_content: row.last_message_content,
         message_count: row.message_count,
     })
-}
-
-fn response_from_message_row(
-    row: MessageRow,
-    media: Vec<MediaAttachmentResponse>,
-) -> MessageResponse {
-    MessageResponse {
-        id: row.id,
-        created_at: row.created_at,
-        conversation_id: row.conversation_id,
-        parent_id: row.parent_id,
-        regen_group_id: row.regen_group_id,
-        role: row.role,
-        content: row.content,
-        is_active: row.is_active,
-        is_deleted: row.is_deleted,
-        thinking: row.thinking,
-        metadata: row.metadata,
-        media,
-    }
-}
-
-fn response_from_media_row(row: MessageMediaRow) -> MediaAttachmentResponse {
-    MediaAttachmentResponse {
-        id: row.id,
-        media_asset_id: row.media_asset_id,
-        mime_type: row.mime_type,
-        filename: row.filename,
-        display_order: row.display_order,
-    }
 }
 
 fn profile_binding_from_pg(row: sqlx::postgres::PgRow) -> UserProfileBinding {
@@ -1664,37 +1363,6 @@ async fn resolve_user_profile_for_conversation(
         .ok_or_else(|| ApiError::bad_request("At least one user profile is required"))?
     };
     Ok(profile_binding_from_pg(row))
-}
-
-fn bounded_message_limit(limit: Option<i64>) -> i64 {
-    limit.unwrap_or(50).clamp(1, 100)
-}
-
-fn parse_before_cursor(before: Option<&str>) -> Result<Option<DateTime<Utc>>, ApiError> {
-    before
-        .map(|value| {
-            DateTime::parse_from_rfc3339(value)
-                .map(|dt| dt.with_timezone(&Utc))
-                .map_err(|_| ApiError::bad_request("Invalid cursor format"))
-        })
-        .transpose()
-}
-
-fn validate_message_edit_content(content: &str) -> Result<(), ApiError> {
-    if content.is_empty() {
-        return Err(ApiError::unprocessable(
-            "String should have at least 1 character",
-        ));
-    }
-    Ok(())
-}
-
-fn push_branch_parent_filter(builder: &mut QueryBuilder<'_, Postgres>, parent_id: Option<Uuid>) {
-    if let Some(parent_id) = parent_id {
-        builder.push(" AND parent_id = ").push_bind(parent_id);
-    } else {
-        builder.push(" AND parent_id IS NULL");
-    }
 }
 
 pub async fn list_conversations(
@@ -2065,180 +1733,6 @@ pub async fn delete_conversation(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn ensure_conversation_owned(
-    pool: &PgPool,
-    conversation_id: Uuid,
-    user_id: Uuid,
-) -> Result<(), ApiError> {
-    let exists: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM conversations WHERE id = $1 AND user_id = $2 LIMIT 1")
-            .bind(conversation_id)
-            .bind(user_id)
-            .fetch_optional(pool)
-            .await
-            .map_err(|_| ApiError::internal("Failed to load conversation"))?;
-
-    exists
-        .map(|_| ())
-        .ok_or_else(|| ApiError::not_found("Conversation not found"))
-}
-
-async fn load_message_media(
-    pool: &PgPool,
-    message_ids: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<MediaAttachmentResponse>>, ApiError> {
-    if message_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-
-    let rows = sqlx::query(
-        "SELECT mm.id, mm.message_id, mm.media_asset_id, ma.mime_type, ma.filename, mm.display_order \
-         FROM message_media mm \
-         JOIN media_assets ma ON ma.id = mm.media_asset_id \
-         WHERE mm.message_id = ANY($1) \
-         ORDER BY mm.display_order",
-    )
-    .bind(message_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load message media"))?;
-
-    let mut media_map: HashMap<Uuid, Vec<MediaAttachmentResponse>> = HashMap::new();
-    for row in rows.into_iter().map(media_row_from_pg) {
-        media_map
-            .entry(row.message_id)
-            .or_default()
-            .push(response_from_media_row(row));
-    }
-    Ok(media_map)
-}
-
-async fn load_owned_message(
-    pool: &PgPool,
-    user_id: Uuid,
-    message_id: Uuid,
-) -> Result<OwnedMessageRow, ApiError> {
-    sqlx::query(owned_message_base_query())
-        .bind(message_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load message"))?
-        .map(owned_message_row_from_pg)
-        .ok_or_else(|| ApiError::not_found("Message not found"))
-}
-
-async fn enrich_message(pool: &PgPool, row: MessageRow) -> Result<MessageResponse, ApiError> {
-    let mut media_map = load_message_media(pool, &[row.id]).await?;
-    let media = media_map.remove(&row.id).unwrap_or_default();
-    Ok(response_from_message_row(row, media))
-}
-
-fn map_branch_switch_preflight_error(err: ConversationBranchSwitchPreflightError) -> ApiError {
-    match err {
-        ConversationBranchSwitchPreflightError::NotFound => {
-            ApiError::not_found("Message not found")
-        }
-        ConversationBranchSwitchPreflightError::Database(_) => {
-            ApiError::internal("Failed to preflight conversation branch switch")
-        }
-    }
-}
-
-fn map_message_edit_preflight_error(err: ConversationMessageEditPreflightError) -> ApiError {
-    match err {
-        ConversationMessageEditPreflightError::NotFound => ApiError::not_found("Message not found"),
-        ConversationMessageEditPreflightError::InvalidField(_) => {
-            ApiError::unprocessable("Invalid conversation message edit field")
-        }
-        ConversationMessageEditPreflightError::Database(_) => {
-            ApiError::internal("Failed to preflight conversation message edit")
-        }
-    }
-}
-
-fn map_message_delete_preflight_error(err: ConversationMessageDeletePreflightError) -> ApiError {
-    match err {
-        ConversationMessageDeletePreflightError::NotFound => {
-            ApiError::not_found("Message not found")
-        }
-        ConversationMessageDeletePreflightError::Database(_) => {
-            ApiError::internal("Failed to preflight conversation message delete")
-        }
-    }
-}
-
-fn map_message_batch_delete_preflight_error(
-    err: ConversationMessageBatchDeletePreflightError,
-) -> ApiError {
-    match err {
-        ConversationMessageBatchDeletePreflightError::NotFound => {
-            ApiError::not_found("Message not found")
-        }
-        ConversationMessageBatchDeletePreflightError::Database(_) => {
-            ApiError::internal("Failed to preflight conversation message batch delete")
-        }
-    }
-}
-
-fn map_message_send_preflight_error(err: ConversationMessageSendPreflightError) -> ApiError {
-    match err {
-        ConversationMessageSendPreflightError::ConversationNotFound => {
-            ApiError::not_found("Conversation not found")
-        }
-        ConversationMessageSendPreflightError::MissingContentOrAttachment => {
-            ApiError::bad_request("Either content, sticker_id, or media_asset_ids is required")
-        }
-        ConversationMessageSendPreflightError::ParentNotFound => {
-            ApiError::bad_request("parent_id not found in this conversation")
-        }
-        ConversationMessageSendPreflightError::MediaAssetsNotFound => {
-            ApiError::bad_request("Media assets not found")
-        }
-        ConversationMessageSendPreflightError::StickerNotFound => {
-            ApiError::not_found("Sticker not found")
-        }
-        ConversationMessageSendPreflightError::Database(_) => {
-            ApiError::internal("Failed to preflight conversation message send")
-        }
-    }
-}
-
-fn map_message_regenerate_preflight_error(
-    err: ConversationMessageRegeneratePreflightError,
-) -> ApiError {
-    match err {
-        ConversationMessageRegeneratePreflightError::NotFound => {
-            ApiError::not_found("Message not found")
-        }
-        ConversationMessageRegeneratePreflightError::InvalidRole => {
-            ApiError::bad_request("Can only regenerate assistant messages")
-        }
-        ConversationMessageRegeneratePreflightError::MissingParentPointer => {
-            ApiError::bad_request("Cannot regenerate: no parent message found")
-        }
-        ConversationMessageRegeneratePreflightError::MissingParentMessage => {
-            ApiError::bad_request("Cannot regenerate: parent message not found")
-        }
-        ConversationMessageRegeneratePreflightError::Database(_) => {
-            ApiError::internal("Failed to preflight conversation message regenerate")
-        }
-    }
-}
-
-fn validate_message_create_request(body: &MessageCreateRequest) -> Result<(), ApiError> {
-    if body.content.as_deref().is_some_and(str::is_empty) {
-        return Err(ApiError::unprocessable(
-            "String should have at least 1 character",
-        ));
-    }
-    Ok(())
-}
-
-fn message_create_has_content_or_attachment(body: &MessageCreateRequest) -> bool {
-    body.content.is_some() || body.sticker_id.is_some() || !body.media_asset_ids.is_empty()
-}
-
 fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamContext {
     ConversationStreamContext {
         id: row.get("id"),
@@ -2271,89 +1765,6 @@ async fn load_conversation_stream_context(
         .ok_or_else(|| ApiError::not_found("Conversation not found"))
 }
 
-async fn resolve_sticker_attachment(
-    pool: &PgPool,
-    sticker_id: Option<Uuid>,
-    user_id: Uuid,
-) -> Result<Option<StickerAttachment>, ApiError> {
-    let Some(sticker_id) = sticker_id else {
-        return Ok(None);
-    };
-    let row = sqlx::query(sticker_attachment_query())
-        .bind(sticker_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load sticker"))?
-        .ok_or_else(|| ApiError::not_found("Sticker not found"))?;
-    let tags: String = row.get("tags");
-    Ok(Some(StickerAttachment {
-        media_asset_id: row.get("media_asset_id"),
-        metadata: json!({
-            "sticker_id": sticker_id.to_string(),
-            "sticker_tags": tags,
-        }),
-    }))
-}
-
-async fn attach_message_media(
-    tx: &mut Transaction<'_, Postgres>,
-    message_id: Uuid,
-    media_asset_ids: impl IntoIterator<Item = Uuid>,
-) -> Result<(), ApiError> {
-    for (idx, media_asset_id) in media_asset_ids.into_iter().enumerate() {
-        let display_order =
-            i32::try_from(idx).map_err(|_| ApiError::bad_request("Too many media assets"))?;
-        sqlx::query(message_media_insert_query())
-            .bind(Uuid::new_v4())
-            .bind(message_id)
-            .bind(media_asset_id)
-            .bind(display_order)
-            .execute(&mut **tx)
-            .await
-            .map_err(|_| ApiError::internal("Failed to attach message media"))?;
-    }
-    Ok(())
-}
-
-async fn insert_user_message_for_send(
-    tx: &mut Transaction<'_, Postgres>,
-    conversation_id: Uuid,
-    body: &MessageCreateRequest,
-    sticker: Option<&StickerAttachment>,
-) -> Result<MessageRow, ApiError> {
-    let metadata = sticker.map(|sticker| sticker.metadata.clone());
-    let row = sqlx::query(message_send_insert_user_query())
-        .bind(Uuid::new_v4())
-        .bind(conversation_id)
-        .bind(body.parent_id)
-        .bind(&body.content)
-        .bind(&metadata)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(|_| ApiError::internal("Failed to create message"))?;
-    let user_message = message_row_from_pg(row);
-
-    let media_asset_ids = sticker
-        .map(|sticker| sticker.media_asset_id)
-        .into_iter()
-        .chain(body.media_asset_ids.iter().copied())
-        .collect::<Vec<_>>();
-    attach_message_media(tx, user_message.id, media_asset_ids).await?;
-
-    if let Some(parent_id) = body.parent_id {
-        sqlx::query(message_send_deactivate_siblings_query())
-            .bind(conversation_id)
-            .bind(parent_id)
-            .bind(user_message.id)
-            .execute(&mut **tx)
-            .await
-            .map_err(|_| ApiError::internal("Failed to deactivate sibling messages"))?;
-    }
-
-    Ok(user_message)
-}
-
 async fn load_prompt_history(
     pool: &PgPool,
     conversation_id: Uuid,
@@ -2383,7 +1794,7 @@ async fn count_message_media(pool: &PgPool, message_id: Uuid) -> Result<i64, Api
 async fn build_chat_generation_prompt(
     pool: &PgPool,
     context: &ConversationStreamContext,
-    parent_message: &MessageRow,
+    parent_message: &ChatGenerationMessage,
     recall_context: Option<&str>,
 ) -> Result<String, ApiError> {
     let history = load_prompt_history(pool, context.id).await?;
@@ -3398,7 +2809,7 @@ async fn run_rust_public_chat_vector_recall(
     service: &dyn CandidateWritePort,
     user_id: Uuid,
     context: &ConversationStreamContext,
-    parent_message: &MessageRow,
+    parent_message: &ChatGenerationMessage,
     assistant_message_id: Uuid,
     visible: bool,
 ) -> RustPublicMemoryRecallOutcome {
@@ -4073,8 +3484,7 @@ async fn materialize_chat_sse_response(
     pool: &PgPool,
     user_id: Uuid,
     context: ConversationStreamContext,
-    parent_message: MessageRow,
-    regen_group_id: Option<Uuid>,
+    parent_message: ChatGenerationMessage,
     assistant_message_id: Option<Uuid>,
 ) -> Result<Response, ApiError> {
     let mut seq = 0_u64;
@@ -4090,33 +3500,18 @@ async fn materialize_chat_sse_response(
         .create_message_start(&crate::CandidateMessageStartRequest {
             conversation_id: context.id,
             parent_id: parent_message.id,
-            regen_group_id,
+            regen_group_id: None,
             message_id: assistant_message_id,
         })
         .await
         .map_err(map_candidate_message_start_error)?;
-    let assistant = MessageRow {
-        id: start.message_id,
-        created_at: Utc::now(),
-        conversation_id: start.conversation_id,
-        parent_id: Some(parent_message.id),
-        regen_group_id: start.regen_group_id,
-        role: "assistant".to_string(),
-        content: Some(String::new()),
-        is_active: true,
-        is_deleted: false,
-        thinking: None,
-        metadata: None,
-    };
+    let assistant_id = start.message_id;
 
-    let mut start_data = json!({
-        "message_id": assistant.id.to_string(),
+    let start_data = json!({
+        "message_id": assistant_id.to_string(),
         "conversation_id": context.id.to_string(),
         "role": "assistant",
     });
-    if let Some(regen_group_id) = regen_group_id {
-        start_data["regen_group_id"] = json!(regen_group_id.to_string());
-    }
     frames.push_str(&assistant_stream_frame(
         &mut seq,
         "message_start",
@@ -4133,7 +3528,7 @@ async fn materialize_chat_sse_response(
                 user_id,
                 &context,
                 &parent_message,
-                assistant.id,
+                assistant_id,
                 context.memory_recall_visible_in_chat,
             )
             .await,
@@ -4174,12 +3569,12 @@ async fn materialize_chat_sse_response(
             frames.push_str(&assistant_stream_frame(
                 &mut seq,
                 "prompt_inspect",
-                prompt_inspect_event(assistant.id, &prompt, &generation_request, &generation),
+                prompt_inspect_event(assistant_id, &prompt, &generation_request, &generation),
             ));
 
             service
                 .persist_chat_message_content(&CandidateMessageContentRequest {
-                    assistant_message_id: assistant.id,
+                    assistant_message_id: assistant_id,
                     final_content: generation.content.clone(),
                     thinking: None,
                     metadata: Some(json!({
@@ -4208,7 +3603,7 @@ async fn materialize_chat_sse_response(
                     &mut seq,
                     "content_chunk",
                     json!({
-                        "message_id": assistant.id.to_string(),
+                        "message_id": assistant_id.to_string(),
                         "content": generation.content,
                     }),
                 ));
@@ -4220,10 +3615,10 @@ async fn materialize_chat_sse_response(
                     character_id: context.character_id,
                     conversation_id: context.id,
                     user_profile_id: Some(context.user_profile_id),
-                    message_ids: vec![parent_message.id, assistant.id],
+                    message_ids: vec![parent_message.id, assistant_id],
                 };
                 if let Ok(status) = service
-                    .enqueue_memory_writeback(&command, assistant.id)
+                    .enqueue_memory_writeback(&command, assistant_id)
                     .await
                     && context.memory_write_visible_in_chat
                 {
@@ -4253,7 +3648,7 @@ async fn materialize_chat_sse_response(
             finish_reason = "error";
             service
                 .cancel_chat_message(&crate::CandidateMessageCancelRequest {
-                    assistant_message_id: assistant.id,
+                    assistant_message_id: assistant_id,
                     conversation_id: context.id,
                     parent_message_id: parent_message.id,
                     partial_content: String::new(),
@@ -4270,7 +3665,7 @@ async fn materialize_chat_sse_response(
                 &mut seq,
                 "error",
                 json!({
-                    "message_id": assistant.id.to_string(),
+                    "message_id": assistant_id.to_string(),
                     "error": err.to_string(),
                 }),
             ));
@@ -4312,18 +3707,9 @@ pub(super) async fn run_structured_chat(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| ApiError::not_found("User message not found"))?;
-    let parent_message = MessageRow {
+    let parent_message = ChatGenerationMessage {
         id: row.get("id"),
-        created_at: row.get("created_at"),
-        conversation_id: row.get("conversation_id"),
-        parent_id: row.get("parent_id"),
-        regen_group_id: None,
-        role: row.get("role"),
         content: row.get("content"),
-        is_active: true,
-        is_deleted: false,
-        thinking: None,
-        metadata: row.get("metadata"),
     };
     materialize_chat_sse_response(
         state,
@@ -4331,7 +3717,6 @@ pub(super) async fn run_structured_chat(
         user_id,
         context,
         parent_message,
-        None,
         Some(assistant_message_id),
     )
     .await
@@ -4356,463 +3741,6 @@ fn map_candidate_message_start_error(err: crate::CandidateWriteError) -> ApiErro
             ApiError::internal(format!("Failed to create assistant message: {err}"))
         }
     }
-}
-
-pub async fn list_messages(
-    Path(conversation_id): Path<Uuid>,
-    Query(query): Query<MessagesQuery>,
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Json<MessagePageResponse>, ApiError> {
-    let pool = db_pool(&state)?;
-    ensure_conversation_owned(pool, conversation_id, user.id).await?;
-
-    let limit = bounded_message_limit(query.limit);
-    let before = parse_before_cursor(query.before.as_deref())?;
-
-    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(message_page_base_query());
-    builder.push_bind(conversation_id);
-    builder.push(message_page_recursive_query());
-    if let Some(before) = before {
-        builder.push(" AND created_at < ").push_bind(before);
-    }
-    builder
-        .push(" ORDER BY created_at DESC LIMIT ")
-        .push_bind(limit + 1);
-
-    let mut rows = builder
-        .build()
-        .fetch_all(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to list messages"))?
-        .into_iter()
-        .map(message_row_from_pg)
-        .collect::<Vec<_>>();
-
-    let has_more = rows.len() as i64 > limit;
-    if has_more {
-        rows.truncate(limit as usize);
-    }
-    rows.reverse();
-
-    let message_ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-    let mut media_map = load_message_media(pool, &message_ids).await?;
-    let next_cursor = if has_more {
-        rows.first().map(|row| row.created_at.to_rfc3339())
-    } else {
-        None
-    };
-    let messages = rows
-        .into_iter()
-        .map(|row| {
-            let media = media_map.remove(&row.id).unwrap_or_default();
-            response_from_message_row(row, media)
-        })
-        .collect();
-
-    Ok(Json(MessagePageResponse {
-        messages,
-        next_cursor,
-        has_more,
-    }))
-}
-
-pub async fn send_message(
-    Path(conversation_id): Path<Uuid>,
-    State(state): State<AppState>,
-    user: AuthUser,
-    Json(body): Json<MessageCreateRequest>,
-) -> Result<Response, ApiError> {
-    validate_message_create_request(&body)?;
-    let pool = db_pool(&state)?;
-    preflight_conversation_message_send(
-        pool,
-        &ConversationMessageSendPreflightRequest {
-            user_id: user.id,
-            conversation_id,
-            parent_id: body.parent_id,
-            has_content: body.content.is_some(),
-            sticker_id: body.sticker_id,
-            media_asset_ids: body.media_asset_ids.clone(),
-        },
-    )
-    .await
-    .map_err(map_message_send_preflight_error)?;
-
-    if !message_create_has_content_or_attachment(&body) {
-        return Err(ApiError::bad_request(
-            "Either content, sticker_id, or media_asset_ids is required",
-        ));
-    }
-
-    let context = load_conversation_stream_context(pool, conversation_id, user.id).await?;
-    let sticker = resolve_sticker_attachment(pool, body.sticker_id, user.id).await?;
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("Failed to start message send transaction"))?;
-    let conversation_locked = sqlx::query_scalar::<_, Uuid>(owned_conversation_lock_query())
-        .bind(conversation_id)
-        .bind(user.id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| ApiError::internal("Failed to lock conversation for message send"))?
-        .is_some();
-    if !conversation_locked {
-        return Err(ApiError::not_found("Conversation not found"));
-    }
-
-    if let Some(parent_id) = body.parent_id {
-        let parent_locked = sqlx::query_scalar::<_, Uuid>(message_send_parent_lock_query())
-            .bind(parent_id)
-            .bind(conversation_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| ApiError::internal("Failed to lock parent message for message send"))?
-            .is_some();
-        if !parent_locked {
-            return Err(ApiError::bad_request(
-                "parent_id not found in this conversation",
-            ));
-        }
-
-        sqlx::query(message_send_sibling_lock_query())
-            .bind(conversation_id)
-            .bind(parent_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(|_| ApiError::internal("Failed to lock sibling messages for message send"))?;
-    }
-
-    let user_message =
-        insert_user_message_for_send(&mut tx, conversation_id, &body, sticker.as_ref()).await?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("Failed to commit message send"))?;
-
-    materialize_chat_sse_response(&state, pool, user.id, context, user_message, None, None).await
-}
-
-pub async fn list_branches(
-    Path(conversation_id): Path<Uuid>,
-    Query(query): Query<BranchesQuery>,
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Json<Vec<MessageResponse>>, ApiError> {
-    let pool = db_pool(&state)?;
-    ensure_conversation_owned(pool, conversation_id, user.id).await?;
-
-    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(message_branches_base_query());
-    builder.push_bind(conversation_id);
-    builder.push(" AND is_deleted = FALSE");
-    push_branch_parent_filter(&mut builder, query.parent_id);
-    builder.push(" ORDER BY created_at");
-
-    let rows = builder
-        .build()
-        .fetch_all(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to list conversation branches"))?
-        .into_iter()
-        .map(message_row_from_pg)
-        .collect::<Vec<_>>();
-
-    let message_ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-    let mut media_map = load_message_media(pool, &message_ids).await?;
-    let messages = rows
-        .into_iter()
-        .map(|row| {
-            let media = media_map.remove(&row.id).unwrap_or_default();
-            response_from_message_row(row, media)
-        })
-        .collect();
-
-    Ok(Json(messages))
-}
-
-pub async fn regenerate_message(
-    Path(message_id): Path<Uuid>,
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Response, ApiError> {
-    let pool = db_pool(&state)?;
-    preflight_conversation_message_regenerate(
-        pool,
-        &ConversationMessageRegeneratePreflightRequest {
-            user_id: user.id,
-            message_id,
-        },
-    )
-    .await
-    .map_err(map_message_regenerate_preflight_error)?;
-
-    let original = load_owned_message(pool, user.id, message_id).await?;
-    if original.message.role != "assistant" {
-        return Err(ApiError::bad_request(
-            "Can only regenerate assistant messages",
-        ));
-    }
-    let Some(parent_id) = original.message.parent_id else {
-        return Err(ApiError::bad_request(
-            "Cannot regenerate: no parent message found",
-        ));
-    };
-    let parent = load_owned_message(pool, user.id, parent_id).await?;
-    if parent.message.conversation_id != original.message.conversation_id {
-        return Err(ApiError::bad_request(
-            "Cannot regenerate: parent message not found",
-        ));
-    }
-
-    let regen_group_id = if let Some(regen_group_id) = original.message.regen_group_id {
-        regen_group_id
-    } else {
-        sqlx::query_scalar::<_, Uuid>(regenerate_group_update_query())
-            .bind(Uuid::new_v4())
-            .bind(message_id)
-            .fetch_one(pool)
-            .await
-            .map_err(|_| ApiError::internal("Failed to assign regenerate group"))?
-    };
-    let context =
-        load_conversation_stream_context(pool, original.message.conversation_id, user.id).await?;
-    materialize_chat_sse_response(
-        &state,
-        pool,
-        user.id,
-        context,
-        parent.message,
-        Some(regen_group_id),
-        None,
-    )
-    .await
-}
-
-pub async fn switch_branch(
-    Path(conversation_id): Path<Uuid>,
-    State(state): State<AppState>,
-    user: AuthUser,
-    Json(body): Json<BranchSwitchRequest>,
-) -> Result<Json<MessageResponse>, ApiError> {
-    let pool = db_pool(&state)?;
-    ensure_conversation_owned(pool, conversation_id, user.id).await?;
-    let owned = load_owned_message(pool, user.id, body.message_id).await?;
-    if owned.message.conversation_id != conversation_id {
-        return Err(ApiError::bad_request(
-            "Message does not belong to this conversation",
-        ));
-    }
-
-    preflight_conversation_branch_switch(
-        pool,
-        &ConversationBranchSwitchPreflightRequest {
-            user_id: user.id,
-            conversation_id,
-            message_id: body.message_id,
-        },
-    )
-    .await
-    .map_err(map_branch_switch_preflight_error)?;
-
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("Failed to start branch switch transaction"))?;
-    let conversation_locked = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE",
-    )
-    .bind(conversation_id)
-    .bind(user.id)
-    .fetch_optional(tx.as_mut())
-    .await
-    .map_err(|_| ApiError::internal("Failed to lock conversation for branch switch"))?
-    .is_some();
-    if !conversation_locked {
-        return Err(ApiError::not_found("Conversation not found"));
-    }
-
-    if let Some(parent_id) = owned.message.parent_id {
-        let parent_locked = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM messages
-             WHERE id = $1 AND conversation_id = $2 AND is_deleted = FALSE
-             FOR UPDATE",
-        )
-        .bind(parent_id)
-        .bind(conversation_id)
-        .fetch_optional(tx.as_mut())
-        .await
-        .map_err(|_| ApiError::internal("Failed to lock branch parent"))?
-        .is_some();
-        if !parent_locked {
-            return Err(ApiError::not_found("Message not found"));
-        }
-    }
-
-    sqlx::query(switch_branch_sibling_lock_query())
-        .bind(conversation_id)
-        .bind(owned.message.parent_id)
-        .fetch_all(tx.as_mut())
-        .await
-        .map_err(|_| ApiError::internal("Failed to lock conversation branches"))?;
-    sqlx::query(switch_branch_deactivate_query())
-        .bind(conversation_id)
-        .bind(owned.message.parent_id)
-        .bind(owned.message.id)
-        .execute(tx.as_mut())
-        .await
-        .map_err(|_| ApiError::internal("Failed to deactivate conversation branches"))?;
-    let row = sqlx::query(activate_message_query())
-        .bind(owned.message.id)
-        .bind(conversation_id)
-        .bind(owned.message.parent_id)
-        .fetch_optional(tx.as_mut())
-        .await
-        .map_err(|_| ApiError::internal("Failed to switch conversation branch"))?
-        .ok_or_else(|| ApiError::not_found("Message not found"))?;
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("Failed to commit conversation branch switch"))?;
-
-    enrich_message(pool, message_row_from_pg(row))
-        .await
-        .map(Json)
-}
-
-pub async fn edit_message(
-    Path(message_id): Path<Uuid>,
-    State(state): State<AppState>,
-    user: AuthUser,
-    Json(body): Json<MessageEditRequest>,
-) -> Result<Json<MessageResponse>, ApiError> {
-    validate_message_edit_content(&body.content)?;
-    let pool = db_pool(&state)?;
-    preflight_conversation_message_edit(
-        pool,
-        &ConversationMessageEditPreflightRequest {
-            user_id: user.id,
-            message_id,
-            update_fields: vec!["content".to_string()],
-        },
-    )
-    .await
-    .map_err(map_message_edit_preflight_error)?;
-
-    let row = sqlx::query(update_message_content_query())
-        .bind(body.content)
-        .bind(message_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to edit message"))?
-        .ok_or_else(|| ApiError::not_found("Message not found"))?;
-
-    enrich_message(pool, message_row_from_pg(row))
-        .await
-        .map(Json)
-}
-
-pub async fn delete_message(
-    Path(message_id): Path<Uuid>,
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<StatusCode, ApiError> {
-    let pool = db_pool(&state)?;
-    let owned = load_owned_message(pool, user.id, message_id).await?;
-    preflight_conversation_message_delete(
-        pool,
-        &ConversationMessageDeletePreflightRequest {
-            user_id: user.id,
-            conversation_id: owned.message.conversation_id,
-            message_id,
-        },
-    )
-    .await
-    .map_err(map_message_delete_preflight_error)?;
-
-    let updated = sqlx::query(soft_delete_message_query())
-        .bind(message_id)
-        .execute(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to delete message"))?
-        .rows_affected();
-    if updated == 0 {
-        return Err(ApiError::not_found("Message not found"));
-    }
-
-    best_effort_conversation_delete_cleanup(pool, user.id, owned.character_id, &[message_id]).await;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub async fn delete_messages_from(
-    Path(conversation_id): Path<Uuid>,
-    State(state): State<AppState>,
-    user: AuthUser,
-    Json(body): Json<BatchDeleteFromHereRequest>,
-) -> Result<Json<BatchDeleteResultResponse>, ApiError> {
-    let pool = db_pool(&state)?;
-    ensure_conversation_owned(pool, conversation_id, user.id).await?;
-    let anchor = load_owned_message(pool, user.id, body.message_id).await?;
-    if anchor.message.conversation_id != conversation_id {
-        return Err(ApiError::bad_request(
-            "Message does not belong to this conversation",
-        ));
-    }
-
-    preflight_conversation_message_batch_delete(
-        pool,
-        &ConversationMessageBatchDeletePreflightRequest {
-            user_id: user.id,
-            conversation_id,
-            anchor_message_id: body.message_id,
-        },
-    )
-    .await
-    .map_err(map_message_batch_delete_preflight_error)?;
-
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("Failed to start message deletion transaction"))?;
-    let conversation_locked = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id
-         FROM conversations
-         WHERE id = $1 AND user_id = $2
-         FOR UPDATE",
-    )
-    .bind(conversation_id)
-    .bind(user.id)
-    .fetch_optional(tx.as_mut())
-    .await
-    .map_err(|_| ApiError::internal("Failed to lock conversation for message deletion"))?
-    .is_some();
-    if !conversation_locked {
-        return Err(ApiError::not_found("Conversation not found"));
-    }
-
-    let deleted_msg_ids = sqlx::query_scalar(batch_delete_inventory_query())
-        .bind(conversation_id)
-        .bind(anchor.message.created_at)
-        .fetch_all(tx.as_mut())
-        .await
-        .map_err(|_| ApiError::internal("Failed to lock conversation messages for deletion"))?;
-    let deleted_count = if deleted_msg_ids.is_empty() {
-        0
-    } else {
-        sqlx::query(batch_delete_update_query())
-            .bind(conversation_id)
-            .bind(&deleted_msg_ids)
-            .execute(tx.as_mut())
-            .await
-            .map_err(|_| ApiError::internal("Failed to delete conversation messages"))?
-            .rows_affected()
-    };
-    tx.commit()
-        .await
-        .map_err(|_| ApiError::internal("Failed to commit message deletion"))?;
-
-    best_effort_conversation_delete_cleanup(pool, user.id, anchor.character_id, &deleted_msg_ids)
-        .await;
-
-    Ok(Json(BatchDeleteResultResponse { deleted_count }))
 }
 
 pub async fn import_chat_history(
@@ -4876,48 +3804,38 @@ mod tests {
     use crate::CandidateWriteError;
 
     use super::{
-        BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ChatSummaryRecallHit,
-        ChatVectorRecallHit, ChunkContextSummaryHit, ChunkContextSummaryPosition,
-        ConversationCreateRequest, ConversationRow, ConversationStreamContext,
-        ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage, ImportRegenSibling,
-        ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
-        NullablePatchField, RustPublicStructuredCharacter, RustPublicStructuredEvent,
-        RustPublicStructuredRecallContext, RustPublicStructuredTask, activate_message_query,
-        assistant_stream_frame, batch_delete_inventory_query, batch_delete_update_query,
-        bounded_message_limit, chat_import_existing_active_messages_query,
-        chat_import_insert_message_query, chat_import_regen_siblings_query,
+        ChatSummaryRecallHit, ChatVectorRecallHit, ChunkContextSummaryHit,
+        ChunkContextSummaryPosition, ConversationCreateRequest, ConversationRow,
+        ConversationStreamContext, ConversationUpdateRequest, ConversationsQuery,
+        ImportBranchSibling, ImportExistingMessage, ImportedChatMessage, NullablePatchField,
+        RustPublicStructuredCharacter, RustPublicStructuredEvent,
+        RustPublicStructuredRecallContext, RustPublicStructuredTask, assistant_stream_frame,
+        chat_import_branch_siblings_query, chat_import_existing_active_messages_query,
+        chat_import_insert_message_query, chat_import_update_head_query,
         chat_import_update_parent_query, chat_vector_recall_base_query, chunk_turn_range_counts,
         combine_memory_recall_context, conversation_create_fields,
         conversation_delete_inventory_query, conversation_detail_query,
         conversation_stream_context_query, conversation_update_fields, create_conversation,
-        create_conversation_query, delete_conversation, delete_conversation_query, delete_message,
-        delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
-        expected_import_extension, format_chat_summary_recall_context,
-        format_chat_vector_recall_context, format_chat_vector_recall_context_with_summaries,
-        format_structured_recall_context, get_conversation, list_branches, list_conversations,
-        list_conversations_base_query, list_messages, loaded_tables_with_recent_summaries,
-        memory_characters_vector_recall_base_query, memory_events_vector_recall_base_query,
-        memory_health_stale_insert_query, memory_mental_state_recall_query,
-        memory_tasks_vector_recall_base_query, memory_world_anchor_recall_query,
-        message_branches_base_query, message_history_prompt_rows_query, message_page_base_query,
-        message_page_recursive_query, message_send_deactivate_siblings_query,
-        message_send_parent_lock_query, message_send_sibling_lock_query,
+        create_conversation_query, delete_conversation, delete_conversation_query,
+        delete_vectors_by_message_ids_query, expected_import_extension,
+        format_chat_summary_recall_context, format_chat_vector_recall_context,
+        format_chat_vector_recall_context_with_summaries, format_structured_recall_context,
+        get_conversation, list_conversations, list_conversations_base_query,
+        loaded_tables_with_recent_summaries, memory_characters_vector_recall_base_query,
+        memory_events_vector_recall_base_query, memory_health_stale_insert_query,
+        memory_mental_state_recall_query, memory_tasks_vector_recall_base_query,
+        memory_world_anchor_recall_query, message_history_prompt_rows_query,
         message_turn_counts_for_chunk_query, next_chat_summary_for_chunk_query,
         normalized_import_format, nullable_string_value, nullable_uuid_value,
-        owned_conversation_lock_query, owned_message_base_query, parse_before_cursor,
-        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
-        parse_source_message_ids, plan_chat_import_merge, previous_chat_summary_for_chunk_query,
-        push_branch_parent_filter, push_chat_vector_recall_query,
+        owned_conversation_lock_query, parse_import_datetime, parse_lobehub_import,
+        parse_sillytavern_import, parse_source_message_ids, plan_chat_import_merge,
+        previous_chat_summary_for_chunk_query, push_chat_vector_recall_query,
         push_structured_vector_recall_query, recent_chat_summaries_recall_query,
-        regenerate_group_update_query, response_from_conversation_row, response_from_media_row,
-        response_from_message_row, soft_delete_message_query,
-        source_messages_for_chunk_context_query, structured_recall_candidate_counts,
-        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
-        switch_branch_deactivate_query, switch_branch_sibling_lock_query,
-        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
-        table_memory_remove_deleted_source_ids_query, update_conversation,
-        update_conversation_returning_select_suffix, update_message_content_query,
-        validate_message_edit_content,
+        response_from_conversation_row, source_messages_for_chunk_context_query,
+        structured_recall_candidate_counts, structured_recall_table_visible,
+        structured_recall_visibility_query, table_memory_cleanup_tables,
+        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
+        update_conversation, update_conversation_returning_select_suffix,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -4990,24 +3908,21 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    #[test]
-    fn message_send_queries_lock_the_branch_before_mutation() {
-        let conversation_lock = owned_conversation_lock_query();
-        assert!(conversation_lock.contains("id = $1 AND user_id = $2"));
-        assert!(conversation_lock.ends_with("FOR UPDATE"));
-
-        let parent_lock = message_send_parent_lock_query();
-        assert!(parent_lock.contains("id = $1 AND conversation_id = $2"));
-        assert!(parent_lock.contains("is_deleted = FALSE"));
-        assert!(parent_lock.ends_with("FOR UPDATE"));
-
-        let sibling_lock = message_send_sibling_lock_query();
-        assert!(sibling_lock.contains("conversation_id = $1 AND parent_id = $2"));
-        assert!(sibling_lock.contains("ORDER BY id FOR UPDATE"));
-
-        let deactivate = message_send_deactivate_siblings_query();
-        assert!(deactivate.contains("conversation_id = $1 AND parent_id = $2"));
-        assert!(deactivate.contains("id != $3 AND is_active = TRUE"));
+    fn sample_conversation() -> ConversationRow {
+        ConversationRow {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            created_at: ts("2026-01-01T00:00:00Z"),
+            updated_at: ts("2026-01-01T00:00:00Z"),
+            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001")
+                .expect("uuid should parse"),
+            title: Some("Test Conversation".to_string()),
+            status: "active".to_string(),
+            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000000050")
+                .expect("uuid should parse"),
+            user_profile_name: Some("Default Profile".to_string()),
+            last_message_content: Some("Hello from last message".to_string()),
+            message_count: 3,
+        }
     }
 
     #[test]
@@ -5026,49 +3941,6 @@ mod tests {
     }
 
     #[test]
-    fn regenerate_group_assignment_preserves_the_first_concurrent_group() {
-        let query = regenerate_group_update_query();
-
-        assert!(query.contains("COALESCE(regen_group_id, $1)"));
-        assert!(query.contains("WHERE id = $2"));
-        assert!(query.contains("RETURNING regen_group_id"));
-    }
-
-    fn sample_conversation() -> ConversationRow {
-        ConversationRow {
-            id: Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-            created_at: ts("2026-01-01T00:00:00Z"),
-            updated_at: ts("2026-01-01T00:00:00Z"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001")
-                .expect("uuid should parse"),
-            title: Some("Test Conversation".to_string()),
-            status: "active".to_string(),
-            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000000050")
-                .expect("uuid should parse"),
-            user_profile_name: Some("Default Profile".to_string()),
-            last_message_content: Some("Hello from last message".to_string()),
-            message_count: 3,
-        }
-    }
-
-    fn sample_message() -> MessageRow {
-        MessageRow {
-            id: Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
-            created_at: ts("2026-01-01T02:00:00Z"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000010")
-                .expect("uuid should parse"),
-            parent_id: None,
-            regen_group_id: None,
-            role: "assistant".to_string(),
-            content: Some("final answer".to_string()),
-            is_active: true,
-            is_deleted: false,
-            thinking: Some("internal chain".to_string()),
-            metadata: Some(json!({"source": "history"})),
-        }
-    }
-
-    #[test]
     fn conversation_public_handler_prep_matches_read_contract_shape() {
         let contract = conversation_read_contracts().list_response[0].clone();
         let response = response_from_conversation_row(sample_conversation())
@@ -5080,27 +3952,6 @@ mod tests {
         assert_eq!(response.user_profile_name, contract.user_profile_name);
         assert_eq!(response.last_message_content, contract.last_message_content);
         assert_eq!(response.message_count, i64::from(contract.message_count));
-    }
-
-    #[test]
-    fn message_public_handler_prep_preserves_history_response_shape() {
-        let media = response_from_media_row(MessageMediaRow {
-            id: Uuid::parse_str("00000000-0000-0000-0000-000000000070").expect("uuid should parse"),
-            message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000060")
-                .expect("uuid should parse"),
-            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000071")
-                .expect("uuid should parse"),
-            mime_type: "image/png".to_string(),
-            filename: "image.png".to_string(),
-            display_order: 0,
-        });
-        let response = response_from_message_row(sample_message(), vec![media]);
-
-        assert_eq!(response.role, "assistant");
-        assert_eq!(response.content.as_deref(), Some("final answer"));
-        assert_eq!(response.thinking.as_deref(), Some("internal chain"));
-        assert_eq!(response.metadata, Some(json!({"source": "history"})));
-        assert_eq!(response.media[0].filename, "image.png");
     }
 
     #[test]
@@ -5484,15 +4335,9 @@ mod tests {
     #[test]
     fn conversation_public_handler_prep_names_read_only_query_shape() {
         let joined = format!(
-            "{} {} {} {}",
+            "{} {}",
             list_conversations_base_query(),
-            conversation_detail_query(),
-            &format!(
-                "{}{}",
-                message_page_base_query(),
-                message_page_recursive_query()
-            ),
-            message_branches_base_query()
+            conversation_detail_query()
         );
 
         assert!(joined.contains("FROM conversations"));
@@ -5503,7 +4348,6 @@ mod tests {
         assert!(joined.contains("WITH RECURSIVE effective_active_messages"));
         assert!(joined.contains("root.id = c.active_message_id"));
         assert!(joined.contains("child.parent_id = parent.id"));
-        assert!(joined.contains("parent.conversation_id = child.conversation_id"));
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
@@ -5529,55 +4373,6 @@ mod tests {
             assert!(query.contains("ORDER BY active.created_at DESC, active.id DESC LIMIT 1"));
             assert!(query.contains("COUNT(*)::BIGINT FROM effective_active_messages"));
         }
-    }
-
-    #[test]
-    fn message_branches_public_handler_prep_matches_python_parent_filter() {
-        let mut root_builder: QueryBuilder<'_, Postgres> =
-            QueryBuilder::new(message_branches_base_query());
-        root_builder.push_bind(
-            Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-        );
-        root_builder.push(" AND is_deleted = FALSE");
-        push_branch_parent_filter(&mut root_builder, None);
-        root_builder.push(" ORDER BY created_at");
-        let root_sql = root_builder.sql();
-        assert!(root_sql.contains("FROM messages"));
-        assert!(root_sql.contains("AND parent_id IS NULL"));
-        assert!(root_sql.contains("ORDER BY created_at"));
-
-        let mut child_builder: QueryBuilder<'_, Postgres> =
-            QueryBuilder::new(message_branches_base_query());
-        child_builder.push_bind(
-            Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-        );
-        child_builder.push(" AND is_deleted = FALSE");
-        push_branch_parent_filter(
-            &mut child_builder,
-            Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse"),
-            ),
-        );
-        let child_sql = child_builder.sql();
-        assert!(child_sql.contains("AND parent_id ="));
-        assert!(!child_sql.contains("INSERT"));
-        assert!(!child_sql.contains("UPDATE"));
-        assert!(!child_sql.contains("DELETE"));
-    }
-
-    #[test]
-    fn message_query_prep_bounds_limit_and_validates_cursor() {
-        assert_eq!(bounded_message_limit(None), 50);
-        assert_eq!(bounded_message_limit(Some(0)), 1);
-        assert_eq!(bounded_message_limit(Some(250)), 100);
-        assert!(
-            parse_before_cursor(Some("2026-01-01T00:00:00Z"))
-                .expect("valid cursor")
-                .is_some()
-        );
-        let err = parse_before_cursor(Some("bad cursor")).expect_err("invalid cursor should fail");
-        assert_eq!(err.status, StatusCode::BAD_REQUEST);
-        assert_eq!(err.detail, "Invalid cursor format");
     }
 
     #[test]
@@ -5729,35 +4524,6 @@ mod tests {
     }
 
     #[test]
-    fn conversation_non_streaming_message_mutation_queries_match_python_scope() {
-        let joined = format!(
-            "{} {} {} {} {} {}",
-            owned_message_base_query(),
-            update_message_content_query(),
-            soft_delete_message_query(),
-            batch_delete_inventory_query(),
-            batch_delete_update_query(),
-            activate_message_query()
-        );
-
-        assert!(joined.contains("JOIN conversations c"));
-        assert!(joined.contains("c.user_id = $2"));
-        assert!(joined.contains("m.is_deleted = FALSE"));
-        assert!(joined.contains("SET content = $1"));
-        assert!(joined.contains("SET is_deleted = TRUE"));
-        assert!(joined.contains("created_at >= $2"));
-        assert!(joined.contains("ORDER BY id FOR UPDATE"));
-        assert!(joined.contains("id = ANY($2)"));
-        assert!(joined.contains("SET is_active = TRUE"));
-        assert!(activate_message_query().contains("is_deleted = FALSE"));
-        assert!(switch_branch_sibling_lock_query().contains("ORDER BY id FOR UPDATE"));
-        assert!(switch_branch_deactivate_query().contains("is_deleted = FALSE"));
-        assert!(joined.contains("RETURNING id, created_at, conversation_id"));
-        assert!(!joined.contains("INSERT INTO messages"));
-        assert!(!joined.contains("regenerate"));
-    }
-
-    #[test]
     fn chat_import_format_and_queries_match_python_contract_scope() {
         assert_eq!(normalized_import_format(" SillyTavern "), "sillytavern");
         assert_eq!(expected_import_extension("sillytavern"), Some(".jsonl"));
@@ -5765,29 +4531,30 @@ mod tests {
         assert_eq!(expected_import_extension("unknown"), None);
 
         let joined = format!(
-            "{} {} {} {} {}",
+            "{} {} {} {} {} {}",
             owned_conversation_lock_query(),
             chat_import_existing_active_messages_query(),
-            chat_import_regen_siblings_query(),
+            chat_import_branch_siblings_query(),
             chat_import_insert_message_query(),
-            chat_import_update_parent_query()
+            chat_import_update_parent_query(),
+            chat_import_update_head_query()
         );
         assert!(joined.contains("id = $1 AND user_id = $2 FOR UPDATE"));
-        assert!(joined.contains("WITH RECURSIVE effective_active_messages"));
-        assert!(joined.contains("root.parent_id IS NULL"));
+        assert!(joined.contains("WITH RECURSIVE active_path"));
+        assert!(joined.contains("conversation.active_message_id"));
         assert!(joined.contains("child.parent_id = parent.id"));
-        assert!(joined.contains("child.conversation_id = parent.conversation_id"));
-        assert!(joined.contains("message.conversation_id = active.conversation_id"));
+        assert!(joined.contains("jsonb_array_elements(message.parts)"));
         assert!(joined.contains("ORDER BY message.created_at, message.id"));
         assert!(joined.contains("FOR UPDATE OF message"));
-        assert!(joined.contains("ORDER BY id FOR UPDATE"));
-        assert!(joined.contains("is_deleted = FALSE"));
-        assert!(joined.contains("is_active = TRUE"));
-        assert!(joined.contains("is_active = FALSE"));
-        assert!(joined.contains("INSERT INTO messages"));
-        assert!(joined.contains("UPDATE messages SET parent_id = $1"));
+        assert!(joined.contains("FOR UPDATE OF sibling"));
+        assert!(joined.contains("deleted_at IS NULL"));
+        assert!(joined.contains("INSERT INTO chat_messages"));
+        assert!(joined.contains("UPDATE chat_messages SET parent_id = $1"));
+        assert!(joined.contains("active_message_id = $2"));
+        assert!(joined.contains("format_version"));
         assert!(joined.contains("metadata"));
-        assert!(joined.contains("thinking"));
+        assert!(!joined.contains("regen_group_id"));
+        assert!(!joined.contains("is_active"));
         assert!(!joined.contains("stream_chat_response"));
         assert!(!joined.contains("regenerate"));
     }
@@ -5873,23 +4640,19 @@ mod tests {
             Uuid::parse_str("00000000-0000-0000-0000-000000000101").expect("uuid should parse");
         let e2 =
             Uuid::parse_str("00000000-0000-0000-0000-000000000102").expect("uuid should parse");
-        let regen_group =
-            Uuid::parse_str("00000000-0000-0000-0000-000000000201").expect("uuid should parse");
-        let regen_sibling =
+        let branch_sibling =
             Uuid::parse_str("00000000-0000-0000-0000-000000000202").expect("uuid should parse");
         let existing = vec![
             ImportExistingMessage {
                 id: e1,
                 created_at: ts("2026-01-01T00:00:00Z"),
                 parent_id: None,
-                regen_group_id: Some(regen_group),
                 content: Some("hello".to_string()),
             },
             ImportExistingMessage {
                 id: e2,
                 created_at: ts("2026-01-01T00:00:03Z"),
                 parent_id: Some(e1),
-                regen_group_id: None,
                 content: Some("tail".to_string()),
             },
         ];
@@ -5914,9 +4677,9 @@ mod tests {
 
         let plan = plan_chat_import_merge(
             &existing,
-            &[ImportRegenSibling {
-                id: regen_sibling,
-                regen_group_id: regen_group,
+            &[ImportBranchSibling {
+                id: branch_sibling,
+                active_message_id: e1,
             }],
             imported,
         );
@@ -5930,15 +4693,14 @@ mod tests {
             ts("2026-01-01T00:00:00Z") + chrono::Duration::microseconds(1)
         );
         assert_eq!(active.parent_id, Some(e1));
-        assert!(active.regen_group_id.is_some());
-        assert!(active.is_active);
+        assert!(active.branch_anchor_id.is_none());
         let swipe = &plan.swipe_extra_messages[0];
         assert_eq!(swipe.content, "middle alt");
         assert_eq!(swipe.parent_id, Some(e1));
-        assert_eq!(swipe.regen_group_id, active.regen_group_id);
-        assert!(!swipe.is_active);
+        assert_eq!(swipe.branch_anchor_id, Some(active.id));
         assert_eq!(plan.existing_parent_updates, vec![(e2, Some(active.id))]);
-        assert!(plan.existing_regen_sibling_parent_updates.is_empty());
+        assert!(plan.existing_sibling_parent_updates.is_empty());
+        assert_eq!(plan.active_head_id, Some(e2));
     }
 
     #[test]
@@ -5948,27 +4710,23 @@ mod tests {
         let active_child = Uuid::from_u128(0x303);
         let inactive_sibling = Uuid::from_u128(0x304);
         let inactive_descendant = Uuid::from_u128(0x305);
-        let regen_group = Uuid::from_u128(0x306);
         let existing = vec![
             ImportExistingMessage {
                 id: root,
                 created_at: ts("2026-01-01T00:00:00Z"),
                 parent_id: None,
-                regen_group_id: None,
                 content: Some("root".to_string()),
             },
             ImportExistingMessage {
                 id: active,
                 created_at: ts("2026-01-01T00:00:03Z"),
                 parent_id: Some(root),
-                regen_group_id: Some(regen_group),
                 content: Some("active".to_string()),
             },
             ImportExistingMessage {
                 id: active_child,
                 created_at: ts("2026-01-01T00:00:04Z"),
                 parent_id: Some(active),
-                regen_group_id: None,
                 content: Some("active child".to_string()),
             },
         ];
@@ -5983,9 +4741,9 @@ mod tests {
 
         let plan = plan_chat_import_merge(
             &existing,
-            &[ImportRegenSibling {
+            &[ImportBranchSibling {
                 id: inactive_sibling,
-                regen_group_id: regen_group,
+                active_message_id: active,
             }],
             imported,
         );
@@ -5996,23 +4754,15 @@ mod tests {
             vec![(active, Some(inserted_id))]
         );
         assert_eq!(
-            plan.existing_regen_sibling_parent_updates,
+            plan.existing_sibling_parent_updates,
             vec![(inactive_sibling, Some(inserted_id))]
         );
+        assert_eq!(plan.active_head_id, Some(active_child));
         assert!(
             plan.existing_parent_updates
                 .iter()
                 .all(|(id, _)| *id != inactive_descendant)
         );
-    }
-
-    #[test]
-    fn message_edit_content_validation_rejects_empty_before_db() {
-        let err = validate_message_edit_content("").expect_err("empty content should fail");
-
-        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(err.detail, "String should have at least 1 character");
-        assert!(validate_message_edit_content("hello").is_ok());
     }
 
     #[tokio::test]
@@ -6160,136 +4910,6 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "database pool not configured");
-    }
-
-    #[tokio::test]
-    async fn list_messages_valid_request_reaches_db_pool_boundary() {
-        let err = list_messages(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-            ),
-            Query(MessagesQuery::default()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "database pool not configured");
-    }
-
-    #[tokio::test]
-    async fn list_branches_valid_request_reaches_db_pool_boundary() {
-        let err = list_branches(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-            ),
-            Query(BranchesQuery::default()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err(
-            "valid branch list request should reach db pool boundary while sidecar has no db pool",
-        );
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "database pool not configured");
-    }
-
-    #[tokio::test]
-    async fn switch_branch_valid_request_reaches_db_pool_boundary() {
-        let err = switch_branch(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-            ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-            Json(BranchSwitchRequest {
-                message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000060")
-                    .expect("uuid should parse"),
-            }),
-        )
-        .await
-        .expect_err("valid branch switch should reach db pool boundary");
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "database pool not configured");
-    }
-
-    #[tokio::test]
-    async fn edit_message_valid_request_reaches_db_pool_boundary() {
-        let err = edit_message(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
-            ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-            Json(MessageEditRequest {
-                content: "edited".to_string(),
-            }),
-        )
-        .await
-        .expect_err("valid message edit should reach db pool boundary");
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "database pool not configured");
-    }
-
-    #[tokio::test]
-    async fn edit_message_rejects_empty_content_before_db_pool_boundary() {
-        let err = edit_message(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
-            ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-            Json(MessageEditRequest {
-                content: String::new(),
-            }),
-        )
-        .await
-        .expect_err("empty message edit should fail before DB access");
-
-        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(err.detail, "String should have at least 1 character");
-    }
-
-    #[tokio::test]
-    async fn delete_message_valid_request_reaches_db_pool_boundary() {
-        let err = delete_message(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
-            ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err("valid message delete should reach db pool boundary");
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "database pool not configured");
-    }
-
-    #[tokio::test]
-    async fn delete_messages_from_valid_request_reaches_db_pool_boundary() {
-        let err = delete_messages_from(
-            Path(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
-            ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-            Json(BatchDeleteFromHereRequest {
-                message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000060")
-                    .expect("uuid should parse"),
-            }),
-        )
-        .await
-        .expect_err("valid delete-from should reach db pool boundary");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
