@@ -50,6 +50,7 @@ type MediaAssetRecord = Readonly<{
 
 type BlackBoxAssistantRuntimeActions = Readonly<{
   reloadThread: () => Promise<void>;
+  resolveMessageId: (messageId: string) => string;
 }>;
 
 const BlackBoxAssistantRuntimeActionsContext =
@@ -192,12 +193,43 @@ function storedStatus(message: ThreadMessage): BlackBoxStoredMessage["status"] {
   return message.status.reason === "cancelled" ? "cancelled" : "incomplete";
 }
 
-function createHistoryAdapter(conversationId: string): ThreadHistoryAdapter {
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isServerMessageId(messageId: string): boolean {
+  return UUID_PATTERN.test(messageId);
+}
+
+export function createServerMessageIdResolver(
+  namespace: string,
+  generateUuid: () => string = () => crypto.randomUUID(),
+) {
+  const generatedIds = new Map<string, string>();
+  return (messageId: string) => {
+    if (isServerMessageId(messageId)) return messageId;
+    const key = `${namespace}:${messageId}`;
+    const existing = generatedIds.get(key);
+    if (existing) return existing;
+    const generated = generateUuid();
+    if (!isServerMessageId(generated)) {
+      throw new Error("Message ID generator must return a UUID");
+    }
+    generatedIds.set(key, generated);
+    return generated;
+  };
+}
+
+type MessageIdResolver = ReturnType<typeof createServerMessageIdResolver>;
+
+function createHistoryAdapter(
+  conversationId: string,
+  resolveMessageId: MessageIdResolver,
+): ThreadHistoryAdapter {
   const persist = async (item: ExportedMessageRepositoryItem) => {
-    await api(`/v1/conversations/${conversationId}/messages/${item.message.id}`, {
+    await api(`/v1/conversations/${conversationId}/messages/${resolveMessageId(item.message.id)}`, {
       method: "PUT",
       body: JSON.stringify({
-        parent_id: item.parentId,
+        parent_id: item.parentId ? resolveMessageId(item.parentId) : null,
         role: item.message.role,
         parts: item.message.content.map(toStoredPart),
         metadata: item.message.metadata.custom,
@@ -226,7 +258,7 @@ function createHistoryAdapter(conversationId: string): ThreadHistoryAdapter {
       await Promise.all(
         items.map((item) =>
           api(
-            `/v1/conversations/${conversationId}/messages/${item.message.id}`,
+            `/v1/conversations/${conversationId}/messages/${resolveMessageId(item.message.id)}`,
             { method: "DELETE" },
           ),
         ),
@@ -235,28 +267,57 @@ function createHistoryAdapter(conversationId: string): ThreadHistoryAdapter {
   };
 }
 
-function createModelAdapter(conversationId: string): ChatModelAdapter {
+type RunSourceMessage = Pick<ThreadMessage, "id" | "role" | "content">;
+
+export function buildRunCreatePayload(
+  messages: readonly RunSourceMessage[],
+  userMessageId: string | null | undefined,
+  assistantMessageId: string | null | undefined,
+  resolveMessageId: (messageId: string) => string,
+) {
+  if (!userMessageId) {
+    throw new Error("assistant-ui did not provide a run parent message id");
+  }
+  if (!assistantMessageId) {
+    throw new Error("assistant-ui did not provide an assistant message id");
+  }
+
+  const userMessageIndex = messages.findIndex(
+    (message) => message.id === userMessageId,
+  );
+  const userMessage = messages[userMessageIndex];
+  if (!userMessage || userMessage.role !== "user") {
+    throw new Error("The assistant run parent must be a user message");
+  }
+
+  return {
+    parent_id: messages[userMessageIndex - 1]
+      ? resolveMessageId(messages[userMessageIndex - 1].id)
+      : null,
+    user_message_id: resolveMessageId(userMessage.id),
+    assistant_message_id: resolveMessageId(assistantMessageId),
+    parts: userMessage.content.map(toStoredPart),
+    memory_enabled: true,
+  };
+}
+
+function createModelAdapter(
+  conversationId: string,
+  resolveMessageId: MessageIdResolver,
+): ChatModelAdapter {
   return {
     async *run(options) {
-      const userMessage = [...options.messages]
-        .reverse()
-        .find((message) => message.role === "user");
-      if (!userMessage) throw new Error("Cannot start a run without a user message");
-      const assistantMessageId = options.unstable_assistantMessageId;
-      if (!assistantMessageId) {
-        throw new Error("assistant-ui did not provide an assistant message id");
-      }
+      const payload = buildRunCreatePayload(
+        options.messages,
+        options.unstable_parentId,
+        options.unstable_assistantMessageId,
+        resolveMessageId,
+      );
 
       const response = await apiResponse(`/v1/conversations/${conversationId}/runs`, {
         method: "POST",
         signal: options.abortSignal,
-        body: JSON.stringify({
-          parent_id: options.unstable_parentId ?? null,
-          user_message_id: userMessage.id,
-          assistant_message_id: assistantMessageId,
-          parts: userMessage.content.map(toStoredPart),
-          memory_enabled: true,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!response.body) throw new Error("Chat run returned an empty response body");
 
@@ -310,9 +371,18 @@ const attachmentAdapter: AttachmentAdapter = {
   async remove() {},
 };
 
-function useThreadRuntime(conversationId: string) {
-  const model = useMemo(() => createModelAdapter(conversationId), [conversationId]);
-  const history = useMemo(() => createHistoryAdapter(conversationId), [conversationId]);
+function useThreadRuntime(
+  conversationId: string,
+  resolveMessageId: MessageIdResolver,
+) {
+  const model = useMemo(
+    () => createModelAdapter(conversationId, resolveMessageId),
+    [conversationId, resolveMessageId],
+  );
+  const history = useMemo(
+    () => createHistoryAdapter(conversationId, resolveMessageId),
+    [conversationId, resolveMessageId],
+  );
   return useLocalRuntime(model, {
     adapters: { history, attachments: attachmentAdapter },
   });
@@ -333,7 +403,7 @@ function titleStream(title: string): AssistantStream {
   });
 }
 
-function createThreadListAdapter(): RemoteThreadListAdapter {
+function createThreadListAdapter(conversationId: string): RemoteThreadListAdapter {
   const threadCache = new Map<string, ConversationRecord>();
   return {
     async list() {
@@ -374,7 +444,7 @@ function createThreadListAdapter(): RemoteThreadListAdapter {
       await api(`/v1/conversations/${remoteId}`, { method: "DELETE" });
     },
     async initialize() {
-      throw new Error("请先从联系人列表选择角色并创建会话");
+      return { remoteId: conversationId, externalId: conversationId };
     },
     async generateTitle(_remoteId, messages) {
       const firstText = messages
@@ -406,10 +476,17 @@ export function BlackBoxAssistantRuntimeProvider({
   conversationId: string;
   onConversationIdChange?: (conversationId: string | undefined) => void;
 }>) {
-  const adapter = useMemo(() => createThreadListAdapter(), []);
+  const resolveMessageId = useMemo(
+    () => createServerMessageIdResolver(conversationId),
+    [conversationId],
+  );
+  const adapter = useMemo(
+    () => createThreadListAdapter(conversationId),
+    [conversationId],
+  );
   const runtime = useRemoteThreadListRuntime({
     runtimeHook: function useConfiguredThreadRuntime() {
-      return useThreadRuntime(conversationId);
+      return useThreadRuntime(conversationId, resolveMessageId);
     },
     adapter,
     threadId: conversationId,
@@ -423,6 +500,7 @@ export function BlackBoxAssistantRuntimeProvider({
       const state = runtime.thread.getState();
       if (state.isRunning || state.isLoading) return;
       const headId = state.messages.at(-1)?.id ?? null;
+      if (headId !== null && !isServerMessageId(headId)) return;
       if (persistedHeadRef.current === undefined) {
         persistedHeadRef.current = headId;
         return;
@@ -444,8 +522,9 @@ export function BlackBoxAssistantRuntimeProvider({
   const actions = useMemo<BlackBoxAssistantRuntimeActions>(
     () => ({
       reloadThread: () => runtime.threads.reloadMainThread(),
+      resolveMessageId,
     }),
-    [runtime],
+    [resolveMessageId, runtime],
   );
 
   return (

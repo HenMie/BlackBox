@@ -49,7 +49,7 @@ export function MessageMoreMenu({
   const t = useTranslations("chat");
   const commonT = useTranslations("common");
   const aui = useAui();
-  const { reloadThread } = useBlackBoxAssistantRuntimeActions();
+  const { reloadThread, resolveMessageId } = useBlackBoxAssistantRuntimeActions();
   const messageId = useAuiState((state) => state.message.id);
   const conversationId = useChatStore((state) => state.currentConversationId);
   const [mode, setMode] = useState<MessageDeletionMode | null>(null);
@@ -72,7 +72,7 @@ export function MessageMoreMenu({
       await deleteStructuredMessage({
         mode,
         conversationId,
-        messageId,
+        messageId: resolveMessageId(messageId),
         deleteCurrentMessage: () => aui.message.delete(),
         refetchThread: reloadThread,
       });

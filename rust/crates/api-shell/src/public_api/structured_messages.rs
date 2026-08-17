@@ -313,6 +313,28 @@ fn validate_run_request(body: &RunCreateRequest) -> Result<(), ApiError> {
     Ok(())
 }
 
+fn run_head_is_compatible(
+    active_message_id: Option<Uuid>,
+    requested_parent_id: Option<Uuid>,
+    user_message_id: Uuid,
+    user_message_exists: bool,
+    active_head: Option<(Option<Uuid>, &str)>,
+) -> bool {
+    if active_message_id == requested_parent_id {
+        return true;
+    }
+    if !user_message_exists {
+        return false;
+    }
+    if active_message_id == Some(user_message_id) {
+        return true;
+    }
+    matches!(
+        active_head,
+        Some((Some(parent_id), "assistant")) if parent_id == user_message_id
+    )
+}
+
 fn media_asset_id_from_metadata(metadata: &Option<Value>) -> Option<Uuid> {
     metadata
         .as_ref()?
@@ -595,11 +617,6 @@ pub async fn create_run(
     let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
-    if conversation.active_message_id != body.parent_id {
-        return Err(ApiError::conflict(
-            "Run parent_id is no longer the active conversation head",
-        ));
-    }
     if let Some(parent_id) = body.parent_id {
         ensure_message_belongs(&mut tx, conversation_id, parent_id).await?;
     }
@@ -610,7 +627,8 @@ pub async fn create_run(
     .bind(body.user_message_id)
     .fetch_optional(tx.as_mut())
     .await?;
-    if let Some(existing) = existing {
+    let user_message_exists = existing.is_some();
+    if let Some(existing) = &existing {
         if existing.conversation_id != conversation_id
             || existing.parent_id != body.parent_id
             || existing.role != "user"
@@ -619,6 +637,36 @@ pub async fn create_run(
                 "User message ID conflicts with an existing message",
             ));
         }
+    }
+    let active_head = if conversation.active_message_id != body.parent_id {
+        if let Some(active_message_id) = conversation.active_message_id {
+            sqlx::query_as::<_, (Option<Uuid>, String)>(
+                "SELECT parent_id, role FROM chat_messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(active_message_id)
+            .bind(conversation_id)
+            .fetch_optional(tx.as_mut())
+            .await?
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if !run_head_is_compatible(
+        conversation.active_message_id,
+        body.parent_id,
+        body.user_message_id,
+        user_message_exists,
+        active_head
+            .as_ref()
+            .map(|(parent_id, role)| (*parent_id, role.as_str())),
+    ) {
+        return Err(ApiError::conflict(
+            "Run parent_id is no longer compatible with the active conversation branch",
+        ));
+    }
+    if existing.is_some() {
         sqlx::query(
             "UPDATE chat_messages SET parts = $2, metadata = '{}'::jsonb, status = 'complete', format_version = $3, deleted_at = NULL, updated_at = NOW() WHERE id = $1",
         )
@@ -878,6 +926,64 @@ mod tests {
             validate_run_request(&invalid).unwrap_err().status,
             StatusCode::UNPROCESSABLE_ENTITY
         );
+    }
+
+    #[test]
+    fn run_head_accepts_new_sends_retries_and_assistant_sibling_regeneration() {
+        let parent_id = Uuid::new_v4();
+        let user_message_id = Uuid::new_v4();
+        let assistant_message_id = Uuid::new_v4();
+
+        assert!(run_head_is_compatible(
+            Some(parent_id),
+            Some(parent_id),
+            user_message_id,
+            false,
+            None,
+        ));
+        assert!(run_head_is_compatible(
+            Some(user_message_id),
+            Some(parent_id),
+            user_message_id,
+            true,
+            None,
+        ));
+        assert!(run_head_is_compatible(
+            Some(assistant_message_id),
+            Some(parent_id),
+            user_message_id,
+            true,
+            Some((Some(user_message_id), "assistant")),
+        ));
+    }
+
+    #[test]
+    fn run_head_rejects_unrelated_or_unpersisted_branches() {
+        let requested_parent_id = Uuid::new_v4();
+        let user_message_id = Uuid::new_v4();
+        let unrelated_head_id = Uuid::new_v4();
+
+        assert!(!run_head_is_compatible(
+            Some(unrelated_head_id),
+            Some(requested_parent_id),
+            user_message_id,
+            false,
+            None,
+        ));
+        assert!(!run_head_is_compatible(
+            Some(unrelated_head_id),
+            Some(requested_parent_id),
+            user_message_id,
+            true,
+            Some((Some(Uuid::new_v4()), "assistant")),
+        ));
+        assert!(!run_head_is_compatible(
+            Some(unrelated_head_id),
+            Some(requested_parent_id),
+            user_message_id,
+            true,
+            Some((Some(user_message_id), "user")),
+        ));
     }
 
     #[test]
