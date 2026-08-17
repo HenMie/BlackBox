@@ -10,22 +10,21 @@ fn character_effective_active_messages_cte(scope: ConversationScope) -> String {
         ConversationScope::AllOwned => "",
     };
     format!(
-        "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
-       SELECT root.id, root.conversation_id \
-       FROM messages root \
-       JOIN conversations ON root.conversation_id = conversations.id \
+        "WITH RECURSIVE effective_active_messages(id, parent_id, conversation_id) AS ( \
+       SELECT head.id, head.parent_id, head.conversation_id \
+       FROM conversations \
+       JOIN chat_messages head ON head.id = conversations.active_message_id \
        WHERE conversations.user_id = $1 \
          AND conversations.character_id = $2 \
          {conversation_status_filter}\
-         AND root.parent_id IS NULL \
-         AND root.is_active = TRUE AND root.is_deleted = FALSE \
+         AND head.deleted_at IS NULL \
        UNION ALL \
-       SELECT child.id, child.conversation_id \
-       FROM messages child \
-       JOIN effective_active_messages parent \
+       SELECT parent.id, parent.parent_id, parent.conversation_id \
+       FROM chat_messages parent \
+       JOIN effective_active_messages child \
          ON child.parent_id = parent.id \
         AND child.conversation_id = parent.conversation_id \
-       WHERE child.is_active = TRUE AND child.is_deleted = FALSE \
+       WHERE parent.deleted_at IS NULL \
      ) "
     )
 }
@@ -43,8 +42,11 @@ pub(crate) fn memory_rebuild_conversation_messages_query() -> String {
     format!(
         "{effective_messages_cte}\
          SELECT messages.id, messages.conversation_id, messages.role, \
-                messages.content, messages.created_at \
-         FROM messages \
+                COALESCE((SELECT string_agg(part->>'text', '' ORDER BY ordinal) \
+                          FROM jsonb_array_elements(messages.parts) WITH ORDINALITY AS item(part, ordinal) \
+                          WHERE part->>'type' = 'text'), '') AS content, \
+                messages.created_at \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id \
@@ -58,8 +60,11 @@ pub(crate) fn memory_rebuild_flat_messages_query() -> String {
     format!(
         "{effective_messages_cte}\
          SELECT messages.id, messages.conversation_id, messages.role, \
-                messages.content, messages.created_at \
-         FROM messages \
+                COALESCE((SELECT string_agg(part->>'text', '' ORDER BY ordinal) \
+                          FROM jsonb_array_elements(messages.parts) WITH ORDINALITY AS item(part, ordinal) \
+                          WHERE part->>'type' = 'text'), '') AS content, \
+                messages.created_at \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id \
@@ -75,29 +80,31 @@ pub(crate) fn memory_rebuild_message_count_query() -> String {
     )
 }
 
-const TABLE_FILL_EFFECTIVE_MESSAGES_CTE: &str = "WITH RECURSIVE effective_active_messages(id, conversation_id) AS ( \
-       SELECT root.id, root.conversation_id \
-       FROM messages root \
-       JOIN conversations ON root.conversation_id = conversations.id \
-       WHERE root.conversation_id = $1 \
+const TABLE_FILL_EFFECTIVE_MESSAGES_CTE: &str = "WITH RECURSIVE effective_active_messages(id, parent_id, conversation_id) AS ( \
+       SELECT head.id, head.parent_id, head.conversation_id \
+       FROM conversations \
+       JOIN chat_messages head ON head.id = conversations.active_message_id \
+       WHERE conversations.id = $1 \
          AND conversations.user_id = $2 \
-         AND root.parent_id IS NULL \
-         AND root.is_active = TRUE AND root.is_deleted = FALSE \
+         AND head.deleted_at IS NULL \
        UNION ALL \
-       SELECT child.id, child.conversation_id \
-       FROM messages child \
-       JOIN effective_active_messages parent \
+       SELECT parent.id, parent.parent_id, parent.conversation_id \
+       FROM chat_messages parent \
+       JOIN effective_active_messages child \
          ON child.parent_id = parent.id \
         AND child.conversation_id = parent.conversation_id \
-       WHERE child.conversation_id = $1 \
-         AND child.is_active = TRUE AND child.is_deleted = FALSE \
+       WHERE parent.conversation_id = $1 \
+         AND parent.deleted_at IS NULL \
      ) ";
 
 pub(crate) fn table_fill_conversation_messages_query() -> String {
     format!(
         "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
-         SELECT messages.role, COALESCE(messages.content, '') AS content \
-         FROM messages \
+         SELECT messages.role, \
+                COALESCE((SELECT string_agg(part->>'text', '' ORDER BY ordinal) \
+                          FROM jsonb_array_elements(messages.parts) WITH ORDINALITY AS item(part, ordinal) \
+                          WHERE part->>'type' = 'text'), '') AS content \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id \
@@ -110,7 +117,7 @@ pub(crate) fn table_fill_conversation_message_count_query() -> String {
     format!(
         "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
          SELECT COUNT(*)::bigint \
-         FROM messages \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id"
@@ -128,7 +135,7 @@ pub(crate) fn table_fill_chat_summary_source_messages_query() -> String {
     format!(
         "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
          SELECT messages.id, messages.conversation_id, messages.created_at \
-         FROM messages \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id \
@@ -142,8 +149,12 @@ pub(crate) fn table_fill_chat_summary_source_messages_query() -> String {
 pub(crate) fn memory_writeback_source_messages_query() -> String {
     format!(
         "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
-         SELECT messages.id, messages.role, messages.content, messages.created_at \
-         FROM messages \
+         SELECT messages.id, messages.role, \
+                COALESCE((SELECT string_agg(part->>'text', '' ORDER BY ordinal) \
+                          FROM jsonb_array_elements(messages.parts) WITH ORDINALITY AS item(part, ordinal) \
+                          WHERE part->>'type' = 'text'), '') AS content, \
+                messages.created_at \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id \
@@ -159,7 +170,7 @@ pub(crate) fn table_fill_chat_summary_position_query() -> String {
     format!(
         "{TABLE_FILL_EFFECTIVE_MESSAGES_CTE}\
          SELECT COUNT(*)::bigint \
-         FROM messages \
+         FROM chat_messages messages \
          JOIN effective_active_messages active \
            ON messages.id = active.id \
           AND messages.conversation_id = active.conversation_id \

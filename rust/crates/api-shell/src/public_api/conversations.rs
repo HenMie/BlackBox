@@ -4050,6 +4050,7 @@ async fn materialize_chat_sse_response(
             conversation_id: context.id,
             parent_id: parent_message.id,
             regen_group_id,
+            message_id: None,
         })
         .await
         .map_err(map_candidate_message_start_error)?;

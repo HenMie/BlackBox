@@ -195,6 +195,7 @@ pub struct CandidateMessageStartRequest {
     pub conversation_id: Uuid,
     pub parent_id: Uuid,
     pub regen_group_id: Option<Uuid>,
+    pub message_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -860,10 +861,26 @@ pub enum CandidateWriteError {
     ArchivePath(String),
 }
 
-const CANDIDATE_PARENT_LOCK_QUERY: &str = "SELECT role, is_deleted, is_active
-     FROM messages
-     WHERE id = $1
-       AND conversation_id = $2
+const CANDIDATE_PARENT_LOCK_QUERY: &str = "WITH RECURSIVE active_path(id, parent_id) AS (
+         SELECT message.id, message.parent_id
+         FROM chat_messages AS message
+         JOIN conversations AS conversation
+           ON conversation.active_message_id = message.id
+         WHERE conversation.id = $2
+           AND message.deleted_at IS NULL
+         UNION ALL
+         SELECT parent.id, parent.parent_id
+         FROM chat_messages AS parent
+         JOIN active_path ON active_path.parent_id = parent.id
+         WHERE parent.conversation_id = $2
+           AND parent.deleted_at IS NULL
+     )
+     SELECT message.role,
+            message.deleted_at IS NOT NULL AS is_deleted,
+            EXISTS(SELECT 1 FROM active_path WHERE active_path.id = message.id) AS is_active
+     FROM chat_messages AS message
+     WHERE message.id = $1
+       AND message.conversation_id = $2
      FOR UPDATE";
 
 fn validate_candidate_parent_state(
@@ -4747,43 +4764,6 @@ impl SqlxCandidateWriteRepository {
         .await?;
         Ok(row.is_some())
     }
-
-    async fn deactivate_siblings(
-        tx: &mut Transaction<'_, Postgres>,
-        conversation_id: Uuid,
-        parent_id: Option<Uuid>,
-        keep_active_id: Uuid,
-    ) -> Result<(), sqlx::Error> {
-        if let Some(parent_id) = parent_id {
-            sqlx::query(
-                "UPDATE messages
-                 SET is_active = FALSE
-                 WHERE conversation_id = $1
-                   AND parent_id = $2
-                   AND id != $3
-                   AND is_active = TRUE",
-            )
-            .bind(conversation_id)
-            .bind(parent_id)
-            .bind(keep_active_id)
-            .execute(tx.as_mut())
-            .await?;
-        } else {
-            sqlx::query(
-                "UPDATE messages
-                 SET is_active = FALSE
-                 WHERE conversation_id = $1
-                   AND parent_id IS NULL
-                   AND id != $2
-                   AND is_active = TRUE",
-            )
-            .bind(conversation_id)
-            .bind(keep_active_id)
-            .execute(tx.as_mut())
-            .await?;
-        }
-        Ok(())
-    }
 }
 
 fn export_table_names() -> &'static [&'static str] {
@@ -4798,8 +4778,8 @@ fn export_table_names() -> &'static [&'static str] {
         "auto_fill_configs",
         "ai_characters",
         "conversations",
-        "messages",
-        "message_media",
+        "chat_messages",
+        "chat_message_assets",
         "media_assets",
         "sticker_packs",
         "stickers",
@@ -4829,8 +4809,8 @@ fn build_export_table_query(table_name: &str) -> String {
     match table_name {
         "prompt_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT pb.* FROM prompt_blocks pb JOIN prompt_templates pt ON pt.id = pb.template_id WHERE pt.user_id = $1) AS row_payload".to_string(),
         "table_fill_scheme_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT tfsb.* FROM table_fill_scheme_blocks tfsb JOIN table_fill_schemes tfs ON tfs.id = tfsb.scheme_id WHERE tfs.user_id = $1) AS row_payload".to_string(),
-        "messages" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
-        "message_media" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT mm.* FROM message_media mm JOIN messages m ON m.id = mm.message_id JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
+        "chat_messages" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT m.* FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
+        "chat_message_assets" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT mm.* FROM chat_message_assets mm JOIN chat_messages m ON m.id = mm.message_id JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
         "stickers" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT s.* FROM stickers s JOIN sticker_packs sp ON sp.id = s.pack_id WHERE sp.user_id = $1) AS row_payload".to_string(),
         "ai_moment_media" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT amm.* FROM ai_moment_media amm JOIN ai_moments am ON am.id = amm.moment_id WHERE am.user_id = $1) AS row_payload".to_string(),
         direct => format!(
@@ -4853,8 +4833,8 @@ fn restore_import_table_names() -> &'static [&'static str] {
         "ai_moments",
         "auto_fill_configs",
         "calendar_festival_preferences",
-        "messages",
-        "message_media",
+        "chat_messages",
+        "chat_message_assets",
         "stickers",
         "prompt_blocks",
         "table_fill_scheme_blocks",
@@ -4969,8 +4949,8 @@ fn normalize_restore_import_rows(
         })?;
         if !matches!(
             table_name,
-            "messages"
-                | "message_media"
+            "chat_messages"
+                | "chat_message_assets"
                 | "stickers"
                 | "prompt_blocks"
                 | "table_fill_scheme_blocks"
@@ -4979,12 +4959,6 @@ fn normalize_restore_import_rows(
             row.insert("user_id".to_string(), Value::String(user_id.to_string()));
         }
         match table_name {
-            "messages" => {
-                row.entry("is_active".to_string())
-                    .or_insert(Value::Bool(true));
-                row.entry("is_deleted".to_string())
-                    .or_insert(Value::Bool(false));
-            }
             "stickers" => normalize_restore_sticker_row(row),
             "ai_characters" => {
                 row.remove("user_profile_id");
@@ -5183,8 +5157,8 @@ async fn delete_restore_owned_rows(
         "DELETE FROM chat_memory_vectors WHERE user_id = $1",
         "DELETE FROM ai_moment_media WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
         "DELETE FROM ai_moment_interactions WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
-        "DELETE FROM message_media WHERE message_id IN (SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1)",
-        "DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)",
+        "DELETE FROM chat_message_assets WHERE message_id IN (SELECT m.id FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1)",
+        "DELETE FROM chat_messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)",
         "DELETE FROM prompt_blocks WHERE template_id IN (SELECT id FROM prompt_templates WHERE user_id = $1)",
         "DELETE FROM table_fill_scheme_blocks WHERE scheme_id IN (SELECT id FROM table_fill_schemes WHERE user_id = $1)",
         "DELETE FROM stickers WHERE pack_id IN (SELECT id FROM sticker_packs WHERE user_id = $1)",
@@ -5261,9 +5235,15 @@ const STREAM_LIFECYCLE_KEY: &str = "_stream_lifecycle";
 const STREAM_FINALIZED: &str = "finalized";
 
 fn update_chat_message_content_query() -> &'static str {
-    "UPDATE messages
-     SET content = $2,
-         thinking = $3,
+    "UPDATE chat_messages
+     SET parts =
+             CASE WHEN COALESCE($3, '') = '' THEN '[]'::jsonb
+                  ELSE jsonb_build_array(jsonb_build_object('type', 'reasoning', 'text', $3))
+             END
+             ||
+             CASE WHEN $2 = '' THEN '[]'::jsonb
+                  ELSE jsonb_build_array(jsonb_build_object('type', 'text', 'text', $2))
+             END,
          metadata = CASE
              WHEN $5 THEN jsonb_set(
                  COALESCE($4::jsonb, metadata, '{}'::jsonb),
@@ -5272,10 +5252,12 @@ fn update_chat_message_content_query() -> &'static str {
                  TRUE
              )
              ELSE COALESCE($4::jsonb, metadata)
-         END
+         END,
+         status = CASE WHEN $5 THEN 'complete' ELSE 'running' END,
+         updated_at = NOW()
      WHERE id = $1
        AND role = 'assistant'
-       AND is_deleted = FALSE
+       AND deleted_at IS NULL
        AND COALESCE(metadata->>'_stream_lifecycle', '')
            NOT IN ('cancelled_partial', 'cancelled_empty')
        AND ($5 OR COALESCE(metadata->>'_stream_lifecycle', '') <> 'finalized')"
@@ -5287,9 +5269,10 @@ async fn lock_writable_assistant_branch(
 ) -> Result<bool, CandidateWriteError> {
     let coordinates = sqlx::query(
         "SELECT conversation_id, parent_id
-         FROM messages
+         FROM chat_messages
          WHERE id = $1
-           AND role = 'assistant'",
+           AND role = 'assistant'
+           AND deleted_at IS NULL",
     )
     .bind(assistant_message_id)
     .fetch_optional(tx.as_mut())
@@ -5302,19 +5285,19 @@ async fn lock_writable_assistant_branch(
         return Ok(false);
     };
 
-    let conversation_exists =
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE id = $1 FOR UPDATE")
-            .bind(conversation_id)
-            .fetch_optional(tx.as_mut())
-            .await?
-            .is_some();
-    if !conversation_exists {
+    let conversation_head = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT active_message_id FROM conversations WHERE id = $1 FOR UPDATE",
+    )
+    .bind(conversation_id)
+    .fetch_optional(tx.as_mut())
+    .await?;
+    if conversation_head.flatten() != Some(assistant_message_id) {
         return Ok(false);
     }
 
     let parent_deleted = sqlx::query_scalar::<_, bool>(
-        "SELECT is_deleted
-         FROM messages
+        "SELECT deleted_at IS NOT NULL
+         FROM chat_messages
          WHERE id = $1
            AND conversation_id = $2
            AND role = 'user'
@@ -5330,7 +5313,7 @@ async fn lock_writable_assistant_branch(
 
     sqlx::query(
         "SELECT id
-         FROM messages
+         FROM chat_messages
          WHERE conversation_id = $1
            AND parent_id = $2
          ORDER BY id
@@ -5371,7 +5354,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
 
         sqlx::query(
             "SELECT id
-             FROM messages
+             FROM chat_messages
              WHERE conversation_id = $1
                AND parent_id = $2
              ORDER BY id
@@ -5382,13 +5365,19 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         .fetch_all(tx.as_mut())
         .await?;
 
-        let message_id = Uuid::new_v4();
+        let message_id = request.message_id.unwrap_or_else(Uuid::new_v4);
         let row = sqlx::query(
-            "INSERT INTO messages
-             (id, conversation_id, parent_id, regen_group_id, role, content, is_active, is_deleted)
-             VALUES ($1, $2, $3, $4, 'assistant', '', TRUE, FALSE)
-             RETURNING id, conversation_id, parent_id, regen_group_id, role, content,
-                       is_active, is_deleted, thinking",
+            "INSERT INTO chat_messages
+             (id, conversation_id, parent_id, role, parts, metadata, status, format_version,
+              created_at, updated_at)
+             VALUES (
+                 $1, $2, $3, 'assistant', '[]'::jsonb,
+                 CASE WHEN $4::uuid IS NULL THEN '{}'::jsonb
+                      ELSE jsonb_build_object('legacy_regen_group_id', $4::text)
+                 END,
+                 'running', 1, NOW(), NOW()
+             )
+             RETURNING id, conversation_id, parent_id, role",
         )
         .bind(message_id)
         .bind(request.conversation_id)
@@ -5397,12 +5386,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         .fetch_one(tx.as_mut())
         .await?;
 
-        Self::deactivate_siblings(
-            &mut tx,
-            request.conversation_id,
-            Some(request.parent_id),
-            message_id,
+        sqlx::query(
+            "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
         )
+        .bind(request.conversation_id)
+        .bind(message_id)
+        .execute(tx.as_mut())
         .await?;
         tx.commit().await?;
 
@@ -5410,12 +5399,12 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             id: row.get("id"),
             conversation_id: row.get("conversation_id"),
             parent_id: row.get("parent_id"),
-            regen_group_id: row.get("regen_group_id"),
+            regen_group_id: request.regen_group_id,
             role: row.get("role"),
-            content: row.get("content"),
-            is_active: row.get("is_active"),
-            is_deleted: row.get("is_deleted"),
-            thinking: row.get("thinking"),
+            content: None,
+            is_active: true,
+            is_deleted: false,
+            thinking: None,
         })
     }
 
@@ -5430,18 +5419,26 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             ));
         }
         let updated = sqlx::query(
-            "UPDATE messages
-             SET content = $2,
-                 thinking = $3,
+            "UPDATE chat_messages
+             SET parts =
+                     CASE WHEN COALESCE($3, '') = '' THEN '[]'::jsonb
+                          ELSE jsonb_build_array(jsonb_build_object('type', 'reasoning', 'text', $3))
+                     END
+                     ||
+                     CASE WHEN $2 = '' THEN '[]'::jsonb
+                          ELSE jsonb_build_array(jsonb_build_object('type', 'text', 'text', $2))
+                     END,
                  metadata = jsonb_set(
                      COALESCE($4::jsonb, metadata, '{}'::jsonb),
                      '{_stream_lifecycle}',
                      to_jsonb('finalized'::text),
                      TRUE
-                 )
+                 ),
+                 status = 'complete',
+                 updated_at = NOW()
              WHERE id = $1
                AND role = 'assistant'
-               AND is_deleted = FALSE
+               AND deleted_at IS NULL
                AND COALESCE(metadata->>'_stream_lifecycle', '')
                    NOT IN ('cancelled_partial', 'cancelled_empty')",
         )
@@ -5495,24 +5492,24 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
         let mut tx = self.pool.begin().await?;
 
-        let conversation_exists =
-            sqlx::query_scalar::<_, Uuid>("SELECT id FROM conversations WHERE id = $1 FOR UPDATE")
+        let conversation =
+            sqlx::query("SELECT active_message_id FROM conversations WHERE id = $1 FOR UPDATE")
                 .bind(request.conversation_id)
                 .fetch_optional(tx.as_mut())
-                .await?
-                .is_some();
-        if !conversation_exists {
+                .await?;
+        let Some(conversation) = conversation else {
             tx.commit().await?;
             return Ok(CandidateMessageCancelResponse {
                 assistant_message_id: request.assistant_message_id,
                 outcome: CandidateMessageCancelOutcome::AlreadyAbsent,
                 restored_message_id: None,
             });
-        }
+        };
+        let active_message_id: Option<Uuid> = conversation.get("active_message_id");
 
         let parent_deleted = sqlx::query_scalar::<_, bool>(
-            "SELECT is_deleted
-             FROM messages
+            "SELECT deleted_at IS NOT NULL
+             FROM chat_messages
              WHERE id = $1
                AND conversation_id = $2
                AND role = 'user'
@@ -5533,7 +5530,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
 
         sqlx::query(
             "SELECT id
-             FROM messages
+             FROM chat_messages
              WHERE conversation_id = $1
                AND parent_id = $2
              ORDER BY id
@@ -5545,13 +5542,13 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         .await?;
 
         let placeholder = sqlx::query(
-            "SELECT content, thinking, metadata, is_active, regen_group_id
-             FROM messages
+            "SELECT parts, metadata, status
+             FROM chat_messages
              WHERE id = $1
                AND conversation_id = $2
                AND parent_id = $3
                AND role = 'assistant'
-               AND is_deleted = FALSE",
+               AND deleted_at IS NULL",
         )
         .bind(request.assistant_message_id)
         .bind(request.conversation_id)
@@ -5568,21 +5565,19 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             });
         };
 
-        let stored_content: Option<String> = placeholder.get("content");
-        let stored_thinking: Option<String> = placeholder.get("thinking");
+        let stored_parts: Value = placeholder.get("parts");
         let metadata: Option<Value> = placeholder.get("metadata");
+        let stored_status: String = placeholder.get("status");
         let lifecycle = metadata
             .as_ref()
             .and_then(Value::as_object)
             .and_then(|value| value.get(STREAM_LIFECYCLE_KEY))
             .and_then(Value::as_str);
-        if stored_content
-            .as_deref()
-            .is_some_and(|content| !content.is_empty())
-            || stored_thinking
-                .as_deref()
-                .is_some_and(|thinking| !thinking.is_empty())
+        if stored_parts
+            .as_array()
+            .is_some_and(|parts| !parts.is_empty())
             || lifecycle == Some(STREAM_FINALIZED)
+            || stored_status == "complete"
         {
             tx.commit().await?;
             return Ok(CandidateMessageCancelResponse {
@@ -5596,22 +5591,29 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             || request.thinking.as_deref().is_some_and(|v| !v.is_empty())
         {
             let updated = sqlx::query(
-                "UPDATE messages
-                 SET content = $2,
-                     thinking = $3,
+                "UPDATE chat_messages
+                 SET parts =
+                         CASE WHEN COALESCE($3, '') = '' THEN '[]'::jsonb
+                              ELSE jsonb_build_array(jsonb_build_object('type', 'reasoning', 'text', $3))
+                         END
+                         ||
+                         CASE WHEN $2 = '' THEN '[]'::jsonb
+                              ELSE jsonb_build_array(jsonb_build_object('type', 'text', 'text', $2))
+                         END,
                      metadata = jsonb_set(
                          COALESCE(metadata, '{}'::jsonb),
                          '{_stream_lifecycle}',
                          to_jsonb('cancelled_partial'::text),
                          TRUE
-                     )
+                     ),
+                     status = 'cancelled',
+                     updated_at = NOW()
                  WHERE id = $1
                    AND conversation_id = $4
                    AND parent_id = $5
                    AND role = 'assistant'
-                   AND is_deleted = FALSE
-                   AND COALESCE(content, '') = ''
-                   AND COALESCE(thinking, '') = ''
+                   AND deleted_at IS NULL
+                   AND parts = '[]'::jsonb
                    AND COALESCE(metadata->>'_stream_lifecycle', '') = ''",
             )
             .bind(request.assistant_message_id)
@@ -5635,25 +5637,23 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             });
         }
 
-        let placeholder_was_active: bool = placeholder.get("is_active");
-        let regen_group_id: Option<Uuid> = placeholder.get("regen_group_id");
         let deleted = sqlx::query(
-            "UPDATE messages
-             SET is_deleted = TRUE,
-                 is_active = FALSE,
+            "UPDATE chat_messages
+             SET deleted_at = NOW(),
+                 status = 'cancelled',
                  metadata = jsonb_set(
                      COALESCE(metadata, '{}'::jsonb),
                      '{_stream_lifecycle}',
                      to_jsonb('cancelled_empty'::text),
                      TRUE
-                 )
+                 ),
+                 updated_at = NOW()
              WHERE id = $1
                AND conversation_id = $2
                AND parent_id = $3
                AND role = 'assistant'
-               AND is_deleted = FALSE
-               AND COALESCE(content, '') = ''
-               AND COALESCE(thinking, '') = ''
+               AND deleted_at IS NULL
+               AND parts = '[]'::jsonb
                AND COALESCE(metadata->>'_stream_lifecycle', '') = ''",
         )
         .bind(request.assistant_message_id)
@@ -5668,42 +5668,42 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             )));
         }
 
-        let restored_message_id = if placeholder_was_active && !parent_deleted {
-            if let (Some(restore_message_id), Some(regen_group_id)) =
-                (request.restore_message_id, regen_group_id)
-            {
-                let restored = sqlx::query(
-                    "UPDATE messages AS restored
-                     SET is_active = TRUE
-                     WHERE restored.id = $1
-                       AND restored.conversation_id = $2
-                       AND restored.parent_id = $3
-                       AND restored.role = 'assistant'
-                       AND restored.regen_group_id IS NOT DISTINCT FROM $4
-                       AND restored.is_deleted = FALSE
-                       AND NOT EXISTS (
-                           SELECT 1
-                           FROM messages AS active
-                           WHERE active.conversation_id = $2
-                             AND active.parent_id = $3
-                             AND active.is_active = TRUE
-                             AND active.is_deleted = FALSE
-                       )",
-                )
-                .bind(restore_message_id)
-                .bind(request.conversation_id)
-                .bind(request.parent_message_id)
-                .bind(regen_group_id)
-                .execute(tx.as_mut())
-                .await?
-                .rows_affected();
-                (restored == 1).then_some(restore_message_id)
+        let restored_message_id =
+            if active_message_id == Some(request.assistant_message_id) && !parent_deleted {
+                if let Some(restore_message_id) = request.restore_message_id {
+                    sqlx::query_scalar::<_, Uuid>(
+                        "SELECT id
+                     FROM chat_messages
+                     WHERE id = $1
+                       AND conversation_id = $2
+                       AND parent_id = $3
+                       AND role = 'assistant'
+                       AND deleted_at IS NULL
+                     FOR UPDATE",
+                    )
+                    .bind(restore_message_id)
+                    .bind(request.conversation_id)
+                    .bind(request.parent_message_id)
+                    .fetch_optional(tx.as_mut())
+                    .await?
+                } else {
+                    None
+                }
             } else {
                 None
-            }
-        } else {
-            None
-        };
+            };
+
+        if active_message_id == Some(request.assistant_message_id) {
+            let next_head =
+                restored_message_id.or((!parent_deleted).then_some(request.parent_message_id));
+            sqlx::query(
+                "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
+            )
+            .bind(request.conversation_id)
+            .bind(next_head)
+            .execute(tx.as_mut())
+            .await?;
+        }
 
         tx.commit().await?;
         Ok(CandidateMessageCancelResponse {
@@ -15349,7 +15349,9 @@ mod tests {
 
     #[test]
     fn candidate_parent_lock_reads_state_without_hiding_conflicts() {
-        assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("SELECT role, is_deleted, is_active"));
+        assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("WITH RECURSIVE active_path"));
+        assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("FROM chat_messages AS message"));
+        assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("EXISTS(SELECT 1 FROM active_path"));
         assert!(CANDIDATE_PARENT_LOCK_QUERY.contains("FOR UPDATE"));
         assert!(!CANDIDATE_PARENT_LOCK_QUERY.contains("is_active = TRUE"));
     }
@@ -19416,6 +19418,7 @@ mod tests {
                 conversation_id: Uuid::new_v4(),
                 parent_id: Uuid::new_v4(),
                 regen_group_id: Some(Uuid::new_v4()),
+                message_id: None,
             })
             .await
             .expect("message start should succeed");
@@ -21512,7 +21515,7 @@ mod tests {
 
         normalize_restore_import_rows("user_profiles", &mut profiles, None, user_id)
             .expect("direct rows should normalize");
-        normalize_restore_import_rows("messages", &mut messages, None, user_id)
+        normalize_restore_import_rows("chat_messages", &mut messages, None, user_id)
             .expect("indirect rows should normalize without owner injection");
         normalize_restore_import_rows("memory_generic", &mut generic_memory, None, user_id)
             .expect("custom memory rows should normalize tenant ownership");
