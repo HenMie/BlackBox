@@ -11704,6 +11704,7 @@ mod tests {
         let encoder = GzEncoder::new(file, Compression::default());
         let mut tar = tar::Builder::new(encoder);
         let data = serde_json::json!({
+            "chat_format_version": 1,
             "user": {"username": "restored", "timezone": "Asia/Shanghai"},
             "ai_characters": [
                 {"id": "00000000-0000-0000-0000-000000000456", "user_profile_id": "stale"}

@@ -19,6 +19,8 @@ use crate::cleanup_handoff_evidence::{
     materialize_cleanup_partial_artifact_write_observation,
 };
 
+pub const CHAT_BACKUP_FORMAT_VERSION: i64 = 1;
+
 const RESTORE_IMPORT_TABLES: &[&str] = &[
     "user_profiles",
     "prompt_templates",
@@ -32,8 +34,8 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
     "ai_moments",
     "auto_fill_configs",
     "calendar_festival_preferences",
-    "messages",
-    "message_media",
+    "chat_messages",
+    "chat_message_assets",
     "stickers",
     "prompt_blocks",
     "table_fill_scheme_blocks",
@@ -75,8 +77,9 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("memory_generic", "character_id", "ai_characters"),
     ("memory_visibility_config", "character_id", "ai_characters"),
     ("memory_audit_log", "character_id", "ai_characters"),
-    ("message_media", "message_id", "messages"),
-    ("message_media", "media_asset_id", "media_assets"),
+    ("chat_messages", "conversation_id", "conversations"),
+    ("chat_message_assets", "message_id", "chat_messages"),
+    ("chat_message_assets", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
     ("stickers", "media_asset_id", "media_assets"),
     ("prompt_blocks", "template_id", "prompt_templates"),
@@ -91,6 +94,8 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
 ];
 
 const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
+    ("conversations", "active_message_id", "chat_messages"),
+    ("chat_messages", "parent_id", "chat_messages"),
     ("memory_chat_summaries", "conversation_id", "conversations"),
     ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
     ("auto_fill_configs", "table_scheme_id", "table_schemes"),
@@ -426,29 +431,48 @@ fn required_restore_uuid(
         })
 }
 
-fn restore_message_boolean(
-    row: &serde_json::Map<String, Value>,
-    field_name: &str,
-    default: bool,
-) -> Result<bool, RestoreArchiveInspectionError> {
-    match row.get(field_name) {
-        None => Ok(default),
-        Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
-            "messages.{field_name} must be a boolean"
-        ))),
-    }
-}
-
 fn validate_restore_message_role(
     row: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
     match row.get("role").and_then(Value::as_str) {
-        Some("user" | "assistant") => Ok(()),
+        Some("user" | "assistant" | "system") => Ok(()),
         _ => Err(RestoreArchiveInspectionError::InvalidMessageGraph(
-            "messages.role must be 'user' or 'assistant'".to_string(),
+            "chat_messages.role must be 'user', 'assistant', or 'system'".to_string(),
         )),
     }
+}
+
+fn validate_restore_message_payload(
+    row: &serde_json::Map<String, Value>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    let parts_valid = row
+        .get("parts")
+        .and_then(Value::as_array)
+        .is_some_and(|parts| parts.iter().all(Value::is_object));
+    if !parts_valid {
+        return Err(RestoreArchiveInspectionError::InvalidMessageGraph(
+            "chat_messages.parts must be an array of objects".to_string(),
+        ));
+    }
+    if !matches!(
+        row.get("status").and_then(Value::as_str),
+        Some("complete" | "running" | "cancelled" | "error" | "incomplete")
+    ) {
+        return Err(RestoreArchiveInspectionError::InvalidMessageGraph(
+            "chat_messages.status is invalid".to_string(),
+        ));
+    }
+    if row.get("format_version").and_then(Value::as_i64) != Some(CHAT_BACKUP_FORMAT_VERSION) {
+        return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+            "chat_messages.format_version must be {CHAT_BACKUP_FORMAT_VERSION}"
+        )));
+    }
+    if !row.get("metadata").is_some_and(Value::is_object) {
+        return Err(RestoreArchiveInspectionError::InvalidMessageGraph(
+            "chat_messages.metadata must be a JSON object".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_restore_message_parent_chains(
@@ -480,7 +504,15 @@ fn validate_restore_message_parent_chains(
 fn validate_restore_message_graph(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<(), RestoreArchiveInspectionError> {
+    if data_json.get("chat_format_version").and_then(Value::as_i64)
+        != Some(CHAT_BACKUP_FORMAT_VERSION)
+    {
+        return Err(RestoreArchiveInspectionError::InvalidMessageGraph(
+            "unsupported chat backup format; convert legacy archives with the explicit legacy importer before restoring".to_string(),
+        ));
+    }
     let mut conversation_ids = BTreeSet::new();
+    let mut conversation_heads = BTreeMap::new();
     for row in import_table_rows(data_json, "conversations")?
         .into_iter()
         .flatten()
@@ -496,20 +528,28 @@ fn validate_restore_message_graph(
                 "duplicate conversation id: {conversation_id}"
             )));
         }
+        let head_id = match row.get("active_message_id") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(required_restore_uuid(
+                row,
+                "conversations",
+                "active_message_id",
+            )?),
+        };
+        conversation_heads.insert(conversation_id, head_id);
     }
 
-    let message_rows = import_table_rows(data_json, "messages")?;
+    let message_rows = import_table_rows(data_json, "chat_messages")?;
     let mut message_conversations = BTreeMap::new();
     let mut message_parents = HashMap::new();
-    let mut active_branch_slots = BTreeSet::new();
     for row in message_rows.into_iter().flatten() {
         let row = row.as_object().ok_or_else(|| {
             RestoreArchiveInspectionError::InvalidMessageGraph(
-                "messages rows must be JSON objects".to_string(),
+                "chat_messages rows must be JSON objects".to_string(),
             )
         })?;
-        let message_id = required_restore_uuid(row, "messages", "id")?;
-        let conversation_id = required_restore_uuid(row, "messages", "conversation_id")?;
+        let message_id = required_restore_uuid(row, "chat_messages", "id")?;
+        let conversation_id = required_restore_uuid(row, "chat_messages", "conversation_id")?;
         if !conversation_ids.contains(&conversation_id) {
             return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
                 "message {message_id} references a conversation outside the archive"
@@ -528,14 +568,14 @@ fn validate_restore_message_graph(
     for row in message_rows.into_iter().flatten() {
         let row = row.as_object().ok_or_else(|| {
             RestoreArchiveInspectionError::InvalidMessageGraph(
-                "messages rows must be JSON objects".to_string(),
+                "chat_messages rows must be JSON objects".to_string(),
             )
         })?;
-        let message_id = required_restore_uuid(row, "messages", "id")?;
+        let message_id = required_restore_uuid(row, "chat_messages", "id")?;
         let parent_id = match row.get("parent_id") {
             None | Some(Value::Null) => None,
             Some(_) => {
-                let parent_id = required_restore_uuid(row, "messages", "parent_id")?;
+                let parent_id = required_restore_uuid(row, "chat_messages", "parent_id")?;
                 let Some(parent_conversation_id) = message_conversations.get(&parent_id) else {
                     return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
                         "message {message_id} references a parent outside the archive"
@@ -550,20 +590,6 @@ fn validate_restore_message_graph(
             }
         };
         message_parents.insert(message_id, parent_id);
-
-        let is_active = restore_message_boolean(row, "is_active", true)?;
-        let is_deleted = restore_message_boolean(row, "is_deleted", false)?;
-        if is_active && !is_deleted {
-            let conversation_id = message_conversations[&message_id];
-            if !active_branch_slots.insert((conversation_id, parent_id)) {
-                let branch = parent_id
-                    .map(|parent_id| format!("parent {parent_id}"))
-                    .unwrap_or_else(|| "root".to_string());
-                return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
-                    "conversation {conversation_id} has multiple active messages for {branch}"
-                )));
-            }
-        }
     }
 
     validate_restore_message_parent_chains(&message_parents)?;
@@ -571,10 +597,22 @@ fn validate_restore_message_graph(
     for row in message_rows.into_iter().flatten() {
         let row = row.as_object().ok_or_else(|| {
             RestoreArchiveInspectionError::InvalidMessageGraph(
-                "messages rows must be JSON objects".to_string(),
+                "chat_messages rows must be JSON objects".to_string(),
             )
         })?;
         validate_restore_message_role(row)?;
+        validate_restore_message_payload(row)?;
+    }
+
+    for (conversation_id, head_id) in conversation_heads {
+        let Some(head_id) = head_id else {
+            continue;
+        };
+        if message_conversations.get(&head_id) != Some(&conversation_id) {
+            return Err(RestoreArchiveInspectionError::InvalidMessageGraph(format!(
+                "conversation {conversation_id} has an invalid active_message_id"
+            )));
+        }
     }
 
     Ok(())
@@ -1740,15 +1778,17 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_IMPORT_TABLES,
-        RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE, RESTORE_UPLOAD_ROLLBACK_IMPACT_STOP_LINE,
-        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
+        CHAT_BACKUP_FORMAT_VERSION, RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE,
+        RESTORE_IMPORT_TABLES, RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE,
+        RESTORE_UPLOAD_ROLLBACK_IMPACT_STOP_LINE, RestoreArchiveInspection,
+        RestoreArchiveInspectionError, RestoreArchivePreflight,
         RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportPlan,
         RestoreImportTableRows, RestoreStickerTagMigrationPlan,
         RestoreUploadPostStageVisibilityPlan, RestoreUploadRollbackDiscoverabilityPlan,
         RestoreUploadStageResult, inspect_restore_archive,
         materialize_restore_artifact_cleanup_evidence, plan_restore_archive_preflight,
-        plan_restore_import_from_archive, plan_restore_import_from_data_json,
+        plan_restore_import_from_archive,
+        plan_restore_import_from_data_json as plan_restore_import_from_data_json_impl,
         plan_restore_upload_post_stage_visibility, plan_restore_upload_rollback_discoverability,
         plan_restore_upload_rollback_impact, read_restore_archive_payload,
         rename_restore_path_no_replace, stage_restore_upload_files,
@@ -1770,12 +1810,76 @@ mod tests {
             .expect("entry should append");
     }
 
+    fn current_chat_backup(mut value: Value) -> Value {
+        let Some(data) = value.as_object_mut() else {
+            return value;
+        };
+        data.insert(
+            "chat_format_version".to_string(),
+            json!(CHAT_BACKUP_FORMAT_VERSION),
+        );
+        if let Some(rows) = data.get_mut("chat_messages").and_then(Value::as_array_mut) {
+            for row in rows {
+                let Some(row) = row.as_object_mut() else {
+                    continue;
+                };
+                if !row.contains_key("parts") {
+                    let mut parts = Vec::new();
+                    if let Some(thinking) = row
+                        .remove("thinking")
+                        .and_then(|value| value.as_str().map(str::to_string))
+                        && !thinking.is_empty()
+                    {
+                        parts.push(json!({"type": "reasoning", "text": thinking}));
+                    }
+                    if let Some(content) = row
+                        .remove("content")
+                        .and_then(|value| value.as_str().map(str::to_string))
+                        && !content.is_empty()
+                    {
+                        parts.push(json!({"type": "text", "text": content}));
+                    }
+                    row.insert("parts".to_string(), Value::Array(parts));
+                }
+                row.entry("metadata".to_string())
+                    .or_insert_with(|| json!({}));
+                row.entry("status".to_string())
+                    .or_insert_with(|| json!("complete"));
+                row.entry("format_version".to_string())
+                    .or_insert_with(|| json!(CHAT_BACKUP_FORMAT_VERSION));
+                row.remove("is_active");
+                row.remove("is_deleted");
+                row.remove("regen_group_id");
+            }
+        }
+        value
+    }
+
+    fn plan_restore_import_from_data_json(
+        data_json: &serde_json::Map<String, Value>,
+    ) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
+        let normalized = current_chat_backup(Value::Object(data_json.clone()));
+        plan_restore_import_from_data_json_impl(
+            normalized
+                .as_object()
+                .expect("current backup helper must preserve object"),
+        )
+    }
+
     fn write_archive(path: &std::path::Path, entries: &[(&str, Vec<u8>)]) {
         let file = File::create(path).expect("archive should create");
         let encoder = GzEncoder::new(file, Compression::default());
         let mut builder = Builder::new(encoder);
         for (entry_path, bytes) in entries {
-            append_bytes(&mut builder, entry_path, bytes);
+            if *entry_path == "data.json"
+                && let Ok(value) = serde_json::from_slice::<Value>(bytes)
+            {
+                let normalized = serde_json::to_vec(&current_chat_backup(value))
+                    .expect("normalized backup data must serialize");
+                append_bytes(&mut builder, entry_path, &normalized);
+            } else {
+                append_bytes(&mut builder, entry_path, bytes);
+            }
         }
         builder.finish().expect("tar should finish");
         builder
@@ -1848,6 +1952,7 @@ mod tests {
             RestoreArchiveInspection {
                 data_json_tables: vec![
                     "ai_characters".to_string(),
+                    "chat_format_version".to_string(),
                     "media_assets".to_string(),
                     "user".to_string(),
                 ],
@@ -2032,7 +2137,7 @@ mod tests {
                 "id": conversation_id.to_string(),
                 "character_id": character_id.to_string()
             }],
-            "messages": [
+            "chat_messages": [
                 {
                     "id": Uuid::new_v4().to_string(),
                     "conversation_id": conversation_id.to_string(),
@@ -2067,7 +2172,7 @@ mod tests {
                         row_count: 1,
                     },
                     RestoreImportTableRows {
-                        table_name: "messages".to_string(),
+                        table_name: "chat_messages".to_string(),
                         row_count: 2,
                     },
                 ],
@@ -2434,7 +2539,7 @@ mod tests {
                 "id": conversation_id.to_string(),
                 "character_id": character_id.to_string()
             }],
-            "messages": [{
+            "chat_messages": [{
                 "id": Uuid::new_v4().to_string(),
                 "conversation_id": conversation_id.to_string(),
                 "role": "user"
@@ -2468,7 +2573,7 @@ mod tests {
                 "id": conversation_id.to_string(),
                 "character_id": character_id.to_string()
             }],
-            "messages": [
+            "chat_messages": [
                 {
                     "id": root.to_string(),
                     "conversation_id": conversation_id.to_string(),
@@ -2544,7 +2649,7 @@ mod tests {
                 "id": conversation_id.to_string(),
                 "character_id": character_id.to_string()
             }],
-            "messages": messages
+            "chat_messages": messages
         });
         write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
 
@@ -2588,7 +2693,7 @@ mod tests {
                 "id": conversation_id.to_string(),
                 "character_id": character_id.to_string()
             }],
-            "messages": [{
+            "chat_messages": [{
                 "id": message_id.to_string(),
                 "conversation_id": conversation_id.to_string(),
                 "role": "user"
@@ -2686,7 +2791,7 @@ mod tests {
             }, {
                 "id": Uuid::new_v4().to_string()
             }],
-            "message_media": [{
+            "chat_message_assets": [{
                 "id": Uuid::new_v4().to_string(),
                 "message_id": message_id.to_string(),
                 "media_asset_id": media_id.to_string()
@@ -2888,12 +2993,12 @@ mod tests {
             ),
             (
                 json!({
-                    "message_media": [{
+                    "chat_message_assets": [{
                         "id": Uuid::new_v4().to_string(),
                         "message_id": Uuid::new_v4().to_string()
                     }]
                 }),
-                "messages",
+                "chat_messages",
             ),
             (
                 json!({
@@ -2902,12 +3007,12 @@ mod tests {
                         "id": conversation_id.to_string(),
                         "character_id": character_id.to_string()
                     }],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": message_id.to_string(),
                         "conversation_id": conversation_id.to_string(),
                         "role": "user"
                     }],
-                    "message_media": [{
+                    "chat_message_assets": [{
                         "id": Uuid::new_v4().to_string(),
                         "message_id": message_id.to_string(),
                         "media_asset_id": Uuid::new_v4().to_string()
@@ -3130,7 +3235,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": child.to_string(),
                         "conversation_id": second_conversation.to_string()
                     }]
@@ -3140,7 +3245,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": child.to_string(),
                         "conversation_id": first_conversation.to_string(),
                         "parent_id": root.to_string()
@@ -3154,7 +3259,7 @@ mod tests {
                         {"id": first_conversation.to_string()},
                         {"id": second_conversation.to_string()}
                     ],
-                    "messages": [
+                    "chat_messages": [
                         {
                             "id": root.to_string(),
                             "conversation_id": first_conversation.to_string()
@@ -3180,7 +3285,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [
+                    "chat_messages": [
                         {
                             "id": root.to_string(),
                             "conversation_id": first_conversation.to_string()
@@ -3196,7 +3301,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": root.to_string(),
                         "conversation_id": first_conversation.to_string(),
                         "parent_id": root.to_string(),
@@ -3208,7 +3313,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": root.to_string(),
                         "conversation_id": first_conversation.to_string(),
                         "parent_id": root.to_string(),
@@ -3221,7 +3326,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": root.to_string(),
                         "conversation_id": first_conversation.to_string(),
                         "parent_id": root.to_string(),
@@ -3234,7 +3339,7 @@ mod tests {
             (
                 json!({
                     "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [
+                    "chat_messages": [
                         {
                             "id": root.to_string(),
                             "conversation_id": first_conversation.to_string(),
@@ -3258,7 +3363,7 @@ mod tests {
                     let third = Uuid::new_v4();
                     json!({
                         "conversations": [{"id": first_conversation.to_string()}],
-                        "messages": [
+                        "chat_messages": [
                             {
                                 "id": third.to_string(),
                                 "conversation_id": first_conversation.to_string(),
@@ -3286,63 +3391,26 @@ mod tests {
             ),
             (
                 json!({
-                    "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [
-                        {
-                            "id": root.to_string(),
-                            "conversation_id": first_conversation.to_string()
-                        },
-                        {
-                            "id": child.to_string(),
-                            "conversation_id": first_conversation.to_string()
-                        }
-                    ]
+                    "conversations": [{
+                        "id": first_conversation.to_string(),
+                        "active_message_id": root.to_string()
+                    }],
+                    "chat_messages": []
                 }),
-                "multiple active messages for root",
+                "invalid active_message_id",
             ),
             (
                 json!({
-                    "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [
-                        {
-                            "id": root.to_string(),
-                            "conversation_id": first_conversation.to_string()
-                        },
-                        {
-                            "id": child.to_string(),
-                            "conversation_id": first_conversation.to_string(),
-                            "parent_id": root.to_string()
-                        },
-                        {
-                            "id": Uuid::new_v4().to_string(),
-                            "conversation_id": first_conversation.to_string(),
-                            "parent_id": root.to_string()
-                        }
-                    ]
-                }),
-                "multiple active messages for parent",
-            ),
-            (
-                json!({
-                    "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
+                    "conversations": [{
+                        "id": first_conversation.to_string(),
+                        "active_message_id": root.to_string()
+                    }],
+                    "chat_messages": [{
                         "id": root.to_string(),
-                        "conversation_id": first_conversation.to_string(),
-                        "is_active": "true"
+                        "conversation_id": second_conversation.to_string()
                     }]
                 }),
-                "messages.is_active must be a boolean",
-            ),
-            (
-                json!({
-                    "conversations": [{"id": first_conversation.to_string()}],
-                    "messages": [{
-                        "id": root.to_string(),
-                        "conversation_id": first_conversation.to_string(),
-                        "is_deleted": null
-                    }]
-                }),
-                "messages.is_deleted must be a boolean",
+                "outside the archive",
             ),
         ];
 
@@ -3366,9 +3434,7 @@ mod tests {
             json!({"role": null}),
             json!({"role": 1}),
             json!({"role": ""}),
-            json!({"role": "system"}),
             json!({"role": "tool"}),
-            json!({"role": "system", "is_active": false}),
             json!({"role": "tool", "is_deleted": true}),
             json!({"role": "User"}),
             json!({"role": " user"}),
@@ -3391,7 +3457,7 @@ mod tests {
                 );
             let data = json!({
                 "conversations": [{"id": conversation_id.to_string()}],
-                "messages": [message]
+                "chat_messages": [message]
             });
             write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
 
@@ -3401,9 +3467,67 @@ mod tests {
             assert!(
                 error
                     .to_string()
-                    .contains("messages.role must be 'user' or 'assistant'")
+                    .contains("chat_messages.role must be 'user', 'assistant', or 'system'")
             );
             let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+        }
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_legacy_archives_without_explicit_conversion() {
+        let data = json!({
+            "conversations": [],
+            "chat_messages": []
+        });
+
+        let error = plan_restore_import_from_data_json_impl(
+            data.as_object().expect("backup data should be an object"),
+        )
+        .expect_err("an unversioned archive must not be guessed as the current format");
+
+        assert!(error.to_string().contains("explicit legacy importer"));
+    }
+
+    #[test]
+    fn plan_restore_import_rejects_invalid_structured_message_payloads() {
+        let conversation_id = Uuid::new_v4();
+        let invalid_fields = [
+            ("parts", json!("plain text"), "parts must be an array"),
+            ("status", json!("done"), "status is invalid"),
+            ("format_version", json!(2), "format_version must be"),
+            ("metadata", json!([]), "metadata must be a JSON object"),
+        ];
+
+        for (field, invalid_value, expected_error) in invalid_fields {
+            let mut message = json!({
+                "id": Uuid::new_v4().to_string(),
+                "conversation_id": conversation_id.to_string(),
+                "parent_id": null,
+                "role": "user",
+                "parts": [{"type": "text", "text": "hello"}],
+                "metadata": {},
+                "status": "complete",
+                "format_version": CHAT_BACKUP_FORMAT_VERSION
+            });
+            message
+                .as_object_mut()
+                .expect("message should be an object")
+                .insert(field.to_string(), invalid_value);
+            let data = json!({
+                "chat_format_version": CHAT_BACKUP_FORMAT_VERSION,
+                "conversations": [{"id": conversation_id.to_string()}],
+                "chat_messages": [message]
+            });
+
+            let error = plan_restore_import_from_data_json_impl(
+                data.as_object().expect("backup data should be an object"),
+            )
+            .expect_err("invalid structured message payload must be rejected");
+
+            assert!(
+                error.to_string().contains(expected_error),
+                "unexpected validation error for {field}: {error}"
+            );
         }
     }
 
@@ -3415,7 +3539,7 @@ mod tests {
             &[(
                 "data.json",
                 serde_json::to_vec(&serde_json::json!({
-                    "messages": {"id": Uuid::new_v4().to_string()}
+                    "chat_messages": {"id": Uuid::new_v4().to_string()}
                 }))
                 .unwrap(),
             )],
@@ -3426,7 +3550,7 @@ mod tests {
 
         assert_eq!(
             err,
-            RestoreArchiveInspectionError::InvalidDataTableRows("messages".to_string())
+            RestoreArchiveInspectionError::InvalidDataTableRows("chat_messages".to_string())
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
@@ -3514,7 +3638,7 @@ mod tests {
                             "id": conversation_id.to_string(),
                             "character_id": character_id.to_string()
                         }],
-                        "messages": [{
+                        "chat_messages": [{
                             "id": Uuid::new_v4().to_string(),
                             "conversation_id": conversation_id.to_string(),
                             "role": "user"
@@ -3538,8 +3662,9 @@ mod tests {
             RestoreArchivePreflight {
                 data_json_tables: vec![
                     "ai_characters".to_string(),
+                    "chat_format_version".to_string(),
+                    "chat_messages".to_string(),
                     "conversations".to_string(),
-                    "messages".to_string(),
                     "user".to_string(),
                 ],
                 upload_file_entries: vec!["uploads/user/image.png".to_string()],
@@ -3553,7 +3678,7 @@ mod tests {
                         row_count: 1,
                     },
                     RestoreImportTableRows {
-                        table_name: "messages".to_string(),
+                        table_name: "chat_messages".to_string(),
                         row_count: 1,
                     },
                 ],
@@ -3590,7 +3715,7 @@ mod tests {
                         "id": conversation_id.to_string(),
                         "character_id": character_id.to_string()
                     }],
-                    "messages": [{
+                    "chat_messages": [{
                         "id": Uuid::new_v4().to_string(),
                         "conversation_id": conversation_id.to_string(),
                         "role": "user"
@@ -3904,7 +4029,7 @@ mod tests {
                             "id": conversation_id.to_string(),
                             "character_id": character_id.to_string()
                         }],
-                        "messages": [{
+                        "chat_messages": [{
                             "id": Uuid::new_v4().to_string(),
                             "conversation_id": conversation_id.to_string(),
                             "role": "user"
@@ -4024,10 +4149,10 @@ mod tests {
     #[test]
     fn rejects_restore_artifact_cleanup_evidence_without_valid_archive_or_preflight() {
         let base_preflight = RestoreArchivePreflight {
-            data_json_tables: vec!["messages".to_string()],
+            data_json_tables: vec!["chat_messages".to_string()],
             upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
             import_table_rows: vec![RestoreImportTableRows {
-                table_name: "messages".to_string(),
+                table_name: "chat_messages".to_string(),
                 row_count: 1,
             }],
             rebuild_character_ids: vec![],

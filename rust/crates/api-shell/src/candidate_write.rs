@@ -120,7 +120,8 @@ use crate::reliable_queue_redis::{
     validate_redis_reliable_queue_processing_key,
 };
 use crate::restore_archive::{
-    plan_restore_import_from_data_json, read_restore_archive_payload, stage_restore_upload_files,
+    CHAT_BACKUP_FORMAT_VERSION, plan_restore_import_from_data_json, read_restore_archive_payload,
+    stage_restore_upload_files,
 };
 use crate::restore_closeout_plan::plan_restore_job_closeout;
 use crate::restore_execution_effects_packet_readiness::{
@@ -3966,6 +3967,10 @@ impl SqlxCandidateWriteRepository {
         .await?;
 
         let mut root = serde_json::Map::new();
+        root.insert(
+            "chat_format_version".to_string(),
+            json!(CHAT_BACKUP_FORMAT_VERSION),
+        );
         if let Some(row) = user_row {
             let value: Option<Value> = row.get("payload");
             if let Some(Value::Object(mut obj)) = value {
@@ -4089,6 +4094,8 @@ impl SqlxCandidateWriteRepository {
                     default_profile_id = load_restore_default_profile_id(&mut tx, user_id).await?;
                 }
             }
+            apply_restore_conversation_heads(&mut tx, restore_conversation_heads(data_json)?)
+                .await?;
 
             apply_restore_user_metadata(&mut tx, user_id, data_json).await?;
 
@@ -4965,6 +4972,9 @@ fn normalize_restore_import_rows(
                 row.remove("diary_profile_id");
             }
             "conversations" => {
+                // chat_messages are imported after conversations. Restore the head only after
+                // both tables exist so the immediate FK never observes a missing message.
+                row.remove("active_message_id");
                 if let Some(default_profile_id) = default_profile_id {
                     let needs_default = row
                         .get("user_profile_id")
@@ -5004,6 +5014,52 @@ fn restore_rows_for_table(
     let mut rows = rows.clone();
     normalize_restore_import_rows(table_name, &mut rows, default_profile_id, user_id)?;
     Ok(rows)
+}
+
+fn restore_conversation_heads(
+    data_json: &JsonMap<String, Value>,
+) -> Result<Vec<(Uuid, Uuid)>, CandidateWriteError> {
+    let Some(rows) = data_json.get("conversations") else {
+        return Ok(Vec::new());
+    };
+    let rows = rows.as_array().ok_or_else(|| {
+        CandidateWriteError::InvalidInput(
+            "restore table conversations must be a JSON array".to_string(),
+        )
+    })?;
+    rows.iter()
+        .filter_map(|row| {
+            let row = match row.as_object() {
+                Some(row) => row,
+                None => {
+                    return Some(Err(CandidateWriteError::InvalidInput(
+                        "restore table conversations rows must be JSON objects".to_string(),
+                    )));
+                }
+            };
+            let Some(head_value) = row.get("active_message_id") else {
+                return None;
+            };
+            if head_value.is_null() {
+                return None;
+            }
+            let parse_uuid = |field_name: &str, value: Option<&Value>| {
+                value
+                    .and_then(Value::as_str)
+                    .and_then(|value| Uuid::parse_str(value).ok())
+                    .filter(|value| !value.is_nil())
+                    .ok_or_else(|| {
+                        CandidateWriteError::InvalidInput(format!(
+                            "conversations.{field_name} must be a UUID"
+                        ))
+                    })
+            };
+            Some(parse_uuid("id", row.get("id")).and_then(|conversation_id| {
+                parse_uuid("active_message_id", Some(head_value))
+                    .map(|head_id| (conversation_id, head_id))
+            }))
+        })
+        .collect()
 }
 
 fn build_restore_delete_user_id_table_query(
@@ -5192,6 +5248,29 @@ async fn import_restore_table_rows(
         .bind(Value::Array(rows))
         .execute(tx.as_mut())
         .await?;
+    Ok(())
+}
+
+async fn apply_restore_conversation_heads(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_heads: Vec<(Uuid, Uuid)>,
+) -> Result<(), CandidateWriteError> {
+    for (conversation_id, head_id) in conversation_heads {
+        let result = sqlx::query(
+            "UPDATE conversations
+             SET active_message_id = $2
+             WHERE id = $1",
+        )
+        .bind(conversation_id)
+        .bind(head_id)
+        .execute(tx.as_mut())
+        .await?;
+        if result.rows_affected() != 1 {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "restore conversation {conversation_id} is missing while applying its active head"
+            )));
+        }
+    }
     Ok(())
 }
 
@@ -6563,6 +6642,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
                         load_restore_default_profile_id(&mut tx, request.user_id).await?;
                 }
             }
+            apply_restore_conversation_heads(&mut tx, restore_conversation_heads(data_json)?)
+                .await?;
 
             apply_restore_user_metadata(&mut tx, request.user_id, data_json).await?;
 
@@ -21512,20 +21593,55 @@ mod tests {
             "character_id": Uuid::new_v4(),
             "table_name": "preferences"
         })];
+        let active_message_id = Uuid::new_v4();
+        let mut conversations = vec![json!({
+            "id": conversation_id,
+            "user_id": foreign_user_id,
+            "active_message_id": active_message_id
+        })];
 
         normalize_restore_import_rows("user_profiles", &mut profiles, None, user_id)
             .expect("direct rows should normalize");
+        normalize_restore_import_rows("conversations", &mut conversations, None, user_id)
+            .expect("conversation rows should normalize before message import");
         normalize_restore_import_rows("chat_messages", &mut messages, None, user_id)
             .expect("indirect rows should normalize without owner injection");
         normalize_restore_import_rows("memory_generic", &mut generic_memory, None, user_id)
             .expect("custom memory rows should normalize tenant ownership");
 
         assert_eq!(profiles[0]["user_id"], user_id.to_string());
+        assert_eq!(conversations[0]["user_id"], user_id.to_string());
+        assert!(conversations[0].get("active_message_id").is_none());
         assert_eq!(generic_memory[0]["user_id"], user_id.to_string());
         assert!(messages[0].get("user_id").is_none());
         assert_eq!(messages[0]["conversation_id"], conversation_id.to_string());
         assert!(messages[0].get("is_active").is_none());
         assert!(messages[0].get("is_deleted").is_none());
+    }
+
+    #[test]
+    fn restore_conversation_heads_are_deferred_until_messages_exist() {
+        let conversation_id = Uuid::new_v4();
+        let head_id = Uuid::new_v4();
+        let empty_conversation_id = Uuid::new_v4();
+        let data = json!({
+            "conversations": [
+                {
+                    "id": conversation_id,
+                    "active_message_id": head_id
+                },
+                {
+                    "id": empty_conversation_id,
+                    "active_message_id": null
+                }
+            ]
+        });
+
+        assert_eq!(
+            restore_conversation_heads(data.as_object().expect("backup data should be an object"))
+                .expect("valid heads should be extracted"),
+            vec![(conversation_id, head_id)]
+        );
     }
 
     #[test]
