@@ -112,11 +112,7 @@ function parseStructuredEvents(raw: string): Array<{ event: string; data: unknow
   if (raw.match(/(?:^|\n)0:/)) {
     for (const line of raw.split(/\r?\n/)) {
       if (!line.startsWith("0:")) continue;
-      try {
-        events.push({ event: "content_chunk", data: JSON.parse(line.slice(2)) });
-      } catch {
-        events.push({ event: "content_chunk", data: line.slice(2) });
-      }
+      events.push({ event: "content_chunk", data: JSON.parse(line.slice(2)) });
     }
   }
   for (const line of raw.split(/\r?\n/)) {
@@ -137,8 +133,8 @@ function parseStructuredEvents(raw: string): Array<{ event: string; data: unknow
       } else if (payload.name) {
         events.push({ event: payload.name, data: payload.data });
       }
-    } catch {
-      // The structured stream contract is validated by the chat protocol E2E.
+    } catch (error) {
+      throw new Error(`Invalid assistant data frame: ${line}`, { cause: error });
     }
   }
   if (raw.match(/(?:^|\n)d:/)) events.push({ event: "done", data: {} });
@@ -148,7 +144,12 @@ function parseStructuredEvents(raw: string): Array<{ event: string; data: unknow
 function extractAssistantContent(events: Array<{ event: string; data: unknown }>): string {
   return events
     .filter((e) => e.event === "content_chunk")
-    .map((e) => (e.data as { content: string }).content)
+    .map((e) => {
+      if (typeof e.data !== "string") {
+        throw new Error("assistant-stream content_chunk must contain a string");
+      }
+      return e.data;
+    })
     .join("");
 }
 

@@ -1978,6 +1978,7 @@ fn append_memory_trigger(
         seq,
         "memory_trigger",
         json!({
+            "event": "memory_trigger",
             "message_id": message_id.to_string(),
             "tables_loaded": !loaded_tables.is_empty(),
             "loaded_tables": loaded_tables,
@@ -3625,6 +3626,7 @@ async fn materialize_chat_sse_response(
                         &mut seq,
                         "memory_update",
                         json!({
+                            "event": "memory_update",
                             "message_id": status.message_id.to_string(),
                             "status": status.status,
                         }),
@@ -3808,7 +3810,8 @@ mod tests {
         ConversationStreamContext, ConversationUpdateRequest, ConversationsQuery,
         ImportBranchSibling, ImportExistingMessage, ImportedChatMessage, NullablePatchField,
         RustPublicStructuredCharacter, RustPublicStructuredEvent,
-        RustPublicStructuredRecallContext, RustPublicStructuredTask, assistant_stream_frame,
+        RustPublicStructuredRecallContext, RustPublicStructuredTask, append_memory_trigger,
+        assistant_stream_frame,
         chat_import_branch_siblings_query, chat_import_existing_active_messages_query,
         chat_import_insert_message_query, chat_import_update_head_query,
         chat_import_update_parent_query, chat_vector_recall_base_query, chunk_turn_range_counts,
@@ -3890,6 +3893,28 @@ mod tests {
             "d:{\"finishReason\":\"error\",\"usage\":{\"inputTokens\":0,\"outputTokens\":0}}\n"
         );
         assert_eq!(seq, 3);
+    }
+
+    #[test]
+    fn memory_trigger_frames_preserve_the_event_discriminator() {
+        let mut frames = String::new();
+        let mut seq = 0;
+        append_memory_trigger(
+            &mut frames,
+            &mut seq,
+            Uuid::nil(),
+            &["world_anchor".to_string()],
+            2,
+            1,
+            0,
+            0,
+            "completed",
+            true,
+        );
+
+        assert!(frames.contains("\"event\":\"memory_trigger\""));
+        assert!(frames.contains("\"name\":\"memory-write\""));
+        assert_eq!(seq, 1);
     }
 
     #[test]
