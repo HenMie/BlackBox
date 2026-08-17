@@ -10,7 +10,6 @@ import {
   type CompleteAttachment,
   type ExportedMessageRepositoryItem,
   type RemoteThreadListAdapter,
-  type ThreadAssistantMessagePart,
   type ThreadHistoryAdapter,
   type ThreadMessage,
   type ThreadMessageLike,
@@ -20,6 +19,7 @@ import { useEffect, useMemo, useRef, type PropsWithChildren } from "react";
 import { toast } from "sonner";
 
 import { API_BASE, api, apiResponse } from "@/lib/api";
+import { decodeAssistantRun } from "@/lib/assistant-ui/stream";
 import { ingestAssistantDataPart } from "@/stores/chat-store";
 import type {
   BlackBoxMessagePart,
@@ -213,15 +213,6 @@ function createHistoryAdapter(conversationId: string): ThreadHistoryAdapter {
   };
 }
 
-function parseStreamLine(line: string): { type: string; value: unknown } {
-  const separator = line.indexOf(":");
-  if (separator < 1) throw new Error(`Invalid assistant stream frame: ${line}`);
-  return {
-    type: line.slice(0, separator),
-    value: JSON.parse(line.slice(separator + 1)),
-  };
-}
-
 function createModelAdapter(conversationId: string): ChatModelAdapter {
   return {
     async *run(options) {
@@ -247,52 +238,12 @@ function createModelAdapter(conversationId: string): ChatModelAdapter {
       });
       if (!response.body) throw new Error("Chat run returned an empty response body");
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let pending = "";
-      let content: ThreadAssistantMessagePart[] = [];
-      let finished = false;
-
-      const appendText = (type: "text" | "reasoning", delta: string) => {
-        const last = content.at(-1);
-        if (last?.type === type) {
-          content = [
-            ...content.slice(0, -1),
-            { ...last, text: last.text + delta },
-          ];
-        } else {
-          content = [...content, { type, text: delta }];
-        }
-      };
-
-      while (!finished) {
-        const { done, value } = await reader.read();
-        pending += decoder.decode(value, { stream: !done });
-        const lines = pending.split("\n");
-        pending = done ? "" : (lines.pop() ?? "");
-        for (const line of lines) {
-          if (!line) continue;
-          const frame = parseStreamLine(line);
-          if (frame.type === "0") appendText("text", String(frame.value));
-          else if (frame.type === "g") appendText("reasoning", String(frame.value));
-          else if (frame.type === "aui-data") {
-            const value = frame.value as { name: string; data: unknown };
-            ingestAssistantDataPart(value.name, value.data);
-            content = [...content, { type: "data", name: value.name, data: value.data }];
-          } else if (frame.type === "3") {
-            throw new Error(String(frame.value));
-          } else if (frame.type === "d") {
-            finished = true;
-          }
-          yield { content: [...content] };
-        }
-        if (done) break;
+      for await (const update of decodeAssistantRun(
+        response.body,
+        ingestAssistantDataPart,
+      )) {
+        yield update;
       }
-
-      yield {
-        content,
-        status: { type: "complete", reason: "stop" },
-      };
       window.dispatchEvent(new CustomEvent("blackbox:chat-run-complete", {
         detail: { conversationId },
       }));
@@ -364,7 +315,9 @@ function createThreadListAdapter(): RemoteThreadListAdapter {
   const threadCache = new Map<string, ConversationRecord>();
   return {
     async list() {
-      const conversations = await api<ConversationRecord[]>("/v1/conversations?scope=all");
+      const conversations = await api<ConversationRecord[]>(
+        "/v1/conversations?status_filter=all",
+      );
       for (const conversation of conversations) threadCache.set(conversation.id, conversation);
       return {
         threads: conversations.map((conversation) => ({
