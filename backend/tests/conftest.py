@@ -332,6 +332,7 @@ def make_conversation(**overrides) -> Conversation:
         title="Test Conversation",
         status="active",
         user_profile_id=PROFILE_ID,
+        active_message_id=None,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
@@ -347,18 +348,25 @@ def make_message(**overrides) -> Message:
         id=MSG_ID,
         conversation_id=CONV_ID,
         parent_id=None,
-        regen_group_id=None,
         role="user",
-        content="Hello world",
-        is_active=True,
-        is_deleted=False,
-        metadata_=None,
+        parts=[{"type": "text", "text": "Hello world"}],
+        metadata_={},
+        status="complete",
+        format_version=1,
+        deleted_at=None,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
+    content = overrides.pop("content", None)
+    thinking = overrides.pop("thinking", None)
     defaults.update(overrides)
     msg = Message()
     for k, v in defaults.items():
         setattr(msg, k, v)
+    if content is not None:
+        msg.content = content
+    if thinking is not None:
+        msg.thinking = thinking
     return msg
 
 
