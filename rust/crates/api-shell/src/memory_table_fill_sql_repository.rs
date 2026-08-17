@@ -631,11 +631,11 @@ fn chat_summary_insert_sql() -> &'static str {
        FOR UPDATE \
      ), message_scope AS MATERIALIZED ( \
        SELECT scoped_message.id \
-       FROM messages AS scoped_message \
+       FROM chat_messages AS scoped_message \
        JOIN conversation_scope \
          ON conversation_scope.id = scoped_message.conversation_id \
        WHERE (scoped_message.id = $8 OR scoped_message.id = $9) \
-         AND scoped_message.is_deleted = FALSE \
+         AND scoped_message.deleted_at IS NULL \
        ORDER BY scoped_message.id \
        FOR UPDATE OF scoped_message \
      ) \
@@ -787,13 +787,13 @@ fn chat_summary_update_sql() -> &'static str {
        FOR UPDATE OF locked_summary \
      ), message_scope AS MATERIALIZED ( \
        SELECT scoped_message.id \
-       FROM messages AS scoped_message \
+       FROM chat_messages AS scoped_message \
        JOIN next_conversation_scope \
          ON next_conversation_scope.id = scoped_message.conversation_id \
        JOIN target_scope \
          ON scoped_message.id = target_scope.next_message_id_start \
          OR scoped_message.id = target_scope.next_message_id_end \
-       WHERE scoped_message.is_deleted = FALSE \
+       WHERE scoped_message.deleted_at IS NULL \
        ORDER BY scoped_message.id \
        FOR UPDATE OF scoped_message \
      ) \
@@ -1105,8 +1105,8 @@ mod tests {
         for sql in [&insert_sql, &update_sql] {
             assert!(sql.contains("FROM conversations AS scoped_conversation"));
             assert!(sql.contains("scoped_conversation.user_id = $2"));
-            assert!(sql.contains("FROM messages AS scoped_message"));
-            assert!(sql.contains("scoped_message.is_deleted = FALSE"));
+            assert!(sql.contains("FROM chat_messages AS scoped_message"));
+            assert!(sql.contains("scoped_message.deleted_at IS NULL"));
             assert!(sql.contains("ORDER BY scoped_message.id"));
             assert!(sql.contains("FOR UPDATE OF scoped_message"));
         }
