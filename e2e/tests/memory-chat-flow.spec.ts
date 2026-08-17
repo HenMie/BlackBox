@@ -72,69 +72,76 @@ async function createFreshConversation(
   return body.id;
 }
 
-async function sendMessageViaSSE(
+async function sendMessageViaStructuredRun(
   page: Page,
   token: string,
   conversationId: string,
   content: string,
   timeoutMs = 90_000,
 ): Promise<string> {
-  return page.evaluate(
-    async ({ url, token, content, timeoutMs }) => {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-        },
-        body: JSON.stringify({ content }),
-      });
-      if (!resp.ok) {
-        const errText = await resp.text();
-        throw new Error(`HTTP ${resp.status}: ${errText}`);
-      }
-      if (!resp.body) throw new Error("SSE response has no body");
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let raw = "";
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        const { done, value } = await reader.read();
-        raw += decoder.decode(value, { stream: true });
-        if (done || raw.includes("event: done")) break;
-      }
-      return raw;
-    },
+  const historyResponse = await page.request.get(
+    `${BASE_API}/api/v1/conversations/${conversationId}/messages`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  expect(historyResponse.ok()).toBeTruthy();
+  const history = (await historyResponse.json()) as { head_id: string | null };
+  const response = await page.request.post(
+    `${BASE_API}/api/v1/conversations/${conversationId}/runs`,
     {
-      url: `${BASE_API}/api/v1/conversations/${conversationId}/messages`,
-      token,
-      content,
-      timeoutMs,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "text/plain",
+      },
+      data: {
+        parent_id: history.head_id,
+        user_message_id: crypto.randomUUID(),
+        assistant_message_id: crypto.randomUUID(),
+        parts: [{ type: "text", text: content }],
+        memory_enabled: true,
+      },
+      timeout: timeoutMs,
     },
   );
+  expect(response.ok()).toBeTruthy();
+  return await response.text();
 }
 
-function parseSSEEvents(raw: string): Array<{ event: string; data: unknown }> {
+function parseStructuredEvents(raw: string): Array<{ event: string; data: unknown }> {
   const events: Array<{ event: string; data: unknown }> = [];
-  const normalized = raw.replace(/\r\n/g, "\n");
-  const blocks = normalized.split(/\n\n+/);
-  for (const block of blocks) {
-    const lines = block.trim().split("\n");
-    let eventType = "";
-    let dataStr = "";
-    for (const line of lines) {
-      if (line.startsWith("event: ")) eventType = line.slice(7).trim();
-      if (line.startsWith("data: ")) dataStr = line.slice(6);
-    }
-    if (eventType && dataStr) {
+  if (raw.includes("f:{")) events.push({ event: "message_start", data: {} });
+  if (raw.match(/(?:^|\n)0:/)) {
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.startsWith("0:")) continue;
       try {
-        events.push({ event: eventType, data: JSON.parse(dataStr) });
+        events.push({ event: "content_chunk", data: JSON.parse(line.slice(2)) });
       } catch {
-        events.push({ event: eventType, data: dataStr });
+        events.push({ event: "content_chunk", data: line.slice(2) });
       }
     }
   }
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith("aui-data:")) continue;
+    try {
+      const payload = JSON.parse(line.slice("aui-data:".length)) as {
+        name?: string;
+        data?: unknown;
+      };
+      if (payload.name === "memory-recall") {
+        events.push({ event: "memory_recall_progress", data: payload.data });
+      } else if (payload.name === "memory-write") {
+        const data = payload.data as { event?: string } | undefined;
+        events.push({
+          event: data?.event === "memory_trigger" ? "memory_trigger" : "memory_update",
+          data: payload.data,
+        });
+      } else if (payload.name) {
+        events.push({ event: payload.name, data: payload.data });
+      }
+    } catch {
+      // The structured stream contract is validated by the chat protocol E2E.
+    }
+  }
+  if (raw.match(/(?:^|\n)d:/)) events.push({ event: "done", data: {} });
   return events;
 }
 
@@ -345,8 +352,8 @@ test.describe("Memory Vectorization & Recall — 20-Round Chat", () => {
 
       // 后期综合召回轮 LLM 回复较长，给更多时间
       const sseTimeout = roundNum >= 16 ? 180_000 : 90_000;
-      const raw = await sendMessageViaSSE(page, token, conversationId, msg, sseTimeout);
-      const events = parseSSEEvents(raw);
+      const raw = await sendMessageViaStructuredRun(page, token, conversationId, msg, sseTimeout);
+      const events = parseStructuredEvents(raw);
       const eventNames = events.map((e) => e.event);
       const uniqueEvents = [...new Set(eventNames)];
 

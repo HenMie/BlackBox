@@ -45,47 +45,60 @@ const PNG_1X1 = Buffer.from(
   "base64",
 );
 
-/**
- * Send a message via SSE streaming (native fetch inside page.evaluate).
- * Returns the raw SSE text.
- */
-async function sendSSEMessage(
+type StructuredHistory = {
+  head_id: string | null;
+  messages: Array<{
+    id: string;
+    parent_id: string | null;
+    role: "user" | "assistant" | "system";
+    parts: Array<{ type: string; text?: string; data?: unknown }>;
+    status: string;
+  }>;
+};
+
+async function getStructuredHistory(
+  page: import("@playwright/test").Page,
+  conversationId: string,
+  token: string,
+): Promise<StructuredHistory> {
+  const response = await page.request.get(
+    `/api/v1/conversations/${conversationId}/messages`,
+    { headers: apiHeaders(token) },
+  );
+  expect(response.ok()).toBeTruthy();
+  return (await response.json()) as StructuredHistory;
+}
+
+async function sendStructuredMessage(
   page: import("@playwright/test").Page,
   conversationId: string,
   token: string,
   content: string,
-  timeoutMs = 60_000,
-): Promise<string> {
-  return page.evaluate(
-    async ({ url, tk, msg, deadline }) => {
-      const resp = await fetch(url, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${tk}`,
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-        },
-        body: JSON.stringify({ content: msg }),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const reader = resp.body!.getReader();
-      const decoder = new TextDecoder();
-      let result = "";
-      const end = Date.now() + deadline;
-      while (Date.now() < end) {
-        const { done, value } = await reader.read();
-        result += decoder.decode(value, { stream: true });
-        if (done || result.includes("event: done")) break;
-      }
-      return result;
-    },
+  userMessageId = crypto.randomUUID(),
+) {
+  const history = await getStructuredHistory(page, conversationId, token);
+  const assistantMessageId = crypto.randomUUID();
+  const response = await page.request.post(
+    `/api/v1/conversations/${conversationId}/runs`,
     {
-      url: `/api/v1/conversations/${conversationId}/messages`,
-      tk: token,
-      msg: content,
-      deadline: timeoutMs,
+      headers: { ...apiHeaders(token), Accept: "text/plain" },
+      data: {
+        parent_id: history.head_id,
+        user_message_id: userMessageId,
+        assistant_message_id: assistantMessageId,
+        parts: [{ type: "text", text: content }],
+        memory_enabled: true,
+      },
+      timeout: 120_000,
     },
   );
+  expect(response.ok()).toBeTruthy();
+  return {
+    raw: await response.text(),
+    userMessageId,
+    assistantMessageId,
+    parentId: history.head_id,
+  };
 }
 
 // ── Shared State ─────────────────────────────────────────────────────
@@ -467,7 +480,7 @@ test.describe.serial("Full-Flow Simulation", () => {
 
   test("should send message and receive SSE stream", async ({ page }) => {
     test.setTimeout(90_000);
-    // Set tokens for page.evaluate context
+    // Set tokens for the browser UI context.
     await page.goto("/auth/login", { waitUntil: "domcontentloaded" });
     await page.evaluate(
       ({ a, r }) => {
@@ -478,23 +491,24 @@ test.describe.serial("Full-Flow Simulation", () => {
     );
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    const raw = await sendSSEMessage(
+    const run = await sendStructuredMessage(
       page,
       conversationId,
       accessToken,
       "你好，请用一句话介绍你自己。",
-      60_000,
     );
 
-    expect(raw).toContain("event: message_start");
-    expect(raw).toContain("event: prompt_inspect");
-    expect(raw).toContain("event: content_chunk");
-    expect(raw).toContain("event: done");
-    expect(raw).toContain(`\"model\":\"${CHAT_MODEL}\"`);
-    expect(raw).toContain(
-      `\"reasoning_effort\":\"${CHAT_REASONING_EFFORT}\"`,
-    );
-    expect(raw).toContain('\"enable_thinking\":true');
+    expect(run.raw).toContain(`f:{"messageId":"${run.assistantMessageId}"}`);
+    expect(run.raw).toContain('"name":"prompt-inspect"');
+    expect(run.raw).toContain('"name":"token-usage"');
+    expect(run.raw).toContain("0:");
+    expect(run.raw).toContain("d:");
+    if (CHAT_MODEL) expect(run.raw).toContain(`"model":"${CHAT_MODEL}"`);
+    if (CHAT_REASONING_EFFORT) {
+      expect(run.raw).toContain(
+        `"reasoning_effort":"${CHAT_REASONING_EFFORT}"`,
+      );
+    }
   });
 
   test("should verify messages are persisted", async ({ page }) => {
@@ -511,7 +525,8 @@ test.describe.serial("Full-Flow Simulation", () => {
     const assistantMsg = messages.find((m: any) => m.role === "assistant");
     expect(userMsg).toBeTruthy();
     expect(assistantMsg).toBeTruthy();
-    expect(assistantMsg.content.length).toBeGreaterThan(0);
+    expect(assistantMsg.parts.length).toBeGreaterThan(0);
+    expect(assistantMsg.status).toBe("complete");
     lastAssistantMessageId = assistantMsg.id;
   });
 
@@ -548,7 +563,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     await regenBtn.waitFor({ state: "visible", timeout: 10_000 });
 
     // Verify chat input area exists
-    const editor = page.locator(".tiptap.ProseMirror").first();
+    const editor = page.getByRole("textbox", { name: "Message input" });
     await editor.waitFor({ state: "attached", timeout: 10_000 });
   });
 
@@ -566,41 +581,32 @@ test.describe.serial("Full-Flow Simulation", () => {
     );
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
-    const raw = await page.evaluate(
-      async ({ url, tk, deadline }) => {
-        const resp = await fetch(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${tk}`,
-            Accept: "text/event-stream",
-          },
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const reader = resp.body!.getReader();
-        const decoder = new TextDecoder();
-        let result = "";
-        const end = Date.now() + deadline;
-        while (Date.now() < end) {
-          const { done, value } = await reader.read();
-          result += decoder.decode(value, { stream: true });
-          if (done || result.includes("event: done")) break;
-        }
-        return result;
-      },
-      {
-        url: `/api/v1/conversations/messages/${lastAssistantMessageId}/regenerate`,
-        tk: accessToken,
-        deadline: 60_000,
-      },
+    const history = await getStructuredHistory(page, conversationId, accessToken);
+    const userMessage = history.messages.find(
+      (message) => message.role === "user",
     );
-    expect(raw).toContain("event: message_start");
-    expect(raw).toContain("event: done");
+    expect(userMessage).toBeTruthy();
+    const run = await sendStructuredMessage(
+      page,
+      conversationId,
+      accessToken,
+      "你好，请用一句话介绍你自己。",
+      userMessage!.id,
+    );
+    expect(run.raw).toContain(`f:{"messageId":"${run.assistantMessageId}"}`);
+    const after = await getStructuredHistory(page, conversationId, accessToken);
+    expect(
+      after.messages.filter(
+        (message) =>
+          message.role === "assistant" && message.parent_id === userMessage!.id,
+      ),
+    ).toHaveLength(2);
   });
 
   test("should delete a message", async ({ page }) => {
     expect(lastAssistantMessageId).toBeTruthy();
     const resp = await page.request.delete(
-      `/api/v1/conversations/messages/${lastAssistantMessageId}`,
+      `/api/v1/conversations/${conversationId}/messages/${lastAssistantMessageId}`,
       { headers: apiHeaders(accessToken) },
     );
     expect(resp.status()).toBe(204);
