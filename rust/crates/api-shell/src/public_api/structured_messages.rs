@@ -718,6 +718,14 @@ pub async fn delete_message(
     .fetch_optional(tx.as_mut())
     .await?
     .ok_or_else(|| ApiError::not_found("Message not found"))?;
+    sqlx::query(
+        "UPDATE chat_messages SET parent_id = $3, updated_at = NOW() WHERE conversation_id = $1 AND parent_id = $2 AND deleted_at IS NULL",
+    )
+    .bind(conversation_id)
+    .bind(message_id)
+    .bind(parent_id)
+    .execute(tx.as_mut())
+    .await?;
     sqlx::query("UPDATE chat_messages SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1")
         .bind(message_id)
         .execute(tx.as_mut())
@@ -870,5 +878,19 @@ mod tests {
             validate_run_request(&invalid).unwrap_err().status,
             StatusCode::UNPROCESSABLE_ENTITY
         );
+    }
+
+    #[test]
+    fn single_message_delete_reparents_live_children_before_soft_delete() {
+        let source = include_str!("structured_messages.rs");
+        let reparent = source
+            .find("UPDATE chat_messages SET parent_id = $3")
+            .expect("delete handler must reparent direct children");
+        let soft_delete = source
+            .find("UPDATE chat_messages SET deleted_at = NOW()")
+            .expect("delete handler must soft delete the selected message");
+        assert!(reparent < soft_delete);
+        assert!(source[reparent..soft_delete].contains("parent_id = $2"));
+        assert!(source[reparent..soft_delete].contains("deleted_at IS NULL"));
     }
 }
