@@ -1479,9 +1479,10 @@ async fn build_chat_generation_prompt(
 }
 
 fn map_hindsight_error(error: HindsightError) -> ApiError {
+    eprintln!("Hindsight request failed: {error}");
     ApiError {
         status: error.status(),
-        detail: error.to_string(),
+        detail: error.public_detail(),
     }
 }
 
@@ -1707,6 +1708,23 @@ pub(super) async fn replace_hindsight_conversation_document(
     user_id: Uuid,
     conversation_id: Uuid,
 ) -> Result<Option<String>, ApiError> {
+    replace_hindsight_conversation_document_with_operation_id(
+        state,
+        pool,
+        user_id,
+        conversation_id,
+        Uuid::new_v4(),
+    )
+    .await
+}
+
+async fn replace_hindsight_conversation_document_with_operation_id(
+    state: &AppState,
+    pool: &PgPool,
+    user_id: Uuid,
+    conversation_id: Uuid,
+    operation_id: Uuid,
+) -> Result<Option<String>, ApiError> {
     let row = sqlx::query(
         "SELECT c.character_id, c.user_profile_id, ch.name AS character_name,
                 COALESCE(up.username, 'Unknown profile') AS user_profile_name,
@@ -1788,7 +1806,6 @@ pub(super) async fn replace_hindsight_conversation_document(
     let content = serde_json::to_string(&json!({"messages": serialized_messages}))
         .map_err(|_| ApiError::internal("Failed to serialize active conversation memory chain"))?;
     let profile_tag = format!("profile:{}", context.user_profile_id);
-    let operation_id = Uuid::new_v4();
     let bank_id = ensure_chat_memory_bank(state, user_id, &context).await?;
     let response = state
         .hindsight
@@ -1960,6 +1977,7 @@ async fn materialize_chat_sse_response(
     context: ConversationStreamContext,
     parent_message: ChatGenerationMessage,
     assistant_message_id: Option<Uuid>,
+    replace_memory_document: bool,
 ) -> Result<Response, ApiError> {
     let mut seq = 0_u64;
     let mut frames = String::new();
@@ -2131,16 +2149,34 @@ async fn materialize_chat_sse_response(
                         "status": "started"
                     }),
                 ));
-                match retain_hindsight_chat_turn(
-                    state,
-                    user_id,
-                    &context,
-                    &parent_message,
-                    assistant_id,
-                    &generation.content,
-                )
-                .await
-                {
+                let retain_result = if replace_memory_document {
+                    match replace_hindsight_conversation_document_with_operation_id(
+                        state,
+                        pool,
+                        user_id,
+                        context.id,
+                        assistant_id,
+                    )
+                    .await
+                    {
+                        Ok(Some(operation_id)) => Ok(operation_id),
+                        Ok(None) => Err(ApiError::internal(
+                            "Hindsight replace did not return an operation_id",
+                        )),
+                        Err(error) => Err(error),
+                    }
+                } else {
+                    retain_hindsight_chat_turn(
+                        state,
+                        user_id,
+                        &context,
+                        &parent_message,
+                        assistant_id,
+                        &generation.content,
+                    )
+                    .await
+                };
+                match retain_result {
                     Ok(operation_id) => frames.push_str(&assistant_stream_frame(
                         &mut seq,
                         "memory_retain",
@@ -2216,6 +2252,7 @@ pub(super) async fn run_structured_chat(
     conversation_id: Uuid,
     user_message_id: Uuid,
     assistant_message_id: Uuid,
+    replace_memory_document: bool,
 ) -> Result<Response, ApiError> {
     let context = load_conversation_stream_context(pool, conversation_id, user_id).await?;
     let row = sqlx::query(
@@ -2242,6 +2279,7 @@ pub(super) async fn run_structured_chat(
         context,
         parent_message,
         Some(assistant_message_id),
+        replace_memory_document,
     )
     .await
 }

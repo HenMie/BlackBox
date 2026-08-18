@@ -213,7 +213,6 @@ def audit_routers(
             "async def list_model_profiles(",
             "async def get_model_profile(",
             "async def upsert_model_profile(",
-            "async def _with_embedding_warning(",
         ),
         "error_reports_router_keeps_python_report_ingress_logic": _has_all(
             _normalize(error_reports_router),
@@ -265,7 +264,7 @@ def audit_services(
                 _has_all(
                     _normalize(model_preset_service),
                     "async def resolve_request_preset_type(",
-                    "async def canonicalize_stored_preset_type(",
+                    "raise HTTPException(status_code=400, detail=f\"Unsupported preset_type: {raw}\")",
                 ),
                 _has_all(
                     _normalize(model_config_service),

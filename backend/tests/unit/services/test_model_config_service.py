@@ -29,15 +29,13 @@ def _make_profile(**overrides) -> UserModelProfile:
     profile.id = overrides.get("id")
     profile.user_id = USER_ID
     profile.task_type = overrides.get("task_type", "vision")
-    profile.provider = overrides.get("provider", "openai")
-    profile.model = overrides.get("model", "gpt-4o-mini")
-    profile.config = overrides.get("config")
+    profile.model_preset_id = overrides.get("model_preset_id")
     profile.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     profile.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     return profile
 
 
-def _make_admin_default(preset_id, *, task_type: str = "embedding") -> AdminModelTaskDefault:
+def _make_admin_default(preset_id, *, task_type: str = "main_chat") -> AdminModelTaskDefault:
     item = AdminModelTaskDefault()
     item.id = None
     item.task_type = task_type
@@ -71,11 +69,11 @@ async def test_list_effective_model_profiles_follows_admin_default(mock_db):
     preset_id = "00000000-0000-0000-0000-000000000097"
     preset = _make_preset(
         preset_id,
-        name="Embedding Default",
-        model_name="text-embedding-3-large",
-        preset_type="embedding",
+        name="Chat Default",
+        model_name="gpt-4o-mini",
+        preset_type="text",
     )
-    admin_default = _make_admin_default(preset_id, task_type="embedding")
+    admin_default = _make_admin_default(preset_id, task_type="main_chat")
     mock_db.execute = AsyncMock(side_effect=[
         _make_scalars_result([]),
         _make_scalars_result([admin_default]),
@@ -84,33 +82,17 @@ async def test_list_effective_model_profiles_follows_admin_default(mock_db):
 
     responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
 
-    embedding = next(item for item in responses if item.task_type == "embedding")
+    main_chat = next(item for item in responses if item.task_type == "main_chat")
     vision = next(item for item in responses if item.task_type == "vision")
-    assert embedding.assignment_mode == "follow_admin"
-    assert embedding.provider == "openai"
-    assert embedding.model == "text-embedding-3-large"
+    assert main_chat.assignment_mode == "follow_admin"
+    assert main_chat.provider == "openai"
+    assert main_chat.model == "gpt-4o-mini"
     assert vision.is_admin_default_configured is False
 
 
 @pytest.mark.asyncio
-async def test_list_effective_model_profiles_marks_legacy_custom(mock_db):
-    profile = _make_profile(config=None)
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([profile]),
-        _make_scalars_result([]),
-    ])
-
-    responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
-
-    vision = next(item for item in responses if item.task_type == "vision")
-    assert vision.assignment_mode == "custom"
-    assert vision.is_legacy_custom_config is True
-    assert vision.provider == "openai"
-
-
-@pytest.mark.asyncio
 async def test_set_custom_model_profile_updates_existing_record(mock_db):
-    profile = _make_profile(config=None)
+    profile = _make_profile()
     preset = _make_preset(
         "00000000-0000-0000-0000-000000000099",
         provider="gemini",
@@ -128,15 +110,13 @@ async def test_set_custom_model_profile_updates_existing_record(mock_db):
     )
 
     assert returned is profile
-    assert profile.provider == "gemini"
-    assert profile.model == "gemini-2.5-flash"
-    assert profile.config == {"model_preset_id": str(preset.id)}
+    assert profile.model_preset_id == preset.id
     mock_db.add.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_clear_custom_model_profile_deletes_existing_record(mock_db):
-    profile = _make_profile(config=None)
+    profile = _make_profile()
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=profile)
     mock_db.execute = AsyncMock(return_value=result)
@@ -157,25 +137,25 @@ async def test_validate_preset_matches_task_rejects_mismatched_type():
         preset_type="text",
     )
 
-    with pytest.raises(ValidationError, match="requires a embedding preset"):
-        await validate_preset_matches_task("embedding", preset)
+    with pytest.raises(ValidationError, match="requires a image_generation preset"):
+        await validate_preset_matches_task("image_generation", preset)
 
 
 @pytest.mark.asyncio
 async def test_validate_preset_matches_task_uses_rust_control_plane_when_candidate_write_enabled():
     preset = _make_preset(
         "00000000-0000-0000-0000-000000000098",
-        preset_type="embed",
-        model_name="text-embedding-3-large",
+        preset_type="text",
+        model_name="gpt-4o-mini",
     )
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
         mock_materialize = AsyncMock(
             return_value={
-                "task_type": "embedding",
-                "required_preset_type": "embedding",
-                "actual_preset_type": "embedding",
+                "task_type": "main_chat",
+                "required_preset_type": "text",
+                "actual_preset_type": "text",
                 "compatible": True,
                 "error": None,
             }
@@ -184,13 +164,11 @@ async def test_validate_preset_matches_task_uses_rust_control_plane_when_candida
             "app.services.model_config.materialize_candidate_settings_model_preset_validation",
             mock_materialize,
         )
-        await validate_preset_matches_task("embedding", preset)
+        await validate_preset_matches_task("main_chat", preset)
 
     mock_materialize.assert_awaited_once_with(
-        task_type="embedding",
-        preset_type="embed",
-        provider="openai",
-        model_name="text-embedding-3-large",
+        task_type="main_chat",
+        preset_type="text",
     )
 
 
@@ -208,16 +186,16 @@ async def test_validate_preset_matches_task_raises_validation_error_from_rust_co
             "app.services.model_config.materialize_candidate_settings_model_preset_validation",
             AsyncMock(
                 return_value={
-                    "task_type": "embedding",
-                    "required_preset_type": "embedding",
+                    "task_type": "image_generation",
+                    "required_preset_type": "image_generation",
                     "actual_preset_type": "text",
                     "compatible": False,
-                    "error": "Task embedding requires a embedding preset, got text",
+                    "error": "Task image_generation requires a image_generation preset, got text",
                 }
             ),
         )
-        with pytest.raises(ValidationError, match="requires a embedding preset"):
-            await validate_preset_matches_task("embedding", preset)
+        with pytest.raises(ValidationError, match="requires a image_generation preset"):
+            await validate_preset_matches_task("image_generation", preset)
 
 
 @pytest.mark.asyncio

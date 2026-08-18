@@ -22,25 +22,20 @@ def _make_preset(**overrides) -> ModelPreset:
 
 
 @pytest.mark.asyncio
-async def test_get_model_preset_found_canonicalizes_preset_type(mock_db):
-    preset = _make_preset(preset_type="embed", model_name="text-embedding-3-large")
+async def test_get_model_preset_found_returns_stored_current_type(mock_db):
+    preset = _make_preset(
+        provider="novelai",
+        preset_type="image_generation",
+        model_name="nai-diffusion-4-5-full",
+    )
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=preset)
     mock_db.execute = AsyncMock(return_value=result)
 
-    with pytest.MonkeyPatch.context() as mp:
-        mock_canonicalize = AsyncMock(return_value="embedding")
-        mp.setattr("app.services.admin.canonicalize_stored_preset_type", mock_canonicalize)
-
-        returned = await get_model_preset(mock_db, PRESET_ID)
+    returned = await get_model_preset(mock_db, PRESET_ID)
 
     assert returned is preset
-    assert returned.preset_type == "embedding"
-    mock_canonicalize.assert_awaited_once_with(
-        "embed",
-        "openai",
-        "text-embedding-3-large",
-    )
+    assert returned.preset_type == "image_generation"
 
 
 @pytest.mark.asyncio

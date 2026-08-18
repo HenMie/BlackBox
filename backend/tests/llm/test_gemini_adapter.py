@@ -230,17 +230,3 @@ class TestGenerateAndConfig:
         assert response.finish_reason == "STOP"
         assert response.usage.total_tokens == 15
         client.aio.aclose.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    @patch("app.services.llm.gemini_adapter.genai.Client")
-    async def test_embed_uses_sdk_response(self, MockClient, adapter):
-        client = MockClient.return_value
-        client.aio.aclose = AsyncMock()
-        client.aio.models.embed_content = AsyncMock(return_value=SimpleNamespace(
-            embeddings=[SimpleNamespace(values=[0.1, 0.2])],
-        ))
-
-        response = await adapter.embed("hello")
-
-        assert response.vector == [0.1, 0.2]
-        client.aio.aclose.assert_awaited_once()

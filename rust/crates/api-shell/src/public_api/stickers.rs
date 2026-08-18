@@ -417,7 +417,7 @@ fn token_usage_from_text_execution(
     TokenUsageLedgerWrite {
         user_id,
         conversation_id: None,
-        model_preset_id: pricing.model_preset_id,
+        model_preset_id: Some(pricing.model_preset_id),
         provider: execution.response.provider.clone(),
         model: execution.response.model.clone(),
         task_type: "vision".to_string(),
@@ -468,7 +468,6 @@ fn is_missing_vision_runtime_config(err: &TextRuntimeServiceError) -> bool {
         err,
         TextRuntimeServiceError::MissingProfile(_, _)
             | TextRuntimeServiceError::MissingPreset(_)
-            | TextRuntimeServiceError::MissingCredential { .. }
             | TextRuntimeServiceError::InvalidPresetType { .. }
             | TextRuntimeServiceError::ModelPolicy(_)
     )

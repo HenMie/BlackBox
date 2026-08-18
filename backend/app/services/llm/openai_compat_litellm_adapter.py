@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, AsyncIterator
 
 from app.config import get_settings
-from app.services.llm.base import EmbeddingResponse, LLMResponse, LLMStreamEvent, UsageInfo
+from app.services.llm.base import LLMResponse, LLMStreamEvent, UsageInfo
 from app.services.llm.openai_compat_adapter import OpenAICompatAdapter
 from app.services.llm.openai_reasoning import extract_content_chunks, extract_reasoning_chunks
 
@@ -16,15 +16,15 @@ class OpenAICompatLiteLLMAdapter(OpenAICompatAdapter):
         if not settings.OPENAI_COMPAT_LITELLM_ENABLED:
             raise RuntimeError("LiteLLM compat adapter is disabled by OPENAI_COMPAT_LITELLM_ENABLED")
 
-    def _load_litellm(self) -> tuple[Any, Any]:
+    def _load_litellm(self) -> Any:
         self._ensure_enabled()
         try:
-            from litellm import acompletion, aembedding
+            from litellm import acompletion
         except ImportError as exc:
             raise RuntimeError(
                 "LiteLLM compat adapter requires the 'litellm' package to be installed"
             ) from exc
-        return acompletion, aembedding
+        return acompletion
 
     def _completion_options(self, **kwargs: Any) -> dict[str, Any]:
         return {
@@ -56,7 +56,7 @@ class OpenAICompatLiteLLMAdapter(OpenAICompatAdapter):
         thinking: bool = False,
         **kwargs,
     ) -> LLMResponse:
-        acompletion, _ = self._load_litellm()
+        acompletion = self._load_litellm()
         payload = self._build_payload(
             messages=messages,
             temperature=temperature,
@@ -89,7 +89,7 @@ class OpenAICompatLiteLLMAdapter(OpenAICompatAdapter):
         thinking: bool,
         **kwargs,
     ) -> AsyncIterator[LLMStreamEvent]:
-        acompletion, _ = self._load_litellm()
+        acompletion = self._load_litellm()
         payload = self._build_payload(
             messages=messages,
             temperature=temperature,
@@ -141,29 +141,6 @@ class OpenAICompatLiteLLMAdapter(OpenAICompatAdapter):
             **kwargs,
         ):
             yield event
-
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
-        _, aembedding = self._load_litellm()
-        model = kwargs.get("embedding_model", self.model)
-        response = await aembedding(
-            model=model,
-            input=text,
-            api_key=self.api_key,
-            api_base=self.base_url,
-        )
-        data = self._to_dict(response)
-        raw_usage = data.get("usage", {})
-        return EmbeddingResponse(
-            vector=data["data"][0]["embedding"],
-            usage=self._build_usage(
-                task_type="embedding",
-                model=model,
-                prompt_tokens=int(raw_usage.get("prompt_tokens", 0) or 0),
-                completion_tokens=0,
-                total_tokens=int(raw_usage.get("total_tokens", 0) or 0),
-                cache_read_prompt_tokens=self._cache_read_prompt_tokens(raw_usage),
-            ),
-        )
 
     def normalize_usage(self, raw_usage: dict[str, Any]) -> UsageInfo:
         return self._build_usage(

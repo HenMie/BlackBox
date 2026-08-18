@@ -211,17 +211,17 @@ mod tests {
     fn model_policy_lookup_reports_capability_errors() {
         let response =
             materialize_provider_model_policy_lookup(&ProviderModelPolicyLookupRequest {
-                provider: "claude".to_string(),
+                provider: "novelai".to_string(),
                 base_url: None,
                 openai_compat_litellm_enabled: false,
-                task_type: Some("embedding".to_string()),
+                task_type: Some("main_chat".to_string()),
             });
 
-        assert_eq!(response.adapter_kind.as_deref(), Some("claude"));
+        assert_eq!(response.adapter_kind.as_deref(), Some("novelai"));
         assert!(!response.capability_allowed);
         assert_eq!(
             response.capability_error.as_deref(),
-            Some("invalid input: Provider 'claude' does not support embedding")
+            Some("invalid input: Provider 'novelai' only supports image_generation, not main_chat")
         );
     }
 }

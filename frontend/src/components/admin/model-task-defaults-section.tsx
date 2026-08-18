@@ -35,7 +35,6 @@ const TASK_TYPES: Array<{
   presetType: CanonicalPresetType;
 }> = [
   { key: "main_chat", translationKey: "main_chat", presetType: "text" },
-  { key: "embedding", translationKey: "embedding", presetType: "embedding" },
   {
     key: "image_generation",
     translationKey: "image_generation",
@@ -116,7 +115,7 @@ export function ModelTaskDefaultsSection({
       <CardContent className="space-y-3">
         {loading ? (
           <div className="space-y-3">
-            {Array.from({ length: 4 }).map((_, index) => (
+            {Array.from({ length: TASK_TYPES.length }).map((_, index) => (
               <div key={index} className="rounded-2xl border p-4">
                 <Skeleton className="mb-3 h-4 w-32" />
                 <div className="flex flex-col gap-3 sm:flex-row">

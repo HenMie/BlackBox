@@ -323,7 +323,7 @@ class _FakeStreamManager:
 
 
 class _FakeOfficialClient:
-    def __init__(self, completion_response=None, stream_events=None, embedding_response=None):
+    def __init__(self, completion_response=None, stream_events=None):
         stream_iterable = _FakeStreamManager(stream_events or [])
         create_result = completion_response if completion_response is not None else stream_iterable
         create_mock = AsyncMock(return_value=create_result)
@@ -331,9 +331,6 @@ class _FakeOfficialClient:
             completions=SimpleNamespace(
                 create=create_mock,
             )
-        )
-        self.embeddings = SimpleNamespace(
-            create=AsyncMock(return_value=embedding_response),
         )
         self.close = AsyncMock()
 
@@ -413,22 +410,3 @@ class TestOfficialAdapter:
         assert events[0].text == "Hello"
         assert events[1].usage.total_tokens == 6
         assert client.chat.completions.create.await_count == 1
-
-    @pytest.mark.asyncio
-    async def test_embed_uses_official_sdk_client(self):
-        response = SimpleNamespace(
-            data=[SimpleNamespace(embedding=[0.1, 0.2])],
-            usage=_FakeUsage({"prompt_tokens": 4, "total_tokens": 4}),
-        )
-        client = _FakeOfficialClient(embedding_response=response)
-        adapter = OfficialOpenAIAdapter(
-            api_key="sk-test",
-            model="text-embedding-3-small",
-            client_factory=lambda **_: client,
-        )
-
-        result = await adapter.embed("embed me")
-
-        assert result.vector == [0.1, 0.2]
-        assert result.usage.prompt_tokens == 4
-        client.embeddings.create.assert_awaited_once()

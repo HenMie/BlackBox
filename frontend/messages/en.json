@@ -217,9 +217,7 @@
       "decryptFailed": "Failed to decrypt key",
       "type": "Type",
       "typeText": "Text",
-      "typeEmbedding": "Embedding",
       "typeImageGeneration": "Image Gen",
-      "typeRerank": "Rerank",
       "inputPrice": "Input Price",
       "cacheWriteInputPrice": "Cache Write Price",
       "cacheReadInputPrice": "Cache Read Price",
@@ -461,6 +459,8 @@
     "writeStepSkipped": "Skipped",
     "writeStepError": "Error",
     "writeInProgress": "Writing memories...",
+    "writeFailed": "Memory write failed",
+    "writeCancelled": "Memory write cancelled",
     "writeEnqueued": "Waiting to write...",
     "writeConnectionError": "Connection lost, write progress unavailable",
     "writeComplete": "Write complete",
@@ -1283,9 +1283,7 @@
     "loadFailed": "Failed to load model presets.",
     "refreshFailed": "Failed to refresh model presets. Existing presets stayed visible.",
     "typeText": "Text",
-    "typeEmbedding": "Embedding",
     "typeImageGeneration": "Image Gen",
-    "typeRerank": "Rerank",
     "loading": "Loading model presets...",
     "retryLoad": "Reload",
     "readOnlyHint": "Model presets are managed by admins and shown here as read-only.",
@@ -1337,7 +1335,6 @@
     "followAdmin": "Follow admin setting",
     "followingAdmin": "Using admin default",
     "adminDefaultNotConfigured": "Admin has not configured a default preset for this task yet.",
-    "legacyCustomConfig": "Legacy custom config",
     "promptTemplates": "Prompt Templates",
     "promptTemplatesDesc": "Design and manage prompt templates with drag-and-drop blocks.",
     "manageTemplates": "Manage Templates",
@@ -1473,13 +1470,11 @@
     "themeModeToneHint": "Mode controls light, dark, or system behavior. Tone presets live in Reading comfort so color styling stays separate from brightness mode.",
     "taskTypes": {
       "main_chat": "Main Chat",
-      "embedding": "Embedding",
       "image_generation": "Image Generation",
       "vision": "Vision"
     },
     "groups": {
       "coreChat": "Core Chat",
-      "memorySystem": "Memory System",
       "multimodal": "Multimodal"
     },
     "baseUrl": "Base URL",
@@ -1574,13 +1569,11 @@
     "modelAssignmentGroupsLabel": "Model assignment groups",
     "taskTypeDescriptions": {
       "main_chat": "Primary conversation replies and most user-facing text generation.",
-      "embedding": "Vectorization for features that require semantic representations.",
       "image_generation": "Image creation requests and other visual generation flows.",
       "vision": "Image understanding, OCR, and multimodal reasoning inputs."
     },
     "groupDescriptions": {
       "coreChat": "{count} task types for direct chat and drafting flows.",
-      "memorySystem": "{count} task types for retrieval, indexing, and ranking.",
       "multimodal": "{count} task types for image creation and visual understanding."
     },
     "userProfilesNavDesc": "How BlackBox addresses you inside the archive.",

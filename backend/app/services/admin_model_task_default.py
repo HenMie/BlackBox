@@ -16,7 +16,6 @@ from app.services.model_config import (
     get_global_model_preset,
     validate_preset_matches_task,
 )
-from app.services.model_preset import canonicalize_stored_preset_type
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_settings_model_preset_validation,
@@ -84,16 +83,11 @@ async def list_admin_model_task_defaults(
             select(ModelPreset).where(ModelPreset.id.in_(preset_ids))
         )
         for preset in model_result.scalars().all():
-            canonical_type = await canonicalize_stored_preset_type(
-                preset.preset_type,
-                preset.provider,
-                preset.model_name,
-            )
             preset_map[preset.id] = (
                 preset.name,
                 preset.provider,
                 preset.model_name,
-                canonical_type,
+                preset.preset_type,
             )
 
     responses: list[AdminModelTaskDefaultResponse] = []
@@ -129,15 +123,9 @@ async def ensure_model_preset_update_compatible_with_task_defaults(
     db: AsyncSession,
     *,
     preset_id: uuid.UUID,
-    provider: str,
-    model_name: str,
     preset_type: str,
 ) -> None:
-    final_preset_type = await canonicalize_stored_preset_type(
-        preset_type,
-        provider,
-        model_name,
-    )
+    final_preset_type = preset_type
     result = await db.execute(
         select(AdminModelTaskDefault.task_type).where(
             AdminModelTaskDefault.model_preset_id == preset_id,
@@ -149,8 +137,6 @@ async def ensure_model_preset_update_compatible_with_task_defaults(
             body = await materialize_candidate_settings_model_preset_validation(
                 task_type=task_type,
                 preset_type=final_preset_type,
-                provider=provider,
-                model_name=model_name,
             )
             compatible = body.get("compatible")
             if not isinstance(compatible, bool):
@@ -191,11 +177,7 @@ async def set_admin_model_task_default(
 
     preset = await get_global_model_preset(db, preset_id=model_preset_id)
     await validate_preset_matches_task(task_type, preset)
-    preset_type = await canonicalize_stored_preset_type(
-        preset.preset_type,
-        preset.provider,
-        preset.model_name,
-    )
+    preset_type = preset.preset_type
 
     if record is None:
         record = AdminModelTaskDefault(

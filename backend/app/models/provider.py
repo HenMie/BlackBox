@@ -1,6 +1,14 @@
 import uuid
 
-from sqlalchemy import Boolean, Float, ForeignKey, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Float,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,15 +30,23 @@ class UserProviderCredential(IDMixin, TimestampMixin, Base):
 
 class UserModelProfile(IDMixin, TimestampMixin, Base):
     __tablename__ = "user_model_profiles"
+    __table_args__ = (
+        UniqueConstraint("user_id", "task_type", name="uq_user_model_profiles_user_task"),
+        CheckConstraint(
+            "task_type IN ('main_chat', 'image_generation', 'vision')",
+            name="ck_user_model_profiles_task_type_current",
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
     )
     task_type: Mapped[str] = mapped_column(String(30), nullable=False)
-    provider: Mapped[str] = mapped_column(String(50), nullable=False)
-    model: Mapped[str] = mapped_column(String(100), nullable=False)
-    config: Mapped[dict | None] = mapped_column(JSONB)
+    model_preset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("model_presets.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
 
 
 class ExternalDataSource(IDMixin, TimestampMixin, Base):
@@ -47,6 +63,12 @@ class ExternalDataSource(IDMixin, TimestampMixin, Base):
 
 class ModelPreset(IDMixin, TimestampMixin, Base):
     __tablename__ = "model_presets"
+    __table_args__ = (
+        CheckConstraint(
+            "preset_type IN ('text', 'image_generation')",
+            name="ck_model_presets_preset_type_current",
+        ),
+    )
 
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),

@@ -187,7 +187,6 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
                 for kind in ("create_request", "update_request")
             ),
             "name: required string, min_length=1, max_length=100",
-            "embedding_dim: integer default 4096",
             "memory_recall_config: optional object; missing/null expands to full MEMORY_RECALL_CONFIG_DEFAULTS or Rust create-payload helper output",
             "memory_recall_config: optional sparse object; omitted leaves existing value, explicit null resets defaults, object writes sparse normalized patch",
             "diary_auto_rule: optional object; router replaces None with DEFAULT_DIARY_AUTO_RULE",
@@ -344,8 +343,6 @@ def audit_rust_contract_surface(
             "CHARACTER_CREATE_ALLOWED_FIELDS",
             "CHARACTER_CREATE_REQUIRED_FIELDS",
             '"name"',
-            '"embedding_model"',
-            '"embedding_dim"',
             '"memory_recall_config"',
             "create_allowed: true",
             "non_mutating: true",
@@ -381,12 +378,8 @@ def audit_rust_contract_surface(
             "Python keeps validate_template_bindings, validate_scheme_bindings, setattr, db.commit, db.refresh, and response materialization after this preflight.",
             "character_write_update_preflight_uses_non_mutating_owned_select_and_field_allowlist",
             "character_write_update_preflight_response_keeps_stop_line_below_cutover",
-            "character_write_update_preflight_rejects_fields_outside_character_update",
         )
-        and "UPDATE ai_characters" not in character_update_preflight_rs
-        and '"embedding_model"' not in character_update_preflight_rs.split(
-            "CHARACTER_UPDATE_ALLOWED_FIELDS", 1
-        )[1].split("];", 1)[0],
+        and "UPDATE ai_characters" not in character_update_preflight_rs,
     }
 
 
@@ -397,7 +390,6 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
             schema,
             "class CharacterCreate(BaseModel):",
             "name: str = Field(..., min_length=1, max_length=100)",
-            "embedding_dim: int = 4096",
             "diary_enabled: bool = True",
             "moment_enabled: bool = True",
             "festivals_enabled: bool = True",

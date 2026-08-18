@@ -7,7 +7,6 @@ from google import genai
 from google.genai import types
 
 from app.services.llm.base import (
-    EmbeddingResponse,
     ImageResponse,
     LLMAdapter,
     LLMMessage,
@@ -238,17 +237,6 @@ class GeminiAdapter(LLMAdapter):
             **kwargs,
         ):
             yield event
-
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
-        embed_model = kwargs.get("embedding_model", "text-embedding-004")
-        client = self._client(timeout_ms=60000)
-        try:
-            data = await client.aio.models.embed_content(model=embed_model, contents=text)
-        finally:
-            await client.aio.aclose()
-        vector = data.embeddings[0].values
-        usage = self._build_usage(task_type="embedding", model=embed_model)
-        return EmbeddingResponse(vector=vector, usage=usage)
 
     def normalize_usage(self, raw_usage: dict) -> UsageInfo:
         prompt_tokens = raw_usage.get("prompt_token_count", raw_usage.get("promptTokenCount", 0))

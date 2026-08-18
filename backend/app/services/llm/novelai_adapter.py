@@ -7,7 +7,6 @@ from typing import AsyncIterator
 import httpx
 
 from app.services.llm.base import (
-    EmbeddingResponse,
     ImageResponse,
     LLMAdapter,
     LLMMessage,
@@ -142,9 +141,6 @@ class NovelAIAdapter(LLMAdapter):
     ) -> AsyncIterator[LLMStreamEvent]:
         raise NotImplementedError("NovelAI is image-generation only")
         yield LLMStreamEvent(type="content")  # pragma: no cover
-
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
-        raise NotImplementedError("NovelAI is image-generation only")
 
     def normalize_usage(self, raw_usage: dict) -> UsageInfo:
         return UsageInfo(

@@ -295,7 +295,7 @@ function MemoryPageContent() {
             {view === "memories" ? <Textarea value={editText} onChange={(event) => setEditText(event.target.value)} className="min-h-32" aria-label={t("memoryText")} /> : null}
             {view === "mental-models" ? <div className="space-y-3"><div className="space-y-1"><Label htmlFor="edit-model-name">{t("modelName")}</Label><Input id="edit-model-name" value={editModelName} onChange={(event) => setEditModelName(event.target.value)} /></div><div className="space-y-1"><Label htmlFor="edit-model-query">{t("modelQuery")}</Label><Textarea id="edit-model-query" value={editModelQuery} onChange={(event) => setEditModelQuery(event.target.value)} /></div><div className="whitespace-pre-wrap text-sm leading-6">{selected ? textValue(selected, "content") : ""}</div></div> : null}
             {view === "documents" ? <div className="space-y-3"><div className="whitespace-pre-wrap text-sm leading-6">{detail && typeof detail === "object" ? textValue(detail as JsonItem, "original_text") : ""}</div><div className="space-y-1"><Label htmlFor="document-tags">{t("tags")}</Label><Input id="document-tags" value={editTags} onChange={(event) => setEditTags(event.target.value)} placeholder={t("tagsPlaceholder")} /></div></div> : null}
-            {view === "operations" ? <OperationDetail value={(detail ?? selected) as JsonItem} /> : null}
+            {view === "operations" ? <OperationDetail summary={selected} value={detail} /> : null}
             {view !== "operations" && detail ? <JsonDetail value={detail} /> : null}
           </ScrollArea>
           {selectedId ? (
@@ -325,15 +325,19 @@ function MemoryPageContent() {
 function ResourceList({ items, view, sourceName, emptyText, onOpen }: { items: JsonItem[]; view: MemoryView; sourceName: (item: JsonItem) => string; emptyText: string; onOpen: (item: JsonItem) => void }) {
   if (!items.length) return <div className="flex min-h-56 items-center justify-center text-sm text-muted-foreground">{emptyText}</div>;
   return <ScrollArea className="min-h-0 flex-1"><div className="divide-y divide-border/70 border-y">{items.map((item, index) => {
-    const title = textValue(item, "text", "name", "task_type", "id") || `#${index + 1}`;
+    const title = textValue(item, "text", "name", "task_type", "operation_type", "id") || `#${index + 1}`;
     const status = textValue(item, "status", "type");
     const timestamp = textValue(item, "updated_at", "created_at", "mentioned_at", "date");
     return <button type="button" key={textValue(item, "id") || String(index)} onClick={() => void onOpen(item)} className="flex w-full min-w-0 items-start gap-3 px-2 py-3 text-left transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted">{view === "memories" ? <Brain className="size-4" /> : view === "documents" ? <FileText className="size-4" /> : view === "mental-models" ? <UserRound className="size-4" /> : <Database className="size-4" />}</div><div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-medium leading-5">{title}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>{sourceName(item)}</span>{status ? <Badge variant={status === "failed" ? "destructive" : "outline"}>{status}</Badge> : null}{timestamp ? <span>{new Date(timestamp).toLocaleString()}</span> : null}</div></div></button>;
   })}</div></ScrollArea>;
 }
 
-function OperationDetail({ value }: { value: JsonItem }) {
-  return <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm"><dt className="text-muted-foreground">Status</dt><dd>{textValue(value, "status")}</dd><dt className="text-muted-foreground">Type</dt><dd>{textValue(value, "task_type")}</dd><dt className="text-muted-foreground">Document</dt><dd className="break-all">{textValue(value, "document_id") || "-"}</dd><dt className="text-muted-foreground">Error</dt><dd className="whitespace-pre-wrap text-destructive">{textValue(value, "error_message") || "-"}</dd></dl>;
+function OperationDetail({ summary, value }: { summary: unknown; value: unknown }) {
+  const summaryItem = summary && typeof summary === "object" ? summary as JsonItem : {};
+  const detailItem = value && typeof value === "object" ? value as JsonItem : {};
+  if (!Object.keys(summaryItem).length && !Object.keys(detailItem).length) return null;
+  const item = { ...summaryItem, ...detailItem };
+  return <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm"><dt className="text-muted-foreground">Status</dt><dd>{textValue(item, "status")}</dd><dt className="text-muted-foreground">Type</dt><dd>{textValue(item, "task_type", "operation_type")}</dd><dt className="text-muted-foreground">Document</dt><dd className="break-all">{textValue(item, "document_id") || "-"}</dd><dt className="text-muted-foreground">Error</dt><dd className="whitespace-pre-wrap text-destructive">{textValue(item, "error_message", "error") || "-"}</dd></dl>;
 }
 
 function JsonDetail({ value }: { value: unknown }) {

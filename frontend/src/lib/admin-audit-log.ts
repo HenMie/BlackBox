@@ -8,6 +8,12 @@ type ChangeRecord = {
   updated?: boolean;
 };
 
+const CURRENT_TASK_TYPES = new Set([
+  "main_chat",
+  "image_generation",
+  "vision",
+]);
+
 export type AuditDisplayOptions = {
   labels: {
     targetModelPreset: string;
@@ -113,6 +119,13 @@ function displayTaskType(value: string | undefined, options: AuditDisplayOptions
     return options.labels.unknown;
   }
   return options.mapTaskType?.(value) ?? value;
+}
+
+export function formatTaskTypeLabel(
+  value: string,
+  translate: (key: string) => string,
+): string {
+  return CURRENT_TASK_TYPES.has(value) ? translate(value) : value;
 }
 
 function modelPresetName(detail: AnyRecord | null): string | null {

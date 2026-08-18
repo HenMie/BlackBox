@@ -26,9 +26,9 @@ def test_fresh_interpreter_can_import_model_preset_and_app_main_without_circular
             sys.executable,
             "-c",
             (
-                "from app.services.model_preset import canonicalize_stored_preset_type; "
+                "from app.services.model_preset import resolve_request_preset_type; "
                 "import app.main; "
-                "print(canonicalize_stored_preset_type.__name__)"
+                "print(resolve_request_preset_type.__name__)"
             ),
         ],
         cwd=BACKEND_ROOT,
@@ -39,4 +39,4 @@ def test_fresh_interpreter_can_import_model_preset_and_app_main_without_circular
     )
 
     assert completed.returncode == 0, completed.stderr
-    assert completed.stdout.strip() == "canonicalize_stored_preset_type"
+    assert completed.stdout.strip() == "resolve_request_preset_type"

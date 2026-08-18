@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptBlockReadResponseContract {
@@ -66,13 +65,11 @@ pub struct SettingsModelReadResponseContract {
     pub assignment_mode: String,
     pub provider: Option<String>,
     pub model: Option<String>,
-    pub config: Option<Value>,
     pub effective_preset_id: Option<String>,
     pub effective_preset_name: Option<String>,
     pub admin_preset_id: Option<String>,
     pub admin_preset_name: Option<String>,
     pub is_admin_default_configured: bool,
-    pub is_legacy_custom_config: bool,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
     pub warning: Option<String>,
@@ -136,19 +133,15 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
     };
     let custom_settings = SettingsModelReadResponseContract {
         id: Some("00000000-0000-0000-0000-000000000040".to_string()),
-        task_type: "embedding".to_string(),
+        task_type: "main_chat".to_string(),
         assignment_mode: "custom".to_string(),
         provider: Some("openai".to_string()),
-        model: Some("text-embedding-3-large".to_string()),
-        config: Some(json!({
-            "model_preset_id": "00000000-0000-0000-0000-000000000041"
-        })),
+        model: Some("gpt-4o-mini".to_string()),
         effective_preset_id: Some("00000000-0000-0000-0000-000000000041".to_string()),
-        effective_preset_name: Some("Embedding Default".to_string()),
+        effective_preset_name: Some("Chat Default".to_string()),
         admin_preset_id: Some("00000000-0000-0000-0000-000000000041".to_string()),
-        admin_preset_name: Some("Embedding Default".to_string()),
+        admin_preset_name: Some("Chat Default".to_string()),
         is_admin_default_configured: true,
-        is_legacy_custom_config: false,
         created_at: Some("2026-01-01T00:00:00Z".to_string()),
         updated_at: Some("2026-01-01T00:00:00Z".to_string()),
         warning: None,
@@ -159,13 +152,11 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
         assignment_mode: "follow_admin".to_string(),
         provider: Some("openai".to_string()),
         model: Some("gpt-4o-mini".to_string()),
-        config: None,
         effective_preset_id: Some("00000000-0000-0000-0000-000000000041".to_string()),
         effective_preset_name: Some("Vision Default".to_string()),
         admin_preset_id: Some("00000000-0000-0000-0000-000000000041".to_string()),
         admin_preset_name: Some("Vision Default".to_string()),
         is_admin_default_configured: true,
-        is_legacy_custom_config: false,
         created_at: None,
         updated_at: None,
         warning: None,

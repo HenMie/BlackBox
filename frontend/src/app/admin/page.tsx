@@ -10,7 +10,12 @@ import { Button } from "@/components/ui/button";
 import { StaggerContainer, StaggerItem, CountUpNumber } from "@/components/motion";
 import { useAdminStats, useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
 import { useAdminErrorStats } from "@/hooks/use-admin-error-logs";
-import { formatAuditActionLabel, formatAuditTarget, type AuditDisplayOptions } from "@/lib/admin-audit-log";
+import {
+  formatAuditActionLabel,
+  formatAuditTarget,
+  formatTaskTypeLabel,
+  type AuditDisplayOptions,
+} from "@/lib/admin-audit-log";
 
 const STAT_CARDS = [
   { key: "totalUsers", icon: Users },
@@ -61,7 +66,7 @@ export default function AdminDashboardPage() {
         unknown: tLog("friendly.unknown"),
       },
       joiner: " · ",
-      mapTaskType: (value) => tTask(value),
+      mapTaskType: (value) => formatTaskTypeLabel(value, tTask),
     }),
     [tLog, tTask],
   );

@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models.model_task_default import AdminModelTaskDefault
-from app.models.provider import ModelPreset, UserModelProfile, UserProviderCredential
-from app.services.model_config import validate_preset_matches_task
+from app.models.provider import ModelPreset, UserModelProfile
+from app.services.model_config import expected_preset_type, validate_preset_matches_task
 from app.services.llm.base import LLMAdapter, LLMRuntimePricing
 from app.services.llm.openai_adapter import OpenAIAdapter
 from app.services.llm.openai_compat_adapter import OpenAICompatAdapter
@@ -21,7 +21,6 @@ from app.services.llm.novelai_adapter import NovelAIAdapter
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_model_preset_not_found_detail,
-    materialize_candidate_provider_credential_not_found_detail,
     materialize_candidate_provider_model_policy_lookup,
     rust_candidate_write_enabled,
 )
@@ -51,7 +50,6 @@ def _resolve_adapter(provider: str, base_url: str | None) -> type[LLMAdapter] | 
     return _ADAPTER_MAP.get(provider)
 
 _IMAGE_ONLY_PROVIDERS = {"novelai"}
-_NO_EMBED_PROVIDERS = {"claude", "novelai"}
 _PROVIDER_URL_SUFFIXES: dict[str, str] = {
     "openai": "/v1",
     "gemini": "/v1beta/models",
@@ -79,8 +77,6 @@ async def _resolve_provider_model_policy(
         if task_type is not None:
             if provider in _IMAGE_ONLY_PROVIDERS and task_type != "image_generation":
                 raise ValueError(f"Provider '{provider}' only supports image_generation, not {task_type}")
-            if provider in _NO_EMBED_PROVIDERS and task_type == "embedding":
-                raise ValueError(f"Provider '{provider}' does not support embedding")
         adapter_cls = _resolve_adapter(provider, normalized_base_url)
         return normalized_base_url, adapter_cls
 
@@ -170,30 +166,6 @@ async def _materialize_model_preset_not_found_detail() -> str:
     )
 
 
-def _validate_provider_credential_http_error_detail(
-    payload: dict[str, object],
-    *,
-    error_message: str,
-) -> str:
-    status_code = payload.get("status_code")
-    detail = payload.get("detail")
-    if not isinstance(status_code, int) or not isinstance(detail, str):
-        raise CandidateWriteClientError(
-            error_message,
-            status_code=502,
-            body={"error": error_message},
-        )
-    return detail
-
-
-async def _materialize_provider_credential_not_found_detail() -> str:
-    payload = await materialize_candidate_provider_credential_not_found_detail()
-    return _validate_provider_credential_http_error_detail(
-        payload,
-        error_message="Rust provider credential not-found response validation failed",
-    )
-
-
 def _build_pricing(
     preset: ModelPreset,
     *,
@@ -220,6 +192,7 @@ class ModelPolicy:
         task_type: str,
         decrypt_fn: Callable[[str], str] | None = None,
     ) -> LLMAdapter:
+        expected_preset_type(task_type)
         result = await db.execute(
             select(UserModelProfile).where(
                 UserModelProfile.user_id == user_id,
@@ -246,64 +219,12 @@ class ModelPolicy:
                 "Admin default is not configured.",
             )
 
-        provider = profile.provider
-        model = profile.model
-
-        config = profile.config or {}
-        preset_id = config.get("model_preset_id")
-        if preset_id:
-            return await ModelPolicy.resolve_from_preset(
-                db,
-                uuid.UUID(str(preset_id)),
-                user_id=user_id,
-                task_type=task_type,
-            )
-
-        result = await db.execute(
-            select(UserProviderCredential).where(
-                UserProviderCredential.user_id == user_id,
-                UserProviderCredential.provider == provider,
-                UserProviderCredential.is_valid,
-            )
-        )
-        credential = result.scalar_one_or_none()
-        if not credential:
-            result = await db.execute(
-                select(ModelPreset).where(
-                    or_(
-                        ModelPreset.user_id.is_(None),
-                        ModelPreset.user_id == user_id,
-                    ),
-                    ModelPreset.provider == provider,
-                ).limit(1)
-            )
-            preset = result.scalar_one_or_none()
-            if preset:
-                return await ModelPolicy.resolve_from_preset(
-                    db,
-                    preset.id,
-                    user_id=user_id,
-                    include_pricing=False,
-                )
-            if rust_candidate_write_enabled():
-                detail = await _materialize_provider_credential_not_found_detail()
-                raise ValueError(detail)
-            raise ValueError(f"No valid API key for provider={provider}")
-
-        if decrypt_fn is None:
-            from app.services.crypto import decrypt_api_key
-            decrypt_fn = decrypt_api_key
-        api_key = decrypt_fn(credential.encrypted_key)
-
-        base_url, adapter_cls = await _resolve_provider_model_policy(
-            provider=provider,
-            base_url=config.get("base_url"),
+        return await ModelPolicy.resolve_from_preset(
+            db,
+            profile.model_preset_id,
+            user_id=user_id,
             task_type=task_type,
         )
-        if not adapter_cls:
-            raise ValueError(f"Unsupported provider: {provider}")
-
-        return adapter_cls(api_key=api_key, model=model, base_url=base_url)
 
     @staticmethod
     async def resolve_from_preset(

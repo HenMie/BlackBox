@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.constants import UserRole
-from app.constants import TaskType
 from app.exceptions import NotFoundError
 from app.models.user import User
 from app.schemas.model_task_default import AdminModelTaskDefaultResponse
@@ -21,12 +20,12 @@ ADMIN_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
 def _make_response(**overrides) -> AdminModelTaskDefaultResponse:
     defaults = dict(
         id=uuid.UUID("00000000-0000-0000-0000-0000000000d1"),
-        task_type=TaskType.EMBEDDING,
+        task_type="main_chat",
         model_preset_id=PRESET_ID,
-        preset_name="Embedding Default",
+        preset_name="Chat Default",
         provider="openai",
-        model_name="text-embedding-3-large",
-        preset_type="embedding",
+        model_name="gpt-4o-mini",
+        preset_type="text",
         is_configured=True,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -74,10 +73,10 @@ async def admin_client(mock_db, admin_user):
 @pytest.mark.asyncio
 async def test_list_admin_model_task_defaults(admin_client):
     responses = [
-        _make_response(task_type=TaskType.EMBEDDING),
+        _make_response(task_type="main_chat"),
         _make_response(
             id=None,
-            task_type=TaskType.VISION,
+            task_type="vision",
             model_preset_id=None,
             preset_name=None,
             provider=None,
@@ -98,13 +97,13 @@ async def test_list_admin_model_task_defaults(admin_client):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 2
-    assert data[0]["task_type"] == "embedding"
+    assert data[0]["task_type"] == "main_chat"
     assert data[1]["is_configured"] is False
 
 
 @pytest.mark.asyncio
 async def test_update_admin_model_task_default(admin_client):
-    response = _make_response(task_type=TaskType.VISION)
+    response = _make_response(task_type="vision")
 
     with patch(
         "app.routers.admin_model_task_defaults.set_admin_model_task_default",
@@ -131,9 +130,16 @@ async def test_update_admin_model_task_default_invalid_task(admin_client):
 
 
 @pytest.mark.asyncio
+async def test_get_admin_model_task_default_rejects_unknown_task(admin_client):
+    resp = await admin_client.get("/api/v1/admin/model-task-defaults/unknown_task")
+
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_update_admin_model_task_default_rejects_null_preset_id(admin_client):
     resp = await admin_client.patch(
-        "/api/v1/admin/model-task-defaults/embedding",
+        "/api/v1/admin/model-task-defaults/main_chat",
         json={"model_preset_id": None},
     )
 
@@ -153,7 +159,7 @@ async def test_update_admin_model_task_default_maps_rust_control_plane_error(adm
         ),
     ):
         resp = await admin_client.patch(
-            "/api/v1/admin/model-task-defaults/embedding",
+            "/api/v1/admin/model-task-defaults/main_chat",
             json={"model_preset_id": str(PRESET_ID)},
         )
 
@@ -170,7 +176,7 @@ async def test_update_admin_model_task_default_missing_preset_returns_python_not
         new=AsyncMock(side_effect=NotFoundError("Global model preset not found")),
     ):
         resp = await admin_client.patch(
-            "/api/v1/admin/model-task-defaults/embedding",
+            "/api/v1/admin/model-task-defaults/main_chat",
             json={"model_preset_id": str(PRESET_ID)},
         )
 
@@ -193,7 +199,7 @@ async def test_update_admin_model_task_default_missing_preset_materializes_rust_
         new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
     ) as mock_materialize:
         resp = await admin_client.patch(
-            "/api/v1/admin/model-task-defaults/embedding",
+            "/api/v1/admin/model-task-defaults/main_chat",
             json={"model_preset_id": str(PRESET_ID)},
         )
 
@@ -223,7 +229,7 @@ async def test_update_admin_model_task_default_missing_preset_maps_materialize_c
         ),
     ):
         resp = await admin_client.patch(
-            "/api/v1/admin/model-task-defaults/embedding",
+            "/api/v1/admin/model-task-defaults/main_chat",
             json={"model_preset_id": str(PRESET_ID)},
         )
 

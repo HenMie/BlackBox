@@ -44,9 +44,7 @@ const PROVIDERS = [
 
 const PRESET_TYPES = [
   { key: "text", labelKey: "typeText" },
-  { key: "embedding", labelKey: "typeEmbedding" },
   { key: "image_generation", labelKey: "typeImageGeneration" },
-  { key: "rerank", labelKey: "typeRerank" },
 ] as const;
 
 const PROVIDER_MODELS: Record<string, string[]> = {

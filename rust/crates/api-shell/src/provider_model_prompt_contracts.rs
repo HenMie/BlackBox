@@ -95,7 +95,6 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 rust_internal_helpers: vec![
                     "/_internal/model-presets/request-filter".to_string(),
                     "/_internal/model-presets/read-contracts".to_string(),
-                    "/_internal/model-presets/canonical-type".to_string(),
                     "/_internal/model-presets/error/not-found/materialize".to_string(),
                     "/_internal/settings-models/validate-preset".to_string(),
                 ],
@@ -105,7 +104,7 @@ pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts {
                 db_write_owner: "Rust public model-preset create/update/delete, model-preset validation, and settings assignment handlers; Python model_presets and model_config routers not mounted; admin model-preset/task-default ownership remains separate".to_string(),
                 rollback_target: "No Python provider/model/prompt/settings rollback target; restore reviewed Python route targets or approved service before rollback".to_string(),
                 safety_guards: vec![
-                    "model preset type canonicalization stays fixture-backed".to_string(),
+                    "model preset types are restricted to exact current values and stay fixture-backed".to_string(),
                     "model preset/settings model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions are Rust-owned for the covered route family".to_string(),
                     "settings model task/preset compatibility and assignment validation are Rust gateway-owned for PATCH and fixture-backed".to_string(),
                     "model preset validation gateway exception enforces public HTTPS-only custom base_url guards without DB writeback".to_string(),

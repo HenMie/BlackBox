@@ -82,17 +82,3 @@ def test_prompt_token_count_service_count_texts_reuses_truth_metadata():
     assert result.mode == "exact_local"
     assert result.source == "tiktoken_openai_compat"
     assert result.reason == "encoding:o200k_base_openai_compat"
-
-
-def test_prompt_token_count_service_uses_embedding_encoding_for_embedding_models():
-    result = PromptTokenCountService.count_text(
-        "abcdefgh",
-        provider="openai",
-        model="text-embedding-3-small",
-        base_url="https://compat.example/v1",
-    )
-
-    assert result.count == 1
-    assert result.mode == "exact_local"
-    assert result.source == "tiktoken_openai_compat"
-    assert result.reason == "encoding:cl100k_base_openai_compat"

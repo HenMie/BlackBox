@@ -88,7 +88,7 @@ class TestRecordUsage:
         usage = UsageInfo(
             provider="deepseek",
             model="deepseek-v3",
-            task_type="embedding",
+            task_type="main_chat",
             prompt_tokens=200,
             completion_tokens=0,
             total_tokens=0,  # falsy; triggers prompt + completion calculation

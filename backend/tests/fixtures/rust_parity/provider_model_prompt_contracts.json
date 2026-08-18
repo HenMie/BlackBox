@@ -70,7 +70,6 @@
       "rust_internal_helpers": [
         "/_internal/model-presets/request-filter",
         "/_internal/model-presets/read-contracts",
-        "/_internal/model-presets/canonical-type",
         "/_internal/model-presets/error/not-found/materialize",
         "/_internal/settings-models/validate-preset"
       ],
@@ -80,7 +79,7 @@
       "db_write_owner": "Rust public model-preset create/update/delete, model-preset validation, and settings assignment handlers; Python model_presets and model_config routers not mounted; admin model-preset/task-default ownership remains separate",
       "rollback_target": "No Python provider/model/prompt/settings rollback target; restore reviewed Python route targets or approved service before rollback",
       "safety_guards": [
-        "model preset type canonicalization stays fixture-backed",
+        "model preset types are restricted to exact current values and stay fixture-backed",
         "model preset/settings model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions are Rust-owned for the covered route family",
         "settings model task/preset compatibility and assignment validation are Rust gateway-owned for PATCH and fixture-backed",
         "model preset validation gateway exception enforces public HTTPS-only custom base_url guards without DB writeback",

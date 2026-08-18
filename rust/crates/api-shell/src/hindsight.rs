@@ -186,6 +186,16 @@ impl HindsightError {
             Self::Transport(_) => StatusCode::BAD_GATEWAY,
         }
     }
+
+    pub fn public_detail(&self) -> String {
+        match self {
+            Self::InvalidConfig(_) => "Hindsight configuration is invalid".to_string(),
+            Self::InvalidUrl(_) => "Hindsight API URL is invalid".to_string(),
+            Self::Transport(_) => "Hindsight service is unavailable".to_string(),
+            Self::Http { status, .. } => format!("Hindsight returned HTTP {status}"),
+            Self::InvalidResponse(_) => "Hindsight returned an invalid response".to_string(),
+        }
+    }
 }
 
 #[async_trait]
@@ -768,5 +778,22 @@ mod tests {
             }
             other => panic!("unexpected error: {other}"),
         }
+    }
+
+    #[test]
+    fn public_errors_do_not_expose_infrastructure_identifiers() {
+        let url_error = HindsightError::InvalidUrl(
+            "http://127.0.0.1:8888/v1/default/banks/bb-secret".to_string(),
+        );
+        assert_eq!(url_error.public_detail(), "Hindsight API URL is invalid");
+
+        let http_error = HindsightError::Http {
+            status: reqwest::StatusCode::BAD_GATEWAY,
+            detail: "bank bb-secret failed at http://hindsight:8888".to_string(),
+        };
+        assert_eq!(
+            http_error.public_detail(),
+            "Hindsight returned HTTP 502 Bad Gateway"
+        );
     }
 }

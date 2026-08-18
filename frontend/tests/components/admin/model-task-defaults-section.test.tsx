@@ -52,63 +52,60 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
+function textPreset(id: string, name: string, modelName = "gpt-4o-mini") {
+  return {
+    id,
+    name,
+    provider: "openai",
+    base_url: null,
+    key_hint: null,
+    model_name: modelName,
+    preset_type: "text",
+    input_price_per_million: 0,
+    cache_write_input_price_per_million: 0,
+    cache_read_input_price_per_million: 0,
+    output_price_per_million: 0,
+    is_valid: true,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
 describe("ModelTaskDefaultsSection", () => {
   beforeEach(() => {
-    mocks.defaults = [
-      {
-        id: null,
-        task_type: "embedding",
-        model_preset_id: null,
-        preset_name: null,
-        provider: null,
-        model_name: null,
-        preset_type: null,
-        is_configured: false,
-        created_at: null,
-        updated_at: null,
-      },
-    ];
+    mocks.defaults = [];
     mocks.refresh.mockReset();
     mocks.save.mockReset().mockResolvedValue(undefined);
     mocks.error = "";
   });
 
-  it("saves admin default assignment for a task", async () => {
+  it("renders only the current assignment tasks", () => {
+    render(<ModelTaskDefaultsSection presets={[]} presetsVersion={0} />);
+
+    expect(screen.getByText("taskTypes.main_chat")).toBeInTheDocument();
+    expect(screen.getByText("taskTypes.image_generation")).toBeInTheDocument();
+    expect(screen.getByText("taskTypes.vision")).toBeInTheDocument();
+  });
+
+  it("saves admin default assignment for a current task", async () => {
     const user = userEvent.setup();
     const saveRequest = createDeferred<unknown>();
     mocks.save.mockReturnValueOnce(saveRequest.promise);
 
     render(
       <ModelTaskDefaultsSection
-        presets={[
-          {
-            id: "preset-embed",
-            name: "Embed Default",
-            provider: "openai",
-            base_url: null,
-            key_hint: null,
-            model_name: "text-embedding-3-large",
-            preset_type: "embedding",
-            input_price_per_million: 0,
-            cache_write_input_price_per_million: 0,
-            cache_read_input_price_per_million: 0,
-            output_price_per_million: 0,
-            is_valid: true,
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          },
-        ]}
+        presets={[textPreset("preset-chat", "Chat Default")]}
         presetsVersion={0}
       />,
     );
 
-    const row = getTaskRow("taskTypes.embedding");
+    const row = getTaskRow("taskTypes.main_chat");
     await user.click(
       within(row).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.main_chat - selectPreset",
       }),
     );
-    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
     await user.click(within(row).getByRole("button", { name: "save" }));
 
     const savingButton = await within(row).findByRole("button", { name: "saving" });
@@ -123,7 +120,7 @@ describe("ModelTaskDefaultsSection", () => {
     saveRequest.resolve(undefined);
 
     await waitFor(() => {
-      expect(mocks.save).toHaveBeenCalledWith("embedding", "preset-embed");
+      expect(mocks.save).toHaveBeenCalledWith("main_chat", "preset-chat");
     });
   });
 
@@ -132,53 +129,21 @@ describe("ModelTaskDefaultsSection", () => {
     const saveRequest = createDeferred<unknown>();
     mocks.save.mockReturnValueOnce(saveRequest.promise);
     const presets = [
-      {
-        id: "preset-embed",
-        name: "Embed Default",
-        provider: "openai",
-        base_url: null,
-        key_hint: null,
-        model_name: "text-embedding-3-large",
-        preset_type: "embedding",
-        input_price_per_million: 0,
-        cache_write_input_price_per_million: 0,
-        cache_read_input_price_per_million: 0,
-        output_price_per_million: 0,
-        is_valid: true,
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      },
-      {
-        id: "preset-embed-backup",
-        name: "Embed Backup",
-        provider: "gemini",
-        base_url: null,
-        key_hint: null,
-        model_name: "text-embedding-004",
-        preset_type: "embedding",
-        input_price_per_million: 0,
-        cache_write_input_price_per_million: 0,
-        cache_read_input_price_per_million: 0,
-        output_price_per_million: 0,
-        is_valid: true,
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      },
+      textPreset("preset-chat", "Chat Default"),
+      textPreset("preset-chat-backup", "Chat Backup", "gpt-4.1-mini"),
     ];
-
     const { rerender } = render(
       <ModelTaskDefaultsSection presets={presets} presetsVersion={0} />,
     );
 
-    const row = getTaskRow("taskTypes.embedding");
+    const row = getTaskRow("taskTypes.main_chat");
     await user.click(
       within(row).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.main_chat - selectPreset",
       }),
     );
-    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
     await user.click(within(row).getByRole("button", { name: "save" }));
-
     expect(await within(row).findByRole("button", { name: "saving" })).toHaveAttribute(
       "aria-busy",
       "true",
@@ -186,10 +151,10 @@ describe("ModelTaskDefaultsSection", () => {
 
     await user.click(
       within(row).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.main_chat - selectPreset",
       }),
     );
-    await user.click(await screen.findByRole("option", { name: /Embed Backup/ }));
+    await user.click(await screen.findByRole("option", { name: /Chat Backup/ }));
 
     await act(async () => {
       saveRequest.resolve(undefined);
@@ -199,62 +164,43 @@ describe("ModelTaskDefaultsSection", () => {
 
     mocks.defaults = [
       {
-        id: "default-embedding",
-        task_type: "embedding",
-        model_preset_id: "preset-embed",
-        preset_name: "Embed Default",
+        id: "default-chat",
+        task_type: "main_chat",
+        model_preset_id: "preset-chat",
+        preset_name: "Chat Default",
         provider: "openai",
-        model_name: "text-embedding-3-large",
-        preset_type: "embedding",
+        model_name: "gpt-4o-mini",
+        preset_type: "text",
         is_configured: true,
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
     ];
-
     rerender(<ModelTaskDefaultsSection presets={presets} presetsVersion={0} />);
 
-    const refreshedRow = getTaskRow("taskTypes.embedding");
+    const refreshedRow = getTaskRow("taskTypes.main_chat");
     expect(
       within(refreshedRow).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.main_chat - selectPreset",
       }),
-    ).toHaveTextContent("Embed Backup");
+    ).toHaveTextContent("Chat Backup");
     expect(within(refreshedRow).getByRole("button", { name: "save" })).toBeEnabled();
-    expect(mocks.save).toHaveBeenCalledWith("embedding", "preset-embed");
+    expect(mocks.save).toHaveBeenCalledWith("main_chat", "preset-chat");
   });
 
   it("does not render a clear-default option", async () => {
     const user = userEvent.setup();
-
     render(
       <ModelTaskDefaultsSection
-        presets={[
-          {
-            id: "preset-embed",
-            name: "Embed Default",
-            provider: "openai",
-            base_url: null,
-            key_hint: null,
-            model_name: "text-embedding-3-large",
-            preset_type: "embedding",
-            input_price_per_million: 0,
-            cache_write_input_price_per_million: 0,
-            cache_read_input_price_per_million: 0,
-            output_price_per_million: 0,
-            is_valid: true,
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          },
-        ]}
+        presets={[textPreset("preset-chat", "Chat Default")]}
         presetsVersion={0}
       />,
     );
 
-    const row = getTaskRow("taskTypes.embedding");
+    const row = getTaskRow("taskTypes.main_chat");
     await user.click(
       within(row).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.main_chat - selectPreset",
       }),
     );
 
@@ -263,7 +209,6 @@ describe("ModelTaskDefaultsSection", () => {
 
   it("announces defaults loading errors", () => {
     mocks.error = "admin defaults unavailable";
-
     render(<ModelTaskDefaultsSection presets={[]} presetsVersion={0} />);
 
     const alert = screen.getByRole("alert", { name: "defaultLoadFailed" });
@@ -274,38 +219,20 @@ describe("ModelTaskDefaultsSection", () => {
   it("shows concrete save failures as alerts", async () => {
     const user = userEvent.setup();
     mocks.save.mockRejectedValueOnce(new Error("admin default denied"));
-
     render(
       <ModelTaskDefaultsSection
-        presets={[
-          {
-            id: "preset-embed",
-            name: "Embed Default",
-            provider: "openai",
-            base_url: null,
-            key_hint: null,
-            model_name: "text-embedding-3-large",
-            preset_type: "embedding",
-            input_price_per_million: 0,
-            cache_write_input_price_per_million: 0,
-            cache_read_input_price_per_million: 0,
-            output_price_per_million: 0,
-            is_valid: true,
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          },
-        ]}
+        presets={[textPreset("preset-chat", "Chat Default")]}
         presetsVersion={0}
       />,
     );
 
-    const row = getTaskRow("taskTypes.embedding");
+    const row = getTaskRow("taskTypes.main_chat");
     await user.click(
       within(row).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.main_chat - selectPreset",
       }),
     );
-    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
     await user.click(within(row).getByRole("button", { name: "save" }));
 
     const alert = await within(row).findByRole("alert", { name: "defaultSaveFailed" });

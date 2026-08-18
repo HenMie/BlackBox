@@ -13,10 +13,7 @@ from app.models.provider import ModelPreset
 from app.models.user import User
 from app.schemas.model_preset import ModelPresetCreate, ModelPresetUpdate
 from app.services.crypto import encrypt_api_key, make_key_hint
-from app.services.model_preset import (
-    canonicalize_stored_preset_type,
-    resolve_request_preset_type,
-)
+from app.services.model_preset import resolve_request_preset_type
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_model_preset_not_found_detail,
@@ -268,18 +265,11 @@ async def list_model_presets(
     )
     presets = list(result.scalars().all())
 
-    filtered_presets: list[ModelPreset] = []
-    for preset in presets:
-        canonical_type = await canonicalize_stored_preset_type(
-            preset.preset_type,
-            preset.provider,
-            preset.model_name,
-        )
-        if canonical_filter is None or canonical_type == canonical_filter:
-            preset.preset_type = canonical_type
-            filtered_presets.append(preset)
-
-    return filtered_presets
+    return [
+        preset
+        for preset in presets
+        if canonical_filter is None or preset.preset_type == canonical_filter
+    ]
 
 
 async def get_model_preset(
@@ -299,11 +289,6 @@ async def get_model_preset(
             raise NotFoundError(detail)
         raise NotFoundError("Model Preset not found")
 
-    preset.preset_type = await canonicalize_stored_preset_type(
-        preset.preset_type,
-        preset.provider,
-        preset.model_name,
-    )
     return preset
 
 
@@ -353,11 +338,6 @@ async def create_model_preset(
 
     await db.commit()
     await db.refresh(preset)
-    preset.preset_type = await canonicalize_stored_preset_type(
-        preset.preset_type,
-        preset.provider,
-        preset.model_name,
-    )
     return preset
 
 
@@ -453,11 +433,6 @@ async def update_model_preset(
 
     await db.commit()
     await db.refresh(preset)
-    preset.preset_type = await canonicalize_stored_preset_type(
-        preset.preset_type,
-        preset.provider,
-        preset.model_name,
-    )
     return preset
 
 

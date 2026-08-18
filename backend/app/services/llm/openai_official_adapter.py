@@ -5,7 +5,7 @@ from typing import Any, AsyncIterator
 
 from openai import AsyncOpenAI
 
-from app.services.llm.base import EmbeddingResponse, LLMMessage, LLMResponse, LLMStreamEvent
+from app.services.llm.base import LLMMessage, LLMResponse, LLMStreamEvent
 from app.services.llm.openai_adapter import OpenAIAdapter
 from app.services.llm.openai_reasoning import extract_content_chunks, extract_reasoning_chunks
 
@@ -132,23 +132,3 @@ class OfficialOpenAIAdapter(OpenAIAdapter):
             **kwargs,
         ):
             yield event
-
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
-        model = kwargs.get("embedding_model", self.model)
-        client = self._client()
-        try:
-            response = await client.embeddings.create(model=model, input=text)
-        finally:
-            await client.close()
-        usage = response.usage.model_dump() if response.usage else {}
-        return EmbeddingResponse(
-            vector=response.data[0].embedding,
-            usage=self._build_usage(
-                task_type="embedding",
-                model=model,
-                prompt_tokens=usage.get("prompt_tokens", 0),
-                completion_tokens=0,
-                total_tokens=usage.get("total_tokens", 0),
-                cache_read_prompt_tokens=self._cache_read_prompt_tokens(usage),
-            ),
-        )

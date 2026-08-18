@@ -254,7 +254,7 @@ fn token_usage_from_text_execution(
     TokenUsageLedgerWrite {
         user_id,
         conversation_id: None,
-        model_preset_id: pricing.model_preset_id,
+        model_preset_id: Some(pricing.model_preset_id),
         provider: execution.response.provider.to_string(),
         model: execution.response.model.clone(),
         task_type: "main_chat".to_string(),
@@ -369,9 +369,10 @@ async fn has_diary_interactions(
 }
 
 fn map_hindsight_error(error: HindsightError) -> ApiError {
+    eprintln!("Hindsight request failed: {error}");
     ApiError {
         status: error.status(),
-        detail: error.to_string(),
+        detail: error.public_detail(),
     }
 }
 

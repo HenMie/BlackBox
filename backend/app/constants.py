@@ -38,7 +38,6 @@ class PromptScope(StrEnum):
 
 class TaskType(StrEnum):
     MAIN_CHAT = "main_chat"
-    EMBEDDING = "embedding"
     IMAGE_GENERATION = "image_generation"
     VISION = "vision"
 
@@ -50,9 +49,7 @@ class AssignmentMode(StrEnum):
 
 class PresetType(StrEnum):
     TEXT = "text"
-    EMBEDDING = "embedding"
     IMAGE_GENERATION = "image_generation"
-    RERANK = "rerank"
 
 
 class LLMProvider(StrEnum):

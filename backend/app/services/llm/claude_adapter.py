@@ -5,7 +5,6 @@ from typing import Any, AsyncIterator
 from anthropic import AsyncAnthropic
 
 from app.services.llm.base import (
-    EmbeddingResponse,
     LLMAdapter,
     LLMMessage,
     LLMResponse,
@@ -242,9 +241,6 @@ class ClaudeAdapter(LLMAdapter):
             thinking=thinking,
         ):
             yield event
-
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
-        raise NotImplementedError("Claude does not provide an embedding API")
 
     def normalize_usage(self, raw_usage: dict) -> UsageInfo:
         input_tokens = raw_usage.get("input_tokens", 0)

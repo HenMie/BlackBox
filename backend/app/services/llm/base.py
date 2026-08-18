@@ -56,12 +56,6 @@ class LLMResponse:
 
 
 @dataclass
-class EmbeddingResponse:
-    vector: list[float]
-    usage: UsageInfo
-
-
-@dataclass
 class ImageResponse:
     image_data: bytes
     content_type: str = "image/png"
@@ -154,10 +148,6 @@ class LLMAdapter(abc.ABC):
         thinking: bool = False,
         **kwargs,
     ) -> AsyncIterator[LLMStreamEvent]:
-        ...
-
-    @abc.abstractmethod
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         ...
 
     async def generate_image(self, prompt: str, **kwargs) -> ImageResponse:

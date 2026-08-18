@@ -1,48 +1,13 @@
 {
   "request_filter_cases": [
     {
-      "name": "legacy_image_alias",
-      "input": "image",
+      "name": "image_generation",
+      "input": "image_generation",
       "expected": "image_generation"
     },
     {
-      "name": "embedding_alias",
-      "input": "embeddings",
-      "expected": "embedding"
-    },
-    {
-      "name": "rerank_passthrough",
-      "input": "rerank",
-      "expected": "rerank"
-    }
-  ],
-  "stored_type_cases": [
-    {
-      "name": "novelai_text_infers_image_generation",
-      "preset_type": "text",
-      "provider": "novelai",
-      "model_name": "nai-diffusion-4-5-full",
-      "expected": "image_generation"
-    },
-    {
-      "name": "embedding_alias_canonicalizes",
-      "preset_type": "embed",
-      "provider": "openai",
-      "model_name": "text-embedding-3-large",
-      "expected": "embedding"
-    },
-    {
-      "name": "rerank_alias_canonicalizes",
-      "preset_type": "reranker",
-      "provider": "openai",
-      "model_name": "rerank-1",
-      "expected": "rerank"
-    },
-    {
-      "name": "chat_text_stays_text",
-      "preset_type": "text",
-      "provider": "openai",
-      "model_name": "gpt-4o-mini",
+      "name": "text",
+      "input": "text",
       "expected": "text"
     }
   ],

@@ -19,17 +19,15 @@ PRESET_ID = uuid.UUID("00000000-0000-0000-0000-000000000041")
 def _make_response(**overrides) -> ModelProfileResponse:
     defaults = dict(
         id=PROFILE_ID,
-        task_type="embedding",
+        task_type="main_chat",
         assignment_mode=AssignmentMode.CUSTOM,
         provider="openai",
-        model="text-embedding-3-large",
-        config={"model_preset_id": str(PRESET_ID)},
+        model="gpt-4o-mini",
         effective_preset_id=PRESET_ID,
-        effective_preset_name="Embedding Default",
+        effective_preset_name="Chat Default",
         admin_preset_id=PRESET_ID,
-        admin_preset_name="Embedding Default",
+        admin_preset_name="Chat Default",
         is_admin_default_configured=True,
-        is_legacy_custom_config=False,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         warning=None,
@@ -41,14 +39,13 @@ def _make_response(**overrides) -> ModelProfileResponse:
 @pytest.mark.asyncio
 async def test_list_model_profiles(client):
     responses = [
-        _make_response(task_type="embedding"),
+        _make_response(task_type="main_chat"),
         _make_response(
             id=None,
             task_type="vision",
             assignment_mode=AssignmentMode.FOLLOW_ADMIN,
             provider="openai",
             model="gpt-4o-mini",
-            config=None,
             effective_preset_id=PRESET_ID,
             effective_preset_name="Table Fill Default",
             admin_preset_id=PRESET_ID,
@@ -67,7 +64,7 @@ async def test_list_model_profiles(client):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 2
-    assert data[0]["task_type"] == "embedding"
+    assert data[0]["task_type"] == "main_chat"
     assert data[1]["assignment_mode"] == "follow_admin"
 
 
@@ -75,15 +72,14 @@ async def test_list_model_profiles(client):
 async def test_get_model_profile_returns_follow_admin_state(client):
     response = _make_response(
         id=None,
-        task_type="embedding",
+        task_type="main_chat",
         assignment_mode=AssignmentMode.FOLLOW_ADMIN,
         provider="openai",
-        model="text-embedding-3-large",
-        config=None,
+        model="gpt-4o-mini",
         effective_preset_id=PRESET_ID,
-        effective_preset_name="Embedding Default",
+        effective_preset_name="Chat Default",
         admin_preset_id=PRESET_ID,
-        admin_preset_name="Embedding Default",
+        admin_preset_name="Chat Default",
         created_at=None,
         updated_at=None,
     )
@@ -92,12 +88,19 @@ async def test_get_model_profile_returns_follow_admin_state(client):
         "app.routers.model_config.get_effective_model_profile",
         new=AsyncMock(return_value=response),
     ):
-        resp = await client.get("/api/v1/settings/models/embedding")
+        resp = await client.get("/api/v1/settings/models/main_chat")
 
     assert resp.status_code == 200
     data = resp.json()
     assert data["assignment_mode"] == "follow_admin"
-    assert data["admin_preset_name"] == "Embedding Default"
+    assert data["admin_preset_name"] == "Chat Default"
+
+
+@pytest.mark.asyncio
+async def test_get_model_profile_rejects_unknown_task(client):
+    resp = await client.get("/api/v1/settings/models/unknown_task")
+
+    assert resp.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -113,8 +116,8 @@ async def test_upsert_model_profile_custom(client, mock_db):
     preset = type("Preset", (), {
         "id": PRESET_ID,
         "provider": "openai",
-        "model_name": "text-embedding-3-large",
-        "preset_type": "embedding",
+        "model_name": "gpt-4o-mini",
+        "preset_type": "text",
     })()
     response = _make_response()
     profile = type("Profile", (), {"id": PROFILE_ID})()
@@ -136,7 +139,7 @@ async def test_upsert_model_profile_custom(client, mock_db):
         mock_db.execute = AsyncMock(
             return_value=type("Result", (), {"scalar": lambda self: 0})()
         )
-        resp = await client.patch("/api/v1/settings/models/embedding", json={
+        resp = await client.patch("/api/v1/settings/models/main_chat", json={
             "assignment_mode": "custom",
             "model_preset_id": str(PRESET_ID),
         })
@@ -157,7 +160,6 @@ async def test_upsert_model_profile_follow_admin(client, mock_db):
         assignment_mode=AssignmentMode.FOLLOW_ADMIN,
         provider="openai",
         model="gpt-4o-mini",
-        config=None,
         effective_preset_id=PRESET_ID,
         effective_preset_name="Vision Default",
         admin_preset_id=PRESET_ID,
@@ -220,8 +222,8 @@ async def test_upsert_model_profile_maps_rust_control_plane_error(client, mock_d
     preset = type("Preset", (), {
         "id": PRESET_ID,
         "provider": "openai",
-        "model_name": "text-embedding-3-large",
-        "preset_type": "embedding",
+        "model_name": "gpt-4o-mini",
+        "preset_type": "text",
     })()
 
     with patch(
@@ -240,7 +242,7 @@ async def test_upsert_model_profile_maps_rust_control_plane_error(client, mock_d
         "app.routers.model_config.set_custom_model_profile",
         new=AsyncMock(),
     ) as mock_set:
-        resp = await client.patch("/api/v1/settings/models/embedding", json={
+        resp = await client.patch("/api/v1/settings/models/main_chat", json={
             "assignment_mode": "custom",
             "model_preset_id": str(PRESET_ID),
         })
@@ -264,7 +266,7 @@ async def test_upsert_model_profile_missing_preset_returns_python_not_found_when
         new=AsyncMock(),
     ) as mock_validate:
         resp = await client.patch(
-            "/api/v1/settings/models/embedding",
+            "/api/v1/settings/models/main_chat",
             json={
                 "assignment_mode": "custom",
                 "model_preset_id": str(PRESET_ID),
@@ -296,7 +298,7 @@ async def test_upsert_model_profile_missing_preset_materializes_rust_detail_when
         new=AsyncMock(),
     ) as mock_validate:
         resp = await client.patch(
-            "/api/v1/settings/models/embedding",
+            "/api/v1/settings/models/main_chat",
             json={
                 "assignment_mode": "custom",
                 "model_preset_id": str(PRESET_ID),
@@ -335,7 +337,7 @@ async def test_upsert_model_profile_missing_preset_maps_materialize_control_plan
         new=AsyncMock(),
     ) as mock_validate:
         resp = await client.patch(
-            "/api/v1/settings/models/embedding",
+            "/api/v1/settings/models/main_chat",
             json={
                 "assignment_mode": "custom",
                 "model_preset_id": str(PRESET_ID),

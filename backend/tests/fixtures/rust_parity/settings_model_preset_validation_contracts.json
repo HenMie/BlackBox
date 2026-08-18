@@ -1,15 +1,13 @@
 {
   "cases": [
     {
-      "name": "embedding_accepts_embedding_alias",
-      "task_type": "embedding",
-      "preset_type": "embed",
-      "provider": "openai",
-      "model_name": "text-embedding-3-large",
+      "name": "main_chat_accepts_text_preset",
+      "task_type": "main_chat",
+      "preset_type": "text",
       "expected": {
-        "task_type": "embedding",
-        "required_preset_type": "embedding",
-        "actual_preset_type": "embedding",
+        "task_type": "main_chat",
+        "required_preset_type": "text",
+        "actual_preset_type": "text",
         "compatible": true,
         "error": null
       }
@@ -18,8 +16,6 @@
       "name": "image_generation_rejects_text_chat_preset",
       "task_type": "image_generation",
       "preset_type": "text",
-      "provider": "openai",
-      "model_name": "gpt-4o-mini",
       "expected": {
         "task_type": "image_generation",
         "required_preset_type": "image_generation",
@@ -32,8 +28,6 @@
       "name": "vision_accepts_text_models",
       "task_type": "vision",
       "preset_type": "text",
-      "provider": "openai",
-      "model_name": "gpt-4o-mini",
       "expected": {
         "task_type": "vision",
         "required_preset_type": "text",

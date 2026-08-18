@@ -14,7 +14,6 @@ EXACT_LOCAL_SOURCE = "tiktoken"
 EXACT_LOCAL_COMPAT_SOURCE = "tiktoken_openai_compat"
 ESTIMATED_SOURCE = "local_chars_per_token"
 DEFAULT_OPENAI_ENCODING = "o200k_base"
-DEFAULT_EMBEDDING_ENCODING = "cl100k_base"
 
 
 @dataclass(frozen=True)
@@ -46,9 +45,6 @@ def _uses_openai_tokenizer(*, provider: str | None) -> bool:
 def _resolve_openai_encoding_name(model: str | None) -> str:
     if not model:
         return DEFAULT_OPENAI_ENCODING
-    lowered_model = model.lower()
-    if lowered_model.startswith(("text-embedding-3", "text-embedding-ada")):
-        return DEFAULT_EMBEDDING_ENCODING
     try:
         return tiktoken.encoding_for_model(model).name
     except KeyError:

@@ -13,9 +13,6 @@ use crate::model_policy::{
 };
 
 const PRESET_TYPE_TEXT: &str = "text";
-const PRESET_TYPE_EMBEDDING: &str = "embedding";
-const PRESET_TYPE_IMAGE_GENERATION: &str = "image_generation";
-const PRESET_TYPE_RERANK: &str = "rerank";
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const DEFAULT_CLAUDE_BASE_URL: &str = "https://api.anthropic.com";
@@ -23,7 +20,7 @@ const CLAUDE_API_VERSION: &str = "2023-06-01";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextRuntimePricing {
-    pub model_preset_id: Option<Uuid>,
+    pub model_preset_id: Uuid,
     pub pricing: Pricing,
 }
 
@@ -102,8 +99,6 @@ pub enum TextRuntimeServiceError {
     MissingProfile(Uuid, String),
     #[error("model preset {0} not found or not accessible")]
     MissingPreset(Uuid),
-    #[error("no valid provider credential for provider {provider}")]
-    MissingCredential { provider: String },
     #[error("task {task_type} requires a text preset, got {actual_type}")]
     InvalidPresetType {
         task_type: String,
@@ -122,66 +117,16 @@ struct ModelPresetRuntimeRow {
     pricing: Pricing,
 }
 
-fn parse_model_preset_id(config: Option<&serde_json::Value>) -> Option<Uuid> {
-    config
-        .and_then(|json| json.get("model_preset_id"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|raw| Uuid::parse_str(raw).ok())
-}
-
-fn canonicalize_stored_preset_type(raw: &str, provider: &str, model_name: &str) -> &'static str {
-    let normalized = raw.trim().to_ascii_lowercase().replace('-', "_");
-    match normalized.as_str() {
-        PRESET_TYPE_EMBEDDING | "embed" | "embeddings" => PRESET_TYPE_EMBEDDING,
-        PRESET_TYPE_IMAGE_GENERATION | "image" | "images" | "img" | "image_gen" | "imagegen" => {
-            PRESET_TYPE_IMAGE_GENERATION
-        }
-        PRESET_TYPE_RERANK | "reranker" => PRESET_TYPE_RERANK,
-        PRESET_TYPE_TEXT | "chat" | "llm" | "main_chat" | "vision" => {
-            infer_preset_type_from_provider_model(provider, model_name)
-        }
-        _ => infer_preset_type_from_provider_model(provider, model_name),
-    }
-}
-
-fn infer_preset_type_from_provider_model(provider: &str, model_name: &str) -> &'static str {
-    let provider_key = provider.trim().to_ascii_lowercase();
-    let model_key = model_name.trim().to_ascii_lowercase();
-    if provider_key == "novelai" {
-        return PRESET_TYPE_IMAGE_GENERATION;
-    }
-    if model_key.contains("embedding") || model_key.starts_with("text-embedding") {
-        return PRESET_TYPE_EMBEDDING;
-    }
-    if [
-        "dall-e",
-        "dalle",
-        "diffusion",
-        "stable-diffusion",
-        "sdxl",
-        "flux",
-    ]
-    .iter()
-    .any(|hint| model_key.contains(hint))
-    {
-        return PRESET_TYPE_IMAGE_GENERATION;
-    }
-    PRESET_TYPE_TEXT
-}
-
 fn ensure_text_preset_type(
     task_type: &str,
     preset_type: &str,
-    provider: &str,
-    model_name: &str,
 ) -> Result<(), TextRuntimeServiceError> {
-    let actual_type = canonicalize_stored_preset_type(preset_type, provider, model_name);
-    if actual_type == PRESET_TYPE_TEXT {
+    if preset_type == PRESET_TYPE_TEXT {
         return Ok(());
     }
     Err(TextRuntimeServiceError::InvalidPresetType {
         task_type: task_type.to_string(),
-        actual_type: actual_type.to_string(),
+        actual_type: preset_type.to_string(),
     })
 }
 
@@ -189,14 +134,8 @@ fn build_request_from_preset(
     user_id: Uuid,
     task_type: &str,
     preset: ModelPresetRuntimeRow,
-    include_pricing: bool,
 ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
-    ensure_text_preset_type(
-        task_type,
-        &preset.preset_type,
-        &preset.provider,
-        &preset.model_name,
-    )?;
+    ensure_text_preset_type(task_type, &preset.preset_type)?;
     Ok(TextRuntimeRequest {
         user_id,
         task_type: task_type.to_string(),
@@ -205,17 +144,8 @@ fn build_request_from_preset(
         base_url: preset.base_url,
         encrypted_api_key: preset.encrypted_key,
         pricing: TextRuntimePricing {
-            model_preset_id: include_pricing.then_some(preset.id),
-            pricing: if include_pricing {
-                preset.pricing
-            } else {
-                Pricing {
-                    input_price_per_million: 0.0,
-                    cache_write_input_price_per_million: 0.0,
-                    cache_read_input_price_per_million: 0.0,
-                    output_price_per_million: 0.0,
-                }
-            },
+            model_preset_id: preset.id,
+            pricing: preset.pricing,
         },
     })
 }
@@ -273,41 +203,6 @@ impl SqlxTextRuntimeResolver {
             },
         })
     }
-
-    async fn load_provider_fallback_preset(
-        &self,
-        user_id: Uuid,
-        provider: &str,
-    ) -> Result<Option<ModelPresetRuntimeRow>, TextRuntimeServiceError> {
-        let row = sqlx::query(
-            "SELECT id, provider, base_url, encrypted_key, model_name, preset_type,
-                    input_price_per_million, cache_write_input_price_per_million,
-                    cache_read_input_price_per_million, output_price_per_million
-             FROM model_presets
-             WHERE (user_id IS NULL OR user_id = $1)
-               AND provider = $2
-             LIMIT 1",
-        )
-        .bind(user_id)
-        .bind(provider)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row.map(|row| ModelPresetRuntimeRow {
-            id: row.get("id"),
-            provider: row.get("provider"),
-            base_url: row.get("base_url"),
-            encrypted_key: row.get("encrypted_key"),
-            model_name: row.get("model_name"),
-            preset_type: row.get("preset_type"),
-            pricing: Pricing {
-                input_price_per_million: row.get("input_price_per_million"),
-                cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
-                cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
-                output_price_per_million: row.get("output_price_per_million"),
-            },
-        }))
-    }
 }
 
 #[async_trait]
@@ -318,7 +213,7 @@ impl TextRuntimeResolver for SqlxTextRuntimeResolver {
         task_type: &str,
     ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
         let profile_row = sqlx::query(
-            "SELECT task_type, provider, model, config
+            "SELECT task_type, model_preset_id
              FROM user_model_profiles
              WHERE user_id = $1
                AND task_type = $2
@@ -330,68 +225,13 @@ impl TextRuntimeResolver for SqlxTextRuntimeResolver {
         .await?;
 
         if let Some(profile_row) = profile_row {
-            let provider: String = profile_row.get("provider");
-            let model: String = profile_row.get("model");
             let task_type_value: String = profile_row.get("task_type");
-            let config: Option<serde_json::Value> = profile_row.get("config");
-
-            if let Some(preset_id) = parse_model_preset_id(config.as_ref()) {
-                return build_request_from_preset(
-                    user_id,
-                    &task_type_value,
-                    self.load_preset_by_id(user_id, preset_id).await?,
-                    true,
-                );
-            }
-
-            let base_url = config
-                .as_ref()
-                .and_then(|json| json.get("base_url"))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-
-            let credential_row = sqlx::query(
-                "SELECT encrypted_key
-                 FROM user_provider_credentials
-                 WHERE user_id = $1
-                   AND provider = $2
-                   AND is_valid = TRUE
-                 LIMIT 1",
-            )
-            .bind(user_id)
-            .bind(&provider)
-            .fetch_optional(&self.pool)
-            .await?;
-
-            if let Some(credential_row) = credential_row {
-                let encrypted_api_key: String = credential_row.get("encrypted_key");
-                return Ok(TextRuntimeRequest {
-                    user_id,
-                    task_type: task_type_value,
-                    provider,
-                    model,
-                    base_url,
-                    encrypted_api_key,
-                    pricing: TextRuntimePricing {
-                        model_preset_id: None,
-                        pricing: Pricing {
-                            input_price_per_million: 0.0,
-                            cache_write_input_price_per_million: 0.0,
-                            cache_read_input_price_per_million: 0.0,
-                            output_price_per_million: 0.0,
-                        },
-                    },
-                });
-            }
-
-            if let Some(preset) = self
-                .load_provider_fallback_preset(user_id, &provider)
-                .await?
-            {
-                return build_request_from_preset(user_id, &task_type_value, preset, false);
-            }
-
-            return Err(TextRuntimeServiceError::MissingCredential { provider });
+            let preset_id: Uuid = profile_row.get("model_preset_id");
+            return build_request_from_preset(
+                user_id,
+                &task_type_value,
+                self.load_preset_by_id(user_id, preset_id).await?,
+            );
         }
 
         let admin_default_row = sqlx::query(
@@ -410,7 +250,6 @@ impl TextRuntimeResolver for SqlxTextRuntimeResolver {
             user_id,
             task_type,
             self.load_preset_by_id(user_id, preset_id).await?,
-            true,
         )
     }
 }
@@ -914,7 +753,7 @@ mod tests {
             )
             .expect("encrypt should succeed"),
             pricing: TextRuntimePricing {
-                model_preset_id: None,
+                model_preset_id: Uuid::new_v4(),
                 pricing: crate::model_policy::Pricing {
                     input_price_per_million: 0.0,
                     cache_write_input_price_per_million: 0.0,

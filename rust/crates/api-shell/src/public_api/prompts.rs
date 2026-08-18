@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser};
 use crate::{
-    PromptVariableCatalogContracts, app::AppState, canonicalize_model_preset_type,
+    MODEL_ASSIGNMENT_TASK_TYPES, PromptVariableCatalogContracts, app::AppState,
     expected_preset_type_for_task, prompt_default_scaffolding_contracts,
     prompt_variable_catalog_contracts, resolve_model_preset_request_filter,
 };
@@ -222,9 +222,7 @@ struct SettingsModelProfileRow {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     task_type: String,
-    provider: String,
-    model: String,
-    config: Option<Value>,
+    model_preset_id: Uuid,
 }
 
 #[derive(Debug, Clone)]
@@ -381,13 +379,11 @@ pub struct SettingsModelResponse {
     pub assignment_mode: String,
     pub provider: Option<String>,
     pub model: Option<String>,
-    pub config: Option<Value>,
     pub effective_preset_id: Option<Uuid>,
     pub effective_preset_name: Option<String>,
     pub admin_preset_id: Option<Uuid>,
     pub admin_preset_name: Option<String>,
     pub is_admin_default_configured: bool,
-    pub is_legacy_custom_config: bool,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
     pub warning: Option<String>,
@@ -832,9 +828,7 @@ fn settings_model_profile_row_from_pg(row: sqlx::postgres::PgRow) -> SettingsMod
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
         task_type: row.get("task_type"),
-        provider: row.get("provider"),
-        model: row.get("model"),
-        config: row.get("config"),
+        model_preset_id: row.get("model_preset_id"),
     }
 }
 
@@ -940,12 +934,6 @@ fn response_from_scheme(
 }
 
 fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
-    let preset_type = canonicalize_model_preset_type(
-        Some(row.preset_type.as_str()),
-        &row.provider,
-        &row.model_name,
-    );
-
     ModelPresetResponse {
         id: row.id,
         created_at: row.created_at,
@@ -955,7 +943,7 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
         base_url: row.base_url,
         key_hint: row.key_hint,
         model_name: row.model_name,
-        preset_type,
+        preset_type: row.preset_type,
         input_price_per_million: row.input_price_per_million,
         cache_write_input_price_per_million: row.cache_write_input_price_per_million,
         cache_read_input_price_per_million: row.cache_read_input_price_per_million,
@@ -965,72 +953,54 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
     }
 }
 
-const SETTINGS_MODEL_TASK_TYPES: [&str; 4] =
-    ["main_chat", "embedding", "image_generation", "vision"];
-
-fn model_preset_id_from_config(config: &Option<Value>) -> Option<Uuid> {
-    config
-        .as_ref()?
-        .get("model_preset_id")?
-        .as_str()
-        .and_then(|value| Uuid::parse_str(value).ok())
-}
+const SETTINGS_MODEL_TASK_TYPES: [&str; 3] = MODEL_ASSIGNMENT_TASK_TYPES;
 
 fn response_from_settings_model(
     task_type: &str,
     profile: Option<&SettingsModelProfileRow>,
     admin_default: Option<&AdminModelTaskDefaultRow>,
     presets_by_id: &HashMap<Uuid, ModelPresetRow>,
-) -> SettingsModelResponse {
+) -> Result<SettingsModelResponse, ApiError> {
     let admin_preset =
         admin_default.and_then(|default| presets_by_id.get(&default.model_preset_id));
     if let Some(profile) = profile {
-        let profile_preset = model_preset_id_from_config(&profile.config)
-            .and_then(|preset_id| presets_by_id.get(&preset_id));
-        return SettingsModelResponse {
+        let profile_preset = presets_by_id.get(&profile.model_preset_id).ok_or_else(|| {
+            ApiError::internal(format!(
+                "Model profile for task_type={task_type} references a missing preset"
+            ))
+        })?;
+        return Ok(SettingsModelResponse {
             id: Some(profile.id),
             task_type: task_type.to_string(),
             assignment_mode: "custom".to_string(),
-            provider: Some(
-                profile_preset
-                    .map(|preset| preset.provider.clone())
-                    .unwrap_or_else(|| profile.provider.clone()),
-            ),
-            model: Some(
-                profile_preset
-                    .map(|preset| preset.model_name.clone())
-                    .unwrap_or_else(|| profile.model.clone()),
-            ),
-            config: profile.config.clone(),
-            effective_preset_id: profile_preset.map(|preset| preset.id),
-            effective_preset_name: profile_preset.map(|preset| preset.name.clone()),
+            provider: Some(profile_preset.provider.clone()),
+            model: Some(profile_preset.model_name.clone()),
+            effective_preset_id: Some(profile_preset.id),
+            effective_preset_name: Some(profile_preset.name.clone()),
             admin_preset_id: admin_preset.map(|preset| preset.id),
             admin_preset_name: admin_preset.map(|preset| preset.name.clone()),
             is_admin_default_configured: admin_preset.is_some(),
-            is_legacy_custom_config: profile_preset.is_none(),
             created_at: Some(profile.created_at),
             updated_at: Some(profile.updated_at),
             warning: None,
-        };
+        });
     }
 
-    SettingsModelResponse {
+    Ok(SettingsModelResponse {
         id: None,
         task_type: task_type.to_string(),
         assignment_mode: "follow_admin".to_string(),
         provider: admin_preset.map(|preset| preset.provider.clone()),
         model: admin_preset.map(|preset| preset.model_name.clone()),
-        config: None,
         effective_preset_id: admin_preset.map(|preset| preset.id),
         effective_preset_name: admin_preset.map(|preset| preset.name.clone()),
         admin_preset_id: admin_preset.map(|preset| preset.id),
         admin_preset_name: admin_preset.map(|preset| preset.name.clone()),
         is_admin_default_configured: admin_preset.is_some(),
-        is_legacy_custom_config: false,
         created_at: None,
         updated_at: None,
         warning: None,
-    }
+    })
 }
 
 fn invalid_task_type_error() -> ApiError {
@@ -1061,11 +1031,7 @@ fn validate_settings_model_preset_matches_task(
     preset: &ModelPresetRow,
 ) -> Result<(), ApiError> {
     let required = expected_preset_type_for_task(task_type).map_err(ApiError::bad_request)?;
-    let actual = canonicalize_model_preset_type(
-        Some(preset.preset_type.as_str()),
-        &preset.provider,
-        &preset.model_name,
-    );
+    let actual = preset.preset_type.as_str();
     if actual != required {
         return Err(ApiError::bad_request(format!(
             "Task {task_type} requires a {required} preset, got {actual}"
@@ -1306,11 +1272,7 @@ fn build_model_preset_update_plan(
         model_name = value.clone();
     }
 
-    let mut preset_type = canonicalize_model_preset_type(
-        Some(current.preset_type.as_str()),
-        &current.provider,
-        &current.model_name,
-    );
+    let mut preset_type = current.preset_type.clone();
     if let Some(value) = body.preset_type.as_ref() {
         let canonical =
             resolve_model_preset_request_filter(value).map_err(ApiError::bad_request)?;
@@ -2673,7 +2635,7 @@ async fn load_settings_model_context(
     ApiError,
 > {
     let profile_rows = sqlx::query(
-        "SELECT id, created_at, updated_at, task_type, provider, model, config \
+        "SELECT id, created_at, updated_at, task_type, model_preset_id \
          FROM user_model_profiles WHERE user_id = $1",
     )
     .bind(user_id)
@@ -3668,7 +3630,7 @@ pub async fn list_settings_models(
                     &presets_by_id,
                 )
             })
-            .collect(),
+            .collect::<Result<Vec<_>, _>>()?,
     ))
 }
 
@@ -3690,7 +3652,7 @@ pub async fn get_settings_model(
         profiles_by_task.get(&path.task_type),
         defaults_by_task.get(&path.task_type),
         &presets_by_id,
-    )))
+    )?))
 }
 
 pub async fn update_settings_model(
@@ -3714,12 +3676,10 @@ pub async fn update_settings_model(
             validate_settings_model_preset_matches_task(&path.task_type, &preset)?;
 
             let result = sqlx::query(
-                "UPDATE user_model_profiles SET provider = $1, model = $2, config = $3, updated_at = NOW() \
-                 WHERE user_id = $4 AND task_type = $5",
+                "UPDATE user_model_profiles SET model_preset_id = $1, updated_at = NOW() \
+                 WHERE user_id = $2 AND task_type = $3",
             )
-            .bind(&preset.provider)
-            .bind(&preset.model_name)
-            .bind(serde_json::json!({"model_preset_id": preset.id.to_string()}))
+            .bind(preset.id)
             .bind(user.id)
             .bind(&path.task_type)
             .execute(pool)
@@ -3727,15 +3687,13 @@ pub async fn update_settings_model(
             .map_err(|_| ApiError::internal("Failed to update settings model profile"))?;
             if result.rows_affected() == 0 {
                 sqlx::query(
-                    "INSERT INTO user_model_profiles (id, user_id, task_type, provider, model, config) \
-                     VALUES ($1, $2, $3, $4, $5, $6)",
+                    "INSERT INTO user_model_profiles (id, user_id, task_type, model_preset_id) \
+                     VALUES ($1, $2, $3, $4)",
                 )
                 .bind(Uuid::new_v4())
                 .bind(user.id)
                 .bind(&path.task_type)
-                .bind(&preset.provider)
-                .bind(&preset.model_name)
-                .bind(serde_json::json!({"model_preset_id": preset.id.to_string()}))
+                .bind(preset.id)
                 .execute(pool)
                 .await
                 .map_err(|_| ApiError::internal("Failed to create settings model profile"))?;
@@ -3771,7 +3729,7 @@ pub async fn update_settings_model(
         profiles_by_task.get(&path.task_type),
         defaults_by_task.get(&path.task_type),
         &presets_by_id,
-    );
+    )?;
     Ok(Json(response))
 }
 
@@ -3949,16 +3907,20 @@ mod tests {
     }
 
     fn model_preset_row(user_id: Option<Uuid>, preset_type: &str) -> ModelPresetRow {
+        let (provider, model_name) = match preset_type {
+            "image" | "image_generation" => ("novelai", "nai-diffusion-4-5-full"),
+            _ => ("openai", "gpt-4o-mini"),
+        };
         ModelPresetRow {
             id: Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
             created_at: ts("2026-02-02T00:00:00Z"),
             updated_at: ts("2026-02-02T00:00:00Z"),
             user_id,
             name: "My Preset".to_string(),
-            provider: "novelai".to_string(),
+            provider: provider.to_string(),
             base_url: None,
             key_hint: Some("nk-a...4567".to_string()),
-            model_name: "nai-diffusion-4-5-full".to_string(),
+            model_name: model_name.to_string(),
             preset_type: preset_type.to_string(),
             input_price_per_million: 0.0,
             cache_write_input_price_per_million: 0.0,
@@ -4001,16 +3963,14 @@ mod tests {
             id: Uuid::parse_str("00000000-0000-0000-0000-000000000040").expect("uuid should parse"),
             created_at: ts("2026-01-01T00:00:00Z"),
             updated_at: ts("2026-01-01T00:00:00Z"),
-            task_type: "embedding".to_string(),
-            provider: "legacy-provider".to_string(),
-            model: "legacy-model".to_string(),
-            config: Some(serde_json::json!({"model_preset_id": preset_id.to_string()})),
+            task_type: "main_chat".to_string(),
+            model_preset_id: preset_id,
         }
     }
 
     fn admin_default_row(preset_id: Uuid) -> AdminModelTaskDefaultRow {
         AdminModelTaskDefaultRow {
-            task_type: "embedding".to_string(),
+            task_type: "main_chat".to_string(),
             model_preset_id: preset_id,
         }
     }
@@ -4238,7 +4198,7 @@ mod tests {
 
     #[test]
     fn model_preset_public_handler_prep_matches_read_contract_shape() {
-        let response = response_from_model_preset(model_preset_row(None, "image"));
+        let response = response_from_model_preset(model_preset_row(None, "image_generation"));
 
         assert_eq!(response.name, "My Preset");
         assert_eq!(response.provider, "novelai");
@@ -4251,9 +4211,9 @@ mod tests {
     fn model_preset_public_handler_prep_marks_user_owned_rows_non_global() {
         let user_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000001").expect("uuid should parse");
-        let response = response_from_model_preset(model_preset_row(Some(user_id), "embedding"));
+        let response = response_from_model_preset(model_preset_row(Some(user_id), "text"));
 
-        assert_eq!(response.preset_type, "embedding");
+        assert_eq!(response.preset_type, "text");
         assert!(!response.is_global);
     }
 
@@ -4296,7 +4256,7 @@ mod tests {
                 name: Some("Renamed Preset".to_string()),
                 base_url: Some("https://api.example.com/v1".to_string()),
                 api_key: Some("sk-new-secret".to_string()),
-                preset_type: Some("chat".to_string()),
+                preset_type: Some("text".to_string()),
                 output_price_per_million: Some(8.0),
                 ..ModelPresetUpdateRequest::default()
             },
@@ -4418,41 +4378,41 @@ mod tests {
 
     #[test]
     fn settings_model_public_handler_prep_matches_follow_admin_shape() {
-        let preset = model_preset_row(None, "embedding");
+        let preset = model_preset_row(None, "text");
         let mut presets = HashMap::new();
         presets.insert(preset.id, preset.clone());
         let admin_default = admin_default_row(preset.id);
 
         let response =
-            response_from_settings_model("embedding", None, Some(&admin_default), &presets);
+            response_from_settings_model("main_chat", None, Some(&admin_default), &presets)
+                .expect("follow-admin response should be valid");
 
         assert_eq!(response.assignment_mode, "follow_admin");
-        assert_eq!(response.provider.as_deref(), Some("novelai"));
+        assert_eq!(response.provider.as_deref(), Some("openai"));
         assert_eq!(response.effective_preset_id, Some(preset.id));
         assert!(response.is_admin_default_configured);
-        assert!(!response.is_legacy_custom_config);
     }
 
     #[test]
     fn settings_model_public_handler_prep_matches_custom_preset_shape() {
-        let preset = model_preset_row(None, "embedding");
+        let preset = model_preset_row(None, "text");
         let profile = settings_profile_row(preset.id);
         let mut presets = HashMap::new();
         presets.insert(preset.id, preset.clone());
         let admin_default = admin_default_row(preset.id);
 
         let response = response_from_settings_model(
-            "embedding",
+            "main_chat",
             Some(&profile),
             Some(&admin_default),
             &presets,
-        );
+        )
+        .expect("custom response should reference a preset");
 
         assert_eq!(response.assignment_mode, "custom");
-        assert_eq!(response.provider.as_deref(), Some("novelai"));
-        assert_eq!(response.model.as_deref(), Some("nai-diffusion-4-5-full"));
+        assert_eq!(response.provider.as_deref(), Some("openai"));
+        assert_eq!(response.model.as_deref(), Some("gpt-4o-mini"));
         assert_eq!(response.effective_preset_name.as_deref(), Some("My Preset"));
-        assert!(!response.is_legacy_custom_config);
     }
 
     #[test]
@@ -4504,11 +4464,12 @@ mod tests {
 
     #[test]
     fn settings_model_write_sidecar_validates_task_preset_compatibility() {
-        validate_settings_model_preset_matches_task(
-            "embedding",
-            &model_preset_row(None, "embedding"),
-        )
-        .expect("embedding task accepts embedding preset");
+        assert_eq!(super::SETTINGS_MODEL_TASK_TYPES.len(), 3);
+        let mut chat_preset = model_preset_row(None, "text");
+        chat_preset.provider = "openai".to_string();
+        chat_preset.model_name = "gpt-4o-mini".to_string();
+        validate_settings_model_preset_matches_task("main_chat", &chat_preset)
+            .expect("main chat task accepts text preset");
 
         let mut text_preset = model_preset_row(None, "text");
         text_preset.provider = "openai".to_string();
@@ -5159,7 +5120,7 @@ mod tests {
             axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_user(),
             Query(ModelPresetsQuery {
-                preset_type: Some("image".to_string()),
+                preset_type: Some("image_generation".to_string()),
             }),
         )
         .await
@@ -5186,7 +5147,7 @@ mod tests {
     async fn settings_model_write_sidecar_valid_request_reaches_db_pool_boundary() {
         let err = update_settings_model(
             axum::extract::Path(SettingsModelsPath {
-                task_type: "embedding".to_string(),
+                task_type: "main_chat".to_string(),
             }),
             axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_user(),

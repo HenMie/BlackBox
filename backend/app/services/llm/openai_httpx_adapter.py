@@ -6,7 +6,6 @@ from typing import Any, AsyncIterator
 import httpx
 
 from app.services.llm.base import (
-    EmbeddingResponse,
     LLMAdapter,
     LLMMessage,
     LLMResponse,
@@ -234,32 +233,6 @@ class OpenAIHTTPXAdapter(LLMAdapter):
             **kwargs,
         ):
             yield event
-
-    async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
-        payload = {
-            "model": kwargs.get("embedding_model", self.model),
-            "input": text,
-        }
-        async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(
-                f"{self.base_url}/embeddings",
-                headers=self._headers(),
-                json=payload,
-            )
-            response.raise_for_status()
-            data = response.json()
-
-        vector = data["data"][0]["embedding"]
-        raw_usage = data.get("usage", {})
-        usage = self._build_usage(
-            task_type="embedding",
-            model=payload["model"],
-            prompt_tokens=raw_usage.get("prompt_tokens", 0),
-            completion_tokens=0,
-            total_tokens=raw_usage.get("total_tokens", 0),
-            cache_read_prompt_tokens=self._cache_read_prompt_tokens(raw_usage),
-        )
-        return EmbeddingResponse(vector=vector, usage=usage)
 
     def normalize_usage(self, raw_usage: dict[str, Any]) -> UsageInfo:
         return self._build_usage(

@@ -26,8 +26,6 @@ const VALID_REASONING_EFFORTS = new Set(["low", "medium", "high"]);
 const MISSING_NOVELAI_KEY_REASON =
   "Missing E2E_NOVELAI_API_KEY (or NOVELAI_API_KEY)";
 const CHAT_PROVIDER = "openai";
-const EMBEDDING_MODEL = (process.env.E2E_EMBEDDING_MODEL || "").trim();
-const MISSING_EMBEDDING_MODEL_REASON = "Missing E2E_EMBEDDING_MODEL";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 function uniqueSuffix() {
@@ -298,41 +296,6 @@ test.describe.serial("Full-Flow Simulation", () => {
     const body = await resp.json();
     expect(body.provider).toBe(CHAT_PROVIDER);
     expect(body.model).toBe(CHAT_MODEL);
-  });
-
-  test("should configure embedding model profile", async ({ page }) => {
-    test.skip(!EMBEDDING_MODEL, MISSING_EMBEDDING_MODEL_REASON);
-
-    const presetResp = await page.request.post("/api/v1/model-presets", {
-      headers: {
-        ...apiHeaders(accessToken),
-        "Content-Type": "application/json",
-      },
-      data: {
-        name: `E2E Embedding Preset ${uniqueSuffix()}`,
-        provider: CHAT_PROVIDER,
-        api_key: LLM_API_KEY,
-        model_name: EMBEDDING_MODEL,
-        base_url: LLM_BASE_URL,
-        preset_type: "embedding",
-      },
-    });
-    expect(presetResp.status()).toBe(201);
-    const preset = await presetResp.json();
-
-    const resp = await page.request.patch("/api/v1/settings/models/embedding", {
-      headers: {
-        ...apiHeaders(accessToken),
-        "Content-Type": "application/json",
-      },
-      data: {
-        assignment_mode: "custom",
-        model_preset_id: preset.id,
-      },
-    });
-    expect(resp.ok()).toBeTruthy();
-    const body = await resp.json();
-    expect(body.model).toBe(EMBEDDING_MODEL);
   });
 
   test("should configure image_generation model profile", async ({ page }) => {

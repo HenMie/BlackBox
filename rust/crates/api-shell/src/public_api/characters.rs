@@ -137,9 +137,10 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
 }
 
 fn map_hindsight_error(error: HindsightError) -> ApiError {
+    eprintln!("Hindsight request failed: {error}");
     ApiError {
         status: error.status(),
-        detail: error.to_string(),
+        detail: error.public_detail(),
     }
 }
 

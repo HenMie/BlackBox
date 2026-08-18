@@ -1302,23 +1302,6 @@ async def materialize_candidate_model_preset_request_filter(
     )
 
 
-async def materialize_candidate_model_preset_canonical_type(
-    *,
-    preset_type: str | None,
-    provider: str,
-    model_name: str,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/model-presets/canonical-type",
-        {
-            "preset_type": preset_type,
-            "provider": provider,
-            "model_name": model_name,
-        },
-        "Rust model preset canonical-type endpoint returned non-object JSON",
-    )
-
-
 async def materialize_candidate_model_preset_not_found_detail() -> dict[str, Any]:
     return await _post_internal_object_response(
         "/_internal/model-presets/error/not-found/materialize",
@@ -1339,16 +1322,12 @@ async def materialize_candidate_settings_model_preset_validation(
     *,
     task_type: str,
     preset_type: str | None,
-    provider: str,
-    model_name: str,
 ) -> dict[str, Any]:
     return await _post_internal_object_response(
         "/_internal/settings-models/validate-preset",
         {
             "task_type": task_type,
             "preset_type": preset_type,
-            "provider": provider,
-            "model_name": model_name,
         },
         "Rust settings-model validate-preset endpoint returned non-object JSON",
     )

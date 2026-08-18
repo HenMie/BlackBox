@@ -107,15 +107,14 @@ use crate::{
     MediaUploadPublicRouteCandidateValidationContract, MediaUploadPublicRoutePrepareRequest,
     MediaUploadPublicRoutePrepareResponseContract, MessageHistoryPageContract,
     MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
-    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
-    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
-    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
-    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
-    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
-    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
-    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
-    ProviderValidationContracts, ProviderValidationPlanRequest,
+    MessageMediaLinkResponseContract, ModelPresetContracts, ModelPresetHttpErrorCase,
+    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
+    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
+    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
+    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
+    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
@@ -165,14 +164,13 @@ use crate::{
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
     materialize_import_success_response, materialize_media_storage_path,
     materialize_media_upload_public_route_candidate_validation,
-    materialize_media_upload_public_route_prepare, materialize_model_preset_canonical_type,
-    materialize_model_preset_not_found_error, materialize_model_preset_request_filter,
-    materialize_prompt_block_not_found_error, materialize_prompt_scheme_not_found_error,
-    materialize_prompt_template_not_found_error, materialize_provider_credential_not_found_error,
-    materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, materialize_restore_artifact_cleanup_evidence,
-    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
-    materialize_settings_model_preset_validation,
+    materialize_media_upload_public_route_prepare, materialize_model_preset_not_found_error,
+    materialize_model_preset_request_filter, materialize_prompt_block_not_found_error,
+    materialize_prompt_scheme_not_found_error, materialize_prompt_template_not_found_error,
+    materialize_provider_credential_not_found_error, materialize_provider_model_policy_lookup,
+    materialize_provider_validation_plan, materialize_provider_validation_result,
+    materialize_restore_artifact_cleanup_evidence, materialize_restore_backup_not_found_detail,
+    materialize_restore_start_response, materialize_settings_model_preset_validation,
     materialize_upload_media_generated_image_cleanup_evidence, message_history_read_contracts,
     model_preset_contracts, model_preset_http_error_contracts, model_preset_read_contracts,
     plan_restore_archive_preflight, plan_restore_runtime_closeout_for_task,
@@ -680,10 +678,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/model-presets/read-contracts",
             get(|| async move { Json(model_preset_read_contracts()) }),
-        )
-        .route(
-            "/_internal/model-presets/canonical-type",
-            post(model_preset_canonical_type),
         )
         .route(
             "/_internal/model-presets/error/not-found/materialize",
@@ -2211,12 +2205,6 @@ async fn model_preset_request_filter(
         .map_err(|message| validation_error_owned(&message))
 }
 
-async fn model_preset_canonical_type(
-    Json(request): Json<ModelPresetCanonicalizeRequest>,
-) -> Json<Value> {
-    Json(json!(materialize_model_preset_canonical_type(&request)))
-}
-
 async fn model_preset_not_found_materialize() -> Json<ModelPresetHttpErrorCase> {
     Json(materialize_model_preset_not_found_error())
 }
@@ -2647,9 +2635,9 @@ mod tests {
         ExportDownloadNotReadyMaterializeRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
         ExportStartMaterializeRequest, ImportSuccessMaterializeRequest,
-        ModelPresetCanonicalizeRequest, ModelPresetRequestFilterRequest,
-        ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
-        RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
+        ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
+        ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
+        SettingsModelPresetValidationRequest,
     };
     use crate::{
         BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
@@ -5353,13 +5341,13 @@ mod tests {
         .await;
         assert_public_sidecar_route_requires_db(
             Method::GET,
-            "/api/v1/settings/models/embedding",
+            "/api/v1/settings/models/main_chat",
             Body::empty(),
         )
         .await;
         assert_public_sidecar_route_requires_db(
             Method::PATCH,
-            "/api/v1/settings/models/embedding",
+            "/api/v1/settings/models/main_chat",
             Body::from(r#"{"assignment_mode":"follow_admin","model_preset_id":null}"#),
         )
         .await;
@@ -6267,10 +6255,6 @@ mod tests {
             "image_generation"
         );
         assert_eq!(
-            json["model_preset_contracts"]["stored_type_cases"][1]["expected"],
-            "embedding"
-        );
-        assert_eq!(
             json["model_preset_http_error_contracts"]["not_found"]["detail"],
             "Model Preset not found"
         );
@@ -6578,7 +6562,7 @@ mod tests {
     async fn router_materializes_internal_model_preset_request_filter() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ModelPresetRequestFilterRequest {
-            preset_type: "image".to_string(),
+            preset_type: "image_generation".to_string(),
         })
         .expect("body should serialize");
         let response = app
@@ -6629,38 +6613,8 @@ mod tests {
         .expect("json");
         assert_eq!(
             json["error"],
-            "Invalid preset_type. Must be one of: [\"embedding\", \"image_generation\", \"rerank\", \"text\"]"
+            "Invalid preset_type. Must be one of: [\"image_generation\", \"text\"]"
         );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_model_preset_canonical_type() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::to_string(&ModelPresetCanonicalizeRequest {
-            preset_type: Some("text".to_string()),
-            provider: "novelai".to_string(),
-            model_name: "nai-diffusion-4-5-full".to_string(),
-        })
-        .expect("body should serialize");
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/model-presets/canonical-type")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["canonical_preset_type"], "image_generation");
     }
 
     #[tokio::test]
@@ -6748,8 +6702,6 @@ mod tests {
         let body = serde_json::to_string(&SettingsModelPresetValidationRequest {
             task_type: "image_generation".to_string(),
             preset_type: Some("text".to_string()),
-            provider: "openai".to_string(),
-            model_name: "gpt-4o-mini".to_string(),
         })
         .expect("body should serialize");
         let response = app
@@ -6781,8 +6733,6 @@ mod tests {
         let body = serde_json::to_string(&SettingsModelPresetValidationRequest {
             task_type: "bogus".to_string(),
             preset_type: Some("text".to_string()),
-            provider: "openai".to_string(),
-            model_name: "gpt-4o-mini".to_string(),
         })
         .expect("body should serialize");
         let response = app

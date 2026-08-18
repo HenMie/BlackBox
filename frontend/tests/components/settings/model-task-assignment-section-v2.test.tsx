@@ -68,10 +68,10 @@ describe("ModelTaskAssignmentSectionV2", () => {
         model: "gpt-4o-mini",
       },
       {
-        task_type: "embedding",
+        task_type: "vision",
         assignment_mode: "custom",
         provider: "openai",
-        model: "text-embedding-3-large",
+        model: "gpt-4o-mini",
       },
     ];
     mocks.presets = [
@@ -83,11 +83,11 @@ describe("ModelTaskAssignmentSectionV2", () => {
         preset_type: "text",
       },
       {
-        id: "preset-embed",
-        name: "Embed Default",
+        id: "preset-vision",
+        name: "Vision Default",
         provider: "openai",
-        model_name: "text-embedding-3-large",
-        preset_type: "embedding",
+        model_name: "gpt-4o-mini",
+        preset_type: "text",
       },
     ];
     mocks.profilesError = "";
@@ -125,11 +125,10 @@ describe("ModelTaskAssignmentSectionV2", () => {
         name: "taskTypes.main_chat - selectPreset",
       }),
     ).toBeInTheDocument();
-    expect(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
-      }),
-    ).toBeInTheDocument();
+    expect(within(desktopRegion).getByRole("combobox", {
+      name: "taskTypes.vision - selectPreset",
+    })).toBeInTheDocument();
+    expect(within(desktopRegion).getAllByRole("combobox")).toHaveLength(3);
   });
 
   it("keeps cached assignment views available when refreshes fail", async () => {
@@ -219,10 +218,10 @@ describe("ModelTaskAssignmentSectionV2", () => {
 
     await user.click(
       within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.vision - selectPreset",
       }),
     );
-    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(await screen.findByRole("option", { name: /Vision Default/ }));
 
     await act(async () => {
       saveRequest.resolve(undefined);
@@ -266,15 +265,15 @@ describe("ModelTaskAssignmentSectionV2", () => {
   it("keeps only failed assignments dirty after a partial bulk save", async () => {
     const user = userEvent.setup();
     const mainChatRequest = createDeferred<unknown>();
-    let embeddingAttempts = 0;
+    let visionAttempts = 0;
     mocks.api.mockImplementation((url: string) => {
       if (url.endsWith("/main_chat")) {
         return mainChatRequest.promise;
       }
-      if (url.endsWith("/embedding")) {
-        embeddingAttempts += 1;
-        return embeddingAttempts === 1
-          ? Promise.reject(new Error("embedding route denied"))
+      if (url.endsWith("/vision")) {
+        visionAttempts += 1;
+        return visionAttempts === 1
+          ? Promise.reject(new Error("vision route denied"))
           : Promise.resolve(undefined);
       }
       throw new Error(`Unexpected assignment URL: ${url}`);
@@ -291,13 +290,13 @@ describe("ModelTaskAssignmentSectionV2", () => {
     await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
     await user.click(
       within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.embedding - selectPreset",
+        name: "taskTypes.vision - selectPreset",
       }),
     );
-    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(await screen.findByRole("option", { name: /Vision Default/ }));
     await user.click(within(desktopRegion).getByRole("button", { name: "save (2)" }));
 
-    await waitFor(() => expect(embeddingAttempts).toBe(1));
+    await waitFor(() => expect(visionAttempts).toBe(1));
     expect(within(desktopRegion).getByRole("button", { name: "saving" })).toBeDisabled();
 
     await act(async () => {
@@ -309,7 +308,7 @@ describe("ModelTaskAssignmentSectionV2", () => {
       name: "modelAssignmentSaveErrorTitle",
     });
     expect(alert).toHaveAccessibleDescription(
-      "modelAssignmentPartialSaveErrorDesc taskTypes.embedding: embedding route denied",
+      "modelAssignmentPartialSaveErrorDesc taskTypes.vision: vision route denied",
     );
     expect(within(desktopRegion).getByRole("button", { name: "save (1)" })).toBeEnabled();
     expect(mocks.refreshProfiles).toHaveBeenCalledTimes(1);
@@ -317,14 +316,14 @@ describe("ModelTaskAssignmentSectionV2", () => {
     await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
 
     await waitFor(() => {
-      expect(embeddingAttempts).toBe(2);
+      expect(visionAttempts).toBe(2);
       expect(mocks.refreshProfiles).toHaveBeenCalledTimes(2);
     });
     expect(
       mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/main_chat")),
     ).toHaveLength(1);
     expect(
-      mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/embedding")),
+      mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/vision")),
     ).toHaveLength(2);
     expect(within(desktopRegion).getByRole("button", { name: "save" })).toBeDisabled();
     expect(within(desktopRegion).queryByRole("alert")).not.toBeInTheDocument();

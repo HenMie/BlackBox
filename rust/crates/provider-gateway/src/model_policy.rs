@@ -33,13 +33,6 @@ impl AdapterKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProviderCapability {
-    Text,
-    Embedding,
-    ImageGeneration,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pricing {
     pub input_price_per_million: f64,
@@ -55,7 +48,6 @@ pub enum ModelPolicyError {
 }
 
 const IMAGE_ONLY_PROVIDERS: &[&str] = &["novelai"];
-const NO_EMBED_PROVIDERS: &[&str] = &["claude", "novelai"];
 
 pub fn normalize_base_url(provider: &str, raw_url: Option<&str>) -> Option<String> {
     let raw = raw_url?.trim();
@@ -101,12 +93,6 @@ pub fn ensure_task_capability(provider: &str, task_type: &str) -> Result<(), Mod
     if IMAGE_ONLY_PROVIDERS.contains(&provider) && task_type != "image_generation" {
         return Err(DomainError::InvalidInput(format!(
             "Provider '{provider}' only supports image_generation, not {task_type}"
-        ))
-        .into());
-    }
-    if NO_EMBED_PROVIDERS.contains(&provider) && task_type == "embedding" {
-        return Err(DomainError::InvalidInput(format!(
-            "Provider '{provider}' does not support embedding"
         ))
         .into());
     }
@@ -158,8 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_embedding_for_claude_and_novelai() {
-        assert!(ensure_task_capability("claude", "embedding").is_err());
+    fn reject_non_image_task_for_novelai() {
         assert!(ensure_task_capability("novelai", "main_chat").is_err());
     }
 

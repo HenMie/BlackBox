@@ -89,13 +89,13 @@ async def test_list_presets_returns_global_and_owned(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_list_presets_can_filter_with_legacy_alias(client, mock_db):
-    """GET /api/v1/model-presets?preset_type=image uses image_generation filter."""
+async def test_list_presets_can_filter_with_current_type(client, mock_db):
+    """GET /api/v1/model-presets accepts only the current preset type."""
     image_preset = _make_preset(
         id=uuid.uuid4(),
         provider="novelai",
         model_name="nai-diffusion-4-5-full",
-        preset_type="text",
+        preset_type="image_generation",
     )
     text_preset = _make_preset(
         id=uuid.uuid4(),
@@ -105,7 +105,7 @@ async def test_list_presets_can_filter_with_legacy_alias(client, mock_db):
     )
     mock_db.execute = AsyncMock(return_value=_make_scalars_result([image_preset, text_preset]))
 
-    resp = await client.get("/api/v1/model-presets?preset_type=image")
+    resp = await client.get("/api/v1/model-presets?preset_type=image_generation")
 
     assert resp.status_code == 200
     data = resp.json()
@@ -186,47 +186,6 @@ async def test_get_preset_not_found_maps_rust_control_plane_error_when_candidate
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust model preset bridge unavailable"
 
-
-@pytest.mark.asyncio
-async def test_list_presets_maps_rust_control_plane_error(client, mock_db):
-    preset = _make_preset(id=uuid.uuid4())
-    mock_db.execute = AsyncMock(return_value=_make_scalars_result([preset]))
-
-    with patch(
-        "app.routers.model_presets.canonicalize_stored_preset_type",
-        new=AsyncMock(
-            side_effect=CandidateWriteClientError(
-                "rust failed",
-                status_code=502,
-                body={"error": "Rust model preset bridge unavailable"},
-            )
-        ),
-    ):
-        resp = await client.get("/api/v1/model-presets")
-
-    assert resp.status_code == 502
-    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
-
-
-@pytest.mark.asyncio
-async def test_get_preset_maps_rust_control_plane_error(client, mock_db):
-    preset = _make_preset(id=PRESET_ID, user_id=None)
-    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
-
-    with patch(
-        "app.routers.model_presets.canonicalize_stored_preset_type",
-        new=AsyncMock(
-            side_effect=CandidateWriteClientError(
-                "rust failed",
-                status_code=502,
-                body={"error": "Rust model preset bridge unavailable"},
-            )
-        ),
-    ):
-        resp = await client.get(f"/api/v1/model-presets/{PRESET_ID}")
-
-    assert resp.status_code == 502
-    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
 
 
 @pytest.mark.asyncio

@@ -10,10 +10,7 @@ from app.models.provider import ModelPreset
 from app.models.user import User
 from app.schemas.model_preset import ModelPresetResponse, ModelPresetValidateResponse
 from app.services.crypto import decrypt_api_key
-from app.services.model_preset import (
-    canonicalize_stored_preset_type,
-    resolve_request_preset_type,
-)
+from app.services.model_preset import resolve_request_preset_type
 from app.services.provider_validation import (
     extract_validation_status_code,
     validate_api_key,
@@ -90,11 +87,6 @@ async def _get_accessible_preset_or_404(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Model Preset not found",
         )
-    preset.preset_type = await canonicalize_stored_preset_type(
-        preset.preset_type,
-        preset.provider,
-        preset.model_name,
-    )
     return preset
 
 
@@ -112,18 +104,11 @@ async def list_presets(
         )
         presets = result.scalars().all()
 
-        filtered_presets: list[ModelPreset] = []
-        for preset in presets:
-            canonical_type = await canonicalize_stored_preset_type(
-                preset.preset_type,
-                preset.provider,
-                preset.model_name,
-            )
-            if canonical_filter is None or canonical_type == canonical_filter:
-                preset.preset_type = canonical_type
-                filtered_presets.append(preset)
-
-        return filtered_presets
+        return [
+            preset
+            for preset in presets
+            if canonical_filter is None or preset.preset_type == canonical_filter
+        ]
     except CandidateWriteClientError as err:
         _raise_model_preset_control_plane_error(err)
 

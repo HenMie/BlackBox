@@ -1,8 +1,15 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { blackBoxDataPartComponents } from "@/components/chat/assistant-data-parts";
+import { useChatStore } from "@/stores/chat-store";
+
+const apiMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/api", () => ({
+  api: apiMock,
+}));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -37,6 +44,25 @@ function renderPart(name: keyof typeof blackBoxDataPartComponents.by_name, data:
 }
 
 describe("assistant data parts", () => {
+  beforeEach(() => {
+    apiMock.mockReset();
+    useChatStore.setState({
+      currentConversationId: "conversation-1",
+      currentConversation: {
+        id: "conversation-1",
+        character_id: "character-1",
+        title: "Memory test",
+        status: "active",
+        last_message_content: null,
+        message_count: 2,
+        user_profile_id: "profile-1",
+        user_profile_name: "Tester",
+        created_at: "2026-08-19T00:00:00Z",
+        updated_at: "2026-08-19T00:00:00Z",
+      },
+    });
+  });
+
   it("renders a persisted sticker from its media asset", () => {
     renderPart("sticker", {
       sticker_id: "sticker-1",
@@ -72,6 +98,35 @@ describe("assistant data parts", () => {
 
     await user.click(screen.getByRole("button", { name: /title/ }));
     expect(screen.getByRole("dialog")).toHaveTextContent("prompt detail");
+  });
+
+  it("resolves a processing memory retain operation to its terminal status", async () => {
+    apiMock.mockResolvedValue({ status: "completed" });
+
+    renderPart("memory-retain", {
+      status: "processing",
+      operation_id: "operation-1",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("writeComplete")).toBeInTheDocument();
+    });
+    expect(apiMock).toHaveBeenCalledWith(
+      "/v1/memory/character-1/operations/operation-1",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("hides the transient memory retain start event", () => {
+    const { container } = renderPart("memory-retain", { status: "started" });
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("hides the transient memory recall start event", () => {
+    const { container } = renderPart("memory-recall", { status: "started" });
+
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("surfaces malformed and unknown data explicitly", () => {

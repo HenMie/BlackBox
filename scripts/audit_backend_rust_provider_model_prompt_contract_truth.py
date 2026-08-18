@@ -713,7 +713,7 @@ def audit_python_gateway_boundary(
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
             "location = /api/v1/settings/models {",
-            "location ~ \"^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+            "location ~ \"^/api/v1/settings/models/(main_chat|image_generation|vision)$\" {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
             "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
@@ -1063,7 +1063,6 @@ def audit_prompt_variables_public_handler_prep(
             "pub async fn update_settings_model(",
             "validate_settings_model_assignment",
             "validate_settings_model_preset_matches_task",
-            "attach_embedding_warning",
             "response_from_settings_model",
             "settings_model_public_handler_prep_matches_follow_admin_shape",
             "settings_model_public_handler_prep_matches_custom_preset_shape",
@@ -1214,7 +1213,7 @@ def audit_prompt_variables_public_handler_prep(
         and _has_all(
             _location_block(
                 nginx_conf,
-                "location ~ \"^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+                "location ~ \"^/api/v1/settings/models/(main_chat|image_generation|vision)$\" {",
             ),
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
@@ -1248,7 +1247,6 @@ def audit_candidate_helper_and_security_truth(
             '"/_internal/provider-model-policy/lookup"',
             '"/_internal/providers/credentials/error/not-found/materialize"',
             '"/_internal/model-presets/request-filter"',
-            '"/_internal/model-presets/canonical-type"',
             '"/_internal/model-presets/error/not-found/materialize"',
             '"/_internal/settings-models/validate-preset"',
             '"/_internal/prompts/variable-catalog"',

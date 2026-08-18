@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,5 +82,78 @@ describe("Hindsight memory page", () => {
       expect(mockApi).toHaveBeenCalledWith("/v1/memory/char-1/operations");
     });
     expect(await screen.findByText("retain")).toBeInTheDocument();
+  });
+
+  it("keeps the operations page stable after retrying a failed operation", async () => {
+    const user = userEvent.setup();
+    mockApi.mockImplementation(async (path: string) => {
+      if (path.endsWith("/overview")) {
+        return {
+          status: "ready",
+          memory_enabled: true,
+          counts: { memories: 0, documents: 1, mental_models: 1 },
+        };
+      }
+      if (path.endsWith("/operations/operation-1")) {
+        return { id: "operation-1", task_type: "retain", status: "failed" };
+      }
+      if (path.endsWith("/operations/operation-1/retry")) return null;
+      if (path.endsWith("/operations")) {
+        return { operations: [{ id: "operation-1", task_type: "retain", status: "failed" }] };
+      }
+      return { items: [] };
+    });
+
+    render(<MemoryPage />);
+    await user.click(await screen.findByRole("tab", { name: "operations" }));
+    await user.click(await screen.findByRole("button", { name: /retain.*failed/ }));
+    await user.click(await screen.findByRole("button", { name: "retry" }));
+
+    await waitFor(() => {
+      expect(mockApi).toHaveBeenCalledWith(
+        "/v1/memory/char-1/operations/operation-1/retry",
+        { method: "POST" },
+      );
+    });
+    expect(await screen.findByRole("tab", { name: "operations" })).toBeInTheDocument();
+  });
+
+  it("combines operation summary fields with the Hindsight detail response", async () => {
+    const user = userEvent.setup();
+    mockApi.mockImplementation(async (path: string) => {
+      if (path.endsWith("/overview")) {
+        return {
+          status: "ready",
+          memory_enabled: true,
+          counts: { memories: 0, documents: 1, mental_models: 1 },
+        };
+      }
+      if (path.endsWith("/operations/operation-1")) {
+        return {
+          operation_id: "operation-1",
+          operation_type: "retain",
+          status: "completed",
+        };
+      }
+      if (path.endsWith("/operations")) {
+        return {
+          operations: [{
+            id: "operation-1",
+            task_type: "retain",
+            document_id: "conversation:conversation-1",
+            status: "completed",
+          }],
+        };
+      }
+      return { items: [] };
+    });
+
+    render(<MemoryPage />);
+    await user.click(await screen.findByRole("tab", { name: "operations" }));
+    await user.click(await screen.findByRole("button", { name: /retain.*completed/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("retain")).toBeInTheDocument();
+    expect(within(dialog).getByText("conversation:conversation-1")).toBeInTheDocument();
   });
 });

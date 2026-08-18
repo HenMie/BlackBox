@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
-use crate::model_preset_contracts::canonicalize_model_preset_type;
+use crate::model_preset_contracts::resolve_model_preset_request_filter;
+
+pub const MODEL_ASSIGNMENT_TASK_TYPES: [&str; 3] = ["main_chat", "image_generation", "vision"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsModelPresetValidationCase {
     pub name: String,
     pub task_type: String,
     pub preset_type: Option<String>,
-    pub provider: String,
-    pub model_name: String,
     pub expected: SettingsModelPresetValidationResponseContract,
 }
 
@@ -28,8 +28,6 @@ pub struct SettingsModelPresetValidationContracts {
 pub struct SettingsModelPresetValidationRequest {
     pub task_type: String,
     pub preset_type: Option<String>,
-    pub provider: String,
-    pub model_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,15 +43,13 @@ pub fn settings_model_preset_validation_contracts() -> SettingsModelPresetValida
     SettingsModelPresetValidationContracts {
         cases: vec![
             SettingsModelPresetValidationCase {
-                name: "embedding_accepts_embedding_alias".to_string(),
-                task_type: "embedding".to_string(),
-                preset_type: Some("embed".to_string()),
-                provider: "openai".to_string(),
-                model_name: "text-embedding-3-large".to_string(),
+                name: "main_chat_accepts_text_preset".to_string(),
+                task_type: "main_chat".to_string(),
+                preset_type: Some("text".to_string()),
                 expected: SettingsModelPresetValidationResponseContract {
-                    task_type: "embedding".to_string(),
-                    required_preset_type: "embedding".to_string(),
-                    actual_preset_type: "embedding".to_string(),
+                    task_type: "main_chat".to_string(),
+                    required_preset_type: "text".to_string(),
+                    actual_preset_type: "text".to_string(),
                     compatible: true,
                     error: None,
                 },
@@ -62,8 +58,6 @@ pub fn settings_model_preset_validation_contracts() -> SettingsModelPresetValida
                 name: "image_generation_rejects_text_chat_preset".to_string(),
                 task_type: "image_generation".to_string(),
                 preset_type: Some("text".to_string()),
-                provider: "openai".to_string(),
-                model_name: "gpt-4o-mini".to_string(),
                 expected: SettingsModelPresetValidationResponseContract {
                     task_type: "image_generation".to_string(),
                     required_preset_type: "image_generation".to_string(),
@@ -79,8 +73,6 @@ pub fn settings_model_preset_validation_contracts() -> SettingsModelPresetValida
                 name: "vision_accepts_text_models".to_string(),
                 task_type: "vision".to_string(),
                 preset_type: Some("text".to_string()),
-                provider: "openai".to_string(),
-                model_name: "gpt-4o-mini".to_string(),
                 expected: SettingsModelPresetValidationResponseContract {
                     task_type: "vision".to_string(),
                     required_preset_type: "text".to_string(),
@@ -100,7 +92,6 @@ pub fn settings_model_preset_validation_contracts() -> SettingsModelPresetValida
 pub fn expected_preset_type_for_task(task_type: &str) -> Result<&'static str, String> {
     match task_type {
         "main_chat" => Ok("text"),
-        "embedding" => Ok("embedding"),
         "image_generation" => Ok("image_generation"),
         "vision" => Ok("text"),
         _ => Err(format!("Unsupported task_type: {task_type}")),
@@ -111,11 +102,12 @@ pub fn materialize_settings_model_preset_validation(
     request: &SettingsModelPresetValidationRequest,
 ) -> Result<SettingsModelPresetValidationResponseContract, String> {
     let required_preset_type = expected_preset_type_for_task(&request.task_type)?;
-    let actual_preset_type = canonicalize_model_preset_type(
-        request.preset_type.as_deref(),
-        &request.provider,
-        &request.model_name,
-    );
+    let actual_preset_type = resolve_model_preset_request_filter(
+        request
+            .preset_type
+            .as_deref()
+            .ok_or_else(|| "Model preset type is required".to_string())?,
+    )?;
     let compatible = actual_preset_type == required_preset_type;
     let error = (!compatible).then(|| {
         format!(
@@ -166,8 +158,6 @@ mod tests {
             materialize_settings_model_preset_validation(&SettingsModelPresetValidationRequest {
                 task_type: "image_generation".to_string(),
                 preset_type: Some("text".to_string()),
-                provider: "openai".to_string(),
-                model_name: "gpt-4o-mini".to_string(),
             })
             .expect("task type should be supported");
 

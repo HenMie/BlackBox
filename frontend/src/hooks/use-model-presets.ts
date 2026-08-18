@@ -23,69 +23,23 @@ export interface ModelPreset {
   updated_at: string;
 }
 
-export type CanonicalPresetType = "text" | "embedding" | "image_generation" | "rerank";
+export type CanonicalPresetType = "text" | "image_generation";
 
 export interface NormalizedModelPreset extends ModelPreset {
   preset_type: CanonicalPresetType;
 }
 
-
-const EMBEDDING_ALIASES = new Set(["embed", "embeddings"]);
-const IMAGE_ALIASES = new Set([
-  "image",
-  "images",
-  "img",
-  "image_gen",
-  "imagegen",
-  "image_generation",
-  "image-generation",
-]);
-
-const IMAGE_MODEL_HINTS = [
-  "dall-e",
-  "dalle",
-  "diffusion",
-  "stable-diffusion",
-  "sdxl",
-  "flux",
-];
-
-export function normalizePresetType(raw: string, provider?: string, modelName?: string): CanonicalPresetType {
-  const normalized = (raw || "").trim().toLowerCase().replaceAll("-", "_");
-  if (normalized === "embedding" || normalized === "image_generation" || normalized === "rerank") {
-    return normalized;
+export function normalizePresetType(raw: string): CanonicalPresetType {
+  if (raw === "text" || raw === "image_generation") {
+    return raw;
   }
-  if (EMBEDDING_ALIASES.has(normalized)) {
-    return "embedding";
-  }
-  if (IMAGE_ALIASES.has(normalized)) {
-    return "image_generation";
-  }
-
-  const providerKey = (provider || "").trim().toLowerCase();
-  const modelKey = (modelName || "").trim().toLowerCase();
-
-  if (providerKey === "novelai") {
-    return "image_generation";
-  }
-  if (modelKey.includes("embedding") || modelKey.startsWith("text-embedding")) {
-    return "embedding";
-  }
-  if (IMAGE_MODEL_HINTS.some((hint) => modelKey.includes(hint))) {
-    return "image_generation";
-  }
-
-  return "text";
+  throw new Error(`Unsupported model preset type: ${raw}`);
 }
 
 export function normalizeModelPreset(preset: ModelPreset): NormalizedModelPreset {
   return {
     ...preset,
-    preset_type: normalizePresetType(
-      preset.preset_type,
-      preset.provider,
-      preset.model_name,
-    ),
+    preset_type: normalizePresetType(preset.preset_type),
   };
 }
 

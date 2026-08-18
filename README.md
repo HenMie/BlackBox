@@ -143,7 +143,6 @@ E2E 图像生成链路常用变量（写入 `.env.dev`）：
 - `E2E_LLM_BASE_URL`
 - `E2E_LLM_API_KEY`
 - `E2E_LLM_MODEL`
-- `E2E_EMBEDDING_MODEL`
 - `E2E_NOVELAI_API_KEY`
 
 ### Windows 开发脚本
@@ -326,7 +325,7 @@ alembic revision -m "desc"
 
 1. 打开 Web 设置页面。
 2. 添加供应商 API Key（OpenAI / DeepSeek / Gemini / Claude / NovelAI）。
-3. 按任务类型分配模型（如 `main_chat`、`embedding`、`image_generation`）。
+3. 按任务类型分配模型（`main_chat`、`image_generation`、`vision`）。
 4. 保存后开始对话。
 
 API Key 在存储层使用 AES-256-GCM 加密。

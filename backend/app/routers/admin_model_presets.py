@@ -157,8 +157,6 @@ async def update_model_preset(
         await ensure_model_preset_update_compatible_with_task_defaults(
             db,
             preset_id=preset_id,
-            provider=final_provider,
-            model_name=final_model_name,
             preset_type=final_preset_type,
         )
         return await admin_service.update_model_preset(

@@ -39,24 +39,14 @@ function createDeferred<T>() {
 }
 
 describe("normalizePresetType", () => {
-  it("normalizes legacy alias values", () => {
-    expect(normalizePresetType("image")).toBe("image_generation");
-    expect(normalizePresetType("IMAGE-GEN")).toBe("image_generation");
-    expect(normalizePresetType("embed")).toBe("embedding");
+  it("accepts current preset types", () => {
+    expect(normalizePresetType("image_generation")).toBe("image_generation");
+    expect(normalizePresetType("text")).toBe("text");
   });
 
-  it("infers image_generation from provider/model hints", () => {
-    expect(normalizePresetType("text", "novelai", "nai-diffusion-4-5-full")).toBe("image_generation");
-    expect(normalizePresetType("text", "openai", "dall-e-3")).toBe("image_generation");
-  });
-
-  it("infers embedding from model hints", () => {
-    expect(normalizePresetType("text", "openai", "text-embedding-3-small")).toBe("embedding");
-    expect(normalizePresetType("text", "openai", "Qwen3-Embedding-8B")).toBe("embedding");
-  });
-
-  it("falls back to text for unknown values", () => {
-    expect(normalizePresetType("unknown_type")).toBe("text");
+  it("rejects retired or unknown values", () => {
+    expect(() => normalizePresetType("image")).toThrow("Unsupported model preset type");
+    expect(() => normalizePresetType("unknown_type")).toThrow("Unsupported model preset type");
   });
 });
 
@@ -66,20 +56,13 @@ describe("filterPresetsByType", () => {
       {
         ...basePreset,
         id: "a",
-        provider: "novelai",
-        model_name: "nai-diffusion-4-5-full",
-        preset_type: "text",
+        provider: "openai",
+        model_name: "dall-e-3",
+        preset_type: "image_generation",
       },
       {
         ...basePreset,
         id: "b",
-        provider: "openai",
-        model_name: "Qwen3-Embedding-8B",
-        preset_type: "embed",
-      },
-      {
-        ...basePreset,
-        id: "c",
         provider: "openai",
         model_name: "gpt-4o-mini",
         preset_type: "text",
@@ -87,12 +70,10 @@ describe("filterPresetsByType", () => {
     ];
 
     const imagePresets = filterPresetsByType(presets, "image_generation");
-    const embeddingPresets = filterPresetsByType(presets, "embedding");
     const textPresets = filterPresetsByType(presets, "text");
 
     expect(imagePresets.map((p) => p.id)).toEqual(["a"]);
-    expect(embeddingPresets.map((p) => p.id)).toEqual(["b"]);
-    expect(textPresets.map((p) => p.id)).toEqual(["c"]);
+    expect(textPresets.map((p) => p.id)).toEqual(["b"]);
   });
 });
 

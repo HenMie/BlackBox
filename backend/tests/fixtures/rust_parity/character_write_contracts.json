@@ -11,16 +11,6 @@
       "update_request": "optional sparse nullable string"
     },
     {
-      "field": "embedding_model",
-      "create_request": "optional nullable string, default None",
-      "update_request": "not accepted by CharacterUpdate"
-    },
-    {
-      "field": "embedding_dim",
-      "create_request": "integer default 4096",
-      "update_request": "not accepted by CharacterUpdate"
-    },
-    {
       "field": "prompt_template_id/diary_template_id/moment_template_id",
       "create_request": "optional nullable UUIDs validated by validate_template_bindings",
       "update_request": "optional sparse nullable UUIDs validated by validate_template_bindings"
@@ -68,7 +58,6 @@
       "request_shape": [
         "CharacterCreate.model_dump() includes create defaults before router-side default repair",
         "name is required and bounded to 1..100 characters",
-        "embedding_dim defaults to 4096 and is create-only",
         "template and scheme ids are nullable UUID bindings",
         "memory_recall_config accepts modern and legacy alias shape through MemoryRecallConfig normalization"
       ],

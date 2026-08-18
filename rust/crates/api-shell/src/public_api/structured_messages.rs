@@ -319,10 +319,11 @@ fn run_head_is_compatible(
     if active_message_id == Some(user_message_id) {
         return true;
     }
-    matches!(
-        active_head,
-        Some((Some(parent_id), "assistant")) if parent_id == user_message_id
-    )
+    match active_head {
+        Some((Some(parent_id), "assistant")) => parent_id == user_message_id,
+        Some((parent_id, "user")) => parent_id == requested_parent_id,
+        _ => false,
+    }
 }
 
 fn media_asset_id_from_metadata(metadata: &Option<Value>) -> Option<Uuid> {
@@ -463,6 +464,46 @@ fn response_from_row(row: StoredMessageRow) -> Result<StoredMessageResponse, Api
     })
 }
 
+fn message_upsert_requires_memory_replace(
+    existing_parts: Option<&Value>,
+    next_parts: &Value,
+) -> bool {
+    existing_parts
+        .is_some_and(|parts| memory_text_from_parts(parts) != memory_text_from_parts(next_parts))
+}
+
+fn memory_text_from_parts(parts: &Value) -> Vec<&str> {
+    parts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|part| part.get("type").and_then(Value::as_str) == Some("text"))
+        .filter_map(|part| part.get("text").and_then(Value::as_str))
+        .collect()
+}
+
+fn branch_head_requires_memory_replace(
+    current_head_id: Option<Uuid>,
+    next_head_id: Option<Uuid>,
+    next_head_parent_id: Option<Uuid>,
+) -> bool {
+    current_head_id != next_head_id && next_head_parent_id != current_head_id
+}
+
+fn run_requires_memory_replace(
+    current_head_id: Option<Uuid>,
+    requested_parent_id: Option<Uuid>,
+    user_message_id: Uuid,
+    has_prior_branch_content: bool,
+) -> bool {
+    has_prior_branch_content
+        || branch_head_requires_memory_replace(
+            current_head_id,
+            Some(user_message_id),
+            requested_parent_id,
+        )
+}
+
 pub async fn list_messages(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -520,6 +561,10 @@ pub async fn upsert_message(
     .bind(message_id)
     .fetch_optional(tx.as_mut())
     .await?;
+    let replace_memory = message_upsert_requires_memory_replace(
+        existing.as_ref().map(|message| &message.parts),
+        &parts,
+    );
     if let Some(existing) = &existing {
         if existing.conversation_id != conversation_id {
             return Err(ApiError::conflict(
@@ -564,13 +609,15 @@ pub async fn upsert_message(
     .fetch_one(tx.as_mut())
     .await?;
     tx.commit().await?;
-    super::conversations::replace_hindsight_conversation_document(
-        &state,
-        pool,
-        user.id,
-        conversation_id,
-    )
-    .await?;
+    if replace_memory {
+        super::conversations::replace_hindsight_conversation_document(
+            &state,
+            pool,
+            user.id,
+            conversation_id,
+        )
+        .await?;
+    }
     Ok(Json(response_from_row(row)?))
 }
 
@@ -582,12 +629,26 @@ pub async fn update_branch_head(
 ) -> Result<StatusCode, ApiError> {
     let pool = db_pool(&state)?;
     let mut tx = pool.begin().await?;
-    lock_owned_conversation(&mut tx, conversation_id, user.id)
+    let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
-    if let Some(message_id) = body.message_id {
+    let next_head_parent_id = if let Some(message_id) = body.message_id {
         ensure_message_belongs(&mut tx, conversation_id, message_id).await?;
-    }
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT parent_id FROM chat_messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(message_id)
+        .bind(conversation_id)
+        .fetch_one(tx.as_mut())
+        .await?
+    } else {
+        None
+    };
+    let replace_memory = branch_head_requires_memory_replace(
+        conversation.active_message_id,
+        body.message_id,
+        next_head_parent_id,
+    );
     sqlx::query(
         "UPDATE conversations SET active_message_id = $2, updated_at = NOW() WHERE id = $1",
     )
@@ -596,13 +657,15 @@ pub async fn update_branch_head(
     .execute(tx.as_mut())
     .await?;
     tx.commit().await?;
-    super::conversations::replace_hindsight_conversation_document(
-        &state,
-        pool,
-        user.id,
-        conversation_id,
-    )
-    .await?;
+    if replace_memory {
+        super::conversations::replace_hindsight_conversation_document(
+            &state,
+            pool,
+            user.id,
+            conversation_id,
+        )
+        .await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -670,6 +733,29 @@ pub async fn create_run(
             "Run parent_id is no longer compatible with the active conversation branch",
         ));
     }
+    let has_prior_branch_content = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM chat_messages message
+            WHERE message.conversation_id = $1
+              AND message.id <> $2
+              AND (
+                (message.role = 'user' AND message.parent_id IS NOT DISTINCT FROM $3)
+                OR (message.role = 'assistant' AND message.parent_id = $2)
+              )
+        )",
+    )
+    .bind(conversation_id)
+    .bind(body.user_message_id)
+    .bind(body.parent_id)
+    .fetch_one(tx.as_mut())
+    .await?;
+    let replace_memory = run_requires_memory_replace(
+        conversation.active_message_id,
+        body.parent_id,
+        body.user_message_id,
+        has_prior_branch_content,
+    );
     if existing.is_some() {
         sqlx::query(
             "UPDATE chat_messages SET parts = $2, metadata = '{}'::jsonb, status = 'complete', format_version = $3, deleted_at = NULL, updated_at = NOW() WHERE id = $1",
@@ -701,14 +787,6 @@ pub async fn create_run(
     .await?;
     tx.commit().await?;
 
-    super::conversations::replace_hindsight_conversation_document(
-        &state,
-        pool,
-        user.id,
-        conversation_id,
-    )
-    .await?;
-
     super::conversations::run_structured_chat(
         &state,
         pool,
@@ -716,6 +794,7 @@ pub async fn create_run(
         conversation_id,
         body.user_message_id,
         body.assistant_message_id,
+        replace_memory,
     )
     .await
 }
@@ -975,6 +1054,53 @@ mod tests {
     }
 
     #[test]
+    fn run_head_accepts_a_persisted_user_sibling_created_by_message_edit() {
+        let requested_parent_id = Uuid::new_v4();
+        let edited_user_message_id = Uuid::new_v4();
+        let previous_user_sibling_id = Uuid::new_v4();
+
+        assert!(run_head_is_compatible(
+            Some(previous_user_sibling_id),
+            Some(requested_parent_id),
+            edited_user_message_id,
+            true,
+            Some((Some(requested_parent_id), "user")),
+        ));
+    }
+
+    #[test]
+    fn run_replaces_memory_only_when_generation_switches_the_active_branch() {
+        let parent_id = Uuid::new_v4();
+        let user_message_id = Uuid::new_v4();
+        let previous_sibling_id = Uuid::new_v4();
+
+        assert!(!run_requires_memory_replace(
+            Some(parent_id),
+            Some(parent_id),
+            user_message_id,
+            false,
+        ));
+        assert!(!run_requires_memory_replace(
+            Some(user_message_id),
+            Some(parent_id),
+            user_message_id,
+            false,
+        ));
+        assert!(run_requires_memory_replace(
+            Some(previous_sibling_id),
+            Some(parent_id),
+            user_message_id,
+            false,
+        ));
+        assert!(run_requires_memory_replace(
+            Some(user_message_id),
+            Some(parent_id),
+            user_message_id,
+            true,
+        ));
+    }
+
+    #[test]
     fn run_head_rejects_unrelated_or_unpersisted_branches() {
         let requested_parent_id = Uuid::new_v4();
         let user_message_id = Uuid::new_v4();
@@ -1000,6 +1126,69 @@ mod tests {
             user_message_id,
             true,
             Some((Some(user_message_id), "user")),
+        ));
+    }
+
+    #[test]
+    fn message_upsert_replaces_memory_only_when_existing_content_changes() {
+        let original = serde_json::json!([{"type": "text", "text": "hello"}]);
+        let with_runtime_data = serde_json::json!([
+            {"type": "text", "text": "hello"},
+            {"type": "data-memory-retain", "data": {"status": "completed"}}
+        ]);
+        let edited = serde_json::json!([{"type": "text", "text": "updated"}]);
+
+        assert!(!message_upsert_requires_memory_replace(None, &original));
+        assert!(!message_upsert_requires_memory_replace(
+            Some(&original),
+            &original,
+        ));
+        assert!(!message_upsert_requires_memory_replace(
+            Some(&original),
+            &with_runtime_data,
+        ));
+        assert!(message_upsert_requires_memory_replace(
+            Some(&original),
+            &edited,
+        ));
+    }
+
+    #[test]
+    fn linear_branch_progress_does_not_replace_memory_document() {
+        let current_head = Uuid::new_v4();
+        let child = Uuid::new_v4();
+
+        assert!(!branch_head_requires_memory_replace(
+            Some(current_head),
+            Some(child),
+            Some(current_head),
+        ));
+        assert!(!branch_head_requires_memory_replace(
+            None,
+            Some(child),
+            None,
+        ));
+        assert!(!branch_head_requires_memory_replace(
+            Some(current_head),
+            Some(current_head),
+            None,
+        ));
+    }
+
+    #[test]
+    fn branch_switch_or_clear_replaces_memory_document() {
+        let current_head = Uuid::new_v4();
+        let sibling = Uuid::new_v4();
+
+        assert!(branch_head_requires_memory_replace(
+            Some(current_head),
+            Some(sibling),
+            Some(Uuid::new_v4()),
+        ));
+        assert!(branch_head_requires_memory_replace(
+            Some(current_head),
+            None,
+            None,
         ));
     }
 

@@ -710,23 +710,9 @@ fn restore_model_preset_reference_ids(
                 "user_model_profiles rows must be JSON objects".to_string(),
             )
         })?;
-        let Some(config) = row.get("config") else {
-            continue;
-        };
-        if config.is_null() {
-            continue;
-        }
-        let config = config.as_object().ok_or_else(|| {
-            RestoreArchiveInspectionError::InvalidImportGraph(
-                "user_model_profiles.config must be a JSON object or null".to_string(),
-            )
-        })?;
-        if config.get("model_preset_id").is_none_or(Value::is_null) {
-            continue;
-        }
         preset_ids.insert(required_import_graph_uuid(
-            config,
-            "user_model_profiles.config",
+            row,
+            "user_model_profiles",
             "model_preset_id",
         )?);
     }
@@ -2283,15 +2269,7 @@ mod tests {
             }],
             "user_model_profiles": [{
                 "id": Uuid::new_v4().to_string(),
-                "config": {"model_preset_id": second_preset_id.to_string()}
-            }, {
-                "id": Uuid::new_v4().to_string(),
-                "config": {}
-            }, {
-                "id": Uuid::new_v4().to_string(),
-                "config": null
-            }, {
-                "id": Uuid::new_v4().to_string()
+                "model_preset_id": second_preset_id.to_string()
             }]
         });
 
@@ -2347,33 +2325,14 @@ mod tests {
             let data = json!({
                 "user_model_profiles": [{
                     "id": Uuid::new_v4().to_string(),
-                    "config": {"model_preset_id": invalid_value}
+                    "model_preset_id": invalid_value
                 }]
             });
             let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
                 .expect_err("invalid profile model preset reference should fail");
             assert!(
                 err.to_string()
-                    .contains("user_model_profiles.config.model_preset_id must be a UUID"),
-                "unexpected error: {err}"
-            );
-        }
-    }
-
-    #[test]
-    fn plan_restore_import_rejects_non_object_model_profile_config() {
-        for config in [json!("preset"), json!(42), json!(true), json!([])] {
-            let data = json!({
-                "user_model_profiles": [{
-                    "id": Uuid::new_v4().to_string(),
-                    "config": config
-                }]
-            });
-            let err = plan_restore_import_from_data_json(data.as_object().expect("object"))
-                .expect_err("non-object model profile config should fail");
-            assert!(
-                err.to_string()
-                    .contains("user_model_profiles.config must be a JSON object or null"),
+                    .contains("user_model_profiles.model_preset_id must be a UUID"),
                 "unexpected error: {err}"
             );
         }

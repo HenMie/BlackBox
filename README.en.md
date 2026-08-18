@@ -150,7 +150,6 @@ Common E2E image-flow variables in `.env.dev`:
 - `E2E_LLM_BASE_URL`
 - `E2E_LLM_API_KEY`
 - `E2E_LLM_MODEL`
-- `E2E_EMBEDDING_MODEL`
 - `E2E_NOVELAI_API_KEY`
 
 ### Windows Dev Orchestrator
@@ -314,7 +313,7 @@ alembic revision -m "desc"
 
 1. Open the Settings page in web UI.
 2. Add provider API keys (OpenAI / DeepSeek / Gemini / Claude / NovelAI).
-3. Assign models by task type (`main_chat`, `embedding`, `image_generation`, etc.).
+3. Assign models by task type (`main_chat`, `image_generation`, `vision`).
 4. Save and start chatting.
 
 API keys are encrypted at rest via AES-256-GCM.

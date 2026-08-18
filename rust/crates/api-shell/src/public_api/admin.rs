@@ -17,16 +17,16 @@ use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AdminUser};
 use crate::{
+    MODEL_ASSIGNMENT_TASK_TYPES,
     app::AppState,
-    build_error_log_cleanup_execute_payload, canonicalize_model_preset_type,
-    expected_preset_type_for_task,
+    build_error_log_cleanup_execute_payload, expected_preset_type_for_task,
     hindsight::{HindsightDeploymentConfig, HindsightError, memory_bank_id},
     resolve_model_preset_request_filter,
 };
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
 const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
-const ADMIN_MODEL_TASK_TYPES: [&str; 4] = ["main_chat", "embedding", "image_generation", "vision"];
+const ADMIN_MODEL_TASK_TYPES: [&str; 3] = MODEL_ASSIGNMENT_TASK_TYPES;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
@@ -570,9 +570,10 @@ fn admin_user_character_banks_query() -> &'static str {
 }
 
 fn map_hindsight_error(error: HindsightError) -> ApiError {
+    eprintln!("Hindsight request failed: {error}");
     ApiError {
         status: error.status(),
-        detail: error.to_string(),
+        detail: error.public_detail(),
     }
 }
 
@@ -959,8 +960,6 @@ fn admin_user_response_from_row(row: AdminUserRow) -> AdminUserResponse {
 }
 
 fn admin_model_preset_response_from_row(row: AdminModelPresetRow) -> AdminModelPresetResponse {
-    let preset_type =
-        canonicalize_model_preset_type(Some(&row.preset_type), &row.provider, &row.model_name);
     AdminModelPresetResponse {
         id: row.id,
         created_at: row.created_at,
@@ -970,7 +969,7 @@ fn admin_model_preset_response_from_row(row: AdminModelPresetRow) -> AdminModelP
         base_url: row.base_url,
         key_hint: row.key_hint,
         model_name: row.model_name,
-        preset_type,
+        preset_type: row.preset_type,
         input_price_per_million: row.input_price_per_million,
         cache_write_input_price_per_million: row.cache_write_input_price_per_million,
         cache_read_input_price_per_million: row.cache_read_input_price_per_million,
@@ -1000,9 +999,7 @@ fn admin_model_task_default_response(
         preset_name: preset_info.map(|(name, _, _, _)| name.clone()),
         provider: preset_info.map(|(_, provider, _, _)| provider.clone()),
         model_name: preset_info.map(|(_, _, model_name, _)| model_name.clone()),
-        preset_type: preset_info.map(|(_, provider, model_name, preset_type)| {
-            canonicalize_model_preset_type(Some(preset_type), provider, model_name)
-        }),
+        preset_type: preset_info.map(|(_, _, _, preset_type)| preset_type.clone()),
         is_configured: row.is_some(),
         created_at: row.map(|row| row.created_at),
         updated_at: row.map(|row| row.updated_at),
@@ -1014,17 +1011,13 @@ fn validate_admin_model_task_default_preset(
     preset: &AdminModelPresetRow,
 ) -> Result<String, ApiError> {
     let required = expected_preset_type_for_task(task_type).map_err(ApiError::bad_request)?;
-    let actual = canonicalize_model_preset_type(
-        Some(preset.preset_type.as_str()),
-        &preset.provider,
-        &preset.model_name,
-    );
+    let actual = preset.preset_type.as_str();
     if actual != required {
         return Err(ApiError::bad_request(format!(
             "Task {task_type} requires a {required} preset, got {actual}"
         )));
     }
-    Ok(actual)
+    Ok(actual.to_string())
 }
 
 fn validate_email_address(email: &str) -> bool {
@@ -1334,11 +1327,7 @@ fn build_admin_model_preset_update_plan(
         model_name = value.clone();
     }
 
-    let mut preset_type = canonicalize_model_preset_type(
-        Some(current.preset_type.as_str()),
-        &current.provider,
-        &current.model_name,
-    );
+    let mut preset_type = current.preset_type.clone();
     if let Some(value) = body.preset_type.as_ref() {
         let canonical =
             resolve_model_preset_request_filter(value).map_err(ApiError::bad_request)?;
@@ -1627,11 +1616,9 @@ async fn load_admin_model_preset_mutation_row(
 async fn ensure_admin_model_preset_update_compatible(
     pool: &PgPool,
     preset_id: Uuid,
-    provider: &str,
-    model_name: &str,
     preset_type: &str,
 ) -> Result<(), ApiError> {
-    let final_preset_type = canonicalize_model_preset_type(Some(preset_type), provider, model_name);
+    let final_preset_type = preset_type.to_string();
     let rows = sqlx::query(admin_model_task_default_refs_for_preset_query())
         .bind(preset_id)
         .fetch_all(pool)
@@ -2366,14 +2353,7 @@ pub async fn update_admin_model_preset(
     let pool = db_pool(&state)?;
     let current = load_admin_model_preset_mutation_row(pool, preset_id).await?;
     let plan = build_admin_model_preset_update_plan(&current, &body, &encryption_key)?;
-    ensure_admin_model_preset_update_compatible(
-        pool,
-        preset_id,
-        &plan.provider,
-        &plan.model_name,
-        &plan.preset_type,
-    )
-    .await?;
+    ensure_admin_model_preset_update_compatible(pool, preset_id, &plan.preset_type).await?;
 
     let mut tx = pool
         .begin()
@@ -3078,7 +3058,7 @@ mod tests {
             preset_name: Some("Default Chat".to_string()),
             provider: Some("openai".to_string()),
             model_name: Some("gpt-4o-mini".to_string()),
-            preset_type: Some("chat".to_string()),
+            preset_type: Some("text".to_string()),
         }
     }
 
@@ -3534,7 +3514,7 @@ mod tests {
     #[test]
     fn admin_model_preset_public_handler_prep_matches_python_response_shape() {
         let response =
-            admin_model_preset_response_from_row(sample_admin_model_preset_row(None, "chat"));
+            admin_model_preset_response_from_row(sample_admin_model_preset_row(None, "text"));
 
         assert_eq!(response, sample_admin_model_preset_response("text", true));
     }
@@ -3543,14 +3523,14 @@ mod tests {
     fn admin_model_preset_public_handler_prep_marks_user_owned_rows_non_global() {
         let response = admin_model_preset_response_from_row(sample_admin_model_preset_row(
             Some(sample_user_id()),
-            "embedding",
+            "text",
         ));
 
         assert_eq!(
             response,
             AdminModelPresetResponse {
                 is_global: false,
-                ..sample_admin_model_preset_response("embedding", false)
+                ..sample_admin_model_preset_response("text", false)
             }
         );
     }
@@ -3655,7 +3635,7 @@ mod tests {
             encrypted_key: "old-encrypted-key".to_string(),
             key_hint: Some("sk-o...lddd".to_string()),
             model_name: "gpt-4o-mini".to_string(),
-            preset_type: "chat".to_string(),
+            preset_type: "text".to_string(),
             input_price_per_million: 0.15,
             cache_write_input_price_per_million: 0.075,
             cache_read_input_price_per_million: 0.01,
@@ -3666,7 +3646,7 @@ mod tests {
             &AdminModelPresetUpdateRequest {
                 name: Some("Updated Chat".to_string()),
                 api_key: Some("sk-new-secret".to_string()),
-                preset_type: Some("image".to_string()),
+                preset_type: Some("image_generation".to_string()),
                 output_price_per_million: Some(0.9),
                 ..AdminModelPresetUpdateRequest::default()
             },
@@ -3797,12 +3777,12 @@ mod tests {
             "text"
         );
 
-        let err = validate_admin_model_task_default_preset("embedding", &text_preset)
-            .expect_err("embedding task should reject text preset");
+        let err = validate_admin_model_task_default_preset("image_generation", &text_preset)
+            .expect_err("image generation task should reject text preset");
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert_eq!(
             err.detail,
-            "Task embedding requires a embedding preset, got text"
+            "Task image_generation requires a image_generation preset, got text"
         );
     }
 
@@ -3856,7 +3836,7 @@ mod tests {
         assert!(query.contains("defaults.task_type"));
         assert!(query.contains("presets.preset_type"));
         assert!(ADMIN_MODEL_TASK_TYPES.contains(&"main_chat"));
-        assert_eq!(ADMIN_MODEL_TASK_TYPES.len(), 4);
+        assert_eq!(ADMIN_MODEL_TASK_TYPES.len(), 3);
         assert!(!query.contains("encrypted_key"));
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));
@@ -4434,7 +4414,7 @@ mod tests {
                 base_url: Some("https://api.openai.com/v1".to_string()),
                 api_key: "sk-test-secret".to_string(),
                 model_name: "gpt-4o-mini".to_string(),
-                preset_type: "chat".to_string(),
+                preset_type: "text".to_string(),
                 input_price_per_million: 0.15,
                 cache_write_input_price_per_million: 0.075,
                 cache_read_input_price_per_million: 0.01,

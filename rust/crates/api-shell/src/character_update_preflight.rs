@@ -127,8 +127,8 @@ pub async fn preflight_character_update(
 mod tests {
     use super::{
         CHARACTER_UPDATE_ALLOWED_FIELDS, CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL,
-        CHARACTER_UPDATE_PREFLIGHT_STOP_LINE, CharacterUpdatePreflightError,
-        CharacterUpdatePreflightRequest, materialize_character_update_preflight_response,
+        CHARACTER_UPDATE_PREFLIGHT_STOP_LINE, CharacterUpdatePreflightRequest,
+        materialize_character_update_preflight_response,
     };
     use uuid::Uuid;
 
@@ -142,7 +142,6 @@ mod tests {
         assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"memory_enabled"));
         assert!(!CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
         assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"prompt_template_id"));
-        assert!(!CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"embedding_model"));
         assert!(CHARACTER_UPDATE_PREFLIGHT_STOP_LINE.contains("before Rust public update"));
         assert!(CHARACTER_UPDATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }
@@ -174,22 +173,5 @@ mod tests {
                 .contains("non-mutating internal prep only")
         );
         assert!(response.stop_line.contains("does not execute UPDATE"));
-    }
-
-    #[test]
-    fn character_write_update_preflight_rejects_fields_outside_character_update() {
-        let request = CharacterUpdatePreflightRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
-                .expect("uuid should parse"),
-            update_fields: vec!["embedding_model".to_string()],
-        };
-        let err = materialize_character_update_preflight_response(&request)
-            .expect_err("embedding_model should stay create-only");
-        assert!(matches!(
-            err,
-            CharacterUpdatePreflightError::InvalidField(field) if field == "embedding_model"
-        ));
     }
 }

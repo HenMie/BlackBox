@@ -119,7 +119,7 @@ ADMIN_READ_ONLY_LOCATION_LINES: tuple[str, ...] = (
     "location = /api/v1/admin/system-settings {",
     "location = /api/v1/admin/stats {",
     "location = /api/v1/admin/model-task-defaults {",
-    "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+    "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|image_generation|vision)$\" {",
     "location = /api/v1/admin/audit-logs {",
     "location = /api/v1/admin/error-logs/stats {",
     "location = /api/v1/admin/error-logs {",
@@ -315,7 +315,7 @@ def audit_nginx_gateway(nginx_conf: str) -> dict[str, bool]:
     error_logs_list = "location = /api/v1/admin/error-logs {"
     error_logs_cleanup = "location = /api/v1/admin/error-logs/cleanup {"
     task_default_detail = (
-        "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {"
+        "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|image_generation|vision)$\" {"
     )
     return {
         "nginx_routes_admin_user_model_settings_and_read_methods_to_rust_with_python_fallback": all(

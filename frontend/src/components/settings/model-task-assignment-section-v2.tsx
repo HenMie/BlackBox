@@ -10,7 +10,6 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
-  Database,
   Eye,
   Image,
   Loader2,
@@ -35,7 +34,6 @@ import {
 import { PROVIDERS, useModelProfiles, type ModelProfile } from "@/hooks/use-providers";
 
 const FOLLOW_ADMIN_VALUE = "__follow_admin__";
-const LEGACY_CUSTOM_VALUE = "__legacy_custom__";
 
 const TASK_TYPES: Array<{
   key: string;
@@ -45,7 +43,6 @@ const TASK_TYPES: Array<{
   group: "core" | "multimodal";
 }> = [
   { key: "main_chat", translationKey: "main_chat", presetType: "text", icon: MessageSquare, group: "core" },
-  { key: "embedding", translationKey: "embedding", presetType: "embedding", icon: Database, group: "core" },
   { key: "image_generation", translationKey: "image_generation", presetType: "image_generation", icon: Image, group: "multimodal" },
   { key: "vision", translationKey: "vision", presetType: "text", icon: Eye, group: "multimodal" },
 ];
@@ -62,7 +59,7 @@ function getCurrentSelectionValue(current: ModelProfile | null, presets: ModelPr
   if (current.effective_preset_id && presets.some((preset) => preset.id === current.effective_preset_id)) {
     return current.effective_preset_id;
   }
-  return LEGACY_CUSTOM_VALUE;
+  return FOLLOW_ADMIN_VALUE;
 }
 
 function resolveModelAssignmentSaveError(error: unknown, fallback: string) {

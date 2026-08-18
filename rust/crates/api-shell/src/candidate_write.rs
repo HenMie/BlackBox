@@ -1506,7 +1506,7 @@ impl CandidateTextGateway for LiveCandidateTextGateway {
         let token_usage = TokenUsageLedgerWrite {
             user_id: request.user_id,
             conversation_id: request.conversation_id,
-            model_preset_id: pricing.model_preset_id,
+            model_preset_id: Some(pricing.model_preset_id),
             provider: provider.clone(),
             model: model.clone(),
             task_type: request.task_type.clone(),

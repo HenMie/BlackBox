@@ -12,9 +12,7 @@ import { cn } from "@/lib/utils";
 
 const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   text: "typeText",
-  embedding: "typeEmbedding",
   image_generation: "typeImageGeneration",
-  rerank: "typeRerank",
 };
 
 interface ModelPresetSectionProps {

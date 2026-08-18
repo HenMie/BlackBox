@@ -131,8 +131,6 @@ mod tests {
     fn character_write_create_preflight_uses_non_mutating_create_field_allowlist() {
         assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"name"));
         assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"memory_enabled"));
-        assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"embedding_model"));
-        assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"embedding_dim"));
         assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
         assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"is_default"));
         assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not insert AICharacter rows"));

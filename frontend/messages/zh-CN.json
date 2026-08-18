@@ -217,9 +217,7 @@
       "decryptFailed": "解密失败",
       "type": "类型",
       "typeText": "文本",
-      "typeEmbedding": "嵌入",
       "typeImageGeneration": "生图",
-      "typeRerank": "重排",
       "inputPrice": "输入价格",
       "cacheWriteInputPrice": "缓存写入价格",
       "cacheReadInputPrice": "缓存读取价格",
@@ -461,6 +459,8 @@
     "writeStepSkipped": "已跳过",
     "writeStepError": "出错",
     "writeInProgress": "记忆写入中...",
+    "writeFailed": "记忆写入失败",
+    "writeCancelled": "记忆写入已取消",
     "writeEnqueued": "等待写入...",
     "writeConnectionError": "连接中断，无法获取写入进度",
     "writeComplete": "写入完成",
@@ -1287,9 +1287,7 @@
     "loadFailed": "加载模型方案失败。",
     "refreshFailed": "刷新模型方案失败，已有方案仍会保留。",
     "typeText": "文本",
-    "typeEmbedding": "嵌入",
     "typeImageGeneration": "生图",
-    "typeRerank": "重排",
     "loading": "加载模型方案中...",
     "retryLoad": "重新加载",
     "readOnlyHint": "模型方案由管理员统一维护，此处仅展示与验证。",
@@ -1337,7 +1335,6 @@
     "followAdmin": "跟随管理员设定",
     "followingAdmin": "当前使用管理员默认方案",
     "adminDefaultNotConfigured": "管理员尚未为该任务配置默认模型方案。",
-    "legacyCustomConfig": "旧版手动配置",
     "promptTemplates": "提示词模板",
     "promptTemplatesDesc": "使用拖拽块设计和管理提示词模板。",
     "manageTemplates": "管理模板",
@@ -1473,13 +1470,11 @@
     "themeModeToneHint": "模式只控制明亮、黑暗或跟随系统；色调预设放在“阅读舒适度”里，让亮度模式与页面气质分开调整。",
     "taskTypes": {
       "main_chat": "主聊天",
-      "embedding": "嵌入",
       "image_generation": "图像生成",
       "vision": "视觉"
     },
     "groups": {
       "coreChat": "核心对话",
-      "memorySystem": "记忆系统",
       "multimodal": "多模态"
     },
     "baseUrl": "Base URL",
@@ -1574,13 +1569,11 @@
     "modelAssignmentGroupsLabel": "模型分配分组",
     "taskTypeDescriptions": {
       "main_chat": "主对话回复与大多数面向用户的文本生成。",
-      "embedding": "为需要语义表示的功能提供向量化能力。",
       "image_generation": "图像生成请求与其他视觉生成流程。",
       "vision": "图像理解、OCR 与多模态推理输入。"
     },
     "groupDescriptions": {
       "coreChat": "{count} 个任务类型，负责直接对话与生成草稿。",
-      "memorySystem": "{count} 个任务类型，负责检索、索引与重排。",
       "multimodal": "{count} 个任务类型，负责生图与视觉理解。"
     },
     "userProfilesNavDesc": "黑匣子在档案里如何称呼你。",

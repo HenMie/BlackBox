@@ -49,13 +49,11 @@ class ModelProfileResponse(BaseModel):
     assignment_mode: AssignmentMode
     provider: str | None = None
     model: str | None = None
-    config: dict | None
     effective_preset_id: uuid.UUID | None = None
     effective_preset_name: str | None = None
     admin_preset_id: uuid.UUID | None = None
     admin_preset_name: str | None = None
     is_admin_default_configured: bool = False
-    is_legacy_custom_config: bool = False
     created_at: datetime | None = None
     updated_at: datetime | None = None
     warning: str | None = None

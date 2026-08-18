@@ -31,8 +31,6 @@ export function TokenUsageChart({
     switch (taskType) {
       case "main_chat":
         return tTask("main_chat");
-      case "embedding":
-        return tTask("embedding");
       case "image_generation":
         return tTask("image_generation");
       case "vision":

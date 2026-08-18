@@ -59,7 +59,6 @@ from app.services.rust_candidate_write import (
     validate_candidate_media_upload_public_route_candidate,
     validate_candidate_message_media_owner_gate,
     link_candidate_message_media,
-    materialize_candidate_model_preset_canonical_type,
     materialize_candidate_model_preset_not_found_detail,
     materialize_candidate_provider_credential_not_found_detail,
     materialize_candidate_model_preset_request_filter,
@@ -2392,41 +2391,13 @@ async def test_model_preset_request_filter_calls_generic_control_plane_upstream(
         return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
     ):
         payload = await materialize_candidate_model_preset_request_filter(
-            preset_type="image",
+            preset_type="image_generation",
         )
 
     assert payload == {"preset_type": "image_generation"}
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/model-presets/request-filter",
-        json={"preset_type": "image"},
-    )
-
-
-@pytest.mark.asyncio
-async def test_model_preset_canonical_type_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"canonical_preset_type": "embedding"})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_model_preset_canonical_type(
-            preset_type="embed",
-            provider="openai",
-            model_name="text-embedding-3-large",
-        )
-
-    assert payload == {"canonical_preset_type": "embedding"}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/model-presets/canonical-type",
-        json={
-            "preset_type": "embed",
-            "provider": "openai",
-            "model_name": "text-embedding-3-large",
-        },
+        json={"preset_type": "image_generation"},
     )
 
 
@@ -2536,9 +2507,9 @@ async def test_prompt_scheme_not_found_materialize_calls_generic_control_plane_u
 async def test_settings_model_preset_validation_calls_generic_control_plane_upstream():
     client = _successful_async_client(
         {
-            "task_type": "embedding",
-            "required_preset_type": "embedding",
-            "actual_preset_type": "embedding",
+            "task_type": "main_chat",
+            "required_preset_type": "text",
+            "actual_preset_type": "text",
             "compatible": True,
             "error": None,
         }
@@ -2552,20 +2523,16 @@ async def test_settings_model_preset_validation_calls_generic_control_plane_upst
         return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
     ):
         payload = await materialize_candidate_settings_model_preset_validation(
-            task_type="embedding",
-            preset_type="embed",
-            provider="openai",
-            model_name="text-embedding-3-large",
+            task_type="main_chat",
+            preset_type="text",
         )
 
     assert payload["compatible"] is True
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/settings-models/validate-preset",
         json={
-            "task_type": "embedding",
-            "preset_type": "embed",
-            "provider": "openai",
-            "model_name": "text-embedding-3-large",
+            "task_type": "main_chat",
+            "preset_type": "text",
         },
     )
 

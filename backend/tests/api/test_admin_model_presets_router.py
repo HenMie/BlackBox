@@ -125,7 +125,7 @@ async def test_admin_create_model_preset_writes_create_audit_log(admin_client, m
                 "api_key": "sk-created",
                 "model_name": "dall-e-3",
                 "base_url": "https://api.openai.com/v1",
-                "preset_type": "image",
+                "preset_type": "image_generation",
                 "input_price_per_million": 0.8,
                 "cache_write_input_price_per_million": 0.2,
                 "cache_read_input_price_per_million": 0.05,
@@ -338,10 +338,10 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
 async def test_admin_update_model_preset_rejects_task_default_type_mismatch(admin_client, mock_db):
     preset = _make_preset(
         id=PRESET_ID,
-        model_name="text-embedding-3-large",
-        preset_type="embedding",
+        model_name="dall-e-3",
+        preset_type="image_generation",
     )
-    mock_db.execute = AsyncMock(return_value=_make_scalars_result(["embedding"]))
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result(["image_generation"]))
 
     with patch(
         "app.routers.admin_model_presets.admin_service.get_model_preset",
@@ -359,7 +359,7 @@ async def test_admin_update_model_preset_rejects_task_default_type_mismatch(admi
         )
 
     assert resp.status_code == 409
-    assert "task_type=embedding" in resp.json()["detail"]
+    assert "task_type=image_generation" in resp.json()["detail"]
     mock_update.assert_not_awaited()
 
 
@@ -584,7 +584,7 @@ async def test_admin_delete_model_preset_conflict_with_task_default(admin_client
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
-            _make_scalar_result("embedding"),
+            _make_scalar_result("main_chat"),
         ]
     )
 

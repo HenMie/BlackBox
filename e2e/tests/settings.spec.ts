@@ -77,23 +77,6 @@ test.describe("Model Presets", () => {
     expect(profile.model).toBe(CHAT_MODEL);
   });
 
-  test("should verify embedding model profile", async ({ authenticatedPage, authToken }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-
-    const response = await authenticatedPage.request.get("/api/v1/settings/models/embedding", {
-      headers,
-    });
-    expect(response.ok()).toBeTruthy();
-
-    const profile = (await response.json()) as {
-      provider: string | null;
-      model: string | null;
-      config?: { base_url?: string };
-    };
-    expect(profile.provider === null || profile.provider === "openai").toBeTruthy();
-    expect(typeof profile.model === "string" || profile.model === null).toBeTruthy();
-  });
-
   test("should list all model profiles via API", async ({ authenticatedPage, authToken }) => {
     const headers = { Authorization: `Bearer ${authToken}` };
 

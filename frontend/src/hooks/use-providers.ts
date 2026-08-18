@@ -20,13 +20,11 @@ export interface ModelProfile {
   assignment_mode?: "follow_admin" | "custom";
   provider: string | null;
   model: string | null;
-  config: Record<string, unknown> | null;
   effective_preset_id?: string | null;
   effective_preset_name?: string | null;
   admin_preset_id?: string | null;
   admin_preset_name?: string | null;
   is_admin_default_configured?: boolean;
-  is_legacy_custom_config?: boolean;
   warning?: string | null;
   created_at: string | null;
   updated_at: string | null;
@@ -58,13 +56,6 @@ export function useCredentials() {
 }
 
 // --- Model Profiles ---
-
-export const TASK_TYPES = [
-  { key: "main_chat", label: "Main Chat" },
-  { key: "embedding", label: "Embedding" },
-  { key: "image_generation", label: "Image Generation" },
-  { key: "vision", label: "Vision" },
-] as const;
 
 export const PROVIDERS = [
   { key: "openai", label: "OpenAI" },

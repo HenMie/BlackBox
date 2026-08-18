@@ -10,6 +10,9 @@ function getBackendOrigin() {
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    proxyTimeout: 300_000,
+  },
   turbopack: {
     root: __dirname,
   },

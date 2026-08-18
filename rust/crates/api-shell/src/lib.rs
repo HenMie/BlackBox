@@ -486,12 +486,10 @@ pub use message_media::{
     validate_message_media_link_owner_gate_request, validate_message_media_link_request,
 };
 pub use model_preset_contracts::{
-    ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,
-    ModelPresetInvalidRequestFilterContract, ModelPresetRequestFilterCase,
+    ModelPresetContracts, ModelPresetInvalidRequestFilterContract, ModelPresetRequestFilterCase,
     ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
-    ModelPresetStoredTypeCase, canonicalize_model_preset_type,
-    materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
-    model_preset_contracts, resolve_model_preset_request_filter,
+    materialize_model_preset_request_filter, model_preset_contracts,
+    resolve_model_preset_request_filter,
 };
 pub use model_preset_http_errors::{
     ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts,
@@ -731,10 +729,11 @@ pub use scheduler_owner_flip_guard::{
     SchedulerOwnerFlipGuardInput, evaluate_scheduler_owner_flip_guard,
 };
 pub use settings_model_policy::{
-    SettingsModelPresetValidationCase, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationInvalidTaskContract, SettingsModelPresetValidationRequest,
-    SettingsModelPresetValidationResponseContract, expected_preset_type_for_task,
-    materialize_settings_model_preset_validation, settings_model_preset_validation_contracts,
+    MODEL_ASSIGNMENT_TASK_TYPES, SettingsModelPresetValidationCase,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationInvalidTaskContract,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    expected_preset_type_for_task, materialize_settings_model_preset_validation,
+    settings_model_preset_validation_contracts,
 };
 pub use sticker_contracts::{
     AutoTagRequestContract, AutoTagResponseContract, StickerConstraintsContract, StickerContracts,

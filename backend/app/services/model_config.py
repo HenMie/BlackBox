@@ -10,7 +10,6 @@ from app.exceptions import NotFoundError, ValidationError
 from app.models.model_task_default import AdminModelTaskDefault
 from app.models.provider import ModelPreset, UserModelProfile
 from app.schemas.provider import ModelProfileResponse
-from app.services.model_preset import canonicalize_stored_preset_type
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_model_preset_not_found_detail,
@@ -20,7 +19,6 @@ from app.services.rust_candidate_write import (
 
 TASK_PRESET_TYPE_MAP: dict[str, str] = {
     TaskType.MAIN_CHAT: PresetType.TEXT,
-    TaskType.EMBEDDING: PresetType.EMBEDDING,
     TaskType.IMAGE_GENERATION: PresetType.IMAGE_GENERATION,
     TaskType.VISION: PresetType.TEXT,
 }
@@ -60,11 +58,7 @@ async def _materialize_model_preset_not_found_detail() -> str:
 
 async def validate_preset_matches_task(task_type: str, preset: ModelPreset) -> None:
     if not rust_candidate_write_enabled():
-        actual_type = await canonicalize_stored_preset_type(
-            preset.preset_type,
-            preset.provider,
-            preset.model_name,
-        )
+        actual_type = preset.preset_type
         required_type = expected_preset_type(task_type)
         if actual_type != required_type:
             raise ValidationError(
@@ -75,8 +69,6 @@ async def validate_preset_matches_task(task_type: str, preset: ModelPreset) -> N
     body = await materialize_candidate_settings_model_preset_validation(
         task_type=task_type,
         preset_type=preset.preset_type,
-        provider=preset.provider,
-        model_name=preset.model_name,
     )
     compatible = body.get("compatible")
     if not isinstance(compatible, bool):
@@ -94,18 +86,6 @@ async def validate_preset_matches_task(task_type: str, preset: ModelPreset) -> N
             body=body,
         )
     raise ValidationError(error)
-
-
-def _extract_profile_preset_id(profile: UserModelProfile | None) -> uuid.UUID | None:
-    if profile is None or not profile.config:
-        return None
-    raw_id = profile.config.get("model_preset_id")
-    if not raw_id:
-        return None
-    try:
-        return uuid.UUID(str(raw_id))
-    except (TypeError, ValueError):
-        return None
 
 
 async def get_accessible_model_preset(
@@ -182,9 +162,7 @@ async def _load_context(
         default.model_preset_id for default in admin_defaults
     }
     for profile in profiles:
-        preset_id = _extract_profile_preset_id(profile)
-        if preset_id:
-            preset_ids.add(preset_id)
+        preset_ids.add(profile.model_preset_id)
 
     presets_by_id: dict[uuid.UUID, ModelPreset] = {}
     if preset_ids:
@@ -218,7 +196,6 @@ def _build_response(
             assignment_mode=AssignmentMode.FOLLOW_ADMIN,
             provider=admin_preset.provider if admin_preset else None,
             model=admin_preset.model_name if admin_preset else None,
-            config=None,
             effective_preset_id=admin_preset.id if admin_preset else None,
             effective_preset_name=admin_preset.name if admin_preset else None,
             admin_preset_id=admin_preset.id if admin_preset else None,
@@ -226,21 +203,22 @@ def _build_response(
             is_admin_default_configured=admin_preset is not None,
         )
 
-    profile_preset_id = _extract_profile_preset_id(profile)
-    profile_preset = presets_by_id.get(profile_preset_id) if profile_preset_id else None
+    profile_preset = presets_by_id.get(profile.model_preset_id)
+    if profile_preset is None:
+        raise ValidationError(
+            f"Model profile for task_type={task_type} does not reference a valid preset",
+        )
     return ModelProfileResponse(
         id=profile.id,
         task_type=task_type,
         assignment_mode=AssignmentMode.CUSTOM,
-        provider=profile_preset.provider if profile_preset else profile.provider,
-        model=profile_preset.model_name if profile_preset else profile.model,
-        config=profile.config,
-        effective_preset_id=profile_preset.id if profile_preset else None,
-        effective_preset_name=profile_preset.name if profile_preset else None,
+        provider=profile_preset.provider,
+        model=profile_preset.model_name,
+        effective_preset_id=profile_preset.id,
+        effective_preset_name=profile_preset.name,
         admin_preset_id=admin_preset.id if admin_preset else None,
         admin_preset_name=admin_preset.name if admin_preset else None,
         is_admin_default_configured=admin_preset is not None,
-        is_legacy_custom_config=profile_preset is None,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
     )
@@ -306,22 +284,16 @@ async def set_custom_model_profile(
         user_id=user_id,
         task_type=task_type,
     )
-    config = {"model_preset_id": str(preset.id)}
-
     if profile is None:
         profile = UserModelProfile(
             user_id=user_id,
             task_type=task_type,
-            provider=preset.provider,
-            model=preset.model_name,
-            config=config,
+            model_preset_id=preset.id,
         )
         db.add(profile)
         return profile
 
-    profile.provider = preset.provider
-    profile.model = preset.model_name
-    profile.config = config
+    profile.model_preset_id = preset.id
     return profile
 
 

@@ -23,9 +23,26 @@ import {
 } from "@/components/chat/prompt-inspector";
 import { Button } from "@/components/ui/button";
 import { getMediaUrl } from "@/hooks/use-media";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useChatStore } from "@/stores/chat-store";
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
+type MemoryOperationState = Readonly<{
+  operationId?: string;
+  status: string;
+  error?: string;
+}>;
+
+const MEMORY_OPERATION_POLL_INTERVAL_MS = 2_000;
+const MEMORY_OPERATION_TERMINAL_STATUSES = new Set([
+  "completed",
+  "done",
+  "failed",
+  "error",
+  "cancelled",
+  "canceled",
+]);
 
 function asRecord(value: unknown): UnknownRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -49,6 +66,76 @@ function isPromptInspectData(value: unknown): value is PromptInspectData {
     && Array.isArray(data.messages)
     && typeof data.total_token_estimate === "number"
   );
+}
+
+function useMemoryOperationState(
+  initialStatus: string,
+  operationId: string | undefined,
+  characterId: string | undefined,
+): MemoryOperationState {
+  const [resolvedOperation, setResolvedOperation] = useState<MemoryOperationState | null>(null);
+
+  useEffect(() => {
+    if (initialStatus !== "processing" || !operationId) return;
+    if (!characterId) return;
+
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+
+    const poll = async () => {
+      try {
+        const result = await api<UnknownRecord>(
+          `/v1/memory/${characterId}/operations/${encodeURIComponent(operationId)}`,
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+
+        const nextStatus = textValue(result.status);
+        if (!nextStatus) {
+          setResolvedOperation({
+            operationId,
+            status: "error",
+            error: "Memory operation response is missing status",
+          });
+          return;
+        }
+
+        setResolvedOperation({
+          operationId,
+          status: nextStatus,
+          error: textValue(result.error),
+        });
+        if (!MEMORY_OPERATION_TERMINAL_STATUSES.has(nextStatus)) {
+          pollTimer = setTimeout(poll, MEMORY_OPERATION_POLL_INTERVAL_MS);
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setResolvedOperation({
+          operationId,
+          status: "error",
+          error: error instanceof Error ? error.message : "Failed to load memory operation",
+        });
+      }
+    };
+
+    void poll();
+    return () => {
+      controller.abort();
+      if (pollTimer) clearTimeout(pollTimer);
+    };
+  }, [characterId, initialStatus, operationId]);
+
+  if (initialStatus === "processing" && operationId && !characterId) {
+    return {
+      operationId,
+      status: "error",
+      error: "Memory operation is missing its character context",
+    };
+  }
+  if (resolvedOperation && resolvedOperation.operationId === operationId) {
+    return resolvedOperation;
+  }
+  return { operationId, status: initialStatus };
 }
 
 const StickerPart: DataMessagePartComponent = ({ data }) => {
@@ -81,6 +168,7 @@ const MemoryRecallPart: DataMessagePartComponent = ({ data }) => {
   const value = asRecord(data);
   const status = textValue(value.status) ?? "running";
   const step = textValue(value.step);
+  if (status === "started") return null;
   const isError = status === "error";
   const isDone = status === "completed" || step === "done";
   const Icon = isError ? AlertTriangle : isDone ? CheckCircle2 : Loader2;
@@ -98,15 +186,35 @@ const MemoryRecallPart: DataMessagePartComponent = ({ data }) => {
 const MemoryWritePart: DataMessagePartComponent = ({ data }) => {
   const t = useTranslations("chat");
   const value = asRecord(data);
-  const status = textValue(value.status) ?? "running";
+  const conversationCharacterId = useChatStore(
+    (state) => state.currentConversation?.character_id,
+  );
+  const initialStatus = textValue(value.status) ?? "running";
+  const operation = useMemoryOperationState(
+    initialStatus,
+    textValue(value.operation_id),
+    textValue(value.character_id) ?? conversationCharacterId,
+  );
+  if (initialStatus === "started") return null;
+
+  const status = operation.status;
   const isError = status === "error" || status === "failed";
   const isDone = status === "completed" || status === "done";
+  const isCancelled = status === "cancelled" || status === "canceled";
   return (
     <PartStatus
       icon={<Database className="size-3.5" />}
-      label={isDone ? t("writeComplete") : t("writeInProgress")}
-      detail={status}
-      tone={isError ? "danger" : "neutral"}
+      label={
+        isDone
+          ? t("writeComplete")
+          : isCancelled
+            ? t("writeCancelled")
+            : isError
+              ? t("writeFailed")
+              : t("writeInProgress")
+      }
+      detail={operation.error ?? status}
+      tone={isError || isCancelled ? "danger" : "neutral"}
     />
   );
 };

@@ -8,11 +8,6 @@ export const CHAT_REASONING_EFFORT = (
   process.env.LLM_REASONING_EFFORT ||
   ''
 ).trim();
-export const EMBEDDING_MODEL = (
-  process.env.E2E_EMBEDDING_MODEL ||
-  process.env.EMBEDDING_MODEL ||
-  ''
-).trim();
 const CHAT_PROVIDER = 'openai';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MOMENT_REQUEST_TIMEOUT_MS = 20_000;
@@ -128,10 +123,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
         'E2E_LLM_REASONING_EFFORT must be low, medium, or high',
       );
     }
-    if (!EMBEDDING_MODEL) {
-      throw new Error('Missing E2E_EMBEDDING_MODEL (or EMBEDDING_MODEL)');
-    }
-
     const suffix = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1_000_000));
     const email = 'e2e-real-' + suffix + '@test.com';
     const password = 'TestPassword123!';
@@ -182,28 +173,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
-    const userEmbeddingPreset = await postJSON<{ id: string }>(
-      baseURL + '/api/v1/model-presets',
-      {
-        name: 'E2E Embedding Preset ' + suffix,
-        provider: CHAT_PROVIDER,
-        api_key: LLM_API_KEY,
-        model_name: EMBEDDING_MODEL,
-        base_url: LLM_BASE_URL,
-        preset_type: 'embedding',
-      },
-      authHeaders,
-    );
-
-    await patchJSON(
-      baseURL + '/api/v1/settings/models/embedding',
-      {
-        assignment_mode: 'custom',
-        model_preset_id: userEmbeddingPreset.id,
-      },
-      authHeaders,
-    );
-
     if (explicitAdminToken) {
       const textPreset = await postJSON<{ id: string }>(
         baseURL + '/api/v1/admin/model-presets',
@@ -226,26 +195,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
         adminHeaders,
       );
 
-      const embeddingPreset = await postJSON<{ id: string }>(
-        baseURL + '/api/v1/admin/model-presets',
-        {
-          name: 'E2E Embedding Preset ' + suffix,
-          provider: CHAT_PROVIDER,
-          api_key: LLM_API_KEY,
-          model_name: EMBEDDING_MODEL,
-          base_url: LLM_BASE_URL,
-          preset_type: 'embedding',
-        },
-        adminHeaders,
-      );
-
-      await patchJSON(
-        baseURL + '/api/v1/admin/model-task-defaults/embedding',
-        {
-          model_preset_id: embeddingPreset.id,
-        },
-        adminHeaders,
-      );
     }
 
     const schemePayload: Record<string, unknown> = {

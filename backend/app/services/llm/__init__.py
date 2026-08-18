@@ -3,7 +3,6 @@ from app.services.llm.base import (
     LLMMessage,
     LLMResponse,
     UsageInfo,
-    EmbeddingResponse,
     ImageResponse,
 )
 from app.services.llm.gateway import ModelPolicy
@@ -13,7 +12,6 @@ __all__ = [
     "LLMMessage",
     "LLMResponse",
     "UsageInfo",
-    "EmbeddingResponse",
     "ImageResponse",
     "ModelPolicy",
 ]

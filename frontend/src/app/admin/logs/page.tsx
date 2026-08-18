@@ -9,7 +9,13 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
-import { formatAuditActionLabel, formatAuditDetail, formatAuditTarget, type AuditDisplayOptions } from "@/lib/admin-audit-log";
+import {
+  formatAuditActionLabel,
+  formatAuditDetail,
+  formatAuditTarget,
+  formatTaskTypeLabel,
+  type AuditDisplayOptions,
+} from "@/lib/admin-audit-log";
 import { registerSessionReset } from "@/lib/session-reset";
 
 const ACTION_TYPES = [
@@ -26,9 +32,7 @@ const ACTION_TYPES = [
 
 const PRESET_TYPE_LABEL_KEYS = {
   text: "typeText",
-  embedding: "typeEmbedding",
   image_generation: "typeImageGeneration",
-  rerank: "typeRerank",
 } as const;
 
 const ACTION_COLORS: Record<string, string> = {
@@ -92,7 +96,7 @@ export default function AdminLogsPage() {
       const key = PRESET_TYPE_LABEL_KEYS[value as keyof typeof PRESET_TYPE_LABEL_KEYS];
       return key ? tPreset(key) : value;
     },
-    mapTaskType: (value) => tTask(value),
+    mapTaskType: (value) => formatTaskTypeLabel(value, tTask),
   }), [tLog, tPreset, tTask, tUser]);
 
   return (

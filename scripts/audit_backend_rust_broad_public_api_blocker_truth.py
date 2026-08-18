@@ -321,7 +321,7 @@ ADMIN_READ_ONLY_LOCATION_LINES: tuple[str, ...] = (
     "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
     "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/decrypt$\" {",
     "location = /api/v1/admin/model-task-defaults {",
-    "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+    "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|image_generation|vision)$\" {",
     "location = /api/v1/admin/audit-logs {",
     "location = /api/v1/admin/error-logs/stats {",
     "location = /api/v1/admin/error-logs {",
@@ -365,7 +365,7 @@ def _admin_location_rust_with_python_fallback(nginx_conf: str, location_line: st
             if location_line
             in (
                 "location = /api/v1/admin/system-settings {",
-                "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+                "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|image_generation|vision)$\" {",
             )
             else "if ($request_method !~ ^(GET|OPTIONS)$) {"
         )
@@ -415,7 +415,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
         "location = /api/v1/settings/models {",
-        "location ~ \"^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+        "location ~ \"^/api/v1/settings/models/(main_chat|image_generation|vision)$\" {",
         "location = /api/v1/characters {",
         "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
@@ -518,7 +518,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
             "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/decrypt$\" {",
             "location = /api/v1/admin/model-task-defaults {",
-            "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+            "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|image_generation|vision)$\" {",
             "location = /api/v1/admin/audit-logs {",
             "location = /api/v1/admin/error-logs/stats {",
             "location = /api/v1/admin/error-logs {",
@@ -540,7 +540,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
             "location = /api/v1/settings/models {",
-            "location ~ \"^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+            "location ~ \"^/api/v1/settings/models/(main_chat|image_generation|vision)$\" {",
             "location = /api/v1/characters {",
             "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
@@ -848,7 +848,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _has_all(
                     _location_block(
                         nginx_conf,
-                        "location ~ \"^/api/v1/settings/models/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
+                        "location ~ \"^/api/v1/settings/models/(main_chat|image_generation|vision)$\" {",
                     ),
                     "error_page 418 = @default_api_upstream;",
                     "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
