@@ -3,14 +3,13 @@
 [English](README.en.md)
 
 BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网关、
-结构化记忆、RAG 检索、流式聊天、贴纸系统、提示词模板、
+Hindsight 长期记忆、流式聊天、贴纸系统、提示词模板、
 日历纪念日、聊天记录导入、后台管理、AI 日记和 AI 动态等能力。
 
 ## 核心能力
 
 - 多模型网关：统一接入 OpenAI、DeepSeek、Gemini、Claude、NovelAI
-- 结构化记忆：六表记忆模型，支持 CAS 冲突处理和审计日志
-- RAG 管线：基于 pgvector 的语义检索、重要度评分和滚动压缩
+- 长期记忆：使用 Hindsight 管理记忆召回、来源文档和心理模型
 - 流式聊天：SSE 实时输出，支持分支会话与消息重生成
 - 聊天记录导入：支持 SillyTavern JSONL 与 LobeHub JSON 导入
 - 贴纸系统：自定义贴纸包，支持 `[sticker:keyword]` 自动匹配
@@ -20,7 +19,7 @@ BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网�
 - 用户档案：多档案管理与默认档案切换
 - AI 日记与动态：从上下文自动生成日记和社交内容
 - 图像生成：NovelAI/Gemini 图像能力接入聊天流程
-- 异步任务：Rust worker 负责导入导出、记忆重建、备份、恢复与维护任务；Python TaskIQ 仅保留为显式回滚通道
+- 异步任务：Rust worker 负责导入导出、备份、恢复、日记/动态调度与维护任务
 - Token 统计：请求级账本、按日聚合和历史图表
 
 ## 架构概览
@@ -44,7 +43,7 @@ BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网�
 | 层 | 技术栈 |
 | --- | --- |
 | 前端 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zustand, shadcn/ui |
-| 后端 | Rust workspace（`api-shell`、workers、`provider-gateway`、`memory-rag`、`runtime-kernel`）；Python/FastAPI 仅保留迁移、Alembic 与显式回滚面 |
+| 后端 | Rust workspace（`api-shell`、workers、`provider-gateway`、`runtime-kernel`）；Python 仅用于 Alembic 迁移与测试工具 |
 | 数据库 | PostgreSQL 16 + pgvector |
 | 缓存 | Redis 7 |
 | 鉴权 | JWT (HS256) + Access/Refresh 轮换 |
@@ -54,7 +53,7 @@ BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网�
 ### 先决条件
 
 - Docker + Docker Compose v2
-- 本地开发额外需要：Rust 工具链、Python 3.12+（Alembic/测试/回滚工具）、Node.js 20+
+- 本地开发额外需要：Rust 工具链、Python 3.12+（Alembic/测试工具）、Node.js 20+
 
 ### 生产部署（Docker Compose）
 
@@ -70,10 +69,14 @@ cp .env.example .env
 #    POSTGRES_PASSWORD（强密码）
 #    ENCRYPTION_KEY（按 .env.example 指令生成）
 
-# 4) 启动服务
-docker compose up -d
+# 4) 安装迁移工具并启动数据库
+make dev-setup
+docker compose up -d postgres
 
-# 5) 验证服务
+# 5) 迁移成功后启动服务；迁移失败时不会继续部署
+make migrate && docker compose pull && docker compose up -d
+
+# 6) 验证服务
 docker compose ps
 curl http://localhost:3000/healthz
 curl http://localhost:3000/api/v1/auth/register-status
@@ -84,7 +87,8 @@ curl http://localhost:3000/api/v1/auth/register-status
 - 前端 / 网关：http://localhost:3000
 - API 入口：http://localhost:3000/api
 - Rust API：compose 内部服务 `blackbox-rust-api:8080`；本地 `make dev` 时为 `http://localhost:8080`
-- Swagger：默认 Rust 运行时不提供 FastAPI Swagger；Python 回滚 API 单独启动后可访问 `http://localhost:8000/docs`
+
+BlackBox 只发布 `chouann/blackbox-rust` 和 `chouann/blackbox-web` 两个项目镜像。API、Worker、Scheduler、frontend 和 gateway 仍是独立容器，但同族容器共享同一个镜像版本。
 
 ### 本地开发
 
@@ -107,24 +111,14 @@ make dev
 单独启动某一层时可使用：
 
 ```bash
-make dev-infra      # Postgres + Redis
+make dev-infra      # Postgres + Redis + Hindsight
 make dev-migrate    # Alembic 迁移（Python 工具链保留为 schema migration truth）
 make dev-rust-api
-make dev-rust-memory-writeback-worker
-make dev-rust-memory-rebuild-worker
 make dev-rust-export-worker
 make dev-rust-backup-worker
 make dev-rust-restore-worker
 make dev-rust-maintenance-worker
 make dev-frontend
-```
-
-Python 回滚入口仍保留但不属于默认运行路径：
-
-```bash
-make dev-backend    # Python FastAPI rollback API
-make dev-worker     # Python TaskIQ rollback worker
-make dev-scheduler  # Python TaskIQ rollback scheduler
 ```
 
 ### 环境文件策略
@@ -206,7 +200,6 @@ chmod +x scripts/dev-start-mac.sh scripts/dev-stop-mac.sh
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | 否 | 允许跨域来源（JSON 数组） |
 | `ENCRYPTION_KEY` | 空 | 是 | API Key 加密密钥（Base64 编码 32 字节） |
 | `NEXT_PUBLIC_API_URL` | `/api` | 否 | 前端 API 基础路径（默认走 `/api` 代理） |
-| `BACKEND_PORT` | `8000` | 否 | Python rollback API 容器端口；默认生产入口不映射该端口 |
 | `RUST_API_PORT` | `8080` | 否 | Rust API 主机端口 |
 | `DEFAULT_API_UPSTREAM` | `blackbox-rust-api:8080` / `127.0.0.1:8080` | 否 | 默认 `/api` 上游，生产/开发模板均指向 Rust API |
 | `RUST_RUNTIME_MODE` | `candidate_write` | 否 | Rust API/worker 运行模式 |
@@ -235,7 +228,7 @@ python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
 | User Profiles | `/user-profiles` | 用户档案 CRUD、默认档案切换 |
 | Characters | `/characters` | 角色 CRUD、记忆开关 |
 | Conversations | `/conversations` | 会话 CRUD、SSE 聊天、分支、重生成、编辑、历史导入 |
-| Memory | `/memory` | 记忆 CRUD、AI CAS、可见性、表格方案/填充、重建任务 |
+| Memory | `/memory/{character_id}` | Hindsight 召回/反思、来源文档、心理模型与处理活动 |
 | Media | `/media` | 上传、列表、访问、删除 |
 | Stickers | `/stickers` | 贴纸包与贴纸管理、搜索、关键词匹配 |
 | Providers | `/providers/credentials` | 模型供应商凭据管理与校验 |
@@ -247,17 +240,17 @@ python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
 | Diary | `/social` | 以社交页内标签形式提供日记列表、按日查询与生成 |
 | Moments | `/social` | 以社交页内标签形式提供动态流、生成、点赞与评论 |
 | Token Usage | `/usage/tokens` | 用量历史与汇总 |
-| Backup / Export / Restore / Import | `/data` | 公共入口经 Rust/gateway 路由；Python 仅作为显式回滚/兼容工具面 |
+| Backup / Export / Restore / Import | `/data` | 公共入口经 Rust API 与 gateway 路由 |
 
 ## 项目结构
 
 ```text
 blackbox/
-├── rust/                     # 默认后端运行时（API shell、workers、provider gateway、memory-rag）
+├── rust/                     # 默认后端运行时（API shell、workers、provider gateway）
 │   ├── Cargo.toml
 │   └── crates/
-├── backend/                  # Python 迁移/测试/回滚工具面
-│   ├── app/                  # FastAPI compatibility / rollback surfaces
+├── backend/                  # Python 迁移与测试工具面（不构建生产运行镜像）
+│   ├── app/                  # Alembic 元数据与测试参考模块
 │   ├── tests/                # pytest 合约、审计与迁移守护测试
 │   ├── alembic/              # 数据库迁移
 │   └── requirements.txt

@@ -6,13 +6,8 @@ ROLE="${BLACKBOX_RUNTIME_ROLE:-frontend}"
 render_nginx_config() {
   local default_frontend_upstream rust_api_upstream
 
-  if [ "$ROLE" = "all" ]; then
-    default_frontend_upstream="127.0.0.1:${FRONTEND_INTERNAL_PORT:-3001}"
-    rust_api_upstream="127.0.0.1:${RUST_API_PORT:-8080}"
-  else
-    default_frontend_upstream="blackbox-frontend:${FRONTEND_INTERNAL_PORT:-3001}"
-    rust_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"
-  fi
+  default_frontend_upstream="blackbox-frontend:${FRONTEND_INTERNAL_PORT:-3001}"
+  rust_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"
 
   export FRONTEND_UPSTREAM="${FRONTEND_UPSTREAM:-$default_frontend_upstream}"
   export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"

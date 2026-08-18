@@ -78,34 +78,12 @@ vi.mock("@/components/ui/sheet", () => ({
 
 // ── Mock data ───────────────────────────────────────────────
 
-const mockMemoryRecallConfig = {
-  vector_max_distance: 0.85,
-  characters_recall_k: 8,
-  events_recall_k: 12,
-  tasks_recall_k: 8,
-  characters_keep_k: 4,
-  events_keep_k: 7,
-  tasks_keep_k: 4,
-  chat_recall_k: 10,
-  chat_keep_k: 5,
-  chunk_context_enabled: true,
-  chunk_context_keep_k: 4,
-  recent_summary_skip_turns: 10,
-  recent_summary_load_turns: 12,
-  recent_summary_keep_k: 6,
-};
-
 const mockCharacter: Character = {
   id: "char-test-1",
   name: "Test Character",
   avatar_url: null,
   is_default: false,
-  embedding_model: null,
-  embedding_dim: 1536,
-  memory_recall_enabled: true,
-  memory_write_enabled: true,
-  memory_recall_visible_in_chat: true,
-  memory_write_visible_in_chat: true,
+  memory_enabled: true,
   prompt_template_id: null,
   diary_template_id: null,
   moment_template_id: null,
@@ -123,7 +101,6 @@ const mockCharacter: Character = {
     random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
   },
   festivals_enabled: true,
-  memory_recall_config: mockMemoryRecallConfig,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
@@ -403,7 +380,7 @@ describe("CharacterSettingsPanel", () => {
       (call) => typeof call[1] === "object" && call[1]?.method === "PATCH"
     ).length;
 
-    await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
+    await user.click(screen.getByRole("switch", { name: "character.memoryEnabled" }));
 
     // Advance timer past debounce
     act(() => {
@@ -437,7 +414,7 @@ describe("CharacterSettingsPanel", () => {
 
     await findLoadedNameInput();
 
-    await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
+    await user.click(screen.getByRole("switch", { name: "character.memoryEnabled" }));
     act(() => {
       vi.advanceTimersByTime(700);
     });
@@ -470,15 +447,15 @@ describe("CharacterSettingsPanel", () => {
       await screen.findByRole("textbox", { name: "common.name" }),
     ).toHaveValue("Old Character");
 
-    await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
+    await user.click(screen.getByRole("switch", { name: "character.memoryEnabled" }));
     act(() => {
       vi.advanceTimersByTime(700);
     });
 
     await waitFor(() => {
-      expect(mockApi).toHaveBeenCalledWith("/v1/characters/char-old/memory-toggles", {
+      expect(mockApi).toHaveBeenCalledWith("/v1/characters/char-old", {
         method: "PATCH",
-        body: JSON.stringify({ memory_recall_enabled: false }),
+        body: JSON.stringify({ memory_enabled: false }),
       });
     });
 
@@ -524,14 +501,9 @@ describe("CharacterSettingsPanel", () => {
     expect(screen.getByText("character.memorySettings")).toBeInTheDocument();
     expect(screen.getByText("character.featureSettings")).toBeInTheDocument();
     expect(screen.getByText("character.promptScheme")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "character.memoryRecall" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "character.memoryWrite" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("switch", { name: "character.memoryRecallVisibleInChat" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("switch", { name: "character.memoryWriteVisibleInChat" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "character.memoryEnabled" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "character.memoryRecall" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "character.memoryWrite" })).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "character.diaryEnabled" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "character.momentEnabled" })).toBeInTheDocument();
   });

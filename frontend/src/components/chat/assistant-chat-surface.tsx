@@ -45,10 +45,12 @@ function MemoryComposerButton({ onOpen }: { onOpen: () => void }) {
 export function AssistantChatSurface({
   conversationId,
   assistantName,
+  memoryEnabled,
   onMemoryOpen,
 }: {
   conversationId: string;
   assistantName?: string;
+  memoryEnabled: boolean;
   onMemoryOpen: () => void;
 }) {
   return (
@@ -57,7 +59,7 @@ export function AssistantChatSurface({
         <Thread
           components={{
             Welcome: () => <Welcome name={assistantName} />,
-            ComposerTools: () => <MemoryComposerButton onOpen={onMemoryOpen} />,
+            ComposerTools: memoryEnabled ? () => <MemoryComposerButton onOpen={onMemoryOpen} /> : undefined,
           }}
         />
       </section>

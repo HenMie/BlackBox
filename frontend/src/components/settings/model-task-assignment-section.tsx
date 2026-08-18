@@ -35,14 +35,11 @@ const TASK_TYPES: Array<{
 }> = [
   { key: "main_chat", translationKey: "main_chat", presetType: "text" },
   { key: "embedding", translationKey: "embedding", presetType: "embedding" },
-  { key: "memory_query", translationKey: "memory_query", presetType: "text" },
-  { key: "memory_rerank", translationKey: "memory_rerank", presetType: "rerank" },
   {
     key: "image_generation",
     translationKey: "image_generation",
     presetType: "image_generation",
   },
-  { key: "table_fill", translationKey: "table_fill", presetType: "text" },
   { key: "vision", translationKey: "vision", presetType: "text" },
 ];
 

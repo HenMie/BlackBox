@@ -4,15 +4,11 @@ import { type ReactNode, useId } from "react";
 import type { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
-import { MemoryHUD } from "@/components/memory-hud";
-import { MemoryStatusStrip } from "@/components/memory-status-strip";
-import { MemoryHealthNotice } from "@/components/chat/memory-health-notice";
 import { TokenDisplay } from "@/components/token-display";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { AssistantChatSurface } from "@/components/chat/assistant-chat-surface";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
-import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import { MessageSquare, Settings, PanelLeftClose, PanelLeftOpen, Sparkles, Clock3, Plus } from "lucide-react";
 import { motion, useMotionValue, useTransform } from "framer-motion";
 import type { Conversation } from "@/stores/chat-store";
@@ -26,11 +22,6 @@ export interface ChatViewProps {
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
-  memoryHealth?: MemoryHealthSummary | null;
-  memoryHealthLoading?: boolean;
-  memoryHealthError?: string | null;
-  onOpenMemoryRebuild?: () => void;
-  onMemoryHealthRefresh?: () => Promise<unknown>;
   onOpenSettings?: (characterId?: string) => void;
   onEditProfile?: (profileId: string) => void;
   showRightPanel?: boolean;
@@ -47,11 +38,6 @@ export function DesktopChatView({
   lastTokenUsage,
   t,
   onMemoryOpen,
-  memoryHealth,
-  memoryHealthLoading,
-  memoryHealthError,
-  onOpenMemoryRebuild,
-  onMemoryHealthRefresh,
   onOpenSettings,
   onEditProfile,
   onToggleLeftPanel,
@@ -133,8 +119,6 @@ export function DesktopChatView({
                   data-testid="desktop-archive-status"
                   className="theme-archive-status-surface mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden"
                 >
-                  {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
-                  {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
                   <TokenDisplay
                     provider={lastTokenUsage?.provider}
                     model={lastTokenUsage?.model}
@@ -159,18 +143,10 @@ export function DesktopChatView({
         </div>
       </header>
       {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
-      {memoryHealth?.is_stale || memoryHealthError ? (
-        <MemoryHealthNotice
-          health={memoryHealth}
-          loading={memoryHealthLoading}
-          error={memoryHealthError}
-          onRetry={onMemoryHealthRefresh}
-          onOpenRebuild={onOpenMemoryRebuild}
-        />
-      ) : null}
       <AssistantChatSurface
         conversationId={conversationId}
         assistantName={character?.name}
+        memoryEnabled={character?.memory_enabled ?? false}
         onMemoryOpen={onMemoryOpen}
       />
     </>
@@ -179,15 +155,9 @@ export function DesktopChatView({
 
 export function MobileChatView({
   conversationId,
-  conv,
   character,
   lastTokenUsage,
   onMemoryOpen,
-  memoryHealth,
-  memoryHealthLoading,
-  memoryHealthError,
-  onOpenMemoryRebuild,
-  onMemoryHealthRefresh,
   onOpenSettings,
 }: ChatViewProps) {
   return (
@@ -202,22 +172,12 @@ export function MobileChatView({
           tokens={lastTokenUsage?.completion_tokens}
           className="theme-archive-accent-surface rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
         />
-        {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
-        {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
       </div>
       {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
-      {memoryHealth?.is_stale || memoryHealthError ? (
-        <MemoryHealthNotice
-          health={memoryHealth}
-          loading={memoryHealthLoading}
-          error={memoryHealthError}
-          onRetry={onMemoryHealthRefresh}
-          onOpenRebuild={onOpenMemoryRebuild}
-        />
-      ) : null}
       <AssistantChatSurface
         conversationId={conversationId}
         assistantName={character?.name}
+        memoryEnabled={character?.memory_enabled ?? false}
         onMemoryOpen={onMemoryOpen}
       />
     </>

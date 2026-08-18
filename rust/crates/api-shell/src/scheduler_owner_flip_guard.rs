@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn scheduler_owner_flip_guard_rejects_unsupported_domains() {
-        let decision = evaluate_scheduler_owner_flip_guard(ready_input("table_fill"));
+        let decision = evaluate_scheduler_owner_flip_guard(ready_input("unsupported_domain"));
 
         assert!(!decision.rust_scheduler_owner_flip_allowed);
         assert!(

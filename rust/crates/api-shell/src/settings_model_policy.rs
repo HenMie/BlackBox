@@ -59,20 +59,6 @@ pub fn settings_model_preset_validation_contracts() -> SettingsModelPresetValida
                 },
             },
             SettingsModelPresetValidationCase {
-                name: "memory_rerank_requires_rerank".to_string(),
-                task_type: "memory_rerank".to_string(),
-                preset_type: Some("reranker".to_string()),
-                provider: "openai".to_string(),
-                model_name: "rerank-1".to_string(),
-                expected: SettingsModelPresetValidationResponseContract {
-                    task_type: "memory_rerank".to_string(),
-                    required_preset_type: "rerank".to_string(),
-                    actual_preset_type: "rerank".to_string(),
-                    compatible: true,
-                    error: None,
-                },
-            },
-            SettingsModelPresetValidationCase {
                 name: "image_generation_rejects_text_chat_preset".to_string(),
                 task_type: "image_generation".to_string(),
                 preset_type: Some("text".to_string()),
@@ -115,11 +101,8 @@ pub fn expected_preset_type_for_task(task_type: &str) -> Result<&'static str, St
     match task_type {
         "main_chat" => Ok("text"),
         "embedding" => Ok("embedding"),
-        "memory_query" => Ok("text"),
-        "memory_rerank" => Ok("rerank"),
         "image_generation" => Ok("image_generation"),
         "vision" => Ok("text"),
-        "table_fill" => Ok("text"),
         _ => Err(format!("Unsupported task_type: {task_type}")),
     }
 }

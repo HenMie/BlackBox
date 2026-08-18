@@ -8,8 +8,7 @@ use crate::{
         DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_CORS_ORIGINS, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME,
         DEFAULT_DIARY_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME,
         DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME, DEFAULT_EXPORT_QUEUE_NAME,
-        DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
-        DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
+        DEFAULT_MAX_UPLOAD_SIZE_MB, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
         DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
         DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_RESTORE_QUEUE_NAME,
         DEFAULT_STORAGE_CLEANUP_OWNER_ENABLED, DEFAULT_STORAGE_PATH, DEFAULT_TASK_QUEUE_NAME,
@@ -120,8 +119,6 @@ pub struct RuntimeJobQueueMetric {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeJobQueueMetricNames {
     pub task_queue_name: String,
-    pub memory_writeback_queue_name: String,
-    pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub restore_queue_name: String,
@@ -196,8 +193,6 @@ pub struct RuntimeAuthConfigSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RuntimeQueueConfigSummary {
     pub task_queue_name: String,
-    pub memory_writeback_queue_name: String,
-    pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub restore_queue_name: String,
@@ -314,8 +309,6 @@ impl From<RuntimeJobQueueMetricNames> for RuntimeQueueConfigSummary {
     fn from(value: RuntimeJobQueueMetricNames) -> Self {
         Self {
             task_queue_name: value.task_queue_name,
-            memory_writeback_queue_name: value.memory_writeback_queue_name,
-            memory_rebuild_queue_name: value.memory_rebuild_queue_name,
             export_queue_name: value.export_queue_name,
             backup_queue_name: value.backup_queue_name,
             restore_queue_name: value.restore_queue_name,
@@ -546,8 +539,6 @@ pub fn runtime_metrics_payload_with_runtime_gates(
 pub fn default_runtime_job_queue_metric_names() -> RuntimeJobQueueMetricNames {
     RuntimeJobQueueMetricNames {
         task_queue_name: DEFAULT_TASK_QUEUE_NAME.to_string(),
-        memory_writeback_queue_name: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
-        memory_rebuild_queue_name: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
         export_queue_name: DEFAULT_EXPORT_QUEUE_NAME.to_string(),
         backup_queue_name: DEFAULT_BACKUP_QUEUE_NAME.to_string(),
         restore_queue_name: DEFAULT_RESTORE_QUEUE_NAME.to_string(),
@@ -586,34 +577,6 @@ pub fn runtime_job_queue_metric_targets(
     names: &RuntimeJobQueueMetricNames,
 ) -> Vec<RuntimeJobQueueMetric> {
     vec![
-        RuntimeJobQueueMetric {
-            domain: "memory_writeback_execute",
-            queue_name: names.memory_writeback_queue_name.clone(),
-            processing_queue_name: None,
-            processing_deadline_set_name: None,
-            dead_letter_queue_name: None,
-            queue_depth: None,
-            processing_queue_depth: None,
-            processing_deadline_depth: None,
-            dead_letter_depth: None,
-            retry_policy: "terminal progress/error status; no Rust dead-letter queue proven",
-            observation_status: "not_observed".to_string(),
-            error: None,
-        },
-        RuntimeJobQueueMetric {
-            domain: "memory_rebuild_vectors",
-            queue_name: names.memory_rebuild_queue_name.clone(),
-            processing_queue_name: None,
-            processing_deadline_set_name: None,
-            dead_letter_queue_name: None,
-            queue_depth: None,
-            processing_queue_depth: None,
-            processing_deadline_depth: None,
-            dead_letter_depth: None,
-            retry_policy: "terminal AsyncJob status; no Rust dead-letter queue proven",
-            observation_status: "not_observed".to_string(),
-            error: None,
-        },
         RuntimeJobQueueMetric {
             domain: "export_artifact_execute",
             queue_name: names.export_queue_name.clone(),
@@ -825,51 +788,6 @@ pub fn python_runtime_gates_from_env() -> PythonRuntimeGatesPayload {
 pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
     vec![
         PythonRuntimeGateMetric {
-            gate: "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
-            domain: "memory_writeback_execute_rollback_fallback",
-            gate_type: "worker_stop_consuming",
-            default_enabled: false,
-            requested_enabled: false,
-            rust_replacement_surface: "rust memory-writeback-worker owns default execute consumption; Python memory_writeback_task is opt-in rollback compatibility",
-            shutdown_proof_status: "default-disabled fallback gate only; no queue drain or no-dual-consumer production proof",
-        },
-        PythonRuntimeGateMetric {
-            gate: "PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED",
-            domain: "memory_writeback_finalize_due_auto_fill",
-            gate_type: "worker_stop_consuming",
-            default_enabled: false,
-            requested_enabled: false,
-            rust_replacement_surface: "rust memory-writeback-worker owns default due auto-fill finalize closeout; Python memory_writeback_finalize_task is opt-in rollback compatibility",
-            shutdown_proof_status: "default-disabled rollback compatibility gate only; no broad table_fill/all runtime, scheduler, or Python retirement proof",
-        },
-        PythonRuntimeGateMetric {
-            gate: "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED",
-            domain: "memory_rebuild_vectors_rollback_fallback",
-            gate_type: "worker_stop_consuming",
-            default_enabled: false,
-            requested_enabled: false,
-            rust_replacement_surface: "rust memory-rebuild-worker owns vectors-mode default; Python memory_rebuild_task vectors branch is opt-in rollback compatibility",
-            shutdown_proof_status: "default-disabled rollback compatibility gate only; table_fill/all has a separate Rust-owned default lane; no live queue drain, scheduler/runtime, or Python retirement proof",
-        },
-        PythonRuntimeGateMetric {
-            gate: "PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
-            domain: "memory_rebuild_table_fill_all",
-            gate_type: "worker_stop_consuming",
-            default_enabled: false,
-            requested_enabled: false,
-            rust_replacement_surface: "rust memory-rebuild-worker owns table_fill/all default; Python memory_rebuild_task table_fill/all branch is opt-in rollback compatibility",
-            shutdown_proof_status: "default-disabled rollback compatibility gate only; no auto_fill_if_due broad orchestration, scheduler/runtime, storage/artifact, broad /api, or Python retirement proof",
-        },
-        PythonRuntimeGateMetric {
-            gate: "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED",
-            domain: "memory_rebuild_emitters",
-            gate_type: "emitter_stop_writing",
-            default_enabled: true,
-            requested_enabled: true,
-            rust_replacement_surface: "rust memory rebuild candidate start for vectors and table_fill/all modes",
-            shutdown_proof_status: "requested-state only; not broad memory route cutover",
-        },
-        PythonRuntimeGateMetric {
             gate: "PYTHON_BACKUP_WORKER_ENABLED",
             domain: "backup_artifact_execute",
             gate_type: "worker_stop_consuming",
@@ -1058,8 +976,7 @@ mod tests {
     use crate::config::{
         DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
         DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME,
-        DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
-        DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
+        DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
         DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME,
     };
     use crate::config::{
@@ -1095,7 +1012,7 @@ mod tests {
         assert_eq!(metrics.owner_modes.python_fallback_usage, "none");
         assert_eq!(metrics.write_owner, "python");
         assert!(!metrics.production_write_allowed);
-        assert_eq!(state.route_family_readiness.len(), 21);
+        assert_eq!(state.route_family_readiness.len(), 20);
         assert_eq!(
             metrics.route_family_counts.disabled
                 + metrics.route_family_counts.shadow
@@ -1103,10 +1020,10 @@ mod tests {
                 + metrics.route_family_counts.rust_owner,
             state.route_family_readiness.len()
         );
-        assert_eq!(metrics.route_family_counts.candidate_write, 19);
+        assert_eq!(metrics.route_family_counts.candidate_write, 17);
         assert_eq!(metrics.route_family_counts.shadow, 1);
         assert_eq!(metrics.route_family_counts.disabled, 1);
-        assert_eq!(metrics.route_family_counts.rust_owner, 0);
+        assert_eq!(metrics.route_family_counts.rust_owner, 1);
         assert_eq!(metrics.expected_python_fallback_usage_route_count, 0);
         assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
@@ -1237,8 +1154,6 @@ mod tests {
             default_runtime_job_queue_metric_names(),
             RuntimeJobQueueMetricNames {
                 task_queue_name: DEFAULT_TASK_QUEUE_NAME.to_string(),
-                memory_writeback_queue_name: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
-                memory_rebuild_queue_name: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
                 export_queue_name: DEFAULT_EXPORT_QUEUE_NAME.to_string(),
                 backup_queue_name: DEFAULT_BACKUP_QUEUE_NAME.to_string(),
                 restore_queue_name: DEFAULT_RESTORE_QUEUE_NAME.to_string(),
@@ -1260,7 +1175,7 @@ mod tests {
         assert_eq!(metrics.runtime_mode, "candidate_write");
         assert_eq!(metrics.write_owner, "hybrid");
         assert!(metrics.production_write_allowed);
-        assert_eq!(metrics.ownership_surface_counts.rust, 9);
+        assert_eq!(metrics.ownership_surface_counts.rust, 5);
         assert_eq!(metrics.ownership_surface_counts.python, 0);
         assert_eq!(metrics.ownership_surface_counts.hybrid, 0);
         assert_eq!(metrics.python_fallback_usage_route_count, 0);

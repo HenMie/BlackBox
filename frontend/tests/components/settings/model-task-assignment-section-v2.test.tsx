@@ -113,7 +113,7 @@ describe("ModelTaskAssignmentSectionV2", () => {
 
     expect(screen.getByRole("region", { name: "modelAssignmentGroupsLabel" })).toBeInTheDocument();
     expect(screen.getByText("groupDescriptions.coreChat")).toBeInTheDocument();
-    expect(screen.getByText("groupDescriptions.memorySystem")).toBeInTheDocument();
+    expect(screen.getByText("groupDescriptions.multimodal")).toBeInTheDocument();
   });
 
   it("names task preset selectors with task context", () => {

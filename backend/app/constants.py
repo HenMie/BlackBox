@@ -1,7 +1,7 @@
 """Centralized string constants using StrEnum for type safety.
 
 Usage:
-    from app.constants import UserStatus, MemoryTable, ...
+    from app.constants import UserStatus, TaskType, ...
     if user.status == UserStatus.ACTIVE: ...
 """
 
@@ -39,11 +39,8 @@ class PromptScope(StrEnum):
 class TaskType(StrEnum):
     MAIN_CHAT = "main_chat"
     EMBEDDING = "embedding"
-    MEMORY_QUERY = "memory_query"
-    MEMORY_RERANK = "memory_rerank"
     IMAGE_GENERATION = "image_generation"
     VISION = "vision"
-    TABLE_FILL = "table_fill"
 
 
 class AssignmentMode(StrEnum):
@@ -84,38 +81,11 @@ class JobStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class MemoryTable(StrEnum):
-    WORLD_ANCHOR = "world_anchor"
-    MENTAL_STATE = "mental_state"
-    CHARACTERS = "characters"
-    TASKS = "tasks"
-    CHAT_SUMMARIES = "chat_summaries"
-    EVENTS = "events"
-
-
-class MemoryTaskStatus(StrEnum):
-    PENDING = "pending"
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-
-
-class ActorType(StrEnum):
-    USER = "user"
-    AI = "ai"
-
-
 class JobType(StrEnum):
     BACKUP = "backup"
     RESTORE = "restore"
     EXPORT = "export"
     IMPORT = "import"
-    MEMORY_REBUILD = "memory_rebuild"
-
-
-class MemoryRebuildMode(StrEnum):
-    VECTORS = "vectors"
-    TABLE_FILL = "table_fill"
-    ALL = "all"
 
 
 class ImportFormat(StrEnum):

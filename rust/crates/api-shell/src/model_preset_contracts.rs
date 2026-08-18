@@ -97,7 +97,7 @@ pub fn model_preset_contracts() -> ModelPresetContracts {
             },
             ModelPresetStoredTypeCase {
                 name: "rerank_alias_canonicalizes".to_string(),
-                preset_type: Some("memory_rerank".to_string()),
+                preset_type: Some("reranker".to_string()),
                 provider: "openai".to_string(),
                 model_name: "rerank-1".to_string(),
                 expected: "rerank".to_string(),
@@ -130,7 +130,7 @@ fn canonicalize_type_label(raw: Option<&str>) -> Option<String> {
             Some("image_generation".to_string())
         }
         "chat" | "llm" | "main_chat" => Some("text".to_string()),
-        "reranker" | "memory_rerank" => Some("rerank".to_string()),
+        "reranker" => Some("rerank".to_string()),
         _ => None,
     }
 }

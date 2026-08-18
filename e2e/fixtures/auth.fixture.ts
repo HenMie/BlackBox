@@ -271,10 +271,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
         name: 'E2E Real Character ' + suffix,
         persona: '你是一个简洁、友好的助手。',
         chat_scheme_id: scheme.id,
-        memory_recall_enabled: true,
-        memory_write_enabled: true,
-        memory_recall_visible_in_chat: true,
-        memory_write_visible_in_chat: true,
+        memory_enabled: true,
       },
       authHeaders,
     );
@@ -284,18 +281,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       {
         character_id: character.id,
         title: 'E2E Real Conversation ' + suffix,
-      },
-      authHeaders,
-    );
-
-    await postJSON(
-      baseURL + '/api/v1/memory/world_anchor/' + character.id,
-      {
-        recent_life_track: '最近专注于代码评审与自动化测试。',
-        content: {
-          location: '线上办公',
-          current_goal: '完成端到端回归',
-        },
       },
       authHeaders,
     );

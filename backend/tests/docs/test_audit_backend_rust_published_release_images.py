@@ -23,15 +23,14 @@ def _load_module():
     return module
 
 
-def test_defaults_target_two_recent_release_tags_and_auth_lane_runtime_images():
+def test_defaults_target_two_recent_release_tags_and_unified_runtime_images():
     module = _load_module()
 
     assert module.DEFAULT_RELEASE_TAGS == ["v0.2.9", "v0.2.11"]
     assert module.DEFAULT_IMAGE_NAMESPACE == "chouann"
     assert module.DEFAULT_RUNTIME_IMAGES == {
-        "blackbox-api": "chouann/blackbox-api",
-        "blackbox-rust-api": "chouann/blackbox-rust-api",
-        "blackbox-gateway": "chouann/blackbox-gateway",
+        "blackbox-rust": "chouann/blackbox-rust",
+        "blackbox-web": "chouann/blackbox-web",
     }
 
 
@@ -42,32 +41,15 @@ def test_version_from_tag_drops_only_leading_v():
     assert module.version_from_tag("0.2.8") == "0.2.8"
 
 
-def test_parse_runtime_services_accepts_csv_and_defaults_to_auth_lane():
+def test_parse_runtime_services_accepts_csv_and_defaults_to_image_families():
     module = _load_module()
 
-    assert module.parse_runtime_services() == [
-        "blackbox-api",
-        "blackbox-rust-api",
-        "blackbox-gateway",
+    assert module.parse_runtime_services() == ["blackbox-rust", "blackbox-web"]
+    assert module.ALL_RUNTIME_SERVICES == ["blackbox-rust", "blackbox-web"]
+    assert module.parse_runtime_services(raw_csv="blackbox-rust,blackbox-web") == [
+        "blackbox-rust",
+        "blackbox-web",
     ]
-    assert "blackbox-rust-backup-worker" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-backup-cron-scheduler-once" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-backup-cron-scheduler" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-cron-scheduler-preview" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-cron-scheduler-enqueue-once" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-cron-scheduler" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-worker-claim-once" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-worker-dispose-once" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-moments-diary-worker" in module.ALL_RUNTIME_SERVICES
-    assert "blackbox-rust-restore-worker" in module.ALL_RUNTIME_SERVICES
-    assert module.parse_runtime_services(raw_csv="blackbox-api,blackbox-gateway") == [
-        "blackbox-api",
-        "blackbox-gateway",
-    ]
-    assert module.parse_runtime_services(
-        raw_csv="blackbox-rust-backup-cron-scheduler-once,blackbox-rust-backup-cron-scheduler"
-    ) == ["blackbox-rust-backup-cron-scheduler-once", "blackbox-rust-backup-cron-scheduler"]
 
 
 def test_build_runtime_images_uses_requested_namespace():
@@ -313,6 +295,32 @@ images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}
         "blackbox-rust-export-worker",
         "blackbox-rust-backup-worker",
     ]
+
+
+def test_build_publication_plan_accepts_unified_runtime_image_workflow():
+    module = _load_module()
+
+    workflow_text = """
+images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}
+- runtime_target: rust-runtime
+  image_suffix: rust
+- runtime_target: web-runtime
+  image_suffix: web
+"""
+    plan = module.build_publication_plan(
+        "v0.4.0",
+        workflow_text=workflow_text,
+        requested_runtime_services=["blackbox-rust", "blackbox-web"],
+        image_namespace="chouann",
+    )
+
+    assert plan.publication_mode == "per_runtime_split"
+    assert plan.compatible_with_requested_runtime_services is True
+    assert plan.image_targets == {
+        "blackbox-rust": "chouann/blackbox-rust",
+        "blackbox-web": "chouann/blackbox-web",
+    }
+    assert plan.missing_requested_runtime_services == []
 
 
 def test_list_local_tags_returns_ordered_tag_list_from_git_output(tmp_path):
@@ -772,9 +780,8 @@ def test_main_deduplicates_compatible_local_tag_aliases_by_release_version(tmp_p
         "workflow_file_for_tag",
         lambda tag, *, log_path: (
             "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}\n"
-            "- runtime_target: api-runtime\n"
-            "- runtime_target: rust-api-runtime\n"
-            "- runtime_target: gateway-runtime\n"
+            "- runtime_target: rust-runtime\n"
+            "- runtime_target: web-runtime\n"
         ),
     )
     monkeypatch.setattr(

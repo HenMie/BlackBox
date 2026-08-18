@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
+import { HindsightEnvironmentSection } from "@/components/admin/hindsight-environment-section";
 import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
 import { deleteAdminModelPreset, useAdminModelPresets, validateAdminPreset } from "@/hooks/use-admin-model-presets";
 import { type ModelPreset } from "@/hooks/use-model-presets";
@@ -251,6 +252,7 @@ export default function AdminModelPresetsPage() {
         </div>
       )}
 
+      <HindsightEnvironmentSection />
       {!emptyLoadError ? (
         <ModelTaskDefaultsSection presets={presets} presetsVersion={presetsVersion} />
       ) : null}

@@ -28,7 +28,6 @@ describe("buildRunCreatePayload", () => {
       user_message_id: "user-current",
       assistant_message_id: "assistant-current",
       parts: [{ type: "text", text: "Continue" }],
-      memory_enabled: true,
     });
   });
 

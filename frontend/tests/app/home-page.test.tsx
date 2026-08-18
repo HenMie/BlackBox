@@ -78,12 +78,7 @@ vi.mock("@/hooks/use-characters", () => ({
         name: "Alice",
         avatar_url: null,
         is_default: true,
-        embedding_model: null,
-        embedding_dim: 1536,
-        memory_recall_enabled: true,
-        memory_write_enabled: true,
-        memory_recall_visible_in_chat: true,
-        memory_write_visible_in_chat: true,
+        memory_enabled: true,
         prompt_template_id: null,
         diary_template_id: null,
         moment_template_id: null,
@@ -101,22 +96,6 @@ vi.mock("@/hooks/use-characters", () => ({
           random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
         },
         festivals_enabled: true,
-        memory_recall_config: {
-          vector_max_distance: 0.85,
-          characters_recall_k: 8,
-          events_recall_k: 12,
-          tasks_recall_k: 8,
-          characters_keep_k: 4,
-          events_keep_k: 7,
-          tasks_keep_k: 4,
-          chat_recall_k: 10,
-          chat_keep_k: 5,
-          chunk_context_enabled: true,
-          chunk_context_keep_k: 4,
-          recent_summary_skip_turns: 10,
-          recent_summary_load_turns: 12,
-          recent_summary_keep_k: 6,
-        },
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
@@ -127,11 +106,6 @@ vi.mock("@/hooks/use-characters", () => ({
 
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: typeof chatStoreState) => unknown) => selector(chatStoreState),
-}));
-
-vi.mock("@/hooks/use-auto-table-fill", () => ({ useAutoTableFill: vi.fn() }));
-vi.mock("@/hooks/use-memory-health", () => ({
-  useMemoryHealth: () => ({ health: null, loading: false, error: null, fetchHealth: vi.fn() }),
 }));
 
 vi.mock("@/components/app-layout", () => ({

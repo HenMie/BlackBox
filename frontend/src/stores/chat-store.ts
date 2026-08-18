@@ -20,39 +20,6 @@ export interface Conversation {
 
 export type ConversationLoadResult = "applied" | "superseded";
 
-export interface MemoryRecallStep {
-  step: string;
-  status: "running" | "completed" | "skipped" | "error";
-  detail?: Record<string, unknown>;
-  timestamp: string;
-}
-
-export interface MemoryRecallStatus {
-  message_id?: string;
-  steps: MemoryRecallStep[];
-  current_step?: string;
-  is_complete: boolean;
-  loaded_tables?: string[];
-  vector_hit_count?: number;
-  tables_loaded?: boolean;
-}
-
-export interface MemoryWriteStatus {
-  message_id?: string;
-  status?: string;
-}
-
-export interface MemoryStatus {
-  recall?: MemoryRecallStatus;
-  write?: MemoryWriteStatus;
-  updatedAt: string | null;
-}
-
-export interface MemoryVisibility {
-  recallVisible: boolean;
-  writeVisible: boolean;
-}
-
 type ConversationStatusFilter = "active" | "archived" | "all";
 
 interface ChatShellState {
@@ -63,9 +30,6 @@ interface ChatShellState {
   conversationsLoading: boolean;
   conversationsError: string | null;
   lastTokenUsage: { provider: string; model: string; completion_tokens?: number } | null;
-  memoryStatus: MemoryStatus;
-  memoryVisibility: MemoryVisibility;
-  memoryVersion: number;
   loadConversations: (statusFilter?: ConversationStatusFilter) => Promise<ConversationLoadResult>;
   fetchConversations: (statusFilter?: ConversationStatusFilter) => Promise<Conversation[]>;
   createConversation: (
@@ -83,16 +47,9 @@ interface ChatShellState {
     data: { title?: string; status?: string; user_profile_id?: string },
   ) => Promise<Conversation>;
   loadConversationsByCharacter: (characterId: string) => Promise<Conversation[]>;
-  setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
 }
 
-const initialMemoryStatus = (): MemoryStatus => ({
-  recall: { steps: [], is_complete: false },
-  updatedAt: null,
-});
-
 let conversationRequestSequence = 0;
-let memoryVersion = 0;
 
 function matchesFilter(conversation: Conversation, filter: ConversationStatusFilter) {
   return filter === "all" || conversation.status === filter;
@@ -110,7 +67,6 @@ function reconcileConversation(
 function resetConversationPresentation() {
   return {
     lastTokenUsage: null,
-    memoryStatus: initialMemoryStatus(),
   };
 }
 
@@ -122,9 +78,6 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
   conversationsLoading: false,
   conversationsError: null,
   lastTokenUsage: null,
-  memoryStatus: initialMemoryStatus(),
-  memoryVisibility: { recallVisible: true, writeVisible: true },
-  memoryVersion: 0,
 
   fetchConversations: async (statusFilter = "active") => {
     const query = new URLSearchParams({ status_filter: statusFilter });
@@ -237,19 +190,11 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
     return api<Conversation[]>(`/v1/conversations?${query.toString()}`);
   },
 
-  setMemoryVisibility: (visibility) => {
-    set((state) => ({
-      memoryVisibility: { ...state.memoryVisibility, ...visibility },
-    }));
-  },
-
 }));
 
 export function ingestAssistantDataPart(name: string, data: unknown) {
   if (!data || typeof data !== "object") return;
   const payload = data as Record<string, unknown>;
-  const now = new Date().toISOString();
-
   if (name === "token-usage") {
     if (typeof payload.provider !== "string" || typeof payload.model !== "string") return;
     useChatStore.setState({
@@ -262,82 +207,11 @@ export function ingestAssistantDataPart(name: string, data: unknown) {
             : undefined,
       },
     });
-    return;
   }
-
-  if (name === "memory-write") {
-    const state = useChatStore.getState();
-    if (!state.memoryVisibility.writeVisible) return;
-    useChatStore.setState({
-      memoryStatus: {
-        ...state.memoryStatus,
-        write: {
-          message_id: typeof payload.message_id === "string" ? payload.message_id : undefined,
-          status: typeof payload.status === "string" ? payload.status : undefined,
-        },
-        updatedAt: now,
-      },
-    });
-    return;
-  }
-
-  if (name === "memory-recall") {
-    const state = useChatStore.getState();
-    if (!state.memoryVisibility.recallVisible) return;
-    const step = typeof payload.step === "string" ? payload.step : "recall";
-    const status = ["running", "completed", "skipped", "error"].includes(
-      String(payload.status),
-    )
-      ? payload.status as MemoryRecallStep["status"]
-      : "running";
-    const previous = state.memoryStatus.recall ?? { steps: [], is_complete: false };
-    useChatStore.setState({
-      memoryStatus: {
-        ...state.memoryStatus,
-        recall: {
-          ...previous,
-          message_id:
-            typeof payload.message_id === "string" ? payload.message_id : previous.message_id,
-          steps: [
-            ...previous.steps,
-            {
-              step,
-              status,
-              detail:
-                payload.detail && typeof payload.detail === "object"
-                  ? payload.detail as Record<string, unknown>
-                  : undefined,
-              timestamp: now,
-            },
-          ],
-          current_step: step === "done" ? undefined : step,
-          is_complete: step === "done",
-        },
-        updatedAt: now,
-      },
-    });
-    return;
-  }
-
-}
-
-export function incrementMemoryVersion(writeStatus?: string) {
-  memoryVersion += 1;
-  useChatStore.setState((state) => ({
-    memoryVersion,
-    memoryStatus: writeStatus
-      ? {
-          ...state.memoryStatus,
-          write: { status: writeStatus },
-          updatedAt: new Date().toISOString(),
-        }
-      : state.memoryStatus,
-  }));
 }
 
 export function resetChatSession() {
   conversationRequestSequence += 1;
-  memoryVersion = 0;
   useChatStore.setState({
     conversations: [],
     conversationStatusFilter: "active",
@@ -345,8 +219,6 @@ export function resetChatSession() {
     currentConversation: null,
     conversationsLoading: false,
     conversationsError: null,
-    memoryVisibility: { recallVisible: true, writeVisible: true },
-    memoryVersion: 0,
     ...resetConversationPresentation(),
   });
 }

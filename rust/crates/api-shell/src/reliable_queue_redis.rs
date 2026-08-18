@@ -1358,7 +1358,7 @@ mod tests {
 
     #[test]
     fn reliable_queue_redis_depths_name_every_runtime_lane() {
-        let names = default_redis_reliable_queue_names("memory_rebuild_vectors");
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
         let depths = build_redis_reliable_queue_depths(&names, 7, 3, 2, 1, 46_000)
             .expect("depth snapshot should build");
 
@@ -1380,7 +1380,7 @@ mod tests {
 
     #[test]
     fn reliable_queue_redis_rejects_negative_depth_observations() {
-        let names = default_redis_reliable_queue_names("memory_rebuild_vectors");
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
 
         for depths in [(-1, 0, 0, 0), (0, -1, 0, 0), (0, 0, -1, 0), (0, 0, 0, -1)] {
             assert!(matches!(

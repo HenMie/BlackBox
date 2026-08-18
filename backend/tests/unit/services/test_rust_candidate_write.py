@@ -13,11 +13,6 @@ from app.services.rust_candidate_write import (
     _get_api_shell,
     _post_api_shell,
     _candidate_write_base_url_for_path,
-    apply_candidate_character_memory_toggle_patch,
-    apply_candidate_memory_table_fill_embeddings,
-    build_candidate_character_memory_recall_create_payload,
-    build_candidate_character_memory_recall_response_payload,
-    build_candidate_character_memory_recall_update_payload,
     build_candidate_character_write_create_defaults_payload,
     build_candidate_character_write_update_defaults_payload,
     cancel_candidate_message_stream,
@@ -27,26 +22,15 @@ from app.services.rust_candidate_write import (
     create_candidate_restore_start,
     trigger_candidate_error_log_cleanup,
     evaluate_candidate_cleanup_handoff_evidence,
-    evaluate_candidate_memory_rebuild_table_fill_handoff_evidence,
     evaluate_candidate_scheduler_handoff_evidence,
     evaluate_candidate_worker_handoff_evidence,
     execute_candidate_cleanup_retention,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
-    get_candidate_memory_rebuild_active,
-    get_candidate_memory_rebuild_estimate,
-    get_candidate_memory_rebuild_status,
     get_candidate_prompt_default_scaffolding,
     get_candidate_prompt_variable_catalog,
-    materialize_candidate_memory_rebuild_cancel_not_found_error,
     materialize_candidate_media_storage_path,
-    materialize_candidate_memory_rebuild_start_conflict_error,
-    materialize_candidate_memory_rebuild_start_enqueue_failure_error,
-    materialize_candidate_memory_rebuild_status_not_found_error,
-    materialize_candidate_memory_rebuild_runtime_start_gate,
-    materialize_candidate_memory_table_fill_block_not_found_detail,
-    materialize_candidate_memory_table_fill_scheme_not_found_detail,
     materialize_candidate_character_not_found_detail,
     materialize_candidate_import_archive_too_large_detail,
     materialize_candidate_import_invalid_archive_detail,
@@ -63,16 +47,6 @@ from app.services.rust_candidate_write import (
     materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
-    preflight_candidate_memory_table_fill_auto_config_upsert,
-    preflight_candidate_memory_vector_clear,
-    preflight_candidate_memory_table_scheme_create,
-    preflight_candidate_memory_table_scheme_delete,
-    preflight_candidate_memory_table_scheme_duplicate,
-    preflight_candidate_memory_table_scheme_update,
-    preflight_candidate_memory_table_fill_scheme_block_create,
-    preflight_candidate_memory_table_fill_scheme_block_delete,
-    preflight_candidate_memory_table_fill_scheme_block_reorder,
-    preflight_candidate_memory_table_fill_scheme_block_update,
     write_candidate_media_file,
     delete_candidate_media_file,
     probe_candidate_media_file_visibility,
@@ -94,16 +68,10 @@ from app.services.rust_candidate_write import (
     materialize_candidate_provider_validation_result,
     materialize_candidate_restore_start_response,
     materialize_candidate_settings_model_preset_validation,
-    orchestrate_candidate_memory_rebuild_cancel,
-    orchestrate_candidate_memory_rebuild_start,
     plan_candidate_import_archive_preflight,
     plan_candidate_restore_archive_preflight,
     preview_candidate_cleanup_retention,
     plan_candidate_restore_closeout,
-    plan_candidate_memory_table_fill_batches,
-    plan_candidate_memory_table_fill_finalize,
-    preflight_candidate_memory_table_fill_scheme_create,
-    preflight_candidate_memory_table_fill_scheme_update,
     preflight_candidate_character_create,
     preflight_candidate_character_delete,
     preflight_candidate_character_update,
@@ -524,50 +492,6 @@ def test_token_usage_candidate_write_route_uses_token_upstream_when_present():
             == "http://token-switch.internal:28080"
         )
 
-
-def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_present():
-    with patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080"),
-    ):
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-store")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-execute")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-progress")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-compress")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-table-fill-batch-plan")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path(
-                "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate"
-            )
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/start")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/start-gate")
-            == "http://memory-switch.internal:38080"
-        )
-        assert (
-            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/cancel")
-            == "http://memory-switch.internal:38080"
-        )
 
 
 def test_backup_shadow_read_routes_use_backup_upstream_when_present():
@@ -2172,27 +2096,6 @@ async def test_backup_job_status_not_found_materialize_calls_backup_specific_ups
     )
 
 
-@pytest.mark.asyncio
-async def test_character_memory_recall_create_payload_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"chat_recall_k": 7})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await build_candidate_character_memory_recall_create_payload(
-            memory_recall_config={"chat_recall_k": 7},
-        )
-
-    assert payload == {"chat_recall_k": 7}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/character-memory/recall/create-payload",
-        json={"memory_recall_config": {"chat_recall_k": 7}},
-    )
-
 
 @pytest.mark.asyncio
 async def test_character_write_create_defaults_payload_calls_generic_control_plane_upstream():
@@ -2231,7 +2134,7 @@ async def test_character_create_preflight_posts_field_boundary_payload_to_contro
             "user_id": str(USER_ID),
             "create_allowed": True,
             "non_mutating": True,
-            "create_fields": ["name", "memory_recall_config"],
+            "create_fields": ["name", "memory_enabled"],
         }
     )
 
@@ -2244,7 +2147,7 @@ async def test_character_create_preflight_posts_field_boundary_payload_to_contro
     ):
         payload = await preflight_candidate_character_create(
             user_id=USER_ID,
-            create_fields=["name", "memory_recall_config"],
+            create_fields=["name", "memory_enabled"],
         )
 
     assert payload["create_allowed"] is True
@@ -2253,7 +2156,7 @@ async def test_character_create_preflight_posts_field_boundary_payload_to_contro
         "http://rust-control-plane.internal:58080/_internal/characters/create-boundary/preflight",
         json={
             "user_id": str(USER_ID),
-            "create_fields": ["name", "memory_recall_config"],
+            "create_fields": ["name", "memory_enabled"],
         },
     )
 
@@ -2280,55 +2183,6 @@ async def test_character_write_update_defaults_payload_calls_generic_control_pla
     )
 
 
-@pytest.mark.asyncio
-async def test_character_memory_recall_update_payload_allows_null_response():
-    response = MagicMock()
-    response.is_success = True
-    response.json.return_value = None
-
-    client = AsyncMock()
-    client.post = AsyncMock(return_value=response)
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await build_candidate_character_memory_recall_update_payload(
-            request_payload={"memory_recall_config": None},
-        )
-
-    assert payload is None
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/character-memory/recall/update-payload",
-        json={"memory_recall_config": None},
-    )
-
-
-@pytest.mark.asyncio
-async def test_character_memory_recall_response_payload_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"chat_recall_k": 7})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await build_candidate_character_memory_recall_response_payload(
-            stored_memory_recall_config={"chat_recall_k": 7},
-        )
-
-    assert payload == {"chat_recall_k": 7}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/character-memory/recall/response-payload",
-        json={"stored_memory_recall_config": {"chat_recall_k": 7}},
-    )
 
 
 @pytest.mark.asyncio
@@ -2387,41 +2241,6 @@ async def test_prompt_default_scaffolding_calls_generic_control_plane_upstream()
     client.post.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_character_memory_toggle_patch_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"memory_recall_enabled": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await apply_candidate_character_memory_toggle_patch(
-            current_state={
-                "memory_recall_enabled": False,
-                "memory_write_enabled": True,
-                "memory_recall_visible_in_chat": False,
-                "memory_write_visible_in_chat": True,
-            },
-            patch={"memory_recall_enabled": True},
-        )
-
-    assert payload == {"memory_recall_enabled": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/character-memory/toggles/apply",
-        json={
-            "current_state": {
-                "memory_recall_enabled": False,
-                "memory_write_enabled": True,
-                "memory_recall_visible_in_chat": False,
-                "memory_write_visible_in_chat": True,
-            },
-            "patch": {"memory_recall_enabled": True},
-        },
-    )
-
 
 @pytest.mark.asyncio
 async def test_character_delete_preflight_posts_owned_boundary_payload_to_control_plane():
@@ -2468,7 +2287,7 @@ async def test_character_update_preflight_posts_owned_sparse_boundary_payload_to
             "owned_character_exists": True,
             "update_allowed": True,
             "non_mutating": True,
-            "update_fields": ["name", "memory_recall_config"],
+            "update_fields": ["name", "memory_enabled"],
         }
     )
 
@@ -2482,7 +2301,7 @@ async def test_character_update_preflight_posts_owned_sparse_boundary_payload_to
         payload = await preflight_candidate_character_update(
             user_id=USER_ID,
             character_id=CHAR_ID,
-            update_fields=["name", "memory_recall_config"],
+            update_fields=["name", "memory_enabled"],
         )
 
     assert payload["owned_character_exists"] is True
@@ -2493,7 +2312,7 @@ async def test_character_update_preflight_posts_owned_sparse_boundary_payload_to
         json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),
-            "update_fields": ["name", "memory_recall_config"],
+            "update_fields": ["name", "memory_enabled"],
         },
     )
 
@@ -2790,719 +2609,28 @@ async def test_provider_model_policy_lookup_calls_generic_control_plane_upstream
     )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_estimate_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"conversation_count": 10})
 
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await get_candidate_memory_rebuild_estimate(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-        )
 
-    assert payload == {"conversation_count": 10}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/estimate",
-        json={"user_id": str(USER_ID), "character_id": str(CHAR_ID)},
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_active_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "running"})
 
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await get_candidate_memory_rebuild_active(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-        )
 
-    assert payload == {"job_id": str(JOB_ID), "status": "running"}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/active",
-        json={"user_id": str(USER_ID), "character_id": str(CHAR_ID)},
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_status_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "completed"})
 
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await get_candidate_memory_rebuild_status(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-            job_id=JOB_ID,
-        )
 
-    assert payload == {"job_id": str(JOB_ID), "status": "completed"}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/status",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(CHAR_ID),
-            "job_id": str(JOB_ID),
-        },
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_start_conflict_materialize_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"status_code": 409, "detail": "A rebuild job is already active for this character"})
 
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_memory_rebuild_start_conflict_error()
 
-    assert payload["status_code"] == 409
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/start-conflict/materialize",
-        json={},
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_status_not_found_materialize_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"status_code": 404, "detail": "Job not found"})
 
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_memory_rebuild_status_not_found_error()
 
-    assert payload["status_code"] == 404
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/status-not-found/materialize",
-        json={},
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_cancel_not_found_materialize_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"status_code": 404, "detail": "Job not found or not cancellable"})
 
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_memory_rebuild_cancel_not_found_error()
 
-    assert payload["status_code"] == 404
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
-        json={},
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_rebuild_start_enqueue_failure_materialize_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"status_code": 500, "detail": "Failed to start rebuild job"})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_memory_rebuild_start_enqueue_failure_error()
-
-    assert payload["status_code"] == 500
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize",
-        json={},
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_not_found_materialize_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"status_code": 404, "detail": "Scheme not found"})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_memory_table_fill_scheme_not_found_detail()
-
-    assert payload == {"status_code": 404, "detail": "Scheme not found"}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/error/scheme-not-found/materialize",
-        json={},
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_block_not_found_materialize_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"status_code": 404, "detail": "Block not found"})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await materialize_candidate_memory_table_fill_block_not_found_detail()
-
-    assert payload == {"status_code": 404, "detail": "Block not found"}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/error/block-not-found/materialize",
-        json={},
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_create_preflight_posts_internal_boundary_payload():
-    client = _successful_async_client({"create_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_scheme_create(
-            user_id=USER_ID,
-            name="Daily memory",
-            prompt_text="prompt",
-            temperature=0.7,
-            blocks=[
-                {
-                    "role": "system",
-                    "title": "Main Prompt",
-                    "content": "prompt",
-                    "enabled": True,
-                    "order_no": 0,
-                }
-            ],
-        )
-
-    assert payload == {"create_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/create-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "name": "Daily memory",
-            "prompt_text": "prompt",
-            "temperature": 0.7,
-            "block_count": 1,
-            "blocks": [
-                {
-                    "role": "system",
-                    "title": "Main Prompt",
-                    "content": "prompt",
-                    "enabled": True,
-                    "order_no": 0,
-                }
-            ],
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_vector_clear_preflight_posts_internal_boundary_payload():
-    character_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"clear_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_vector_clear(
-            user_id=USER_ID,
-            character_id=character_id,
-        )
-
-    assert payload == {"clear_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/vectors/clear-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(character_id),
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_scheme_create_preflight_posts_internal_boundary_payload():
-    client = _successful_async_client({"create_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_scheme_create(
-            user_id=USER_ID,
-            name="Custom scheme",
-            description="description",
-            tables={"tasks": {"display_name": "Tasks", "columns": []}},
-        )
-
-    assert payload == {"create_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-schemes/create-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "name": "Custom scheme",
-            "description": "description",
-            "tables": {"tasks": {"display_name": "Tasks", "columns": []}},
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_scheme_update_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"update_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_scheme_update(
-            user_id=USER_ID,
-            scheme_id=scheme_id,
-            update_fields=["name", "tables"],
-            name="Updated scheme",
-            description=None,
-            tables={"tasks": {"display_name": "Tasks", "columns": []}},
-        )
-
-    assert payload == {"update_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-schemes/update-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "scheme_id": str(scheme_id),
-            "update_fields": ["name", "tables"],
-            "name": "Updated scheme",
-            "description": None,
-            "tables": {"tasks": {"display_name": "Tasks", "columns": []}},
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_scheme_delete_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"delete_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_scheme_delete(
-            user_id=USER_ID,
-            scheme_id=scheme_id,
-        )
-
-    assert payload == {"delete_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-schemes/delete-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "scheme_id": str(scheme_id),
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_scheme_duplicate_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"duplicate_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_scheme_duplicate(
-            user_id=USER_ID,
-            scheme_id=scheme_id,
-        )
-
-    assert payload == {"duplicate_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-schemes/duplicate-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "scheme_id": str(scheme_id),
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_update_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"update_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_scheme_update(
-            user_id=USER_ID,
-            scheme_id=scheme_id,
-            update_fields=["name", "temperature"],
-        )
-
-    assert payload == {"update_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/update-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "scheme_id": str(scheme_id),
-            "update_fields": ["name", "temperature"],
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_auto_config_upsert_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"upsert_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_auto_config_upsert(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-            enabled=True,
-            scheme_id=scheme_id,
-            table_scheme_id=None,
-            context_depth=3,
-            update_frequency=1,
-            table_configs={"chat_summaries": {"enabled": True, "context_depth": 5}},
-        )
-
-    assert payload == {"upsert_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(CHAR_ID),
-            "enabled": True,
-            "scheme_id": str(scheme_id),
-            "table_scheme_id": None,
-            "context_depth": 3,
-            "update_frequency": 1,
-            "table_configs": {"chat_summaries": {"enabled": True, "context_depth": 5}},
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_block_create_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    client = _successful_async_client({"create_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_scheme_block_create(
-            user_id=USER_ID,
-            scheme_id=scheme_id,
-            role="system",
-            title="Main Prompt",
-            content="prompt",
-            enabled=True,
-            order_no=0,
-        )
-
-    assert payload == {"create_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "scheme_id": str(scheme_id),
-            "role": "system",
-            "title": "Main Prompt",
-            "content": "prompt",
-            "enabled": True,
-            "order_no": 0,
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_block_update_preflight_posts_internal_boundary_payload():
-    block_id = uuid.UUID("00000000-0000-0000-0000-000000000333")
-    client = _successful_async_client({"update_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_scheme_block_update(
-            user_id=USER_ID,
-            block_id=block_id,
-            update_fields=["title", "enabled"],
-            title="Updated",
-            enabled=False,
-        )
-
-    assert payload == {"update_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "block_id": str(block_id),
-            "update_fields": ["title", "enabled"],
-            "role": None,
-            "title": "Updated",
-            "content": None,
-            "enabled": False,
-            "order_no": None,
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_block_delete_preflight_posts_internal_boundary_payload():
-    block_id = uuid.UUID("00000000-0000-0000-0000-000000000333")
-    client = _successful_async_client({"delete_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_scheme_block_delete(
-            user_id=USER_ID,
-            block_id=block_id,
-        )
-
-    assert payload == {"delete_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "block_id": str(block_id),
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_scheme_block_reorder_preflight_posts_internal_boundary_payload():
-    scheme_id = uuid.UUID("00000000-0000-0000-0000-000000000222")
-    block_id = uuid.UUID("00000000-0000-0000-0000-000000000333")
-    client = _successful_async_client({"reorder_allowed": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await preflight_candidate_memory_table_fill_scheme_block_reorder(
-            user_id=USER_ID,
-            scheme_id=scheme_id,
-            block_ids=[block_id],
-        )
-
-    assert payload == {"reorder_allowed": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
-        json={
-            "user_id": str(USER_ID),
-            "scheme_id": str(scheme_id),
-            "block_ids": [str(block_id)],
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_embedding_posts_json_safe_candidate_payload():
-    record_id = uuid.UUID("00000000-0000-0000-0000-000000000011")
-    event_date = datetime(2026, 5, 16, 12, 30, tzinfo=timezone.utc)
-    client = _successful_async_client({"results": []})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await apply_candidate_memory_table_fill_embeddings(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-            conversation_id=uuid.UUID("00000000-0000-0000-0000-000000000012"),
-            candidates=[
-                {
-                    "index": 0,
-                    "op": "insert",
-                    "table": "events",
-                    "record_id": record_id,
-                    "typed_fields": {"title": "Demo", "event_date": event_date},
-                }
-            ],
-        )
-
-    assert payload == {"results": []}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-table-fill-embedding",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(CHAR_ID),
-            "conversation_id": "00000000-0000-0000-0000-000000000012",
-            "candidates": [
-                {
-                    "index": 0,
-                    "op": "insert",
-                    "table": "events",
-                    "record_id": str(record_id),
-                    "typed_fields": {"title": "Demo", "event_date": event_date.isoformat()},
-                }
-            ],
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_batch_plan_posts_candidate_cadence_payload():
-    client = _successful_async_client(
-        {
-            "batches": [
-                {"start": 0, "end": 2},
-                {"start": 0, "end": 4},
-            ],
-            "total_batches": 2,
-            "stop_line": "candidate planning only",
-        }
-    )
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await plan_candidate_memory_table_fill_batches(
-            total_messages=4,
-            window=6,
-            step=2,
-        )
-
-    assert payload["total_batches"] == 2
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-table-fill-batch-plan",
-        json={
-            "total_messages": 4,
-            "window": 6,
-            "step": 2,
-        },
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_table_fill_finalize_plan_posts_progress_shape_payload():
-    progress_message_id = uuid.UUID("00000000-0000-0000-0000-000000000013")
-    client = _successful_async_client(
-        {
-            "auto_fill_step_status": "completed",
-            "done_status": "error",
-            "result_status": "partial_error",
-            "auto_fill_detail": {"updated": True},
-            "done_detail": {"chunks_stored": 2},
-        }
-    )
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await plan_candidate_memory_table_fill_finalize(
-            execute_status="partial_error",
-            chunks_stored=2,
-            error=None,
-            auto_fill_updated=True,
-            auto_fill_error=False,
-            progress_message_id=progress_message_id,
-        )
-
-    assert payload["result_status"] == "partial_error"
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-table-fill-finalize-plan",
-        json={
-            "execute_status": "partial_error",
-            "chunks_stored": 2,
-            "error": None,
-            "auto_fill_updated": True,
-            "auto_fill_error": False,
-            "progress_message_id": str(progress_message_id),
-        },
-    )
 
 
 @pytest.mark.asyncio
@@ -3513,7 +2641,6 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
     }
     client = _successful_async_client_sequence(
         [
-            phase2_payload,
             phase2_payload,
             phase2_payload,
             _cleanup_handoff_evidence_response(),
@@ -3527,13 +2654,9 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
         "app.services.rust_candidate_write.get_settings",
         return_value=_settings(
             RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080",
-            MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080",
             BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080",
         ),
     ):
-        memory_payload = await evaluate_candidate_memory_rebuild_table_fill_handoff_evidence(
-            {"mode": "table_fill", "user_id": USER_ID}
-        )
         scheduler_payload = await evaluate_candidate_scheduler_handoff_evidence(
             {"domain": "backup_cron"}
         )
@@ -3544,7 +2667,6 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
             {"domain": "cleanup_authority"}
         )
 
-    assert memory_payload["stop_line"] == "Phase 2 decision evidence only"
     assert scheduler_payload["owner_flip_decision"]["missing_evidence"] == []
     assert worker_payload["stop_line"] == "Phase 2 decision evidence only"
     assert "Phase 3 decision evidence only" in cleanup_payload["stop_line"]
@@ -3557,34 +2679,26 @@ async def test_handoff_evidence_evaluators_post_payloads_to_expected_routes():
         "no_duplicate_deletion_or_orphan_ready": False,
         "artifact_class_cleanup_handoff_ready": False,
     }
-    assert client.post.await_count == 4
+    assert client.post.await_count == 3
     assert (
         client.post.await_args_list[0].args[0]
-        == "http://memory-switch.internal:38080/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate"
-    )
-    assert client.post.await_args_list[0].kwargs["json"] == {
-        "mode": "table_fill",
-        "user_id": str(USER_ID),
-    }
-    assert (
-        client.post.await_args_list[1].args[0]
         == "http://rust-control-plane.internal:58080/_internal/candidate-write/scheduler/handoff/evaluate"
     )
-    assert client.post.await_args_list[1].kwargs["json"] == {
+    assert client.post.await_args_list[0].kwargs["json"] == {
         "domain": "backup_cron",
     }
     assert (
-        client.post.await_args_list[2].args[0]
+        client.post.await_args_list[1].args[0]
         == "http://rust-control-plane.internal:58080/_internal/candidate-write/worker/handoff/evaluate"
     )
-    assert client.post.await_args_list[2].kwargs["json"] == {
+    assert client.post.await_args_list[1].kwargs["json"] == {
         "domain": "backup_artifact_execute",
     }
     assert (
-        client.post.await_args_list[3].args[0]
+        client.post.await_args_list[2].args[0]
         == "http://backup-shadow.internal:48080/_internal/candidate-write/cleanup/handoff/evaluate"
     )
-    assert client.post.await_args_list[3].kwargs["json"] == {
+    assert client.post.await_args_list[2].kwargs["json"] == {
         "domain": "cleanup_authority",
     }
 
@@ -4821,139 +3935,17 @@ async def test_restore_closeout_plan_rejects_malformed_job_closeout_shape():
             )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending", "mode": "vectors"})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await orchestrate_candidate_memory_rebuild_start(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-            mode="vectors",
-            start_from=None,
-        )
-
-    assert payload == {"job_id": str(JOB_ID), "status": "pending", "mode": "vectors"}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/start",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(CHAR_ID),
-            "mode": "vectors",
-            "start_from": None,
-        },
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_start_orchestration_routes_table_fill_to_rust_runtime_start():
-    client = _successful_async_client(
-        {
-            "job_id": str(JOB_ID),
-            "status": "pending",
-            "mode": "table_fill",
-        }
-    )
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await orchestrate_candidate_memory_rebuild_start(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-            mode="table_fill",
-            start_from=None,
-        )
-
-    assert payload == {
-        "job_id": str(JOB_ID),
-        "status": "pending",
-        "mode": "table_fill",
-    }
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/start",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(CHAR_ID),
-            "mode": "table_fill",
-            "start_from": None,
-        },
-    )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_runtime_start_gate_materialize_calls_memory_upstream():
-    client = _successful_async_client(
-        {
-            "mode": "all",
-            "rust_runtime_start_allowed": False,
-            "python_control_plane_required": True,
-        }
-    )
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080"),
-    ):
-        payload = await materialize_candidate_memory_rebuild_runtime_start_gate(mode="all")
-
-    assert payload["mode"] == "all"
-    client.post.assert_awaited_once_with(
-        "http://memory-switch.internal:38080/_internal/candidate-write/memory-rebuild-runtime/start-gate",
-        json={"mode": "all"},
-    )
-
-
-@pytest.mark.asyncio
-async def test_memory_rebuild_cancel_orchestration_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"ok": True, "discard": True})
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write.get_settings",
-        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
-    ):
-        payload = await orchestrate_candidate_memory_rebuild_cancel(
-            user_id=USER_ID,
-            character_id=CHAR_ID,
-            job_id=JOB_ID,
-            discard=True,
-        )
-
-    assert payload == {"ok": True, "discard": True}
-    client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/cancel",
-        json={
-            "user_id": str(USER_ID),
-            "character_id": str(CHAR_ID),
-            "job_id": str(JOB_ID),
-            "discard": True,
-        },
-    )
-
-
-def test_non_switch_scaffold_internal_routes_fall_back_to_generic_base_url():
+def test_unknown_internal_routes_fall_back_to_generic_base_url():
     with patch(
         "app.services.rust_candidate_write.get_settings",
         return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="http://rust-control-plane:8080"),
     ):
         assert (
-            _candidate_write_base_url_for_path("/_internal/memory-rebuild/control-plane/estimate")
+            _candidate_write_base_url_for_path("/_internal/other/control-plane/estimate")
             == "http://rust-control-plane:8080"
         )
 
@@ -4969,68 +3961,7 @@ def test_route_specific_upstream_falls_back_to_generic_base_url_when_missing():
         )
 
 
-@pytest.mark.asyncio
-async def test_memory_rebuild_estimate_wraps_timeout_as_gateway_error():
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient.post",
-        new_callable=AsyncMock,
-        side_effect=httpx.TimeoutException("timeout"),
-    ), patch(
-        "app.services.rust_candidate_write._candidate_write_base_url",
-        return_value="http://rust-api",
-    ):
-        with pytest.raises(CandidateWriteClientError) as excinfo:
-            await get_candidate_memory_rebuild_estimate(
-                user_id=USER_ID,
-                character_id=CHAR_ID,
-            )
 
-    assert excinfo.value.status_code == 504
-    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
-
-
-@pytest.mark.asyncio
-async def test_memory_rebuild_active_wraps_request_error_as_bad_gateway():
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient.post",
-        new_callable=AsyncMock,
-        side_effect=httpx.ConnectError("connect failed"),
-    ), patch(
-        "app.services.rust_candidate_write._candidate_write_base_url",
-        return_value="http://rust-api",
-    ):
-        with pytest.raises(CandidateWriteClientError) as excinfo:
-            await get_candidate_memory_rebuild_active(
-                user_id=USER_ID,
-                character_id=CHAR_ID,
-            )
-
-    assert excinfo.value.status_code == 502
-    assert excinfo.value.body == {"error": "Rust control-plane request failed"}
-
-
-@pytest.mark.asyncio
-async def test_memory_rebuild_status_wraps_request_error_as_bad_gateway():
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient.post",
-        new_callable=AsyncMock,
-        side_effect=httpx.RequestError(
-            "network down",
-            request=httpx.Request("POST", "http://rust-api/_internal/memory-rebuild/control-plane/status"),
-        ),
-    ), patch(
-        "app.services.rust_candidate_write._candidate_write_base_url",
-        return_value="http://rust-api",
-    ):
-        with pytest.raises(CandidateWriteClientError) as excinfo:
-            await get_candidate_memory_rebuild_status(
-                user_id=USER_ID,
-                character_id=CHAR_ID,
-                job_id=JOB_ID,
-            )
-
-    assert excinfo.value.status_code == 502
-    assert excinfo.value.body == {"error": "Rust control-plane request failed"}
 
 
 @pytest.mark.asyncio
@@ -5051,7 +3982,6 @@ async def test_backup_job_status_wraps_timeout_as_gateway_error():
 
     assert excinfo.value.status_code == 504
     assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
-
 
 @pytest.mark.asyncio
 async def test_backup_job_status_wraps_non_object_json():
@@ -5229,61 +4159,3 @@ async def test_backup_list_materialize_wraps_timeout_as_gateway_error():
 
     assert excinfo.value.status_code == 504
     assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
-
-
-@pytest.mark.asyncio
-async def test_memory_rebuild_start_orchestration_wraps_non_object_json():
-    response = MagicMock()
-    response.is_success = True
-    response.json.return_value = ["not", "an", "object"]
-
-    client = AsyncMock()
-    client.post = AsyncMock(return_value=response)
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write._candidate_write_base_url",
-        return_value="http://rust-api",
-    ):
-        with pytest.raises(CandidateWriteClientError) as excinfo:
-            await orchestrate_candidate_memory_rebuild_start(
-                user_id=USER_ID,
-                character_id=CHAR_ID,
-                mode="vectors",
-                start_from=None,
-            )
-
-    assert "non-object JSON" in str(excinfo.value)
-
-
-@pytest.mark.asyncio
-async def test_memory_rebuild_cancel_orchestration_wraps_non_object_json():
-    response = MagicMock()
-    response.is_success = True
-    response.json.return_value = ["not", "an", "object"]
-
-    client = AsyncMock()
-    client.post = AsyncMock(return_value=response)
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
-
-    with patch(
-        "app.services.rust_candidate_write.httpx.AsyncClient",
-        return_value=client,
-    ), patch(
-        "app.services.rust_candidate_write._candidate_write_base_url",
-        return_value="http://rust-api",
-    ):
-        with pytest.raises(CandidateWriteClientError) as excinfo:
-            await orchestrate_candidate_memory_rebuild_cancel(
-                user_id=USER_ID,
-                character_id=CHAR_ID,
-                job_id=JOB_ID,
-                discard=True,
-            )
-
-    assert "non-object JSON" in str(excinfo.value)

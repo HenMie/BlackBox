@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Mapping
 import httpx
 
 from app.config import get_settings
-from app.constants import MemoryRebuildMode
 
 if TYPE_CHECKING:
     from app.services.llm.base import UsageInfo
@@ -21,29 +20,10 @@ _CHAT_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/chat-finalize",
     "/_internal/candidate-write/message-content",
     "/_internal/candidate-write/message-cancel",
+    "/_internal/candidate-write/text-generate",
 }
 _TOKEN_USAGE_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/token-usage",
-}
-_MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
-    "/_internal/candidate-write/memory-writeback",
-    "/_internal/candidate-write/memory-rebuild-runtime/start",
-    "/_internal/candidate-write/memory-rebuild-runtime/cancel",
-    "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
-    "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
-    "/_internal/candidate-write/memory-writeback-prepare",
-    "/_internal/candidate-write/memory-writeback-store",
-    "/_internal/candidate-write/memory-writeback-embed",
-    "/_internal/candidate-write/text-generate",
-    "/_internal/candidate-write/memory-writeback-progress",
-    "/_internal/candidate-write/memory-writeback-compress",
-    "/_internal/candidate-write/memory-writeback-execute",
-    "/_internal/candidate-write/memory-table-fill-parse",
-    "/_internal/candidate-write/memory-table-fill-apply",
-    "/_internal/candidate-write/memory-table-fill-embedding",
-    "/_internal/candidate-write/memory-table-fill-batch-plan",
-    "/_internal/candidate-write/memory-table-fill-finalize-plan",
-    "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
 }
 _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/lookup",
@@ -214,8 +194,6 @@ def _candidate_write_base_url_for_path(path: str) -> str:
         raw = settings.CHAT_API_UPSTREAM
     elif path in _TOKEN_USAGE_CANDIDATE_WRITE_PATHS:
         raw = settings.TOKEN_USAGE_API_UPSTREAM
-    elif path in _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS:
-        raw = settings.MEMORY_WRITEBACK_API_UPSTREAM
     elif path in _BACKUP_CONTROL_PLANE_PATHS:
         raw = settings.BACKUP_READ_API_UPSTREAM
     elif path in _MEDIA_CONTROL_PLANE_PATHS:
@@ -375,58 +353,6 @@ async def _get_internal_object_response(
     return _require_object_response(
         await _get_api_shell(path),
         error_message,
-    )
-
-
-async def get_candidate_memory_rebuild_estimate(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/estimate",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-        },
-        "Rust memory rebuild estimate endpoint returned non-object JSON",
-    )
-
-
-async def get_candidate_memory_rebuild_active(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-) -> dict[str, Any] | None:
-    body = await _post_api_shell(
-        "/_internal/memory-rebuild/control-plane/active",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-        },
-    )
-    if body is None or isinstance(body, dict):
-        return body
-    raise CandidateWriteClientError(
-        "Rust memory rebuild active endpoint returned unexpected JSON",
-        body=body,
-    )
-
-
-async def get_candidate_memory_rebuild_status(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    job_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/status",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "job_id": str(job_id),
-        },
-        "Rust memory rebuild status endpoint returned non-object JSON",
     )
 
 
@@ -1336,291 +1262,6 @@ async def link_candidate_message_media(
     )
 
 
-async def materialize_candidate_memory_rebuild_start_conflict_error() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/error/start-conflict/materialize",
-        {},
-        "Rust memory rebuild start-conflict endpoint returned non-object JSON",
-    )
-
-
-async def materialize_candidate_memory_rebuild_status_not_found_error() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/error/status-not-found/materialize",
-        {},
-        "Rust memory rebuild status-not-found endpoint returned non-object JSON",
-    )
-
-
-async def materialize_candidate_memory_rebuild_cancel_not_found_error() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
-        {},
-        "Rust memory rebuild cancel-not-found endpoint returned non-object JSON",
-    )
-
-
-async def materialize_candidate_memory_rebuild_start_enqueue_failure_error() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize",
-        {},
-        "Rust memory rebuild start-enqueue-failure endpoint returned non-object JSON",
-    )
-
-
-async def materialize_candidate_memory_table_fill_scheme_not_found_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/error/scheme-not-found/materialize",
-        {},
-        "Rust memory table-fill scheme not-found endpoint returned non-object JSON",
-    )
-
-
-async def materialize_candidate_memory_table_fill_block_not_found_detail() -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/error/block-not-found/materialize",
-        {},
-        "Rust memory table-fill block not-found endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_vector_clear(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/vectors/clear-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-        },
-        "Rust memory vector clear preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_scheme_create(
-    *,
-    user_id: uuid.UUID,
-    name: str,
-    description: str | None,
-    tables: dict[str, Any],
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-schemes/create-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "name": name,
-            "description": description,
-            "tables": _candidate_json_safe(tables),
-        },
-        "Rust memory table-scheme create preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_scheme_update(
-    *,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-    update_fields: list[str],
-    name: str | None = None,
-    description: str | None = None,
-    tables: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-schemes/update-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "scheme_id": str(scheme_id),
-            "update_fields": update_fields,
-            "name": name,
-            "description": description,
-            "tables": _candidate_json_safe(tables) if tables is not None else None,
-        },
-        "Rust memory table-scheme update preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_scheme_delete(
-    *,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-schemes/delete-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "scheme_id": str(scheme_id),
-        },
-        "Rust memory table-scheme delete preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_scheme_duplicate(
-    *,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-schemes/duplicate-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "scheme_id": str(scheme_id),
-        },
-        "Rust memory table-scheme duplicate preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_scheme_create(
-    *,
-    user_id: uuid.UUID,
-    name: str,
-    prompt_text: str,
-    temperature: float,
-    blocks: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    block_payload = _candidate_json_safe(blocks or [])
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/schemes/create-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "name": name,
-            "prompt_text": prompt_text,
-            "temperature": temperature,
-            "block_count": len(blocks or []),
-            "blocks": block_payload,
-        },
-        "Rust memory table-fill scheme create preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_scheme_update(
-    *,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-    update_fields: list[str],
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/schemes/update-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "scheme_id": str(scheme_id),
-            "update_fields": update_fields,
-        },
-        "Rust memory table-fill scheme update preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_auto_config_upsert(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    enabled: bool,
-    scheme_id: uuid.UUID | None,
-    table_scheme_id: uuid.UUID | None,
-    context_depth: int,
-    update_frequency: int,
-    table_configs: dict[str, Any],
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "enabled": enabled,
-            "scheme_id": str(scheme_id) if scheme_id is not None else None,
-            "table_scheme_id": str(table_scheme_id) if table_scheme_id is not None else None,
-            "context_depth": context_depth,
-            "update_frequency": update_frequency,
-            "table_configs": _candidate_json_safe(table_configs),
-        },
-        "Rust memory table-fill auto-config upsert preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_scheme_block_create(
-    *,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-    role: str,
-    title: str,
-    content: str,
-    enabled: bool,
-    order_no: int,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/schemes/blocks/create-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "scheme_id": str(scheme_id),
-            "role": role,
-            "title": title,
-            "content": content,
-            "enabled": enabled,
-            "order_no": order_no,
-        },
-        "Rust memory table-fill scheme block create preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_scheme_block_update(
-    *,
-    user_id: uuid.UUID,
-    block_id: uuid.UUID,
-    update_fields: list[str],
-    role: str | None = None,
-    title: str | None = None,
-    content: str | None = None,
-    enabled: bool | None = None,
-    order_no: int | None = None,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/schemes/blocks/update-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "block_id": str(block_id),
-            "update_fields": update_fields,
-            "role": role,
-            "title": title,
-            "content": content,
-            "enabled": enabled,
-            "order_no": order_no,
-        },
-        "Rust memory table-fill scheme block update preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_scheme_block_delete(
-    *,
-    user_id: uuid.UUID,
-    block_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/schemes/blocks/delete-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "block_id": str(block_id),
-        },
-        "Rust memory table-fill scheme block delete preflight endpoint returned non-object JSON",
-    )
-
-
-async def preflight_candidate_memory_table_fill_scheme_block_reorder(
-    *,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-    block_ids: list[uuid.UUID],
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight",
-        {
-            "user_id": str(user_id),
-            "scheme_id": str(scheme_id),
-            "block_ids": [str(block_id) for block_id in block_ids],
-        },
-        "Rust memory table-fill scheme block reorder preflight endpoint returned non-object JSON",
-    )
-
 
 async def materialize_candidate_provider_validation_plan(
     *,
@@ -1770,18 +1411,6 @@ async def materialize_candidate_prompt_scheme_not_found_detail() -> dict[str, An
     )
 
 
-async def build_candidate_character_memory_recall_create_payload(
-    *,
-    memory_recall_config: dict[str, Any] | None,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/character-memory/recall/create-payload",
-        {
-            "memory_recall_config": memory_recall_config,
-        },
-        "Rust character memory recall create endpoint returned non-object JSON",
-    )
-
 
 async def build_candidate_character_write_create_defaults_payload(
     *,
@@ -1819,44 +1448,6 @@ async def preflight_candidate_character_create(
         "Rust character create preflight endpoint returned non-object JSON",
     )
 
-
-async def build_candidate_character_memory_recall_update_payload(
-    *,
-    request_payload: dict[str, Any],
-) -> dict[str, Any] | None:
-    return await _post_internal_object_or_null_response(
-        "/_internal/character-memory/recall/update-payload",
-        request_payload,
-        "Rust character memory recall update endpoint returned unexpected JSON",
-    )
-
-
-async def build_candidate_character_memory_recall_response_payload(
-    *,
-    stored_memory_recall_config: dict[str, Any] | None,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/character-memory/recall/response-payload",
-        {
-            "stored_memory_recall_config": stored_memory_recall_config,
-        },
-        "Rust character memory recall response endpoint returned non-object JSON",
-    )
-
-
-async def apply_candidate_character_memory_toggle_patch(
-    *,
-    current_state: dict[str, bool],
-    patch: dict[str, Any],
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/character-memory/toggles/apply",
-        {
-            "current_state": current_state,
-            "patch": patch,
-        },
-        "Rust character memory toggle endpoint returned non-object JSON",
-    )
 
 
 async def preflight_candidate_character_delete(
@@ -1898,98 +1489,6 @@ async def materialize_candidate_character_not_found_detail() -> dict[str, Any]:
         "Rust character not-found endpoint returned non-object JSON",
     )
 
-
-async def orchestrate_candidate_memory_rebuild_start(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    mode: str,
-    start_from: int | None,
-) -> dict[str, Any]:
-    if mode in (
-        MemoryRebuildMode.VECTORS,
-        MemoryRebuildMode.TABLE_FILL,
-        MemoryRebuildMode.ALL,
-    ):
-        return await _post_internal_object_response(
-            "/_internal/candidate-write/memory-rebuild-runtime/start",
-            {
-                "user_id": str(user_id),
-                "character_id": str(character_id),
-                "mode": mode,
-                "start_from": start_from,
-            },
-            "Rust memory rebuild runtime start endpoint returned non-object JSON",
-        )
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/start-orchestration",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "mode": mode,
-            "start_from": start_from,
-        },
-        "Rust memory rebuild start-orchestration endpoint returned non-object JSON",
-    )
-
-
-async def materialize_candidate_memory_rebuild_runtime_start_gate(
-    *,
-    mode: str,
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
-        {"mode": mode},
-        "Rust memory rebuild runtime start gate endpoint returned non-object JSON",
-    )
-
-
-async def orchestrate_candidate_memory_rebuild_cancel(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    job_id: uuid.UUID,
-    discard: bool,
-) -> dict[str, Any]:
-    try:
-        return await _post_internal_object_response(
-            "/_internal/candidate-write/memory-rebuild-runtime/cancel",
-            {
-                "user_id": str(user_id),
-                "character_id": str(character_id),
-                "job_id": str(job_id),
-                "discard": discard,
-            },
-            "Rust memory rebuild runtime cancel endpoint returned non-object JSON",
-        )
-    except CandidateWriteClientError as err:
-        if err.status_code not in (404, 422):
-            raise
-    return await _post_internal_object_response(
-        "/_internal/memory-rebuild/control-plane/cancel-orchestration",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "job_id": str(job_id),
-            "discard": discard,
-        },
-        "Rust memory rebuild cancel-orchestration endpoint returned non-object JSON",
-    )
-
-
-async def enqueue_candidate_backup_restore_vector_rebuilds(
-    *,
-    user_id: uuid.UUID,
-    character_ids: list[uuid.UUID],
-) -> dict[str, Any]:
-    return await _post_internal_object_response(
-        "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
-        {
-            "user_id": str(user_id),
-            "character_ids": [str(character_id) for character_id in character_ids],
-        },
-        "Rust backup restore vector rebuild enqueue endpoint returned non-object JSON",
-    )
 
 
 async def create_candidate_message_start(
@@ -3355,7 +2854,6 @@ def _token_usage_plan_payload(
             "total_tokens": usage.total_tokens,
             "estimated_cost": usage.estimated_cost,
         },
-        "memory_writeback": None,
     }
 
 
@@ -3376,148 +2874,6 @@ async def record_candidate_token_usage(
         ),
     )
 
-
-async def enqueue_candidate_memory_writeback(
-    *,
-    message_id: uuid.UUID,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    conversation_id: uuid.UUID,
-    user_profile_id: uuid.UUID | None,
-    message_ids: list[uuid.UUID],
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback",
-        {
-            "message_id": str(message_id),
-            "command": {
-                "user_id": str(user_id),
-                "character_id": str(character_id),
-                "conversation_id": str(conversation_id),
-                "user_profile_id": (
-                    str(user_profile_id) if user_profile_id else None
-                ),
-                "message_ids": [str(item) for item in message_ids],
-            },
-        },
-    )
-
-
-async def prepare_candidate_memory_writeback(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    conversation_id: uuid.UUID,
-    message_ids: list[uuid.UUID],
-    user_profile_id: uuid.UUID | None = None,
-    max_chunk_chars: int = 2000,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback-prepare",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "conversation_id": str(conversation_id),
-            "message_ids": [str(item) for item in message_ids],
-            "user_profile_id": str(user_profile_id) if user_profile_id else None,
-            "max_chunk_chars": max_chunk_chars,
-        },
-    )
-
-
-async def store_candidate_memory_vectors(
-    *,
-    records: list[dict[str, Any]],
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback-store",
-        {
-            "records": records,
-        },
-    )
-
-
-async def embed_candidate_memory_texts(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    conversation_id: uuid.UUID,
-    texts: list[str],
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback-embed",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "conversation_id": str(conversation_id),
-            "texts": texts,
-        },
-    )
-
-
-async def apply_candidate_memory_table_fill_embeddings(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    candidates: list[dict[str, Any]],
-    conversation_id: uuid.UUID | None = None,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-table-fill-embedding",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "conversation_id": str(conversation_id) if conversation_id else None,
-            "candidates": _candidate_json_safe(candidates),
-        },
-    )
-
-
-async def plan_candidate_memory_table_fill_batches(
-    *,
-    total_messages: int,
-    window: int,
-    step: int,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-table-fill-batch-plan",
-        {
-            "total_messages": total_messages,
-            "window": window,
-            "step": step,
-        },
-    )
-
-
-async def plan_candidate_memory_table_fill_finalize(
-    *,
-    execute_status: str,
-    chunks_stored: int,
-    auto_fill_updated: bool,
-    auto_fill_error: bool,
-    error: str | None = None,
-    progress_message_id: uuid.UUID | None = None,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-table-fill-finalize-plan",
-        {
-            "execute_status": execute_status,
-            "chunks_stored": chunks_stored,
-            "error": error,
-            "auto_fill_updated": auto_fill_updated,
-            "auto_fill_error": auto_fill_error,
-            "progress_message_id": str(progress_message_id) if progress_message_id else None,
-        },
-    )
-
-
-async def evaluate_candidate_memory_rebuild_table_fill_handoff_evidence(
-    payload: dict[str, Any],
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
-        _candidate_json_safe(payload),
-    )
 
 
 async def evaluate_candidate_scheduler_handoff_evidence(
@@ -3574,27 +2930,6 @@ async def generate_candidate_text(
     )
 
 
-async def parse_candidate_memory_table_fill_response(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    content: str,
-    context: dict[str, Any] | None = None,
-    source_message_ids: list[uuid.UUID] | None = None,
-    chat_summary_metadata: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-table-fill-parse",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "content": content,
-            "context": context or {},
-            "source_message_ids": [str(message_id) for message_id in (source_message_ids or [])],
-            "chat_summary_metadata": chat_summary_metadata or {},
-        },
-    )
-
 
 def _candidate_json_safe(value: Any) -> Any:
     if isinstance(value, uuid.UUID):
@@ -3606,79 +2941,3 @@ def _candidate_json_safe(value: Any) -> Any:
     if isinstance(value, list | tuple):
         return [_candidate_json_safe(item) for item in value]
     return value
-
-
-async def apply_candidate_memory_table_fill_instructions(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    instructions: list[dict[str, Any]],
-    source_message_ids: list[uuid.UUID] | None = None,
-    chat_summary_metadata: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-table-fill-apply",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "instructions": _candidate_json_safe(instructions),
-            "source_message_ids": [str(message_id) for message_id in (source_message_ids or [])],
-            "chat_summary_metadata": _candidate_json_safe(chat_summary_metadata or {}),
-        },
-    )
-
-
-async def write_candidate_memory_writeback_progress(
-    *,
-    user_id: uuid.UUID,
-    message_id: uuid.UUID,
-    step: str,
-    status: str,
-    detail: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback-progress",
-        {
-            "user_id": str(user_id),
-            "message_id": str(message_id),
-            "step": step,
-            "status": status,
-            "detail": detail,
-        },
-    )
-
-
-async def compress_candidate_memory_tables(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback-compress",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-        },
-    )
-
-
-async def execute_candidate_memory_writeback(
-    *,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-    conversation_id: uuid.UUID,
-    message_ids: list[uuid.UUID],
-    user_profile_id: uuid.UUID | None = None,
-    max_chunk_chars: int = 2000,
-) -> dict[str, Any]:
-    return await _post_candidate_write(
-        "/_internal/candidate-write/memory-writeback-execute",
-        {
-            "user_id": str(user_id),
-            "character_id": str(character_id),
-            "conversation_id": str(conversation_id),
-            "message_ids": [str(item) for item in message_ids],
-            "user_profile_id": str(user_profile_id) if user_profile_id else None,
-            "max_chunk_chars": max_chunk_chars,
-        },
-    )

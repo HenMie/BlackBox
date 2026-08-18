@@ -7,7 +7,6 @@ import {
   DesktopChatView,
   MobileChatView,
 } from "@/components/chat/chat-page-views";
-import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import type { Character } from "@/hooks/use-characters";
 import type {
   Conversation,
@@ -21,33 +20,6 @@ vi.mock("@/components/chat/conversation-profile-selector", () => ({
     mockConversationProfileSelector(props);
     return <div data-testid="conversation-profile-selector" />;
   },
-}));
-
-vi.mock("@/components/memory-hud", () => ({
-  MemoryHUD: () => <div data-testid="memory-hud" />,
-}));
-
-vi.mock("@/components/memory-status-strip", () => ({
-  MemoryStatusStrip: () => <div data-testid="memory-status-strip" />,
-}));
-
-vi.mock("@/components/chat/memory-health-notice", () => ({
-  MemoryHealthNotice: ({
-    onOpenRebuild,
-    onRetry,
-  }: {
-    onOpenRebuild?: () => void;
-    onRetry?: () => void | Promise<unknown>;
-  }) => (
-    <div>
-      <button type="button" data-testid="memory-health-notice" onClick={onOpenRebuild}>
-        memory-health-notice
-      </button>
-      <button type="button" data-testid="memory-health-retry" onClick={() => void onRetry?.()}>
-        memory-health-retry
-      </button>
-    </div>
-  ),
 }));
 
 vi.mock("@/components/token-display", () => ({
@@ -76,12 +48,7 @@ const mockCharacter: Character = {
   name: "Alice",
   avatar_url: null,
   is_default: true,
-  embedding_model: null,
-  embedding_dim: 1536,
-  memory_recall_enabled: true,
-  memory_write_enabled: true,
-  memory_recall_visible_in_chat: true,
-  memory_write_visible_in_chat: true,
+  memory_enabled: true,
   prompt_template_id: null,
   diary_template_id: null,
   moment_template_id: null,
@@ -99,39 +66,8 @@ const mockCharacter: Character = {
     random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
   },
   festivals_enabled: true,
-  memory_recall_config: {
-    vector_max_distance: 0.85,
-    characters_recall_k: 8,
-    events_recall_k: 12,
-    tasks_recall_k: 8,
-    characters_keep_k: 4,
-    events_keep_k: 7,
-    tasks_keep_k: 4,
-    chat_recall_k: 10,
-    chat_keep_k: 5,
-    chunk_context_enabled: true,
-    chunk_context_keep_k: 4,
-    recent_summary_skip_turns: 10,
-    recent_summary_load_turns: 12,
-    recent_summary_keep_k: 6,
-  },
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
-};
-
-const staleHealth: MemoryHealthSummary = {
-  character_id: "char-1",
-  is_stale: true,
-  stale_tables: ["world_anchor"],
-  tables: [
-    {
-      table_name: "world_anchor",
-      status: "stale",
-      reason: "message_deleted",
-      updated_at: "2026-01-01T00:00:00Z",
-      source: "message_delete_stale",
-    },
-  ],
 };
 
 const mockConversation: Conversation = {
@@ -162,10 +98,6 @@ function buildDesktopProps(
     onToggleLeftPanel: vi.fn(),
     leftPanelCollapsed: false,
     canToggleLeftPanel: true,
-    memoryHealth: null,
-    memoryHealthLoading: false,
-    memoryHealthError: null,
-    onOpenMemoryRebuild: vi.fn(),
     ...overrides,
   };
 }
@@ -396,8 +328,6 @@ describe("Chat page views", () => {
     expect(statusRow.className).toContain("overflow-hidden");
     const tokenDisplay = within(statusRow).getByTestId("token-display");
     expect(tokenDisplay).toHaveClass("theme-archive-accent-surface");
-    expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
-    expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
     expect(screen.queryByText("online")).not.toBeInTheDocument();
   });
 
@@ -456,51 +386,12 @@ describe("Chat page views", () => {
     expect(screen.queryByText("online")).not.toBeInTheDocument();
   });
 
-  it("renders memory health notice and forwards rebuild action", async () => {
-    const user = (await import("@testing-library/user-event")).default.setup();
-    const onOpenMemoryRebuild = vi.fn();
-
-    render(
-      <DesktopChatView
-        {...buildDesktopProps({
-          memoryHealth: staleHealth,
-          onOpenMemoryRebuild,
-        })}
-      />,
-    );
-
-    await user.click(screen.getByTestId("memory-health-notice"));
-    expect(onOpenMemoryRebuild).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ["desktop", DesktopChatView],
-    ["mobile", MobileChatView],
-  ] as const)("forwards memory health retry through the %s notice", async (_viewport, View) => {
-    const user = userEvent.setup();
-    const onMemoryHealthRefresh = vi.fn();
-
-    render(
-      <View
-        {...buildDesktopProps({
-          memoryHealthError: "health endpoint unavailable",
-          onMemoryHealthRefresh,
-        })}
-      />,
-    );
-
-    await user.click(screen.getByTestId("memory-health-retry"));
-    expect(onMemoryHealthRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders mobile archive status row without dropping trust surfaces", () => {
+  it("renders the mobile token status row", () => {
     render(<MobileChatView {...buildDesktopProps()} />);
 
     const statusRow = screen.getByTestId("mobile-archive-status");
     expect(statusRow).toHaveClass("theme-archive-status-surface");
     expect(statusRow.className).toContain("bg-[color:var(--chat-header-surface)]");
     expect(within(statusRow).getByTestId("token-display")).toHaveClass("theme-archive-accent-surface");
-    expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
-    expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
   });
 });

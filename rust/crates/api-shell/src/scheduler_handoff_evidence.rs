@@ -1398,7 +1398,7 @@ mod tests {
 
     #[test]
     fn scheduler_handoff_evidence_rejects_unsupported_domain() {
-        let decision = evaluate_scheduler_handoff_evidence(ready_input("table_fill"));
+        let decision = evaluate_scheduler_handoff_evidence(ready_input("unsupported_domain"));
 
         assert!(!decision.scheduler_handoff_evidence_ready);
         assert!(

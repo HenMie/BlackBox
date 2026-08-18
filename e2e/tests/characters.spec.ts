@@ -193,14 +193,14 @@ test.describe("Character Settings Side Panel", () => {
     }
   });
 
-  test("should display memory toggle switches in side panel", async ({ authenticatedPage }) => {
+  test("should display the single memory toggle in side panel", async ({ authenticatedPage }) => {
     const { panel } = await openCharacterSettingsPanel(authenticatedPage);
-    const switches = panel.getByRole("switch");
-    await expect(switches.first()).toBeVisible({ timeout: 10_000 });
-    expect(await switches.count()).toBeGreaterThanOrEqual(4);
+    const memorySwitch = panel.getByRole("switch", { name: /memory|记忆/i });
+    await expect(memorySwitch).toBeVisible({ timeout: 10_000 });
+    await expect(memorySwitch).toHaveCount(1);
   });
 
-  test("should toggle memory settings via API", async ({ authenticatedPage, authToken, testCharacterId }) => {
+  test("should toggle memory via API", async ({ authenticatedPage, authToken, testCharacterId }) => {
     const headers = { Authorization: `Bearer ${authToken}` };
 
     // First, get current state
@@ -208,43 +208,31 @@ test.describe("Character Settings Side Panel", () => {
       headers,
     });
     expect(getResp.ok()).toBeTruthy();
-    const character = (await getResp.json()) as {
-      memory_recall_enabled: boolean;
-      memory_write_enabled: boolean;
-      memory_recall_visible_in_chat: boolean;
-      memory_write_visible_in_chat: boolean;
-    };
+    const character = (await getResp.json()) as { memory_enabled: boolean };
 
-    // Toggle memory_recall_enabled to opposite
-    const newRecallEnabled = !character.memory_recall_enabled;
+    const nextMemoryEnabled = !character.memory_enabled;
 
     const patchResp = await authenticatedPage.request.patch(
-      `/api/v1/characters/${testCharacterId}/memory-toggles`,
+      `/api/v1/characters/${testCharacterId}`,
       {
         headers,
         data: {
-          memory_recall_enabled: newRecallEnabled,
-          memory_write_enabled: character.memory_write_enabled,
-          memory_recall_visible_in_chat: character.memory_recall_visible_in_chat,
-          memory_write_visible_in_chat: character.memory_write_visible_in_chat,
+          memory_enabled: nextMemoryEnabled,
         },
       },
     );
     expect(patchResp.ok()).toBeTruthy();
 
-    const updated = (await patchResp.json()) as { memory_recall_enabled: boolean };
-    expect(updated.memory_recall_enabled).toBe(newRecallEnabled);
+    const updated = (await patchResp.json()) as { memory_enabled: boolean };
+    expect(updated.memory_enabled).toBe(nextMemoryEnabled);
 
     // Restore original state
     await authenticatedPage.request.patch(
-      `/api/v1/characters/${testCharacterId}/memory-toggles`,
+      `/api/v1/characters/${testCharacterId}`,
       {
         headers,
         data: {
-          memory_recall_enabled: character.memory_recall_enabled,
-          memory_write_enabled: character.memory_write_enabled,
-          memory_recall_visible_in_chat: character.memory_recall_visible_in_chat,
-          memory_write_visible_in_chat: character.memory_write_visible_in_chat,
+          memory_enabled: character.memory_enabled,
         },
       },
     );

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
@@ -12,8 +12,6 @@ import { ConversationProfileSelector } from "@/components/chat/conversation-prof
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
-import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
-import { useMemoryHealth } from "@/hooks/use-memory-health";
 import { CharacterSettingsPanel } from "@/components/character-settings-panel";
 import { CharacterDialog } from "@/components/character-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -32,11 +30,6 @@ import {
   MobileSwipeContainer,
 } from "@/components/chat/chat-page-views";
 
-const MemoryDrawer = dynamic(
-  () => import("@/components/memory-drawer").then((m) => ({ default: m.MemoryDrawer })),
-  { ssr: false },
-);
-
 function resolveHomeConversationErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
     return error.message;
@@ -53,20 +46,16 @@ function resolveHomeConversationErrorMessage(error: unknown, fallback: string) {
 export default function Home() {
   const t = useTranslations("chat");
   const tc = useTranslations("contacts");
+  const router = useRouter();
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const selectConversation = useChatStore((s) => s.selectConversation);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
   const currentConversation = useChatStore((s) => s.currentConversation);
-  const setMemoryVisibility = useChatStore((s) => s.setMemoryVisibility);
   const { characters, refresh: refreshCharacters } = useCharacters();
   const { profiles: userProfiles } = useUserProfiles();
 
-  useAutoTableFill(currentConversation?.character_id ?? null);
-
   const [mobileShowChat, setMobileShowChat] = useState(false);
-  const [memoryOpen, setMemoryOpen] = useState(false);
-  const [memoryDrawerView, setMemoryDrawerView] = useState<string | null>(null);
   const [createCharacterOpen, setCreateCharacterOpen] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(false);
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
@@ -93,7 +82,6 @@ export default function Home() {
     return userProfiles.find((profile) => profile.id === currentConv.user_profile_id) ?? null;
   }, [currentConv?.user_profile_id, userProfiles]);
   const resolvedCurrentProfileName = currentUserProfile?.username ?? currentConv?.user_profile_name ?? null;
-  const { health: memoryHealth, loading: memoryHealthLoading, error: memoryHealthError, fetchHealth } = useMemoryHealth(currentConv?.character_id ?? null);
   const hasCharacters = characters.length > 0;
 
   const latestConversation = useMemo(() => {
@@ -168,18 +156,6 @@ export default function Home() {
     setShowRightPanel(false);
   }, [currentChar?.id, editingCharacterId, isMediumScreen, showRightPanel]);
 
-  useEffect(() => {
-    setMemoryVisibility({
-      recallVisible: currentChar?.memory_recall_visible_in_chat ?? true,
-      writeVisible: currentChar?.memory_write_visible_in_chat ?? true,
-    });
-  }, [
-    currentChar?.id,
-    currentChar?.memory_recall_visible_in_chat,
-    currentChar?.memory_write_visible_in_chat,
-    setMemoryVisibility,
-  ]);
-
   if (!authed) return null;
 
   const handleContactConversationSelected = () => {
@@ -206,16 +182,9 @@ export default function Home() {
     setMobileShowChat(false);
   };
 
-  const handleOpenMemoryDrawer = (view?: string) => {
-    setMemoryDrawerView(view ?? null);
-    setMemoryOpen(true);
-  };
-
-  const handleMemoryDrawerOpenChange = (open: boolean) => {
-    setMemoryOpen(open);
-    if (!open) {
-      setMemoryDrawerView(null);
-    }
+  const handleOpenMemory = () => {
+    const characterId = currentConv?.character_id;
+    router.push(characterId ? `/memory?character=${characterId}` : "/memory");
   };
 
   return (
@@ -265,13 +234,8 @@ export default function Home() {
               currentProfileName={resolvedCurrentProfileName}
               lastTokenUsage={lastTokenUsage}
               t={t}
-              onMemoryOpen={() => handleOpenMemoryDrawer()}
+              onMemoryOpen={handleOpenMemory}
               onOpenSettings={openCharacterSettings}
-              memoryHealth={memoryHealth}
-              memoryHealthLoading={memoryHealthLoading}
-              memoryHealthError={memoryHealthError}
-              onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
-              onMemoryHealthRefresh={fetchHealth}
               onEditProfile={openProfileEditor}
             />
           )}
@@ -288,14 +252,9 @@ export default function Home() {
                   currentProfileName={resolvedCurrentProfileName}
                   lastTokenUsage={lastTokenUsage}
                   t={t}
-                  onMemoryOpen={() => handleOpenMemoryDrawer()}
+                  onMemoryOpen={handleOpenMemory}
                   onOpenSettings={openCharacterSettings}
                   showRightPanel={showRightPanel}
-                  memoryHealth={memoryHealth}
-                  memoryHealthLoading={memoryHealthLoading}
-                  memoryHealthError={memoryHealthError}
-                  onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
-                  onMemoryHealthRefresh={fetchHealth}
                   onEditProfile={openProfileEditor}
                   onToggleLeftPanel={toggleLeftPanel}
                   leftPanelCollapsed={effectiveLeftCollapsed}
@@ -358,13 +317,6 @@ export default function Home() {
         )}
       </AppLayout>
 
-      <MemoryDrawer
-        key={`${currentConv?.character_id ?? "none"}:${memoryDrawerView ?? "default"}`}
-        characterId={currentConv?.character_id ?? null}
-        open={memoryOpen}
-        initialView={memoryDrawerView}
-        onOpenChange={handleMemoryDrawerOpenChange}
-      />
       <CharacterDialog
         open={createCharacterOpen}
         onOpenChange={setCreateCharacterOpen}

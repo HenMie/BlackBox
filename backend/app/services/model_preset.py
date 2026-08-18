@@ -33,7 +33,6 @@ TEXT_TYPE_ALIASES = {
 RERANK_TYPE_ALIASES = {
     'rerank',
     'reranker',
-    'memory_rerank',
 }
 IMAGE_MODEL_HINTS = (
     'dall-e',

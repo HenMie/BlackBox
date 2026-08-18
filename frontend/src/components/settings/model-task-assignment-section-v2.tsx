@@ -8,7 +8,6 @@ import {
 } from "framer-motion";
 import {
   AlertCircle,
-  Brain,
   ChevronDown,
   ChevronUp,
   Database,
@@ -17,10 +16,7 @@ import {
   Loader2,
   MessageSquare,
   RefreshCw,
-  Search,
   Sparkles,
-  Table,
-  Target,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -46,20 +42,16 @@ const TASK_TYPES: Array<{
   translationKey: string;
   presetType: CanonicalPresetType;
   icon: LucideIcon;
-  group: "core" | "memory" | "multimodal";
+  group: "core" | "multimodal";
 }> = [
   { key: "main_chat", translationKey: "main_chat", presetType: "text", icon: MessageSquare, group: "core" },
-  { key: "table_fill", translationKey: "table_fill", presetType: "text", icon: Table, group: "core" },
-  { key: "embedding", translationKey: "embedding", presetType: "embedding", icon: Database, group: "memory" },
-  { key: "memory_query", translationKey: "memory_query", presetType: "text", icon: Search, group: "memory" },
-  { key: "memory_rerank", translationKey: "memory_rerank", presetType: "rerank", icon: Target, group: "memory" },
+  { key: "embedding", translationKey: "embedding", presetType: "embedding", icon: Database, group: "core" },
   { key: "image_generation", translationKey: "image_generation", presetType: "image_generation", icon: Image, group: "multimodal" },
   { key: "vision", translationKey: "vision", presetType: "text", icon: Eye, group: "multimodal" },
 ];
 
 const GROUPS = [
   { key: "core", icon: Zap, translationKey: "coreChat" },
-  { key: "memory", icon: Brain, translationKey: "memorySystem" },
   { key: "multimodal", icon: Sparkles, translationKey: "multimodal" },
 ] as const;
 

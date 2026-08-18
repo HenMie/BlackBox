@@ -37,6 +37,16 @@ describe("assistant-ui stream decoder", () => {
       },
       { type: "part-finish", path: [2] },
       {
+        type: "part-start",
+        path: [],
+        part: {
+          type: "data",
+          name: "memory-retain",
+          data: { status: "completed", operation_id: "operation-1" },
+        },
+      },
+      { type: "part-finish", path: [3] },
+      {
         type: "message-finish",
         path: [],
         finishReason: "stop",
@@ -48,9 +58,13 @@ describe("assistant-ui stream decoder", () => {
       updates.push(update);
     }
 
-    expect(onDataPart).toHaveBeenCalledTimes(1);
+    expect(onDataPart).toHaveBeenCalledTimes(2);
     expect(onDataPart).toHaveBeenCalledWith("memory-recall", {
       status: "completed",
+    });
+    expect(onDataPart).toHaveBeenCalledWith("memory-retain", {
+      status: "completed",
+      operation_id: "operation-1",
     });
     expect(updates.at(-1)).toMatchObject({
       status: { type: "complete", reason: "stop" },
@@ -61,6 +75,11 @@ describe("assistant-ui stream decoder", () => {
           type: "data",
           name: "memory-recall",
           data: { status: "completed" },
+        },
+        {
+          type: "data",
+          name: "memory-retain",
+          data: { status: "completed", operation_id: "operation-1" },
         },
       ],
     });

@@ -5,13 +5,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NGINX_CONF = REPO_ROOT / "nginx.conf"
-DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint-web.sh"
 GATEWAY_DEFAULTS = {
     "FRONTEND_UPSTREAM": "blackbox-frontend:3001",
-    "DEFAULT_API_UPSTREAM": "blackbox-api:8000",
+    "DEFAULT_API_UPSTREAM": "blackbox-rust-api:8080",
     "RUST_API_UPSTREAM": "blackbox-rust-api:8080",
     "TOKEN_USAGE_API_UPSTREAM": "blackbox-rust-api:8080",
-    "BACKUP_READ_API_UPSTREAM": "blackbox-rust-backup-shadow:48080",
+    "BACKUP_READ_API_UPSTREAM": "blackbox-rust-api:8080",
     "AUTH_API_UPSTREAM": "blackbox-rust-api:8080",
 }
 
@@ -36,7 +36,6 @@ class GatewayRuntimeContractTests(unittest.TestCase):
         self.assertIn("run_gateway()", self.entrypoint)
         self.assertIn("render_nginx_config", self.entrypoint)
         self.assertIn("exec nginx -g 'daemon off;'", self.entrypoint)
-        self.assertIn("nginx -g 'daemon off;' &", self.entrypoint)
 
     def test_gateway_render_path_exports_backup_shadow_upstream(self) -> None:
         self.assertIn(
@@ -45,7 +44,7 @@ class GatewayRuntimeContractTests(unittest.TestCase):
         )
         self.assertIn("${BACKUP_READ_API_UPSTREAM}", self.entrypoint)
 
-    def test_gateway_rendered_config_routes_backup_shadow_lookups_to_backup_upstream(
+    def test_gateway_rendered_config_routes_backup_lookups_to_rust_api(
         self,
     ) -> None:
         for path in (
@@ -61,18 +60,14 @@ class GatewayRuntimeContractTests(unittest.TestCase):
                 match = pattern.search(self.rendered_gateway_conf)
                 self.assertIsNotNone(match, f"missing rendered location for {path}")
                 self.assertIn(
-                    "proxy_pass http://blackbox-rust-backup-shadow:48080;",
-                    match.group("body"),
-                )
-                self.assertNotIn(
                     "proxy_pass http://blackbox-rust-api:8080;",
                     match.group("body"),
                 )
 
-    def test_gateway_rendered_config_keeps_public_api_default_on_python_upstream(self) -> None:
+    def test_gateway_rendered_config_keeps_public_api_default_on_rust_upstream(self) -> None:
         self.assertIn("location /api/ {", self.rendered_gateway_conf)
         self.assertIn(
-            "proxy_pass http://blackbox-api:8000;",
+            "proxy_pass http://blackbox-rust-api:8080;",
             self.rendered_gateway_conf,
         )
 
@@ -90,11 +85,7 @@ class GatewayRuntimeContractTests(unittest.TestCase):
                 match = pattern.search(self.rendered_gateway_conf)
                 self.assertIsNotNone(match, f"missing rendered location for {path}")
                 self.assertIn(
-                    "proxy_pass http://blackbox-rust-backup-shadow:48080;",
-                    match.group("body"),
-                )
-                self.assertNotIn(
-                    "proxy_pass http://blackbox-api:8000;",
+                    "proxy_pass http://blackbox-rust-api:8080;",
                     match.group("body"),
                 )
 
@@ -108,11 +99,7 @@ class GatewayRuntimeContractTests(unittest.TestCase):
         job_match = job_pattern.search(self.rendered_gateway_conf)
         self.assertIsNotNone(job_match, "missing rendered backup job-status hybrid location")
         self.assertIn(
-            "proxy_pass http://blackbox-rust-backup-shadow:48080;",
-            job_match.group("body"),
-        )
-        self.assertNotIn(
-            "proxy_pass http://blackbox-api:8000;",
+            "proxy_pass http://blackbox-rust-api:8080;",
             job_match.group("body"),
         )
 
@@ -125,10 +112,6 @@ class GatewayRuntimeContractTests(unittest.TestCase):
         self.assertIsNotNone(match, "missing rendered auth hybrid location")
         self.assertIn(
             "proxy_pass http://blackbox-rust-api:8080;",
-            match.group("body"),
-        )
-        self.assertNotIn(
-            "proxy_pass http://blackbox-api:8000;",
             match.group("body"),
         )
 

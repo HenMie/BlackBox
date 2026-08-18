@@ -1,4 +1,4 @@
-.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-rust-api dev-rust-memory-writeback-worker dev-rust-memory-rebuild-worker dev-rust-export-worker dev-rust-backup-worker dev-rust-restore-worker dev-rust-backup-cron-scheduler dev-rust-moments-diary-cron-scheduler-preview dev-rust-moments-diary-cron-scheduler-enqueue-once dev-rust-moments-diary-cron-scheduler-duplicate-probe dev-rust-moments-diary-cron-scheduler dev-rust-moments-diary-worker-claim-once dev-rust-moments-diary-worker-dispose-once dev-rust-moments-diary-worker dev-rust-maintenance-worker dev-frontend dev-worker dev-scheduler dev-setup dev-migrate test test-backend test-frontend test-e2e
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-rust-api dev-rust-export-worker dev-rust-backup-worker dev-rust-restore-worker dev-rust-backup-cron-scheduler dev-rust-moments-diary-cron-scheduler-preview dev-rust-moments-diary-cron-scheduler-enqueue-once dev-rust-moments-diary-cron-scheduler-duplicate-probe dev-rust-moments-diary-cron-scheduler dev-rust-moments-diary-worker-claim-once dev-rust-moments-diary-worker-dispose-once dev-rust-moments-diary-worker dev-rust-maintenance-worker dev-frontend dev-setup migrate dev-migrate test test-backend test-frontend test-e2e
 
 # ─── OS Detection ───
 ifeq ($(OS),Windows_NT)
@@ -10,6 +10,7 @@ else
 endif
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yml
+BLACKBOX_ENV_FILE ?= .env
 
 # ─── Default Target ───
 help: ## Show this help
@@ -19,10 +20,9 @@ help: ## Show this help
 	@echo ""
 	@echo "  make dev-setup       First-time setup (venv, deps, env files)"
 	@echo "  make dev             Start full Rust dev stack (infra + Rust API/workers + frontend)"
-	@echo "  make dev-infra       Start Docker infra (Postgres + Redis)"
+	@echo "  make dev-infra       Start Docker infra (Postgres + Redis + Hindsight)"
 	@echo "  make dev-infra-down  Stop Docker infra"
 	@echo "  make dev-infra-reset Stop Docker infra and delete data volumes"
-	@echo "  make dev-backend     Start Python rollback API with hot-reload"
 	@echo "  make dev-rust-api    Start Rust API lane"
 	@echo "  make dev-rust-backup-worker Start Rust backup artifact worker"
 	@echo "  make dev-rust-backup-cron-scheduler Start persistent Rust backup cron scheduler (gated)"
@@ -35,8 +35,7 @@ help: ## Show this help
 	@echo "  make dev-rust-moments-diary-worker Start persistent Rust moments/diary worker execution foundation (gated)"
 	@echo "  make dev-rust-maintenance-worker Start Rust maintenance error-log cleanup worker"
 	@echo "  make dev-frontend    Start frontend with hot-reload"
-	@echo "  make dev-worker      Start Python rollback TaskIQ worker"
-	@echo "  make dev-scheduler   Start Python rollback TaskIQ scheduler"
+	@echo "  make migrate         Run deployment migrations using BLACKBOX_ENV_FILE (.env by default)"
 	@echo "  make dev-migrate     Run database migrations"
 	@echo ""
 	@echo "Testing:"
@@ -46,7 +45,7 @@ help: ## Show this help
 	@echo "  make test-e2e        Run Playwright E2E tests"
 	@echo ""
 	@echo "Prerequisites:"
-	@echo "  - Python 3.12+     migration tooling / explicit rollback profile only"
+	@echo "  - Python 3.12+     schema migration tooling only"
 	@echo "  - Node.js 20+      https://nodejs.org/"
 	@echo "  - Docker Desktop    https://www.docker.com/products/docker-desktop"
 	@echo "  - GNU Make (Windows: choco install make / scoop install make)"
@@ -69,9 +68,9 @@ dev-setup: ## First-time project setup
 	@echo "Setup complete! Run 'make dev' to start developing."
 
 # ─── Infrastructure ───
-dev-infra: ## Start Postgres + Redis in Docker
+dev-infra: ## Start Postgres + Redis + Hindsight in Docker
 	$(COMPOSE_DEV) up -d
-	@echo "Infra running. Postgres :5432, Redis :6379"
+	@echo "Infra running. Postgres :5432, Redis :6379, Hindsight :8888"
 
 dev-infra-down: ## Stop Docker infra
 	$(COMPOSE_DEV) down
@@ -81,6 +80,12 @@ dev-infra-reset: ## Stop Docker infra and delete volumes
 	@echo "Infra stopped and volumes deleted."
 
 # ─── Database Migration ───
+migrate: ## Run Alembic migrations using the deployment env file
+	@test -f "$(BLACKBOX_ENV_FILE)" || (echo "Missing deployment env file: $(BLACKBOX_ENV_FILE)" >&2; exit 1)
+	@test -x "$(VENV_PY)" || (echo "Missing migration environment: run 'make dev-setup' first" >&2; exit 1)
+	$(VENV_PY) scripts/run_alembic_migrations.py --env-file "$(BLACKBOX_ENV_FILE)"
+	@echo "Migrations complete."
+
 dev-migrate: ## Run Alembic migrations (waits for Postgres)
 	@echo "Waiting for Postgres to be ready..."
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
@@ -93,29 +98,11 @@ dev-migrate: ## Run Alembic migrations (waits for Postgres)
 	@echo "Migrations complete."
 
 # ─── Application Servers ───
-dev-backend: ## Start Python rollback API with hot-reload
-	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
-	cd backend && $(CURDIR)/$(VENV_PY) -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
 dev-rust-api: ## Start Rust API lane
 	@set -a; \
 	. ./.env.dev; \
 	set +a; \
 	RUST_API_BIND_ADDR="127.0.0.1:$${RUST_API_PORT:-8080}" \
-	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell --bin blackbox-api-shell
-
-dev-rust-memory-writeback-worker: ## Start Rust memory writeback worker
-	@set -a; \
-	. ./.env.dev; \
-	set +a; \
-	BLACKBOX_RUST_ROLE="memory-writeback-worker" \
-	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell --bin blackbox-api-shell
-
-dev-rust-memory-rebuild-worker: ## Start Rust memory rebuild worker
-	@set -a; \
-	. ./.env.dev; \
-	set +a; \
-	BLACKBOX_RUST_ROLE="memory-rebuild-worker" \
 	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell --bin blackbox-api-shell
 
 dev-rust-export-worker: ## Start Rust export worker
@@ -243,14 +230,6 @@ dev-frontend: ## Start frontend with hot-reload against Rust API
 	NEXT_PUBLIC_API_URL="$${NEXT_PUBLIC_API_URL:-/api}" \
 	npm run dev
 
-dev-worker: ## Start Python rollback TaskIQ worker
-	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
-	cd backend && $(CURDIR)/$(VENV_PY) -m taskiq worker app.taskiq_broker:broker
-
-dev-scheduler: ## Start Python rollback TaskIQ scheduler
-	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
-	cd backend && $(CURDIR)/$(VENV_PY) -m taskiq scheduler app.taskiq_scheduler:scheduler
-
 # ─── Full Stack ───
 dev: dev-infra ## Start full Rust dev stack
 	@echo "Waiting for infra to be healthy..."
@@ -268,14 +247,11 @@ dev: dev-infra ## Start full Rust dev stack
 	FRONTEND_PORT=$${FRONTEND_PORT:-3000}; \
 	echo "Starting Rust backend and frontend..."; \
 	echo "  Rust API: http://localhost:$$RUST_PORT"; \
-	echo "  Frontend: http://localhost:$$FRONTEND_PORT"; \
-	echo "  Python runtime: not started by make dev (rollback targets are dev-backend/dev-worker/dev-scheduler)"
+		echo "  Frontend: http://localhost:$$FRONTEND_PORT"
 	@echo ""
 	@echo "Press Ctrl+C to stop Rust dev services."
 	@trap 'kill 0' INT TERM; \
 		$(MAKE) dev-rust-api & \
-		$(MAKE) dev-rust-memory-writeback-worker & \
-		$(MAKE) dev-rust-memory-rebuild-worker & \
 		$(MAKE) dev-rust-export-worker & \
 		$(MAKE) dev-rust-backup-worker & \
 		$(MAKE) dev-rust-restore-worker & \

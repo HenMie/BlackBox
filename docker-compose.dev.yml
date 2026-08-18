@@ -17,6 +17,34 @@ services:
       timeout: 3s
       retries: 5
 
+  hindsight:
+    image: ghcr.io/vectorize-io/hindsight:0.9.1
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env.dev}
+    environment:
+      HINDSIGHT_API_DATABASE_URL: postgresql://${POSTGRES_USER:-blackbox}:${POSTGRES_PASSWORD:-blackbox}@postgres:5432/${POSTGRES_DB:-blackbox}
+      HINDSIGHT_API_DATABASE_SCHEMA: hindsight
+      HINDSIGHT_API_VECTOR_EXTENSION: pgvector
+      HINDSIGHT_API_WORKER_ID: blackbox-hindsight-dev
+      HINDSIGHT_API_LLM_PROVIDER: openai
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: openai
+      HINDSIGHT_API_ENABLE_RERANKING: "true"
+      HINDSIGHT_API_RERANKER_PROVIDER: cohere
+      HINDSIGHT_API_FAIL_ON_EXTRACTION_ERRORS: "true"
+      HINDSIGHT_API_ENABLE_DOCUMENT_EXPORT_API: "true"
+      HINDSIGHT_API_ENABLE_DOCUMENT_IMPORT_API: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8888:8888"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8888/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   redis:
     image: redis:7-alpine
     ports:

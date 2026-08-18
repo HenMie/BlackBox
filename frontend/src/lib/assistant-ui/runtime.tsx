@@ -297,7 +297,6 @@ export function buildRunCreatePayload(
     user_message_id: resolveMessageId(userMessage.id),
     assistant_message_id: resolveMessageId(assistantMessageId),
     parts: userMessage.content.map(toStoredPart),
-    memory_enabled: true,
   };
 }
 

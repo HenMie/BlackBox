@@ -312,8 +312,8 @@ mod tests {
     #[test]
     fn reliable_queue_claim_adds_attempt_and_visibility_deadline() {
         let message = build_reliable_queue_message(
-            "memory_rebuild_vectors",
-            "rust.memory_rebuild.execute",
+            "backup_artifact_execute",
+            "rust.backup.execute",
             "job:123",
             json!({"job_id":"123"}),
             3,
@@ -471,8 +471,8 @@ mod tests {
     #[test]
     fn reliable_queue_claim_requires_canonical_processing_key() {
         let message = build_reliable_queue_message(
-            "memory_writeback_execute",
-            "rust.memory.writeback.execute",
+            "backup_artifact_execute",
+            "rust.backup.execute",
             "job:processing-key",
             json!({"job_id":"processing-key"}),
             3,
@@ -501,8 +501,8 @@ mod tests {
     #[test]
     fn reliable_queue_ack_and_failure_require_claimed_canonical_lease() {
         let message = build_reliable_queue_message(
-            "memory_writeback_execute",
-            "rust.memory.writeback.execute",
+            "backup_artifact_execute",
+            "rust.backup.execute",
             "job:lease-state",
             json!({"job_id":"lease-state"}),
             3,

@@ -83,58 +83,6 @@ jobs:
         working-directory: frontend
         run: npm test
 
-  test-rust-table-fill-postgres:
-    name: Rust Table Fill PostgreSQL Atomicity
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: blackbox
-          POSTGRES_PASSWORD: blackbox
-          POSTGRES_DB: blackbox_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U blackbox"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
-
-      - name: Install migration dependencies
-        working-directory: backend
-        run: pip install -r requirements.txt
-
-      - name: Apply database migrations
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox_test
-          ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-        run: python -m alembic upgrade head
-
-      - name: Set up Rust stable
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-
-      - name: Prove table-fill mutation and audit rollback
-        working-directory: rust
-        env:
-          BLACKBOX_TEST_DATABASE_URL: postgresql://blackbox:blackbox@localhost:5432/blackbox_test
-        run: >-
-          cargo test -p blackbox-api-shell --lib
-          record_rolls_back_when_audit_insert_overflows_source_length
-          -- --ignored
-
   docker-build:
     name: Docker Build Verification
     runs-on: ubuntu-latest
@@ -142,25 +90,8 @@ jobs:
       fail-fast: false
       matrix:
         runtime_target:
-          - api-runtime
-          - worker-runtime
-          - scheduler-runtime
-          - frontend-runtime
-          - gateway-runtime
-          - rust-api-runtime
-          - rust-memory-writeback-worker-runtime
-          - rust-memory-rebuild-worker-runtime
-          - rust-export-worker-runtime
-          - rust-backup-worker-runtime
-          - rust-backup-cron-scheduler-once-runtime
-          - rust-backup-cron-scheduler-runtime
-          - rust-moments-diary-cron-scheduler-preview-runtime
-          - rust-moments-diary-cron-scheduler-enqueue-once-runtime
-          - rust-moments-diary-cron-scheduler-duplicate-probe-runtime
-          - rust-moments-diary-cron-scheduler-runtime
-          - rust-moments-diary-worker-claim-once-runtime
-          - rust-moments-diary-worker-dispose-once-runtime
-          - rust-moments-diary-worker-runtime
+          - rust-runtime
+          - web-runtime
     steps:
       - uses: actions/checkout@v5
 

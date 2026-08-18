@@ -6,8 +6,7 @@ use blackbox_api_shell::{
     run_backup_cron_scheduler, run_backup_cron_scheduler_once, run_backup_worker,
     run_export_worker, run_maintenance_error_log_cleanup_worker_claim_once,
     run_maintenance_error_log_cleanup_worker_dispose_once, run_maintenance_worker,
-    run_memory_rebuild_worker, run_memory_writeback_worker, run_moments_diary_cron_scheduler,
-    run_moments_diary_cron_scheduler_duplicate_probe,
+    run_moments_diary_cron_scheduler, run_moments_diary_cron_scheduler_duplicate_probe,
     run_moments_diary_cron_scheduler_enqueue_once, run_moments_diary_cron_scheduler_preview,
     run_moments_diary_worker, run_moments_diary_worker_claim_once,
     run_moments_diary_worker_dispose_once, run_restore_worker,
@@ -18,18 +17,6 @@ async fn main() {
     let config = ApiShellConfig::from_env().expect("api shell config should load");
     let candidate_config = CandidateWriteConfig::from_api_shell_config(&config)
         .expect("candidate write config should load");
-    if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref() == Some("memory-writeback-worker") {
-        run_memory_writeback_worker(&candidate_config)
-            .await
-            .expect("memory writeback worker should start");
-        return;
-    }
-    if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref() == Some("memory-rebuild-worker") {
-        run_memory_rebuild_worker(&candidate_config)
-            .await
-            .expect("memory rebuild worker should start");
-        return;
-    }
     if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref() == Some("export-worker") {
         run_export_worker(&candidate_config)
             .await

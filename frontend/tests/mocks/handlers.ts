@@ -10,12 +10,7 @@ export const mockCharacter = {
   name: "Test Character",
   avatar_url: null,
   is_default: false,
-  embedding_model: null,
-  embedding_dim: 4096,
-  memory_recall_enabled: true,
-  memory_write_enabled: true,
-  memory_recall_visible_in_chat: true,
-  memory_write_visible_in_chat: true,
+  memory_enabled: true,
   prompt_template_id: null,
   diary_template_id: null,
   moment_template_id: null,
@@ -33,22 +28,6 @@ export const mockCharacter = {
     random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
   },
   festivals_enabled: true,
-  memory_recall_config: {
-    vector_max_distance: 0.85,
-    characters_recall_k: 8,
-    events_recall_k: 12,
-    tasks_recall_k: 8,
-    characters_keep_k: 4,
-    events_keep_k: 7,
-    tasks_keep_k: 4,
-    chat_recall_k: 10,
-    chat_keep_k: 5,
-    chunk_context_enabled: true,
-    chunk_context_keep_k: 4,
-    recent_summary_skip_turns: 10,
-    recent_summary_load_turns: 12,
-    recent_summary_keep_k: 6,
-  },
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
@@ -201,45 +180,6 @@ export const handlers = [
   ),
   http.get(`${API}/v1/conversations/:id/messages`, () =>
     HttpResponse.json([mockMessage])
-  ),
-
-  // Memory
-  http.get(`${API}/v1/memory/:table/:characterId`, () =>
-    HttpResponse.json({
-      items: [{ id: "mem-1", content: { key: "val" }, version: 1 }],
-      total: 1,
-      limit: 9999,
-      offset: 0,
-    })
-  ),
-  http.get(`${API}/v1/memory/rebuild/:characterId/active`, () =>
-    HttpResponse.json(null)
-  ),
-
-  http.get(`${API}/v1/memory/table-schemes`, () =>
-    HttpResponse.json([
-      {
-        id: "table-scheme-1",
-        user_id: "00000000-0000-0000-0000-000000000001",
-        name: "Default Table Scheme",
-        description: null,
-        is_system: true,
-        tables: {
-          world_anchor: {
-            display_name: "World",
-            description: "World state",
-            single_row: true,
-            columns: [
-              { key: "location", name: "Location", description: "", examples: [] },
-            ],
-            rules: { init: "", insert: "", update: "", delete: "" },
-            checks: "",
-          },
-        },
-        created_at: "2026-01-01T00:00:00Z",
-        updated_at: "2026-01-01T00:00:00Z",
-      },
-    ])
   ),
 
   // Media

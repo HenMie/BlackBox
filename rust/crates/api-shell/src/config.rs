@@ -19,8 +19,6 @@ pub const DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED: bool = true;
 pub const DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY_RAW: &str = "true";
 pub const DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY: bool = true;
 pub const DEFAULT_TASK_QUEUE_NAME: &str = "taskiq";
-pub const DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback";
-pub const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";
 pub const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
 pub const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
 pub const DEFAULT_RESTORE_QUEUE_NAME: &str = "rust-restore-artifact";
@@ -95,8 +93,6 @@ pub struct ApiShellConfig {
     pub rust_restore_executor_enabled: bool,
     pub provider_validation_public_https_only: bool,
     pub task_queue_name: String,
-    pub memory_writeback_queue_name: String,
-    pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub restore_queue_name: String,
@@ -138,8 +134,6 @@ pub struct ApiShellConfigParts<'a> {
     pub rust_restore_executor_enabled: Option<&'a str>,
     pub provider_validation_public_https_only: Option<&'a str>,
     pub task_queue_name: Option<&'a str>,
-    pub memory_writeback_queue_name: Option<&'a str>,
-    pub memory_rebuild_queue_name: Option<&'a str>,
     pub export_queue_name: Option<&'a str>,
     pub backup_queue_name: Option<&'a str>,
     pub restore_queue_name: Option<&'a str>,
@@ -212,14 +206,6 @@ impl ApiShellConfig {
         let task_queue_name = parse_runtime_queue_name(
             parts.task_queue_name,
             &default_job_queue_names.task_queue_name,
-        )?;
-        let memory_writeback_queue_name = parse_runtime_queue_name(
-            parts.memory_writeback_queue_name,
-            &default_job_queue_names.memory_writeback_queue_name,
-        )?;
-        let memory_rebuild_queue_name = parse_runtime_queue_name(
-            parts.memory_rebuild_queue_name,
-            &default_job_queue_names.memory_rebuild_queue_name,
         )?;
         let export_queue_name = parse_runtime_queue_name(
             parts.export_queue_name,
@@ -320,8 +306,6 @@ impl ApiShellConfig {
             rust_restore_executor_enabled,
             provider_validation_public_https_only,
             task_queue_name,
-            memory_writeback_queue_name,
-            memory_rebuild_queue_name,
             export_queue_name,
             backup_queue_name,
             restore_queue_name,
@@ -358,8 +342,6 @@ impl ApiShellConfig {
         let provider_validation_public_https_only =
             std::env::var("PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY").ok();
         let task_queue_name = std::env::var("TASKIQ_QUEUE_NAME").ok();
-        let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME").ok();
-        let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME").ok();
         let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME").ok();
         let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME").ok();
         let restore_queue_name = std::env::var("RUST_RESTORE_QUEUE_NAME").ok();
@@ -393,8 +375,6 @@ impl ApiShellConfig {
             rust_restore_executor_enabled: rust_restore_executor_enabled.as_deref(),
             provider_validation_public_https_only: provider_validation_public_https_only.as_deref(),
             task_queue_name: task_queue_name.as_deref(),
-            memory_writeback_queue_name: memory_writeback_queue_name.as_deref(),
-            memory_rebuild_queue_name: memory_rebuild_queue_name.as_deref(),
             export_queue_name: export_queue_name.as_deref(),
             backup_queue_name: backup_queue_name.as_deref(),
             restore_queue_name: restore_queue_name.as_deref(),
@@ -689,8 +669,6 @@ mod tests {
         assert!(config.rust_restore_executor_enabled);
         assert!(config.provider_validation_public_https_only);
         assert_eq!(config.task_queue_name, "taskiq");
-        assert_eq!(config.memory_writeback_queue_name, "rust-memory-writeback");
-        assert_eq!(config.memory_rebuild_queue_name, "rust-memory-rebuild");
         assert_eq!(config.export_queue_name, "rust-export-artifact");
         assert_eq!(config.backup_queue_name, "rust-backup-artifact");
         assert_eq!(config.restore_queue_name, "rust-restore-artifact");
@@ -900,8 +878,6 @@ mod tests {
     fn maps_runtime_queue_names_from_env_semantics() {
         let config = ApiShellConfig::from_config_parts(ApiShellConfigParts {
             task_queue_name: Some("taskiq-custom"),
-            memory_writeback_queue_name: Some("writeback-custom"),
-            memory_rebuild_queue_name: Some("rebuild-custom"),
             export_queue_name: Some("export-custom"),
             backup_queue_name: Some("backup-custom"),
             restore_queue_name: Some("restore-custom"),
@@ -916,8 +892,6 @@ mod tests {
         .expect("config should load");
 
         assert_eq!(config.task_queue_name, "taskiq-custom");
-        assert_eq!(config.memory_writeback_queue_name, "writeback-custom");
-        assert_eq!(config.memory_rebuild_queue_name, "rebuild-custom");
         assert_eq!(config.export_queue_name, "export-custom");
         assert_eq!(config.backup_queue_name, "backup-custom");
         assert_eq!(config.restore_queue_name, "restore-custom");
@@ -935,7 +909,7 @@ mod tests {
     #[test]
     fn rejects_empty_or_noncanonical_runtime_queue_names() {
         let blank_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
-            memory_rebuild_queue_name: Some("   "),
+            restore_queue_name: Some("   "),
             ..ApiShellConfigParts::default()
         })
         .expect_err("blank runtime queue name should be rejected");
@@ -1031,8 +1005,6 @@ mod tests {
         assert!(config.rust_restore_executor_enabled);
         assert!(!config.provider_validation_public_https_only);
         assert_eq!(config.task_queue_name, "taskiq-custom");
-        assert_eq!(config.memory_writeback_queue_name, "writeback-custom");
-        assert_eq!(config.memory_rebuild_queue_name, "rebuild-custom");
         assert_eq!(config.export_queue_name, "export-custom");
         assert_eq!(config.backup_queue_name, "backup-custom");
         assert_eq!(config.restore_queue_name, "restore-custom");

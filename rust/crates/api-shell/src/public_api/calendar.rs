@@ -3,14 +3,18 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use reqwest::Method;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
-use crate::app::AppState;
+use crate::{
+    app::AppState,
+    hindsight::{HindsightError, memory_bank_id},
+};
 
 #[derive(Debug, Deserialize)]
 pub struct CalendarMonthQuery {
@@ -27,6 +31,12 @@ pub struct CalendarItemResponse {
     pub date: NaiveDate,
     pub note: Option<String>,
     pub is_lunar: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_sync_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_operation_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_sync_error: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -84,11 +94,16 @@ pub struct AnniversaryResponse {
     pub title: String,
     pub date: Option<NaiveDate>,
     pub note: Option<String>,
+    pub memory_sync_status: String,
+    pub memory_operation_id: Option<Uuid>,
+    pub memory_sync_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 struct CalendarCharacterRow {
     festivals_enabled: bool,
+    name: String,
+    memory_enabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,9 +131,11 @@ struct AnniversaryEventRow {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     title: String,
-    event_date: Option<DateTime<Utc>>,
-    description: Option<String>,
-    content: Option<Value>,
+    event_date: NaiveDate,
+    note: Option<String>,
+    memory_sync_status: String,
+    memory_operation_id: Option<Uuid>,
+    memory_sync_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,30 +338,8 @@ fn validate_anniversary_update(body: &AnniversaryUpdate) -> Result<(), ApiError>
     Ok(())
 }
 
-fn datetime_from_date(date: NaiveDate) -> DateTime<Utc> {
-    DateTime::from_naive_utc_and_offset(date.and_time(NaiveTime::MIN), Utc)
-}
-
-fn is_anniversary_content(content: Option<&Value>) -> bool {
-    content
-        .and_then(Value::as_object)
-        .and_then(|payload| payload.get("kind"))
-        .and_then(Value::as_str)
-        == Some("anniversary")
-}
-
 fn anniversary_date_from_event(event: &AnniversaryEventRow) -> Option<NaiveDate> {
-    if let Some(event_date) = event.event_date {
-        return Some(event_date.date_naive());
-    }
-
-    event
-        .content
-        .as_ref()
-        .and_then(Value::as_object)
-        .and_then(|payload| payload.get("date"))
-        .and_then(Value::as_str)
-        .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+    Some(event.event_date)
 }
 
 fn resolve_anniversary_occurrence_date(
@@ -361,14 +356,7 @@ fn resolve_anniversary_occurrence_date(
 }
 
 fn anniversary_note_from_event(event: &AnniversaryEventRow) -> Option<String> {
-    event
-        .content
-        .as_ref()
-        .and_then(Value::as_object)
-        .and_then(|payload| payload.get("note"))
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned)
-        .or_else(|| event.description.clone())
+    event.note.clone()
 }
 
 fn row_to_anniversary_event(row: sqlx::postgres::PgRow) -> AnniversaryEventRow {
@@ -378,8 +366,10 @@ fn row_to_anniversary_event(row: sqlx::postgres::PgRow) -> AnniversaryEventRow {
         updated_at: row.get("updated_at"),
         title: row.get("title"),
         event_date: row.get("event_date"),
-        description: row.get("description"),
-        content: row.get("content"),
+        note: row.get("note"),
+        memory_sync_status: row.get("memory_sync_status"),
+        memory_operation_id: row.get("memory_operation_id"),
+        memory_sync_error: row.get("memory_sync_error"),
     }
 }
 
@@ -390,7 +380,10 @@ fn response_from_event(event: &AnniversaryEventRow) -> AnniversaryResponse {
         updated_at: event.updated_at,
         title: event.title.clone(),
         date: anniversary_date_from_event(event),
-        note: event.description.clone(),
+        note: event.note.clone(),
+        memory_sync_status: event.memory_sync_status.clone(),
+        memory_operation_id: event.memory_operation_id,
+        memory_sync_error: event.memory_sync_error.clone(),
     }
 }
 
@@ -401,9 +394,6 @@ fn calendar_items_from_anniversaries(
 ) -> Vec<CalendarItemResponse> {
     let mut items = Vec::new();
     for event in events {
-        if !is_anniversary_content(event.content.as_ref()) {
-            continue;
-        }
         let Some(event_date) = anniversary_date_from_event(event) else {
             continue;
         };
@@ -420,6 +410,9 @@ fn calendar_items_from_anniversaries(
             date: occurrence_date,
             note: anniversary_note_from_event(event),
             is_lunar: None,
+            memory_sync_status: Some(event.memory_sync_status.clone()),
+            memory_operation_id: event.memory_operation_id,
+            memory_sync_error: event.memory_sync_error.clone(),
         });
     }
     items.sort_by(|left, right| {
@@ -599,6 +592,9 @@ fn calendar_items_from_festivals(year: i32, month: u32) -> Vec<CalendarItemRespo
             date: festival.date,
             note: None,
             is_lunar: Some(festival.is_lunar),
+            memory_sync_status: None,
+            memory_operation_id: None,
+            memory_sync_error: None,
         })
         .collect()
 }
@@ -618,7 +614,7 @@ async fn get_owned_character_row(
     user_id: Uuid,
 ) -> Result<CalendarCharacterRow, ApiError> {
     let row = sqlx::query(
-        "SELECT festivals_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
+        "SELECT festivals_enabled, name, memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(character_id)
     .bind(user_id)
@@ -629,6 +625,8 @@ async fn get_owned_character_row(
 
     Ok(CalendarCharacterRow {
         festivals_enabled: row.get("festivals_enabled"),
+        name: row.get("name"),
+        memory_enabled: row.get("memory_enabled"),
     })
 }
 
@@ -638,8 +636,9 @@ async fn load_anniversary_events(
     character_id: Uuid,
 ) -> Result<Vec<AnniversaryEventRow>, ApiError> {
     let rows = sqlx::query(
-        "SELECT id, created_at, updated_at, title, event_date, description, content \
-         FROM memory_events WHERE user_id = $1 AND character_id = $2 \
+        "SELECT id, created_at, updated_at, title, event_date, note,
+                memory_sync_status, memory_operation_id, memory_sync_error \
+         FROM calendar_anniversaries WHERE user_id = $1 AND character_id = $2 \
          ORDER BY event_date ASC NULLS LAST, created_at ASC",
     )
     .bind(user_id)
@@ -658,8 +657,9 @@ async fn get_user_anniversary_event(
     event_id: Uuid,
 ) -> Result<AnniversaryEventRow, ApiError> {
     let row = sqlx::query(
-        "SELECT id, created_at, updated_at, title, event_date, description, content \
-         FROM memory_events WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1",
+        "SELECT id, created_at, updated_at, title, event_date, note,
+                memory_sync_status, memory_operation_id, memory_sync_error \
+         FROM calendar_anniversaries WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1",
     )
     .bind(event_id)
     .bind(user_id)
@@ -669,36 +669,237 @@ async fn get_user_anniversary_event(
     .map_err(|_| ApiError::internal("Failed to load anniversary"))?
     .ok_or_else(|| ApiError::not_found("Anniversary not found"))?;
 
-    let event = row_to_anniversary_event(row);
-    if !is_anniversary_content(event.content.as_ref()) {
-        return Err(ApiError::not_found("Anniversary not found"));
-    }
-    Ok(event)
+    Ok(row_to_anniversary_event(row))
 }
 
-fn next_content_with_update(
-    existing_content: Option<Value>,
-    date: Option<NaiveDate>,
-    note: NullablePatchField<String>,
-) -> Value {
-    let mut payload = match existing_content {
-        Some(Value::Object(payload)) => payload,
-        _ => Map::new(),
-    };
-    payload.insert("kind".to_string(), Value::String("anniversary".to_string()));
-    if let Some(date) = date {
-        payload.insert("date".to_string(), Value::String(date.to_string()));
+fn map_hindsight_error(error: HindsightError) -> ApiError {
+    ApiError {
+        status: error.status(),
+        detail: error.to_string(),
     }
-    match note {
-        NullablePatchField::Missing => {}
-        NullablePatchField::Null => {
-            payload.insert("note".to_string(), Value::Null);
+}
+
+async fn load_anniversary_after_sync(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    event_id: Uuid,
+) -> Result<AnniversaryEventRow, ApiError> {
+    get_user_anniversary_event(pool, user_id, character_id, event_id).await
+}
+
+async fn mark_anniversary_sync_failed(
+    pool: &PgPool,
+    event_id: Uuid,
+    error: &HindsightError,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE calendar_anniversaries
+         SET memory_sync_status = 'failed', memory_operation_id = NULL,
+             memory_sync_error = $2, updated_at = NOW()
+         WHERE id = $1",
+    )
+    .bind(event_id)
+    .bind(error.to_string())
+    .execute(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to record anniversary memory sync failure"))?;
+    Ok(())
+}
+
+async fn sync_anniversary_memory(
+    state: &AppState,
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    character: &CalendarCharacterRow,
+    event: &AnniversaryEventRow,
+) -> Result<AnniversaryEventRow, ApiError> {
+    if !character.memory_enabled {
+        return load_anniversary_after_sync(pool, user_id, character_id, event.id).await;
+    }
+    let bank_id = memory_bank_id(user_id, character_id);
+    if let Err(error) = state
+        .hindsight
+        .bank_request(
+            Method::PUT,
+            &bank_id,
+            &[],
+            &[],
+            Some(json!({
+                "name": character.name,
+                "enable_observations": true,
+                "enable_temporal_retrieval": true,
+                "enable_graph_retrieval": true,
+                "enable_reranking": true
+            })),
+        )
+        .await
+    {
+        mark_anniversary_sync_failed(pool, event.id, &error).await?;
+        return Err(map_hindsight_error(error));
+    }
+    let operation_id = event.id;
+    let result = state
+        .hindsight
+        .bank_request(
+            Method::POST,
+            &bank_id,
+            &["memories"],
+            &[],
+            Some(json!({
+                "async": true,
+                "operation_id": operation_id,
+                "items": [{
+                    "content": format!(
+                        "Anniversary: {} on {}{}",
+                        event.title,
+                        event.event_date,
+                        event.note.as_ref().map(|note| format!(". Note: {note}")).unwrap_or_default()
+                    ),
+                    "timestamp": "unset",
+                    "context": format!("Calendar anniversary for character {}", character.name),
+                    "metadata": {
+                        "source": "calendar",
+                        "anniversary_id": event.id.to_string(),
+                        "date": event.event_date.to_string(),
+                        "title": event.title
+                    },
+                    "document_id": format!("calendar-anniversary:{}", event.id),
+                    "tags": ["source:calendar", "kind:anniversary"],
+                    "observation_scopes": "shared",
+                    "update_mode": "replace"
+                }]
+            })),
+        )
+        .await;
+    match result {
+        Ok(response) => {
+            let returned_id = response
+                .get("operation_id")
+                .and_then(Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .unwrap_or(operation_id);
+            sqlx::query(
+                "UPDATE calendar_anniversaries
+                 SET memory_sync_status = 'processing', memory_operation_id = $2,
+                     memory_sync_error = NULL, updated_at = NOW()
+                 WHERE id = $1",
+            )
+            .bind(event.id)
+            .bind(returned_id)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to record anniversary memory operation"))?;
         }
-        NullablePatchField::Value(note) => {
-            payload.insert("note".to_string(), Value::String(note));
+        Err(error) => {
+            mark_anniversary_sync_failed(pool, event.id, &error).await?;
+            return Err(map_hindsight_error(error));
         }
     }
-    Value::Object(payload)
+    load_anniversary_after_sync(pool, user_id, character_id, event.id).await
+}
+
+async fn refresh_anniversary_sync_statuses(
+    state: &AppState,
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+) -> Result<(), ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, memory_operation_id FROM calendar_anniversaries
+         WHERE user_id = $1 AND character_id = $2
+           AND memory_sync_status = 'processing' AND memory_operation_id IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(character_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load pending anniversary memory operations"))?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+
+    let bank_id = memory_bank_id(user_id, character_id);
+    for row in rows {
+        let event_id: Uuid = row.get("id");
+        let operation_id: Uuid = row.get("memory_operation_id");
+        let operation = state
+            .hindsight
+            .bank_request(
+                Method::GET,
+                &bank_id,
+                &["operations", &operation_id.to_string()],
+                &[],
+                None,
+            )
+            .await
+            .map_err(map_hindsight_error)?;
+        match operation.get("status").and_then(Value::as_str) {
+            Some("completed") => {
+                sqlx::query(
+                    "UPDATE calendar_anniversaries SET memory_sync_status = 'completed',
+                     memory_sync_error = NULL, updated_at = NOW() WHERE id = $1",
+                )
+                .bind(event_id)
+                .execute(pool)
+                .await
+                .map_err(|_| ApiError::internal("Failed to complete anniversary memory sync"))?;
+            }
+            Some("failed" | "cancelled") => {
+                let detail = operation
+                    .get("error_message")
+                    .or_else(|| operation.get("error"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Hindsight operation failed");
+                sqlx::query(
+                    "UPDATE calendar_anniversaries SET memory_sync_status = 'failed',
+                     memory_sync_error = $2, updated_at = NOW() WHERE id = $1",
+                )
+                .bind(event_id)
+                .bind(detail)
+                .execute(pool)
+                .await
+                .map_err(|_| ApiError::internal("Failed to record anniversary memory failure"))?;
+            }
+            Some("pending" | "processing" | "running") => {}
+            Some(status) => {
+                return Err(ApiError::internal(format!(
+                    "Hindsight operation returned unknown status {status}"
+                )));
+            }
+            None => {
+                return Err(ApiError::internal(
+                    "Hindsight operation response is missing status",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn delete_anniversary_memory(
+    state: &AppState,
+    user_id: Uuid,
+    character_id: Uuid,
+    event_id: Uuid,
+) -> Result<(), ApiError> {
+    let bank_id = memory_bank_id(user_id, character_id);
+    match state
+        .hindsight
+        .bank_request(
+            Method::DELETE,
+            &bank_id,
+            &["documents", &format!("calendar-anniversary:{event_id}")],
+            &[],
+            None,
+        )
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(HindsightError::Http { status, .. }) if status == StatusCode::NOT_FOUND => Ok(()),
+        Err(error) => Err(map_hindsight_error(error)),
+    }
 }
 
 pub async fn get_calendar_month(
@@ -710,6 +911,9 @@ pub async fn get_calendar_month(
     validate_calendar_month_query(&query)?;
     let pool = db_pool(&state)?;
     let character = get_owned_character_row(pool, character_id, user.id).await?;
+    if character.memory_enabled {
+        refresh_anniversary_sync_statuses(&state, pool, user.id, character_id).await?;
+    }
 
     let anniversaries = load_anniversary_events(pool, user.id, character_id).await?;
     let mut items = calendar_items_from_anniversaries(&anniversaries, query.year, query.month);
@@ -732,33 +936,29 @@ pub async fn create_anniversary(
 ) -> Result<(StatusCode, Json<AnniversaryResponse>), ApiError> {
     validate_anniversary_create(&body)?;
     let pool = db_pool(&state)?;
-    get_owned_character_row(pool, character_id, user.id).await?;
+    let character = get_owned_character_row(pool, character_id, user.id).await?;
 
     let row = sqlx::query(
-        "INSERT INTO memory_events \
-         (id, user_id, character_id, title, event_date, description, content, version) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 1) \
-         RETURNING id, created_at, updated_at, title, event_date, description, content",
+        "INSERT INTO calendar_anniversaries \
+         (id, user_id, character_id, title, event_date, note, memory_sync_status) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending') \
+         RETURNING id, created_at, updated_at, title, event_date, note,
+                   memory_sync_status, memory_operation_id, memory_sync_error",
     )
     .bind(Uuid::new_v4())
     .bind(user.id)
     .bind(character_id)
     .bind(&body.title)
-    .bind(datetime_from_date(body.date))
+    .bind(body.date)
     .bind(&body.note)
-    .bind(json!({
-        "kind": "anniversary",
-        "date": body.date.to_string(),
-        "note": body.note,
-    }))
     .fetch_one(pool)
     .await
     .map_err(|_| ApiError::internal("Failed to create anniversary"))?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(response_from_event(&row_to_anniversary_event(row))),
-    ))
+    let event = row_to_anniversary_event(row);
+    let event =
+        sync_anniversary_memory(&state, pool, user.id, character_id, &character, &event).await?;
+    Ok((StatusCode::CREATED, Json(response_from_event(&event))))
 }
 
 pub async fn update_anniversary(
@@ -769,27 +969,29 @@ pub async fn update_anniversary(
 ) -> Result<Json<AnniversaryResponse>, ApiError> {
     validate_anniversary_update(&body)?;
     let pool = db_pool(&state)?;
-    get_owned_character_row(pool, character_id, user.id).await?;
+    let character = get_owned_character_row(pool, character_id, user.id).await?;
     let existing = get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
 
     let next_title = body.title.unwrap_or_else(|| existing.title.clone());
-    let next_event_date = body.date.map(datetime_from_date).or(existing.event_date);
-    let next_description = match body.note.clone() {
-        NullablePatchField::Missing => existing.description.clone(),
+    let next_event_date = body.date.unwrap_or(existing.event_date);
+    let next_note = match body.note.clone() {
+        NullablePatchField::Missing => existing.note.clone(),
         NullablePatchField::Null => None,
         NullablePatchField::Value(note) => Some(note),
     };
-    let next_content = next_content_with_update(existing.content, body.date, body.note);
 
     let row = sqlx::query(
-        "UPDATE memory_events SET title = $1, event_date = $2, description = $3, content = $4, updated_at = NOW() \
-         WHERE id = $5 AND user_id = $6 AND character_id = $7 \
-         RETURNING id, created_at, updated_at, title, event_date, description, content",
+        "UPDATE calendar_anniversaries
+         SET title = $1, event_date = $2, note = $3,
+             memory_sync_status = 'pending', memory_operation_id = NULL,
+             memory_sync_error = NULL, updated_at = NOW() \
+         WHERE id = $4 AND user_id = $5 AND character_id = $6 \
+         RETURNING id, created_at, updated_at, title, event_date, note,
+                   memory_sync_status, memory_operation_id, memory_sync_error",
     )
     .bind(next_title)
     .bind(next_event_date)
-    .bind(next_description)
-    .bind(next_content)
+    .bind(next_note)
     .bind(event_id)
     .bind(user.id)
     .bind(character_id)
@@ -797,7 +999,10 @@ pub async fn update_anniversary(
     .await
     .map_err(|_| ApiError::internal("Failed to update anniversary"))?;
 
-    Ok(Json(response_from_event(&row_to_anniversary_event(row))))
+    let event = row_to_anniversary_event(row);
+    let event =
+        sync_anniversary_memory(&state, pool, user.id, character_id, &character, &event).await?;
+    Ok(Json(response_from_event(&event)))
 }
 
 pub async fn delete_anniversary(
@@ -808,16 +1013,61 @@ pub async fn delete_anniversary(
     let pool = db_pool(&state)?;
     get_owned_character_row(pool, character_id, user.id).await?;
     get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
+    delete_anniversary_memory(&state, user.id, character_id, event_id).await?;
 
-    sqlx::query("DELETE FROM memory_events WHERE id = $1 AND user_id = $2 AND character_id = $3")
-        .bind(event_id)
-        .bind(user.id)
-        .bind(character_id)
-        .execute(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to delete anniversary"))?;
+    sqlx::query(
+        "DELETE FROM calendar_anniversaries WHERE id = $1 AND user_id = $2 AND character_id = $3",
+    )
+    .bind(event_id)
+    .bind(user.id)
+    .bind(character_id)
+    .execute(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to delete anniversary"))?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn retry_anniversary_memory_sync(
+    Path((character_id, event_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<AnniversaryResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let character = get_owned_character_row(pool, character_id, user.id).await?;
+    if !character.memory_enabled {
+        return Err(ApiError::conflict("Memory is disabled for this character"));
+    }
+    let event = get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
+    if event.memory_sync_status == "failed" {
+        if let Some(operation_id) = event.memory_operation_id {
+            let bank_id = memory_bank_id(user.id, character_id);
+            state
+                .hindsight
+                .bank_request(
+                    Method::POST,
+                    &bank_id,
+                    &["operations", &operation_id.to_string(), "retry"],
+                    &[],
+                    None,
+                )
+                .await
+                .map_err(map_hindsight_error)?;
+            sqlx::query(
+                "UPDATE calendar_anniversaries SET memory_sync_status = 'processing',
+                 memory_sync_error = NULL, updated_at = NOW() WHERE id = $1",
+            )
+            .bind(event_id)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to record anniversary memory retry"))?;
+            let event = get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
+            return Ok(Json(response_from_event(&event)));
+        }
+    }
+    let event =
+        sync_anniversary_memory(&state, pool, user.id, character_id, &character, &event).await?;
+    Ok(Json(response_from_event(&event)))
 }
 
 #[cfg(test)]
@@ -827,15 +1077,14 @@ mod tests {
         extract::{Path, Query, State},
         http::StatusCode,
     };
-    use chrono::{DateTime, NaiveDate, Utc};
+    use chrono::{NaiveDate, Utc};
     use serde_json::json;
     use uuid::Uuid;
 
     use super::{
-        AnniversaryCreate, AnniversaryEventRow, AnniversaryUpdate, CalendarMonthQuery,
-        NullablePatchField, calendar_items_from_anniversaries, calendar_items_from_festivals,
-        create_anniversary, delete_anniversary, get_calendar_month, get_festivals_for_month,
-        next_content_with_update, resolve_anniversary_occurrence_date, update_anniversary,
+        AnniversaryCreate, AnniversaryUpdate, CalendarMonthQuery, NullablePatchField,
+        calendar_items_from_festivals, create_anniversary, delete_anniversary, get_calendar_month,
+        get_festivals_for_month, resolve_anniversary_occurrence_date, update_anniversary,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -853,31 +1102,6 @@ mod tests {
         }
     }
 
-    fn sample_event(
-        id: &str,
-        title: &str,
-        event_date: Option<&str>,
-        content: serde_json::Value,
-    ) -> AnniversaryEventRow {
-        AnniversaryEventRow {
-            id: Uuid::parse_str(id).expect("uuid should parse"),
-            created_at: DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-                .expect("timestamp should parse")
-                .with_timezone(&Utc),
-            updated_at: DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-                .expect("timestamp should parse")
-                .with_timezone(&Utc),
-            title: title.to_string(),
-            event_date: event_date.map(|value| {
-                DateTime::parse_from_rfc3339(value)
-                    .expect("timestamp should parse")
-                    .with_timezone(&Utc)
-            }),
-            description: Some("fallback note".to_string()),
-            content: Some(content),
-        }
-    }
-
     #[test]
     fn calendar_public_handler_prep_keeps_python_leap_day_rule() {
         let source = NaiveDate::from_ymd_opt(2024, 2, 29).expect("valid date");
@@ -889,45 +1113,6 @@ mod tests {
             resolve_anniversary_occurrence_date(source, 2028),
             NaiveDate::from_ymd_opt(2028, 2, 29)
         );
-    }
-
-    #[test]
-    fn calendar_public_handler_prep_builds_sorted_anniversary_items_only() {
-        let events = vec![
-            sample_event(
-                "00000000-0000-0000-0000-000000000701",
-                "非纪念",
-                Some("2026-02-01T00:00:00Z"),
-                json!({"kind": "task"}),
-            ),
-            sample_event(
-                "00000000-0000-0000-0000-000000000702",
-                "闰日",
-                Some("2024-02-29T00:00:00Z"),
-                json!({"kind": "anniversary", "note": "闰年"}),
-            ),
-            sample_event(
-                "00000000-0000-0000-0000-000000000703",
-                "相识",
-                None,
-                json!({"kind": "anniversary", "date": "2025-02-14", "note": "一起看电影"}),
-            ),
-        ];
-
-        let items = calendar_items_from_anniversaries(&events, 2025, 2);
-
-        assert_eq!(items.len(), 2);
-        assert_eq!(
-            items[0].code,
-            "anniversary:00000000-0000-0000-0000-000000000703"
-        );
-        assert_eq!(items[0].date.to_string(), "2025-02-14");
-        assert_eq!(items[0].note.as_deref(), Some("一起看电影"));
-        assert_eq!(
-            items[1].code,
-            "anniversary:00000000-0000-0000-0000-000000000702"
-        );
-        assert_eq!(items[1].date.to_string(), "2025-02-28");
     }
 
     #[test]
@@ -1019,19 +1204,6 @@ mod tests {
             value_note.note,
             NullablePatchField::Value("new".to_string())
         );
-    }
-
-    #[test]
-    fn calendar_public_handler_prep_preserves_content_kind_when_updating_note() {
-        let content = next_content_with_update(
-            Some(json!({"kind": "anniversary", "date": "2026-06-01", "note": "old"})),
-            None,
-            NullablePatchField::Null,
-        );
-
-        assert_eq!(content["kind"], "anniversary");
-        assert_eq!(content["date"], "2026-06-01");
-        assert!(content["note"].is_null());
     }
 
     #[tokio::test]

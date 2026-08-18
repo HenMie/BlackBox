@@ -15,7 +15,6 @@ use uuid::Uuid;
 use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser};
 use crate::{
     PromptVariableCatalogContracts, app::AppState, canonicalize_model_preset_type,
-    character_memory_recall::build_character_response_memory_recall_payload,
     expected_preset_type_for_task, prompt_default_scaffolding_contracts,
     prompt_variable_catalog_contracts, resolve_model_preset_request_filter,
 };
@@ -264,12 +263,7 @@ struct BoundCharacterRow {
     name: String,
     avatar_url: Option<String>,
     is_default: bool,
-    embedding_model: Option<String>,
-    embedding_dim: i32,
-    memory_recall_enabled: bool,
-    memory_write_enabled: bool,
-    memory_recall_visible_in_chat: bool,
-    memory_write_visible_in_chat: bool,
+    memory_enabled: bool,
     prompt_template_id: Option<Uuid>,
     diary_template_id: Option<Uuid>,
     moment_template_id: Option<Uuid>,
@@ -281,7 +275,6 @@ struct BoundCharacterRow {
     moment_enabled: bool,
     moment_auto_rule: Value,
     festivals_enabled: bool,
-    memory_recall_config: Option<Value>,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq)]
@@ -885,12 +878,7 @@ fn bound_character_row_from_pg(row: sqlx::postgres::PgRow) -> BoundCharacterRow 
         name: row.get("name"),
         avatar_url: row.get("avatar_url"),
         is_default: row.get("is_default"),
-        embedding_model: row.get("embedding_model"),
-        embedding_dim: row.get("embedding_dim"),
-        memory_recall_enabled: row.get("memory_recall_enabled"),
-        memory_write_enabled: row.get("memory_write_enabled"),
-        memory_recall_visible_in_chat: row.get("memory_recall_visible_in_chat"),
-        memory_write_visible_in_chat: row.get("memory_write_visible_in_chat"),
+        memory_enabled: row.get("memory_enabled"),
         prompt_template_id: row.get("prompt_template_id"),
         diary_template_id: row.get("diary_template_id"),
         moment_template_id: row.get("moment_template_id"),
@@ -902,7 +890,6 @@ fn bound_character_row_from_pg(row: sqlx::postgres::PgRow) -> BoundCharacterRow 
         moment_enabled: row.get("moment_enabled"),
         moment_auto_rule: row.get("moment_auto_rule"),
         festivals_enabled: row.get("festivals_enabled"),
-        memory_recall_config: row.get("memory_recall_config"),
     }
 }
 
@@ -978,15 +965,8 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
     }
 }
 
-const SETTINGS_MODEL_TASK_TYPES: [&str; 7] = [
-    "main_chat",
-    "embedding",
-    "memory_query",
-    "memory_rerank",
-    "image_generation",
-    "vision",
-    "table_fill",
-];
+const SETTINGS_MODEL_TASK_TYPES: [&str; 4] =
+    ["main_chat", "embedding", "image_generation", "vision"];
 
 fn model_preset_id_from_config(config: &Option<Value>) -> Option<Uuid> {
     config
@@ -1092,36 +1072,6 @@ fn validate_settings_model_preset_matches_task(
         )));
     }
     Ok(())
-}
-
-async fn attach_embedding_warning(
-    pool: &PgPool,
-    user_id: Uuid,
-    task_type: &str,
-    response: &mut SettingsModelResponse,
-) {
-    if task_type != "embedding" || response.provider.is_none() || response.model.is_none() {
-        return;
-    }
-
-    let Ok(locked_count) = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*)::BIGINT FROM ai_characters \
-         WHERE user_id = $1 AND embedding_model IS NOT NULL",
-    )
-    .bind(user_id)
-    .fetch_one(pool)
-    .await
-    else {
-        return;
-    };
-
-    if locked_count > 0 {
-        response.warning = Some(format!(
-            "{locked_count} character(s) have existing vectors with a locked embedding model. \
-             If the new model produces different dimensions, you may need to clear old vectors \
-             via DELETE /api/v1/memory/vectors/{{character_id}} before they can generate new embeddings."
-        ));
-    }
 }
 
 const ACCESSIBLE_MODEL_PRESET_SQL: &str = "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
@@ -2320,10 +2270,6 @@ pub async fn render_preview(
 }
 
 fn response_from_bound_character(row: BoundCharacterRow) -> Result<CharacterResponse, ApiError> {
-    let memory_recall_config =
-        build_character_response_memory_recall_payload(row.memory_recall_config.as_ref())
-            .map_err(|_| ApiError::internal("Failed to normalize memory recall config"))?;
-
     Ok(CharacterResponse {
         id: row.id,
         created_at: row.created_at,
@@ -2331,12 +2277,7 @@ fn response_from_bound_character(row: BoundCharacterRow) -> Result<CharacterResp
         name: row.name,
         avatar_url: row.avatar_url,
         is_default: row.is_default,
-        embedding_model: row.embedding_model,
-        embedding_dim: row.embedding_dim,
-        memory_recall_enabled: row.memory_recall_enabled,
-        memory_write_enabled: row.memory_write_enabled,
-        memory_recall_visible_in_chat: row.memory_recall_visible_in_chat,
-        memory_write_visible_in_chat: row.memory_write_visible_in_chat,
+        memory_enabled: row.memory_enabled,
         prompt_template_id: row.prompt_template_id,
         diary_template_id: row.diary_template_id,
         moment_template_id: row.moment_template_id,
@@ -2348,19 +2289,16 @@ fn response_from_bound_character(row: BoundCharacterRow) -> Result<CharacterResp
         moment_enabled: row.moment_enabled,
         moment_auto_rule: row.moment_auto_rule,
         festivals_enabled: row.festivals_enabled,
-        memory_recall_config,
     })
 }
 
 fn select_bound_character_columns() -> &'static str {
     "SELECT ai_characters.id, ai_characters.created_at, ai_characters.updated_at, ai_characters.name, \
-     ai_characters.avatar_url, ai_characters.is_default, ai_characters.embedding_model, ai_characters.embedding_dim, \
-     ai_characters.memory_recall_enabled, ai_characters.memory_write_enabled, \
-     ai_characters.memory_recall_visible_in_chat, ai_characters.memory_write_visible_in_chat, \
+     ai_characters.avatar_url, ai_characters.is_default, ai_characters.memory_enabled, \
      ai_characters.prompt_template_id, ai_characters.diary_template_id, ai_characters.moment_template_id, \
      ai_characters.chat_scheme_id, ai_characters.diary_scheme_id, ai_characters.moment_scheme_id, \
      ai_characters.diary_enabled, ai_characters.diary_auto_rule, ai_characters.moment_enabled, \
-     ai_characters.moment_auto_rule, ai_characters.festivals_enabled, ai_characters.memory_recall_config \
+     ai_characters.moment_auto_rule, ai_characters.festivals_enabled \
      FROM ai_characters"
 }
 
@@ -3828,14 +3766,12 @@ pub async fn update_settings_model(
 
     let (profiles_by_task, defaults_by_task, presets_by_id) =
         load_settings_model_context(pool, user.id).await?;
-    let mut response = response_from_settings_model(
+    let response = response_from_settings_model(
         &path.task_type,
         profiles_by_task.get(&path.task_type),
         defaults_by_task.get(&path.task_type),
         &presets_by_id,
     );
-    attach_embedding_warning(pool, user.id, &path.task_type, &mut response).await;
-
     Ok(Json(response))
 }
 
@@ -4087,12 +4023,7 @@ mod tests {
             name: "Bound Character".to_string(),
             avatar_url: Some("https://example.test/avatar.png".to_string()),
             is_default: false,
-            embedding_model: Some("text-embedding-3-large".to_string()),
-            embedding_dim: 3072,
-            memory_recall_enabled: true,
-            memory_write_enabled: true,
-            memory_recall_visible_in_chat: true,
-            memory_write_visible_in_chat: true,
+            memory_enabled: true,
             prompt_template_id: Some(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),
@@ -4114,7 +4045,6 @@ mod tests {
                 "random_window": {"start_time": "09:00", "end_time": "22:00", "posts_per_day": 1}
             }),
             festivals_enabled: true,
-            memory_recall_config: Some(serde_json::json!({"vector_top_k": 6})),
         }
     }
 
@@ -4267,7 +4197,6 @@ mod tests {
             response_from_bound_character(bound_character_row()).expect("character should shape");
 
         assert_eq!(response.name, "Bound Character");
-        assert_eq!(response.embedding_dim, 3072);
         assert_eq!(
             response.prompt_template_id.unwrap().to_string(),
             "00000000-0000-0000-0000-000000000020"
@@ -4276,8 +4205,7 @@ mod tests {
             response.chat_scheme_id.unwrap().to_string(),
             "00000000-0000-0000-0000-000000000061"
         );
-        assert_eq!(response.memory_recall_config.chat_recall_k, 6);
-        assert!(response.memory_recall_enabled);
+        assert!(response.memory_enabled);
     }
 
     #[test]
@@ -4305,7 +4233,7 @@ mod tests {
         assert!(columns.contains("FROM ai_characters"));
         assert!(columns.contains("prompt_template_id"));
         assert!(columns.contains("chat_scheme_id"));
-        assert!(columns.contains("memory_recall_config"));
+        assert!(columns.contains("memory_enabled"));
     }
 
     #[test]

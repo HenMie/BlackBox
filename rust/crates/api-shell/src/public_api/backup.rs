@@ -189,12 +189,10 @@ fn map_candidate_write_error(err: CandidateWriteError, internal_detail: &'static
         CandidateWriteError::Database(_)
         | CandidateWriteError::Redis(_)
         | CandidateWriteError::Serialization(_)
-        | CandidateWriteError::EmbeddingRuntime(_)
         | CandidateWriteError::TextRuntime(_)
-        | CandidateWriteError::TableFillApplyRuntime(_)
-        | CandidateWriteError::TableFillEmbeddingRuntime(_)
         | CandidateWriteError::ArchiveIo(_)
-        | CandidateWriteError::ArchivePath(_) => ApiError::internal(internal_detail),
+        | CandidateWriteError::ArchivePath(_)
+        | CandidateWriteError::Hindsight(_) => ApiError::internal(internal_detail),
     }
 }
 
@@ -530,28 +528,16 @@ mod tests {
         AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError,
         AsyncJobBackupStatusLookupPort, AsyncJobBackupStatusLookupRequest,
         AsyncJobExportHistoryLookupPort, BackupListFileContract, BackupListLookupError,
-        BackupListLookupPort, BackupListLookupRequest,
-        CandidateBackupRestoreVectorRebuildEnqueueRequest,
-        CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
+        BackupListLookupPort, BackupListLookupRequest, CandidateBackupStartRequest,
         CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
         CandidateExportStartRequest, CandidateExportStartResponse, CandidateImportExecuteRequest,
-        CandidateImportExecuteResponse, CandidateMemoryCompressionRequest,
-        CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
-        CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
-        CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
-        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
-        CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackExecuteRequest,
-        CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
-        CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-        CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
-        CandidateMessageCancelRequest, CandidateMessageCancelResponse,
-        CandidateMessageContentRequest, CandidateMessageContentResponse,
-        CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreStartRequest,
-        CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
-        CandidateTokenLedgerEntry, CandidateWriteError, CandidateWritePort,
-        ExportHistoryJobContract, ExportHistoryLookupError, ExportHistoryLookupRequest,
-        MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
-        MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
+        CandidateImportExecuteResponse, CandidateMessageCancelRequest,
+        CandidateMessageCancelResponse, CandidateMessageContentRequest,
+        CandidateMessageContentResponse, CandidateMessageStartRequest,
+        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
+        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+        CandidateWriteError, CandidateWritePort, ExportHistoryJobContract,
+        ExportHistoryLookupError, ExportHistoryLookupRequest,
     };
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -727,96 +713,10 @@ mod tests {
             unreachable!("not used in backup public api tests")
         }
 
-        async fn enqueue_memory_writeback(
-            &self,
-            _command: &blackbox_runtime_kernel::MemoryWritebackCommand,
-            _message_id: Uuid,
-        ) -> Result<CandidateMemoryWritebackStatus, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn prepare_memory_writeback(
-            &self,
-            _request: &CandidateMemoryWritebackPrepareRequest,
-        ) -> Result<CandidateMemoryWritebackPrepareResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn embed_memory_writeback_texts(
-            &self,
-            _request: &CandidateMemoryWritebackEmbedRequest,
-        ) -> Result<CandidateMemoryWritebackEmbedResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
         async fn generate_text(
             &self,
             _request: &CandidateTextGenerateRequest,
         ) -> Result<CandidateTextGenerateResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn store_memory_vector_records(
-            &self,
-            _request: &CandidateMemoryVectorStoreRequest,
-        ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn write_memory_writeback_progress(
-            &self,
-            _request: &CandidateMemoryWritebackProgressRequest,
-        ) -> Result<CandidateMemoryWritebackProgressResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn compress_memory_tables(
-            &self,
-            _request: &CandidateMemoryCompressionRequest,
-        ) -> Result<CandidateMemoryCompressionResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn execute_memory_writeback(
-            &self,
-            _request: &CandidateMemoryWritebackExecuteRequest,
-        ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn apply_memory_table_fill(
-            &self,
-            _request: &MemoryTableFillApplyRuntimeRequest,
-        ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn apply_memory_table_fill_embedding(
-            &self,
-            _request: &MemoryTableFillEmbeddingRuntimeRequest,
-        ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn start_memory_rebuild_runtime(
-            &self,
-            _request: &CandidateMemoryRebuildRuntimeStartRequest,
-        ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn cancel_memory_rebuild_runtime(
-            &self,
-            _request: &CandidateMemoryRebuildRuntimeCancelRequest,
-        ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
-        }
-
-        async fn enqueue_backup_restore_vector_rebuilds(
-            &self,
-            _request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
-        ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>
-        {
             unreachable!("not used in backup public api tests")
         }
 
@@ -872,7 +772,6 @@ mod tests {
                 job_id: "00000000-0000-0000-0000-000000000324".to_string(),
                 status: "ok".to_string(),
                 message: Some("Import (replace) completed".to_string()),
-                queued_rebuild_jobs: vec![],
                 warnings: vec![],
                 error: None,
             })

@@ -3,12 +3,11 @@ use uuid::Uuid;
 
 pub const CHARACTER_CREATE_PREFLIGHT_ROUTE: &str =
     "/_internal/characters/create-boundary/preflight";
-pub const CHARACTER_CREATE_PREFLIGHT_STOP_LINE: &str = "Character CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required name boundary before Rust public create, but it does not insert AICharacter rows by itself, does not cut over memory-write side effects beyond character row/default auto-fill config setup, does not cut over broad /api, and does not retire Python.";
-pub const CHARACTER_CREATE_ALLOWED_FIELDS: [&str; 16] = [
+pub const CHARACTER_CREATE_PREFLIGHT_STOP_LINE: &str = "Character CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required name boundary before Rust public create, but it does not insert AICharacter rows by itself, does not cut over broad /api, and does not retire Python.";
+pub const CHARACTER_CREATE_ALLOWED_FIELDS: [&str; 14] = [
     "name",
     "avatar_url",
-    "embedding_model",
-    "embedding_dim",
+    "memory_enabled",
     "prompt_template_id",
     "diary_template_id",
     "moment_template_id",
@@ -20,7 +19,6 @@ pub const CHARACTER_CREATE_ALLOWED_FIELDS: [&str; 16] = [
     "moment_enabled",
     "moment_auto_rule",
     "festivals_enabled",
-    "memory_recall_config",
 ];
 pub const CHARACTER_CREATE_REQUIRED_FIELDS: [&str; 1] = ["name"];
 pub const CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING: [&str; 7] = [
@@ -32,11 +30,10 @@ pub const CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING: [&str; 7] = [
     "AICharacter insert plus db.commit() and db.refresh(character)",
     "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create",
 ];
-pub const CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE: [&str; 4] = [
+pub const CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE: [&str; 3] = [
     "non-mutating create-field allowlist",
     "required name boundary",
     "candidate diary_auto_rule/moment_auto_rule default payload only",
-    "candidate memory_recall_config normalization only",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,9 +130,10 @@ mod tests {
     #[test]
     fn character_write_create_preflight_uses_non_mutating_create_field_allowlist() {
         assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"name"));
-        assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"embedding_model"));
-        assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"embedding_dim"));
-        assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
+        assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"memory_enabled"));
+        assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"embedding_model"));
+        assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"embedding_dim"));
+        assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
         assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"is_default"));
         assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not insert AICharacter rows"));
         assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("before Rust public create"));
@@ -156,11 +154,7 @@ mod tests {
         let request = CharacterCreatePreflightRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111")
                 .expect("uuid should parse"),
-            create_fields: vec![
-                "name".to_string(),
-                "embedding_model".to_string(),
-                "memory_recall_config".to_string(),
-            ],
+            create_fields: vec!["name".to_string(), "memory_enabled".to_string()],
         };
         let response = preflight_character_create(&request).expect("preflight response");
 
@@ -215,7 +209,7 @@ mod tests {
         let request = CharacterCreatePreflightRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111")
                 .expect("uuid should parse"),
-            create_fields: vec!["memory_recall_config".to_string()],
+            create_fields: vec!["memory_enabled".to_string()],
         };
         let err = preflight_character_create(&request).expect_err("name should be required");
         assert!(matches!(

@@ -55,6 +55,10 @@ vi.mock("@/components/admin/model-task-defaults-section", () => ({
   ModelTaskDefaultsSection: () => <div data-testid="task-defaults" />,
 }));
 
+vi.mock("@/components/admin/hindsight-environment-section", () => ({
+  HindsightEnvironmentSection: () => <div data-testid="hindsight-environment" />,
+}));
+
 vi.mock("@/components/settings/model-preset-dialog", () => ({
   ModelPresetDialog: () => null,
 }));
@@ -217,6 +221,7 @@ describe("AdminModelPresetsPage", () => {
     );
     expect(screen.queryByText("noPresets")).not.toBeInTheDocument();
     expect(screen.queryByTestId("task-defaults")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hindsight-environment")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
     expect(mocks.refresh).toHaveBeenCalledTimes(1);

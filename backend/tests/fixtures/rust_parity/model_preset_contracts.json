@@ -33,7 +33,7 @@
     },
     {
       "name": "rerank_alias_canonicalizes",
-      "preset_type": "memory_rerank",
+      "preset_type": "reranker",
       "provider": "openai",
       "model_name": "rerank-1",
       "expected": "rerank"

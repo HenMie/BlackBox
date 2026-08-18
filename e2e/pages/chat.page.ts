@@ -4,14 +4,14 @@ export class ChatPage {
   readonly page: Page;
   readonly chatInput: Locator;
   readonly sendButton: Locator;
-  readonly memoryDrawerButton: Locator;
+  readonly memoryManagementButton: Locator;
   readonly firstContactItem: Locator;
 
   constructor(page: Page) {
     this.page = page;
     this.chatInput = page.getByRole("textbox", { name: /message input|消息输入框/i });
     this.sendButton = page.getByRole("button", { name: /send|发送/i }).first();
-    this.memoryDrawerButton = page.getByRole("button", { name: /memory|记忆/i }).first();
+    this.memoryManagementButton = page.getByRole("button", { name: /memory|记忆/i }).first();
     this.firstContactItem = page.locator("aside button[data-testid^='character-row-']").first();
   }
 

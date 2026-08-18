@@ -16,32 +16,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_RELEASE_TAGS = ["v0.2.9", "v0.2.11"]
 DEFAULT_IMAGE_NAMESPACE = "chouann"
 DEFAULT_RUNTIME_IMAGES = {
-    "blackbox-api": "chouann/blackbox-api",
-    "blackbox-rust-api": "chouann/blackbox-rust-api",
-    "blackbox-gateway": "chouann/blackbox-gateway",
+    "blackbox-rust": "chouann/blackbox-rust",
+    "blackbox-web": "chouann/blackbox-web",
 }
-ALL_RUNTIME_SERVICES = [
-    "blackbox-api",
-    "blackbox-worker",
-    "blackbox-scheduler",
-    "blackbox-frontend",
-    "blackbox-gateway",
-    "blackbox-rust-api",
-    "blackbox-rust-memory-writeback-worker",
-    "blackbox-rust-memory-rebuild-worker",
-    "blackbox-rust-export-worker",
-    "blackbox-rust-backup-worker",
-    "blackbox-rust-backup-cron-scheduler-once",
-    "blackbox-rust-backup-cron-scheduler",
-    "blackbox-rust-moments-diary-cron-scheduler-preview",
-    "blackbox-rust-moments-diary-cron-scheduler-enqueue-once",
-    "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe",
-    "blackbox-rust-moments-diary-cron-scheduler",
-    "blackbox-rust-moments-diary-worker-claim-once",
-    "blackbox-rust-moments-diary-worker-dispose-once",
-    "blackbox-rust-moments-diary-worker",
-    "blackbox-rust-restore-worker",
-]
+ALL_RUNTIME_SERVICES = list(DEFAULT_RUNTIME_IMAGES)
 TRANSIENT_MANIFEST_ERROR_FRAGMENTS = (
     "error pinging v2 registry",
     "EOF",
@@ -450,7 +428,7 @@ def build_summary(
     elif published_release_evidence_present and not published_image_manifests_present:
         conclusion = (
             "Published GitHub release/tag evidence exists for every audited tag, "
-            "but at least one required per-unit Docker manifest is not currently "
+            "but at least one required runtime-family Docker manifest is not currently "
             "inspectable from the current operator environment; "
             "published-tag rollback remains unproven."
         )
@@ -480,7 +458,7 @@ def build_summary(
         )
     elif published_release_evidence_present and published_image_manifests_present:
         conclusion = (
-            "Published release tags and per-unit Docker manifests are both "
+            "Published release tags and runtime-family Docker manifests are both "
             "present for the audited set."
         )
     else:
@@ -517,7 +495,7 @@ def build_summary(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Audit whether published GitHub release tags also have per-unit "
+            "Audit whether published GitHub release tags also have unified "
             "Docker image manifests for Gate B.5 release-proof readiness."
         )
     )
@@ -540,8 +518,8 @@ def main() -> int:
         action="append",
         default=[],
         help=(
-            "Runtime service to audit (can be passed multiple times). "
-            "Defaults to the auth-lane trio."
+            "Runtime image family to audit (can be passed multiple times). "
+            "Defaults to blackbox-rust and blackbox-web."
         ),
     )
     parser.add_argument(

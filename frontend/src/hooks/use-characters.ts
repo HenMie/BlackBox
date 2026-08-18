@@ -32,34 +32,12 @@ export interface DiaryAutoRule {
   time: string;
 }
 
-export interface MemoryRecallConfig {
-  vector_max_distance: number;
-  characters_recall_k: number;
-  events_recall_k: number;
-  tasks_recall_k: number;
-  characters_keep_k: number;
-  events_keep_k: number;
-  tasks_keep_k: number;
-  chat_recall_k: number;
-  chat_keep_k: number;
-  chunk_context_enabled: boolean;
-  chunk_context_keep_k: number;
-  recent_summary_skip_turns: number;
-  recent_summary_load_turns: number;
-  recent_summary_keep_k: number;
-}
-
 export interface Character {
   id: string;
   name: string;
   avatar_url: string | null;
   is_default: boolean;
-  embedding_model: string | null;
-  embedding_dim: number;
-  memory_recall_enabled: boolean;
-  memory_write_enabled: boolean;
-  memory_recall_visible_in_chat: boolean;
-  memory_write_visible_in_chat: boolean;
+  memory_enabled: boolean;
   prompt_template_id: string | null;
   diary_template_id: string | null;
   moment_template_id: string | null;
@@ -71,7 +49,6 @@ export interface Character {
   moment_enabled: boolean;
   moment_auto_rule?: MomentAutoRule | null;
   festivals_enabled: boolean;
-  memory_recall_config: MemoryRecallConfig;
   created_at: string;
   updated_at: string;
 }

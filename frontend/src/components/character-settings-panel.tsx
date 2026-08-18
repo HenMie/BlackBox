@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { X, Settings2, MessageSquare, Upload, Brain, Eye, Sparkles, ChevronRight } from "lucide-react";
+import { X, Settings2, MessageSquare, Upload, Brain, Sparkles, ChevronRight } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
@@ -82,10 +82,7 @@ export function CharacterSettingsPanel({
   // Form state
   const [name, setName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [memoryRecall, setMemoryRecall] = useState(true);
-  const [memoryWrite, setMemoryWrite] = useState(true);
-  const [memoryRecallVisibleInChat, setMemoryRecallVisibleInChat] = useState(true);
-  const [memoryWriteVisibleInChat, setMemoryWriteVisibleInChat] = useState(true);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [chatSchemeId, setChatSchemeId] = useState<string | null>(null);
   const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
@@ -138,10 +135,7 @@ export function CharacterSettingsPanel({
       setLoadError("");
       setName(data.name);
       setAvatarUrl(data.avatar_url);
-      setMemoryRecall(data.memory_recall_enabled);
-      setMemoryWrite(data.memory_write_enabled);
-      setMemoryRecallVisibleInChat(data.memory_recall_visible_in_chat ?? true);
-      setMemoryWriteVisibleInChat(data.memory_write_visible_in_chat ?? true);
+      setMemoryEnabled(data.memory_enabled);
       setChatSchemeId(data.chat_scheme_id ?? null);
       setDiarySchemeId(data.diary_scheme_id ?? null);
       setMomentSchemeId(data.moment_scheme_id ?? null);
@@ -292,14 +286,7 @@ export function CharacterSettingsPanel({
 
     if (name !== character.name) body.name = name;
     if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
-    if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
-    if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
-    if (memoryRecallVisibleInChat !== (character.memory_recall_visible_in_chat ?? true)) {
-      body.memory_recall_visible_in_chat = memoryRecallVisibleInChat;
-    }
-    if (memoryWriteVisibleInChat !== (character.memory_write_visible_in_chat ?? true)) {
-      body.memory_write_visible_in_chat = memoryWriteVisibleInChat;
-    }
+    if (memoryEnabled !== character.memory_enabled) body.memory_enabled = memoryEnabled;
     if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
     if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
     if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
@@ -321,13 +308,12 @@ export function CharacterSettingsPanel({
     return body;
   }, [
     character, name, avatarUrl,
-    memoryRecall, memoryWrite,
-    memoryRecallVisibleInChat, memoryWriteVisibleInChat,
+    memoryEnabled,
     chatSchemeId, diarySchemeId, momentSchemeId,
     diaryEnabled, diaryAutoRule, momentEnabled, momentAutoRule,
   ]);
 
-  // ── Save handler (split memory toggles vs other fields) ───
+  // ── Save handler ───────────────────────────────────────────
   const handleSave = useCallback(async () => {
     if (!character || !name.trim()) return;
     const body = buildSaveBody();
@@ -344,40 +330,10 @@ export function CharacterSettingsPanel({
     setSaveMsg(null);
 
     try {
-      const memoryBody: Record<string, unknown> = {};
-      if (body.memory_recall_enabled !== undefined) {
-        memoryBody.memory_recall_enabled = body.memory_recall_enabled;
-      }
-      if (body.memory_write_enabled !== undefined) {
-        memoryBody.memory_write_enabled = body.memory_write_enabled;
-      }
-      if (body.memory_recall_visible_in_chat !== undefined) {
-        memoryBody.memory_recall_visible_in_chat = body.memory_recall_visible_in_chat;
-      }
-      if (body.memory_write_visible_in_chat !== undefined) {
-        memoryBody.memory_write_visible_in_chat = body.memory_write_visible_in_chat;
-      }
-
-      const memoryChanged = Object.keys(memoryBody).length > 0;
-      const otherFields = { ...body };
-      delete otherFields.memory_recall_enabled;
-      delete otherFields.memory_write_enabled;
-      delete otherFields.memory_recall_visible_in_chat;
-      delete otherFields.memory_write_visible_in_chat;
-
-      if (Object.keys(otherFields).length > 0) {
-        await api(`/v1/characters/${requestCharacterId}`, {
-          method: "PATCH",
-          body: JSON.stringify(otherFields),
-        });
-      }
-
-      if (memoryChanged) {
-        await api(`/v1/characters/${requestCharacterId}/memory-toggles`, {
-          method: "PATCH",
-          body: JSON.stringify(memoryBody),
-        });
-      }
+      await api(`/v1/characters/${requestCharacterId}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
 
       if (!isCurrentSaveRequest()) return;
       setCharacter((prev) => (prev ? ({ ...prev, ...body } as Character) : prev));
@@ -553,31 +509,10 @@ export function CharacterSettingsPanel({
           <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
             <SectionHeader icon={Brain} label={tc("memorySettings")} />
             <SettingSwitch
-              label={tc("memoryRecall")}
-              description={tc("memoryRecallDesc")}
-              checked={memoryRecall}
-              onCheckedChange={setMemoryRecall}
-            />
-            <SettingSwitch
-              label={tc("memoryWrite")}
-              description={tc("memoryWriteDesc")}
-              checked={memoryWrite}
-              onCheckedChange={setMemoryWrite}
-            />
-          </div>
-
-          {/* Display Settings */}
-          <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
-            <SectionHeader icon={Eye} label={t("displaySettings")} />
-            <SettingSwitch
-              label={tc("memoryRecallVisibleInChat")}
-              checked={memoryRecallVisibleInChat}
-              onCheckedChange={setMemoryRecallVisibleInChat}
-            />
-            <SettingSwitch
-              label={tc("memoryWriteVisibleInChat")}
-              checked={memoryWriteVisibleInChat}
-              onCheckedChange={setMemoryWriteVisibleInChat}
+              label={tc("memoryEnabled")}
+              description={tc("memoryEnabledDesc")}
+              checked={memoryEnabled}
+              onCheckedChange={setMemoryEnabled}
             />
           </div>
 

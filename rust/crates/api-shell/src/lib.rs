@@ -9,17 +9,6 @@ pub mod async_job_export_history_lookup;
 pub mod async_job_export_start;
 pub mod async_job_import_error;
 pub mod async_job_import_success;
-pub mod async_job_memory_rebuild_active;
-pub mod async_job_memory_rebuild_cancelled;
-pub mod async_job_memory_rebuild_contract_catalog;
-pub mod async_job_memory_rebuild_control_plane;
-pub mod async_job_memory_rebuild_error;
-pub mod async_job_memory_rebuild_estimate;
-pub mod async_job_memory_rebuild_http_errors;
-pub mod async_job_memory_rebuild_lookup;
-pub mod async_job_memory_rebuild_payload;
-pub mod async_job_memory_rebuild_start;
-pub mod async_job_memory_rebuild_status;
 pub mod async_job_required_model_fields;
 pub mod async_job_restore_error;
 pub mod async_job_restore_start;
@@ -32,11 +21,8 @@ pub mod candidate_write;
 pub mod character_create_preflight;
 pub mod character_delete_preflight;
 pub mod character_http_errors;
-pub mod character_memory_recall;
-pub mod character_memory_toggles;
-pub mod character_read_contracts;
 pub mod character_update_preflight;
-pub mod character_write_contracts;
+pub mod character_write_defaults;
 pub mod cleanup_handoff_evidence;
 pub mod cleanup_handoff_feasibility_readiness;
 pub mod cleanup_missing_primitives_readiness;
@@ -54,28 +40,12 @@ mod effective_active_message_queries;
 pub mod error_log_cleanup_handoff_evidence;
 pub mod error_log_cleanup_plan;
 pub mod error_report_contracts;
+pub mod hindsight;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod media_asset;
 pub mod media_generated_image_storage_readiness;
 pub mod media_storage_path;
 pub mod media_upload;
-pub mod memory_rebuild_owner_flip_guard;
-pub mod memory_rebuild_queue_partition_plan;
-pub mod memory_rebuild_runtime_start_gate;
-pub mod memory_rebuild_table_fill_handoff_evidence;
-pub mod memory_route_family_contracts;
-pub mod memory_table_fill_apply_plan;
-pub mod memory_table_fill_apply_runtime;
-pub mod memory_table_fill_auto_config_preflight;
-pub mod memory_table_fill_batch_plan;
-pub mod memory_table_fill_embedding_runtime;
-pub mod memory_table_fill_finalize_plan;
-pub mod memory_table_fill_http_errors;
-pub mod memory_table_fill_response_parser;
-pub mod memory_table_fill_scheme_preflight;
-pub mod memory_table_fill_sql_repository;
-pub mod memory_table_scheme_preflight;
-pub mod memory_vector_clear_preflight;
 pub mod message_history_read_contracts;
 pub mod message_media;
 pub mod model_preset_contracts;
@@ -179,51 +149,6 @@ pub use async_job_import_success::{
     ImportSuccessContracts, ImportSuccessMaterializeRequest, ImportSuccessResponseContract,
     import_success_contracts, materialize_import_success_response,
 };
-pub use async_job_memory_rebuild_active::{
-    MemoryRebuildActiveContracts, memory_rebuild_active_contracts,
-};
-pub use async_job_memory_rebuild_cancelled::{
-    MemoryRebuildCancelResponseContract, MemoryRebuildCancelledContracts,
-    MemoryRebuildCancelledStatusContract, memory_rebuild_cancel_response,
-    memory_rebuild_cancelled_contracts,
-};
-pub use async_job_memory_rebuild_contract_catalog::{
-    MemoryRebuildContractCatalog, memory_rebuild_contract_catalog,
-};
-pub use async_job_memory_rebuild_control_plane::{
-    MemoryRebuildControlPlaneJobContract, MemoryRebuildControlPlaneMaterializeRequest,
-    MemoryRebuildControlPlaneResponseContract, materialize_memory_rebuild_control_plane_response,
-    sanitize_memory_rebuild_error,
-};
-pub use async_job_memory_rebuild_error::{
-    MemoryRebuildErrorContracts, memory_rebuild_error_contracts,
-};
-pub use async_job_memory_rebuild_estimate::{
-    MemoryRebuildEstimateContract, memory_rebuild_estimate_contract,
-};
-pub use async_job_memory_rebuild_http_errors::{
-    MemoryRebuildHttpErrorCase, MemoryRebuildHttpErrorContracts,
-    materialize_memory_rebuild_cancel_not_found_error,
-    materialize_memory_rebuild_start_conflict_error,
-    materialize_memory_rebuild_start_enqueue_failure_error,
-    materialize_memory_rebuild_status_not_found_error, memory_rebuild_http_error_contracts,
-};
-pub use async_job_memory_rebuild_lookup::{
-    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-    MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-    MemoryRebuildStatusLookupRequest, SqlxMemoryRebuildLookupService,
-    build_memory_rebuild_lookup_service,
-};
-pub use async_job_memory_rebuild_payload::{
-    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
-    MemoryRebuildPayloadContracts, MemoryRebuildStartOrchestrationRequest,
-    MemoryRebuildStartPayloadRequest, apply_memory_rebuild_cancel_payload,
-    build_memory_rebuild_start_payload,
-};
-pub use async_job_memory_rebuild_start::{
-    MemoryRebuildStartContracts, memory_rebuild_start_contracts, validate_memory_rebuild_start_mode,
-};
-pub use async_job_memory_rebuild_status::{MemoryRebuildStatusShape, memory_rebuild_status_shapes};
 pub use async_job_required_model_fields::{
     AsyncJobRequiredModelFieldsContract, async_job_required_model_fields_contract,
 };
@@ -268,24 +193,10 @@ pub use candidate_write::{
     BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE, BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
     BackupCronSchedulerDispatchResult, BackupCronSchedulerOnceSummary,
     BackupCronSchedulerRuntimePlan, BackupCronSchedulerRuntimeSummary,
-    CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE, CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
-    CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE, CandidateBackupExecuteRequest,
-    CandidateBackupExecuteResponse, CandidateBackupRestoreVectorRebuildEnqueueRequest,
-    CandidateBackupRestoreVectorRebuildEnqueueResponse,
-    CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
+    CandidateBackupExecuteRequest, CandidateBackupExecuteResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
     CandidateExportExecuteRequest, CandidateExportExecuteResponse, CandidateExportStartRequest,
     CandidateExportStartResponse, CandidateImportExecuteRequest, CandidateImportExecuteResponse,
-    CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
-    CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
-    CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
-    CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
-    CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-    CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-    CandidateMemoryWritebackEnqueueRequest, CandidateMemoryWritebackExecuteRequest,
-    CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
-    CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-    CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
     CandidateMessageCancelOutcome, CandidateMessageCancelRequest, CandidateMessageCancelResponse,
     CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageRecord,
     CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreExecuteRequest,
@@ -322,8 +233,7 @@ pub use candidate_write::{
     execute_error_log_cleanup_runtime, run_backup_cron_scheduler, run_backup_cron_scheduler_once,
     run_backup_worker, run_export_worker, run_maintenance_error_log_cleanup_worker_claim_once,
     run_maintenance_error_log_cleanup_worker_dispose_once, run_maintenance_worker,
-    run_memory_rebuild_worker, run_memory_writeback_worker, run_moments_diary_cron_scheduler,
-    run_moments_diary_cron_scheduler_duplicate_probe,
+    run_moments_diary_cron_scheduler, run_moments_diary_cron_scheduler_duplicate_probe,
     run_moments_diary_cron_scheduler_enqueue_once, run_moments_diary_cron_scheduler_preview,
     run_moments_diary_worker, run_moments_diary_worker_claim_once,
     run_moments_diary_worker_dispose_once, run_restore_worker, write_storage_archive,
@@ -345,19 +255,14 @@ pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,
     materialize_character_not_found_error,
 };
-pub use character_read_contracts::{
-    CharacterReadContracts, CharacterReadResponseContract, character_read_contracts,
-};
 pub use character_update_preflight::{
     CHARACTER_UPDATE_ALLOWED_FIELDS, CHARACTER_UPDATE_PREFLIGHT_ROUTE,
     CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL, CHARACTER_UPDATE_PREFLIGHT_STOP_LINE,
     CharacterUpdatePreflightError, CharacterUpdatePreflightRequest,
     CharacterUpdatePreflightResponse, preflight_character_update,
 };
-pub use character_write_contracts::{
-    CharacterWriteContracts, CharacterWriteFieldContract, CharacterWriteOperationContract,
+pub use character_write_defaults::{
     build_character_create_write_defaults_payload, build_character_update_write_defaults_payload,
-    character_write_contracts,
 };
 pub use cleanup_handoff_evidence::{
     CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE,
@@ -570,136 +475,6 @@ pub use media_upload::{
     validate_generated_image_upload_message_media_link_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_media_upload_public_route_candidate,
-};
-pub use memory_rebuild_owner_flip_guard::{
-    MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE, MemoryRebuildOwnerFlipGuardDecision,
-    MemoryRebuildOwnerFlipGuardInput, evaluate_memory_rebuild_owner_flip_guard,
-};
-pub use memory_rebuild_queue_partition_plan::{
-    MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE, MemoryRebuildQueueLanePlan,
-    MemoryRebuildQueuePartitionPlan, memory_rebuild_queue_partition_plan,
-};
-pub use memory_rebuild_runtime_start_gate::{
-    MEMORY_REBUILD_RUNTIME_START_GATE_STOP_LINE, MemoryRebuildRuntimeStartGateDecision,
-    MemoryRebuildRuntimeStartGateRequest, memory_rebuild_runtime_start_gate,
-    validate_candidate_memory_rebuild_runtime_start_mode,
-};
-pub use memory_rebuild_table_fill_handoff_evidence::{
-    MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE,
-    MemoryRebuildTableFillHandoffEvidenceDecision, MemoryRebuildTableFillHandoffEvidenceInput,
-    MemoryRebuildTableFillNoDualConsumerObservation,
-    MemoryRebuildTableFillQueuePartitionObservation,
-    MemoryRebuildTableFillQueuePartitionObservationBuildError,
-    MemoryRebuildTableFillRollbackPolicyStrategy, MemoryRebuildTableFillRollbackTargetStrategy,
-    evaluate_memory_rebuild_table_fill_handoff_evidence,
-    materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue,
-    memory_rebuild_table_fill_rollback_policy_strategy,
-    memory_rebuild_table_fill_rollback_target_strategy,
-};
-pub use memory_route_family_contracts::{
-    MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,
-};
-pub use memory_table_fill_apply_plan::{
-    MEMORY_TABLE_FILL_APPLY_PLAN_STOP_LINE, MEMORY_TABLE_FILL_EMBEDDING_TEXT_STOP_LINE,
-    MemoryTableFillApplyPlan, MemoryTableFillApplyStepPlan, MemoryTableFillInstructionPlan,
-    build_memory_table_fill_apply_plan, build_memory_table_fill_apply_step_plan,
-    extract_memory_table_fill_typed_fields, memory_table_fill_embedding_text,
-    merge_memory_table_fill_chat_summary_metadata, merge_memory_table_fill_source_message_ids,
-};
-pub use memory_table_fill_apply_runtime::{
-    MEMORY_TABLE_FILL_APPLY_RUNTIME_STOP_LINE, MemoryTableFillApplyRuntimeError,
-    MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
-    MemoryTableFillAuditContext, MemoryTableFillCreateRecordCommand,
-    MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
-    MemoryTableFillInstructionResult, MemoryTableFillMutationRepository,
-    MemoryTableFillUpdateRecordCommand, apply_memory_table_fill_instructions,
-};
-pub use memory_table_fill_auto_config_preflight::{
-    MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_STOP_LINE,
-    MemoryTableFillAutoConfigPreflightError, MemoryTableFillAutoConfigUpsertPreflightRequest,
-    MemoryTableFillAutoConfigUpsertPreflightResponse,
-    preflight_memory_table_fill_auto_config_upsert,
-    validate_memory_table_fill_auto_config_ownership,
-};
-pub use memory_table_fill_batch_plan::{
-    MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE, MemoryTableFillBatchPlan,
-    MemoryTableFillBatchPlanRequest, MemoryTableFillBatchRange,
-    build_memory_table_fill_batch_ranges, plan_memory_table_fill_batches,
-};
-pub use memory_table_fill_embedding_runtime::{
-    MEMORY_TABLE_FILL_EMBEDDING_RUNTIME_STOP_LINE, MemoryTableFillEmbeddingCandidate,
-    MemoryTableFillEmbeddingGateway, MemoryTableFillEmbeddingGatewayRequest,
-    MemoryTableFillEmbeddingGatewayResponse, MemoryTableFillEmbeddingInstructionResult,
-    MemoryTableFillEmbeddingRepository, MemoryTableFillEmbeddingRuntimeError,
-    MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
-    MemoryTableFillEmbeddingWriteCommand, apply_memory_table_fill_embedding_side_effects,
-};
-pub use memory_table_fill_finalize_plan::{
-    MEMORY_TABLE_FILL_FINALIZE_PLAN_STOP_LINE, MemoryTableFillFinalizeInput,
-    MemoryTableFillFinalizePlan, MemoryTableFillUsageInput, table_fill_finalize_plan,
-    table_fill_token_usage_write,
-};
-pub use memory_table_fill_http_errors::{
-    MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,
-    materialize_memory_table_fill_block_not_found_error,
-    materialize_memory_table_fill_scheme_not_found_error, memory_table_fill_http_error_contracts,
-};
-pub use memory_table_fill_response_parser::{
-    MEMORY_TABLE_FILL_RESPONSE_PARSER_STOP_LINE, MemoryTableFillColumnDescriptor,
-    MemoryTableFillParseRequest, MemoryTableFillParseResponse, MemoryTableFillParsedResponse,
-    MemoryTableFillResponseParserContext, MemoryTableFillResponseParserSkip,
-    build_memory_table_fill_apply_runtime_request_from_response, map_memory_table_fill_coat_data,
-    parse_memory_table_fill_apply_request, parse_memory_table_fill_apply_runtime_request,
-    parse_memory_table_fill_coat_response, parse_memory_table_fill_json_response,
-    parse_memory_table_fill_llm_response,
-};
-pub use memory_table_fill_scheme_preflight::{
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE,
-    MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
-    MemoryTableFillSchemeBlockCreatePreflightRequest,
-    MemoryTableFillSchemeBlockCreatePreflightResponse,
-    MemoryTableFillSchemeBlockDeletePreflightRequest,
-    MemoryTableFillSchemeBlockDeletePreflightResponse, MemoryTableFillSchemeBlockPreflightRequest,
-    MemoryTableFillSchemeBlockReorderPreflightRequest,
-    MemoryTableFillSchemeBlockReorderPreflightResponse,
-    MemoryTableFillSchemeBlockUpdatePreflightRequest,
-    MemoryTableFillSchemeBlockUpdatePreflightResponse, MemoryTableFillSchemeCreatePreflightRequest,
-    MemoryTableFillSchemeCreatePreflightResponse, MemoryTableFillSchemePreflightError,
-    MemoryTableFillSchemeUpdatePreflightRequest, MemoryTableFillSchemeUpdatePreflightResponse,
-    preflight_memory_table_fill_scheme_block_create,
-    preflight_memory_table_fill_scheme_block_delete,
-    preflight_memory_table_fill_scheme_block_reorder,
-    preflight_memory_table_fill_scheme_block_update, preflight_memory_table_fill_scheme_create,
-    preflight_memory_table_fill_scheme_update,
-};
-pub use memory_table_fill_sql_repository::{
-    MEMORY_TABLE_FILL_SQL_REPOSITORY_STOP_LINE, SqlxMemoryTableFillMutationRepository,
-};
-pub use memory_table_scheme_preflight::{
-    MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_SCHEME_DELETE_SELECT_SQL, MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_SCHEME_DUPLICATE_SELECT_SQL, MEMORY_TABLE_SCHEME_OWNED_SELECT_SQL,
-    MEMORY_TABLE_SCHEME_PREFLIGHT_STOP_LINE, MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_SCHEME_UPDATE_SELECT_SQL, MemoryTableSchemeCreatePreflightRequest,
-    MemoryTableSchemeCreatePreflightResponse, MemoryTableSchemeDeletePreflightRequest,
-    MemoryTableSchemeDeletePreflightResponse, MemoryTableSchemeDuplicatePreflightRequest,
-    MemoryTableSchemeDuplicatePreflightResponse, MemoryTableSchemePreflightError,
-    MemoryTableSchemeUpdatePreflightRequest, MemoryTableSchemeUpdatePreflightResponse,
-    preflight_memory_table_scheme_create, preflight_memory_table_scheme_delete,
-    preflight_memory_table_scheme_duplicate, preflight_memory_table_scheme_update,
-};
-pub use memory_vector_clear_preflight::{
-    MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE, MEMORY_VECTOR_CLEAR_PREFLIGHT_SELECT_SQL,
-    MEMORY_VECTOR_CLEAR_PREFLIGHT_STOP_LINE, MemoryVectorClearPreflightError,
-    MemoryVectorClearPreflightRequest, MemoryVectorClearPreflightResponse,
-    preflight_memory_vector_clear,
 };
 pub use message_history_read_contracts::{
     MessageHistoryMessageContract, MessageHistoryPageContract, message_history_read_contracts,
@@ -1012,14 +787,4 @@ pub use worker_handoff_evidence::{
 pub use worker_owner_flip_guard::{
     WORKER_OWNER_FLIP_GUARD_STOP_LINE, WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput,
     evaluate_worker_owner_flip_guard,
-};
-
-pub use character_memory_recall::{
-    CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError, MemoryRecallFieldState,
-    build_character_create_memory_recall_payload, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, default_character_memory_recall_config_payload,
-};
-pub use character_memory_toggles::{
-    CharacterMemoryToggleContractError, CharacterMemoryTogglePatch, CharacterMemoryToggleState,
-    apply_character_memory_toggle_patch, build_character_memory_toggle_patch,
 };

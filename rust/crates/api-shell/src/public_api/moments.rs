@@ -4,22 +4,23 @@ use axum::{
     http::StatusCode,
 };
 use blackbox_provider_gateway::{
-    EmbeddingRuntimeResolver, ExecutedEmbeddingRuntime, ExecutedTextRuntime, Pricing,
-    SqlxEmbeddingRuntimeResolver, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    execute_embedding_runtime, execute_text_runtime, resolve_embedding_runtime_request,
-    resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
+    execute_text_runtime, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Utc};
-use pgvector::Vector;
-use reqwest::Client;
+use reqwest::{Client, Method as ReqwestMethod};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
-use crate::app::AppState;
+use crate::{
+    app::AppState,
+    hindsight::{HindsightError, memory_bank_id},
+};
 
 const DEFAULT_MOMENTS_LIMIT: i64 = 20;
 const MAX_MOMENTS_LIMIT: i64 = 50;
@@ -33,8 +34,6 @@ const DEFAULT_MOMENT_PROMPT: &str = "你是一位AI角色，正在发一条朋�
 不要使用标题或格式标记。";
 const DEFAULT_REPLY_PROMPT: &str = "你是一位AI角色，用户在你的朋友圈动态下发了评论。\
 请用简短自然的语气回复这条评论（10-80字）。";
-const MEMORY_CONTEXT_LIMIT: i64 = 6;
-const MEMORY_CHUNK_MAX_CHARS: usize = 500;
 
 #[derive(Debug, Deserialize)]
 pub struct MomentsFeedQuery {
@@ -324,12 +323,6 @@ fn ensure_character_owned_query() -> &'static str {
     "SELECT id FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
 }
 
-fn recent_memory_context_query() -> &'static str {
-    "SELECT content FROM chat_memory_vectors \
-     WHERE user_id = $1 AND character_id = $2 \
-     ORDER BY created_at DESC LIMIT $3"
-}
-
 fn insert_moment_query() -> &'static str {
     "INSERT INTO ai_moments (id, user_id, character_id, content, trigger_type) \
      VALUES ($1, $2, $3, $4, $5) \
@@ -420,33 +413,6 @@ fn token_usage_from_text_execution(
     }
 }
 
-fn token_usage_from_embedding_execution(
-    user_id: Uuid,
-    execution: &ExecutedEmbeddingRuntime,
-) -> TokenUsageLedgerWrite {
-    let pricing = &execution.resolved.pricing;
-    TokenUsageLedgerWrite {
-        user_id,
-        conversation_id: None,
-        model_preset_id: pricing.model_preset_id,
-        provider: execution.response.provider.to_string(),
-        model: execution.response.model.clone(),
-        task_type: "embedding".to_string(),
-        prompt_tokens: execution.response.prompt_tokens,
-        cache_write_prompt_tokens: 0,
-        cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
-        completion_tokens: 0,
-        total_tokens: execution.response.total_tokens,
-        estimated_cost: calculate_estimated_cost(
-            execution.response.prompt_tokens,
-            0,
-            execution.response.cache_read_prompt_tokens,
-            0,
-            &pricing.pricing,
-        ),
-    }
-}
-
 async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Result<(), ApiError> {
     sqlx::query(
         "INSERT INTO token_usage_ledger \
@@ -480,13 +446,6 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
     .map_err(|_| ApiError::internal("Failed to record token usage"))
 }
 
-fn build_memory_context_text(rows: Vec<sqlx::postgres::PgRow>) -> String {
-    rows.into_iter()
-        .map(|row| row.get::<String, _>("content"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn build_moment_generation_prompt(memory_text: &str) -> String {
     let user_prompt = if memory_text.trim().is_empty() {
         "（没有特别的记忆记录，发一条日常的朋友圈）".to_string()
@@ -513,39 +472,6 @@ fn deterministic_ai_reply_id(source_interaction_id: Uuid) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-fn split_text_for_memory(text: &str) -> Vec<String> {
-    if text.chars().count() <= MEMORY_CHUNK_MAX_CHARS {
-        return if text.trim().is_empty() {
-            Vec::new()
-        } else {
-            vec![text.to_string()]
-        };
-    }
-    let separated = text
-        .replace('。', "。\n")
-        .replace('！', "！\n")
-        .replace('？', "？\n");
-    let mut chunks = Vec::new();
-    let mut current = String::new();
-    for sentence in separated.split('\n').map(str::trim) {
-        if sentence.is_empty() {
-            continue;
-        }
-        if !current.is_empty()
-            && current.chars().count() + sentence.chars().count() > MEMORY_CHUNK_MAX_CHARS
-        {
-            chunks.push(current);
-            current = sentence.to_string();
-        } else {
-            current.push_str(sentence);
-        }
-    }
-    if !current.is_empty() {
-        chunks.push(current);
-    }
-    chunks
-}
-
 async fn ensure_character_owned(
     pool: &PgPool,
     character_id: Uuid,
@@ -564,19 +490,110 @@ async fn ensure_character_owned(
     Ok(())
 }
 
+fn map_hindsight_error(error: HindsightError) -> ApiError {
+    ApiError {
+        status: error.status(),
+        detail: error.to_string(),
+    }
+}
+
 async fn load_recent_memory_context(
+    state: &AppState,
     pool: &PgPool,
     user_id: Uuid,
     character_id: Uuid,
 ) -> Result<String, ApiError> {
-    let rows = sqlx::query(recent_memory_context_query())
-        .bind(user_id)
+    let character = sqlx::query(
+        "SELECT name, COALESCE(memory_enabled, FALSE) AS memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
         .bind(character_id)
-        .bind(MEMORY_CONTEXT_LIMIT)
-        .fetch_all(pool)
+        .bind(user_id)
+        .fetch_optional(pool)
         .await
-        .map_err(|_| ApiError::internal("Failed to load memory context"))?;
-    Ok(build_memory_context_text(rows))
+        .map_err(|_| ApiError::internal("Failed to load moment memory character"))?
+        .ok_or_else(|| ApiError::not_found("Character not found"))?;
+    if !character.get::<bool, _>("memory_enabled") {
+        return Ok(String::new());
+    }
+    let bank_id = memory_bank_id(user_id, character_id);
+    state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::PUT,
+            &bank_id,
+            &[],
+            &[],
+            Some(json!({"name": character.get::<String, _>("name")})),
+        )
+        .await
+        .map_err(map_hindsight_error)?;
+    let response = state.hindsight.bank_request(
+        ReqwestMethod::POST, &bank_id, &["memories", "recall"], &[],
+        Some(json!({
+            "query": "What recent events, feelings, and relationship details could inspire a natural social post?",
+            "budget": "mid",
+            "max_tokens": 1536,
+            "prefer_observations": true
+        })),
+    ).await.map_err(map_hindsight_error)?;
+    let results = response
+        .get("results")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ApiError::internal("Hindsight recall response is missing results"))?;
+    Ok(results
+        .iter()
+        .filter_map(|item| item.get("text").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(|text| format!("- {text}"))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+async fn retain_moment_memory(
+    state: &AppState,
+    user_id: Uuid,
+    moment: &MomentRow,
+) -> Result<(), ApiError> {
+    let row = sqlx::query("SELECT name, COALESCE(memory_enabled, FALSE) AS memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
+        .bind(moment.character_id).bind(user_id).fetch_one(db_pool(state)?).await
+        .map_err(|_| ApiError::internal("Failed to load moment memory character"))?;
+    if !row.get::<bool, _>("memory_enabled") {
+        return Ok(());
+    }
+    let bank_id = memory_bank_id(user_id, moment.character_id);
+    state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::PUT,
+            &bank_id,
+            &[],
+            &[],
+            Some(json!({"name": row.get::<String, _>("name")})),
+        )
+        .await
+        .map_err(map_hindsight_error)?;
+    state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::POST,
+            &bank_id,
+            &["memories"],
+            &[],
+            Some(json!({"async": true, "operation_id": moment.id, "items": [{
+                "content": moment.content,
+                "context": "AI social post",
+                "timestamp": moment.created_at.to_rfc3339(),
+                "metadata": {"source": "moment", "moment_id": moment.id.to_string()},
+                "document_id": format!("moment:{}", moment.id),
+                "tags": ["source:moment"],
+                "observation_scopes": "shared",
+                "update_mode": "replace"
+            }]})),
+        )
+        .await
+        .map_err(map_hindsight_error)?;
+    Ok(())
 }
 
 async fn execute_main_chat_text_runtime(
@@ -629,122 +646,6 @@ async fn execute_main_chat_text_runtime_with_options(
     )
     .await
     .map_err(|_| ApiError::internal("Moment generation failed"))
-}
-
-async fn validate_and_lock_embedding_dim(
-    pool: &PgPool,
-    character_id: Uuid,
-    user_id: Uuid,
-    embedding_dim: usize,
-    embedding_model: &str,
-) -> Result<(), ApiError> {
-    let embedding_dim_i32 = i32::try_from(embedding_dim)
-        .map_err(|_| ApiError::internal("embedding_dim exceeds i32 range"))?;
-    let row = sqlx::query(
-        "SELECT embedding_model, embedding_dim FROM ai_characters \
-         WHERE id = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(character_id)
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load character embedding lock"))?
-    .ok_or_else(|| ApiError::not_found("Character not found"))?;
-    let current_model: Option<String> = row.get("embedding_model");
-    let current_dim: i32 = row.get("embedding_dim");
-    if current_model.is_none() {
-        sqlx::query(
-            "UPDATE ai_characters SET embedding_model = $1, embedding_dim = $2, updated_at = NOW() \
-             WHERE id = $3 AND user_id = $4",
-        )
-        .bind(embedding_model)
-        .bind(embedding_dim_i32)
-        .bind(character_id)
-        .bind(user_id)
-        .execute(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to lock character embedding dim"))?;
-        return Ok(());
-    }
-    if current_dim != embedding_dim_i32 {
-        return Err(ApiError::unprocessable(format!(
-            "Embedding dimension mismatch: character locked to {current_dim}, got {embedding_dim}"
-        )));
-    }
-    Ok(())
-}
-
-async fn best_effort_vectorize_moment(
-    state: &AppState,
-    pool: &PgPool,
-    user_id: Uuid,
-    character_id: Uuid,
-    moment_id: Uuid,
-    content: &str,
-) -> usize {
-    let Some(encryption_key) = state.encryption_key_b64.as_deref() else {
-        return 0;
-    };
-    let chunks = split_text_for_memory(content);
-    if chunks.is_empty() {
-        return 0;
-    }
-    let mut runtime_request = match SqlxEmbeddingRuntimeResolver::new(pool.clone())
-        .resolve_for_user(user_id)
-        .await
-    {
-        Ok(request) => request,
-        Err(_) => return 0,
-    };
-    runtime_request.character_id = character_id;
-    let resolved = match resolve_embedding_runtime_request(
-        runtime_request,
-        encryption_key,
-        state.openai_compat_litellm_enabled,
-    ) {
-        Ok(resolved) => resolved,
-        Err(_) => return 0,
-    };
-
-    let mut stored = 0;
-    for chunk in chunks {
-        let execution =
-            match execute_embedding_runtime(&Client::new(), resolved.clone(), &chunk).await {
-                Ok(execution) => execution,
-                Err(_) => return stored,
-            };
-        if validate_and_lock_embedding_dim(
-            pool,
-            character_id,
-            user_id,
-            execution.response.vector.len(),
-            &execution.response.model,
-        )
-        .await
-        .is_err()
-        {
-            return stored;
-        }
-        if sqlx::query(
-            "INSERT INTO chat_memory_vectors \
-             (id, user_id, character_id, user_profile_id, content, embedding, source_type, chunk_metadata, source_message_ids) \
-             VALUES ($1, $2, $3, NULL, $4, $5, 'moment', NULL, NULL)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(user_id)
-        .bind(character_id)
-        .bind(format!("[moment:{moment_id}] {chunk}"))
-        .bind(Vector::from(execution.response.vector.clone()))
-        .execute(pool)
-        .await
-        .is_ok()
-        {
-            let usage = token_usage_from_embedding_execution(user_id, &execution);
-            let _ = insert_token_usage(pool, &usage).await;
-            stored += 1;
-        }
-    }
-    stored
 }
 
 fn enrich_moment_rows(
@@ -818,7 +719,7 @@ pub async fn generate_moment_closeout(
     validate_moment_trigger_type(&body.trigger_type)?;
     let pool = db_pool(state)?;
     ensure_character_owned(pool, body.character_id, user.id).await?;
-    let memory_text = load_recent_memory_context(pool, user.id, body.character_id).await?;
+    let memory_text = load_recent_memory_context(state, pool, user.id, body.character_id).await?;
     let prompt = build_moment_generation_prompt(&memory_text);
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
@@ -834,15 +735,7 @@ pub async fn generate_moment_closeout(
         .await
         .map_err(|_| ApiError::internal("Failed to publish moment"))?;
     let moment = moment_row_from_pg(row);
-    let _ = best_effort_vectorize_moment(
-        state,
-        pool,
-        user.id,
-        moment.character_id,
-        moment.id,
-        &moment.content,
-    )
-    .await;
+    retain_moment_memory(state, user.id, &moment).await?;
 
     let media_rows = load_moment_media(pool, &[moment.id]).await?;
     let interaction_rows = load_moment_interactions(pool, &[moment.id]).await?;
@@ -1170,9 +1063,8 @@ mod tests {
         generate_moment, get_moments_feed, insert_ai_reply_query, insert_comment_query,
         insert_like_query, insert_moment_query, like_moment, list_interactions,
         moment_interactions_query, moments_feed_after_cursor_query, moments_feed_query,
-        owned_character_moment_query, owned_moment_query, parse_cursor,
-        recent_memory_context_query, serialize_cursor, source_user_comment_query,
-        split_text_for_memory, user_like_query, validate_comment_content,
+        owned_character_moment_query, owned_moment_query, parse_cursor, serialize_cursor,
+        source_user_comment_query, user_like_query, validate_comment_content,
         validate_moment_trigger_type, validate_moments_limit,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
@@ -1433,31 +1325,15 @@ mod tests {
     }
 
     #[test]
-    fn moments_public_generation_chunks_vector_content_like_python_sentence_splitter() {
-        let chunks = split_text_for_memory(&format!(
-            "{}。{}！{}",
-            "甲".repeat(490),
-            "乙".repeat(20),
-            "丙"
-        ));
-        assert_eq!(chunks.len(), 2);
-        assert!(chunks[0].contains('甲'));
-        assert!(chunks[1].contains('乙'));
-    }
-
-    #[test]
     fn moments_public_generation_keeps_owned_write_runtime_query_shapes() {
         let joined = format!(
-            "{} {} {}",
+            "{} {}",
             ensure_character_owned_query(),
-            recent_memory_context_query(),
             insert_moment_query(),
         );
 
         assert!(joined.contains("FROM ai_characters"));
         assert!(joined.contains("WHERE id = $1 AND user_id = $2"));
-        assert!(joined.contains("FROM chat_memory_vectors"));
-        assert!(joined.contains("ORDER BY created_at DESC"));
         assert!(joined.contains("INSERT INTO ai_moments"));
         assert!(joined.contains("RETURNING id, user_id, character_id"));
         assert!(!joined.contains("SELECT *"));

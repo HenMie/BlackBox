@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const WORKER_OWNER_FLIP_GUARD_STOP_LINE: &str = "Worker owner-flip guard is Phase 2 prep only: it turns Rust worker readiness, reliable queue or visibility-timeout readiness, retry/dead-letter policy, Python old-consumer shutdown, queue drain observation, no-dual-consumer evidence, status closeout parity, in-flight rollback policy, and rollback-target verification into an explicit decision gate before any Rust worker owner adoption; it does not stop Python workers, drain queues, switch dequeue roles, wire the reliable-queue adapter to production, execute jobs, transfer storage/artifact or auto-generation ownership, or retire Python.";
-pub const SUPPORTED_WORKER_OWNER_FLIP_DOMAINS: [&str; 8] = [
-    "memory_writeback_finalize",
-    "memory_rebuild_table_fill_all",
+pub const SUPPORTED_WORKER_OWNER_FLIP_DOMAINS: [&str; 6] = [
     "export_artifact_execute",
     "backup_artifact_execute",
     "restore_executor",
@@ -151,8 +149,6 @@ mod tests {
         assert_eq!(
             SUPPORTED_WORKER_OWNER_FLIP_DOMAINS,
             [
-                "memory_writeback_finalize",
-                "memory_rebuild_table_fill_all",
                 "export_artifact_execute",
                 "backup_artifact_execute",
                 "restore_executor",

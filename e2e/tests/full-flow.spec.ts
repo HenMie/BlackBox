@@ -93,7 +93,6 @@ async function sendStructuredMessage(
         user_message_id: userMessageId,
         assistant_message_id: assistantMessageId,
         parts: [{ type: "text", text: content }],
-        memory_enabled: true,
       },
       timeout: 120_000,
     },
@@ -132,7 +131,6 @@ let lastAssistantMessageId: string;
 let stickerPackId: string;
 let promptTemplateId: string;
 let promptBlockId: string;
-let memoryRecordId: string;
 let momentId: string | undefined;
 let anniversaryId: string;
 let mediaAssetId: string;
@@ -432,10 +430,7 @@ test.describe.serial("Full-Flow Simulation", () => {
         name: characterName,
         persona: "你是一个简洁、友好的助手，用中文回答。",
         chat_scheme_id: chatSchemeId,
-        memory_recall_enabled: true,
-        memory_write_enabled: true,
-        memory_recall_visible_in_chat: true,
-        memory_write_visible_in_chat: true,
+        memory_enabled: true,
       },
     });
     expect(resp.status()).toBe(201);
@@ -628,30 +623,27 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(found).toBeFalsy();
   });
 
-  // ── Phase 5: Memory System ───────────────────────────────────────
+  // ── Phase 5: Hindsight Memory ────────────────────────────────────
 
-  test("should create world_anchor memory record", async ({ page }) => {
-    const resp = await page.request.post(
-      `/api/v1/memory/world_anchor/${characterId}`,
-      {
-        headers: {
-          ...apiHeaders(accessToken),
-          "Content-Type": "application/json",
-        },
-        data: {
-          content: { setting: "E2E测试世界观", background: "这是一个用于E2E测试的世界观设定。" },
-          recent_life_track: "E2E测试中的生活轨迹",
-        },
-      },
+  test("should expose Hindsight memory overview", async ({ page }) => {
+    const resp = await page.request.get(
+      `/api/v1/memory/${characterId}/overview`,
+      { headers: apiHeaders(accessToken) },
     );
-    expect(resp.status()).toBe(201);
+    expect(resp.ok()).toBeTruthy();
     const body = await resp.json();
-    expect(body.id).toBeTruthy();
-    expect(body.version).toBeGreaterThanOrEqual(1);
-    memoryRecordId = body.id;
+    expect(body.memory_enabled).toBe(true);
+    expect(body.counts).toEqual(
+      expect.objectContaining({
+        memories: expect.any(Number),
+        documents: expect.any(Number),
+        mental_models: expect.any(Number),
+        operations: expect.any(Number),
+      }),
+    );
   });
 
-  test("should open memory drawer and verify tabs", async ({ page }) => {
+  test("should open the Hindsight memory workspace", async ({ page }) => {
     await page.goto("/auth/login", { waitUntil: "domcontentloaded" });
     await page.evaluate(
       ({ a, r }) => {
@@ -660,81 +652,11 @@ test.describe.serial("Full-Flow Simulation", () => {
       },
       { a: accessToken, r: refreshToken },
     );
-    await page.goto("/", { waitUntil: "domcontentloaded" });
-
-    const chatPage = new ChatPage(page);
-    await chatPage.selectFirstConversation();
-
-    // Click memory drawer button (brain icon)
-    const memoryBtn = page
-      .locator('button:has(svg[class*="lucide-brain"])')
-      .first();
-    const altMemoryBtn = page
-      .getByRole("button", { name: /memory|记忆/i })
-      .first();
-
-    const btn = (await memoryBtn.isVisible().catch(() => false))
-      ? memoryBtn
-      : altMemoryBtn;
-    if (await btn.isVisible().catch(() => false)) {
-      await btn.click();
-      await page.waitForTimeout(1000);
-    }
-    // Verify we can at least see the chat page loaded
-    expect(page.url()).not.toContain("/auth/login");
-  });
-
-  test("should update memory visibility config", async ({ page }) => {
-    const resp = await page.request.patch(
-      `/api/v1/memory/visibility/${characterId}/world_anchor`,
-      {
-        headers: {
-          ...apiHeaders(accessToken),
-          "Content-Type": "application/json",
-        },
-        data: {
-          visible: true,
-        },
-      },
-    );
-    expect(resp.ok()).toBeTruthy();
-  });
-
-  test("should create and delete events memory record", async ({ page }) => {
-    // Create
-    const createResp = await page.request.post(
-      `/api/v1/memory/events/${characterId}`,
-      {
-        headers: {
-          ...apiHeaders(accessToken),
-          "Content-Type": "application/json",
-        },
-        data: {
-          title: "E2E测试事件",
-          content: { detail: "这是一个临时事件记录。" },
-          description: "E2E临时事件",
-        },
-      },
-    );
-    expect(createResp.status()).toBe(201);
-    const event = await createResp.json();
-
-    // Delete
-    const delResp = await page.request.delete(
-      `/api/v1/memory/events/${event.id}`,
-      { headers: apiHeaders(accessToken) },
-    );
-    expect(delResp.status()).toBe(204);
-
-    // Verify gone
-    const listResp = await page.request.get(
-      `/api/v1/memory/events/${characterId}`,
-      { headers: apiHeaders(accessToken) },
-    );
-    const items = await listResp.json();
-    const records = Array.isArray(items) ? items : items.items;
-    const found = records.find((i: any) => i.id === event.id);
-    expect(found).toBeFalsy();
+    await page.goto(`/memory?character=${characterId}`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading", { name: /memory|记忆管理/i })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /sources|来源/i })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /mental models|心理模型/i })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /activity|处理活动/i })).toBeVisible();
   });
 
   // ── Phase 6: Sticker System ──────────────────────────────────────

@@ -3,7 +3,6 @@ import type { Page } from "@playwright/test";
 import {
   CHAT_MODEL,
   CHAT_REASONING_EFFORT,
-  EMBEDDING_MODEL,
   expect,
   test,
 } from "../fixtures/auth.fixture";
@@ -93,7 +92,6 @@ async function startStructuredRun({
         user_message_id: userMessageId,
         assistant_message_id: assistantMessageId,
         parts: [{ type: "text", text: content }],
-        memory_enabled: true,
       },
       timeout: 120_000,
     },
@@ -172,8 +170,6 @@ test.describe("structured chat protocol", () => {
         `"reasoning_effort":"${CHAT_REASONING_EFFORT}"`,
       );
     }
-    if (EMBEDDING_MODEL) expect(run.raw).toContain(EMBEDDING_MODEL);
-
     const history = await getHistory(authenticatedPage, authToken, conversation.id);
     expect(history.head_id).toBe(run.assistantMessageId);
     const user = history.messages.find((message) => message.id === run.userMessageId);
@@ -299,7 +295,7 @@ test.describe("assistant-ui chat interactions", () => {
     ).toBeVisible();
     await authenticatedPage.keyboard.press("Escape");
 
-    await expect(chat.memoryDrawerButton).toBeVisible();
+    await expect(chat.memoryManagementButton).toBeVisible();
     await expect(authenticatedPage.getByText("暂不可用")).toHaveCount(0);
   });
 });

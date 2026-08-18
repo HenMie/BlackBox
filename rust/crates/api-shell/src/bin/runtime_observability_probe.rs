@@ -45,8 +45,6 @@ struct ProbeOptions {
     provider_validation_public_https_only: bool,
     openai_compat_litellm_enabled: bool,
     task_queue_name: String,
-    memory_writeback_queue_name: String,
-    memory_rebuild_queue_name: String,
     export_queue_name: String,
     backup_queue_name: String,
     restore_queue_name: String,
@@ -66,7 +64,7 @@ struct RuntimeObservabilityProbeBundle {
 
 fn usage() -> &'static str {
     "usage:
-  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--rust-restore-executor-enabled|--no-rust-restore-executor-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--jwt-algorithm <name>] [--auth-access-ttl-minutes <n>] [--auth-refresh-ttl-days <n>] [--bcrypt-cost <n>] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--memory-writeback-queue-name <name>] [--memory-rebuild-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
+  runtime_observability_probe [--mode <disabled|shadow|read_only_parity|candidate_write>] [--state-only|--metrics-only] [--database-configured|--no-database-configured] [--redis-configured|--no-redis-configured] [--storage-path <path>] [--cors-origin <origin>] [--max-upload-size-mb <n>] [--storage-cleanup-owner-enabled|--no-storage-cleanup-owner-enabled] [--rust-restore-executor-enabled|--no-rust-restore-executor-enabled] [--auth-secret-configured|--no-auth-secret-configured] [--encryption-key-configured|--no-encryption-key-configured] [--jwt-algorithm <name>] [--auth-access-ttl-minutes <n>] [--auth-refresh-ttl-days <n>] [--bcrypt-cost <n>] [--provider-validation-public-https-only|--no-provider-validation-public-https-only] [--openai-compat-litellm-enabled|--no-openai-compat-litellm-enabled] [--task-queue-name <name>] [--export-queue-name <name>] [--backup-queue-name <name>] [--restore-queue-name <name>] [--moments-queue-name <name>] [--moments-dead-letter-queue-name <name>] [--diary-queue-name <name>] [--diary-dead-letter-queue-name <name>] [--error-log-cleanup-queue-name <name>] [--error-log-cleanup-dead-letter-queue-name <name>]"
 }
 
 fn parse_runtime_mode(raw: &str) -> Result<RuntimeMode, DynError> {
@@ -103,8 +101,6 @@ fn default_options() -> ProbeOptions {
         provider_validation_public_https_only: DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
         openai_compat_litellm_enabled: DEFAULT_OPENAI_COMPAT_LITELLM_ENABLED,
         task_queue_name: default_job_queue_names.task_queue_name,
-        memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
-        memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
         export_queue_name: default_job_queue_names.export_queue_name,
         backup_queue_name: default_job_queue_names.backup_queue_name,
         restore_queue_name: default_job_queue_names.restore_queue_name,
@@ -258,26 +254,6 @@ fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
                 options.task_queue_name = value.clone();
                 idx += 2;
             }
-            "--memory-writeback-queue-name" => {
-                let value = args.get(idx + 1).ok_or_else(|| {
-                    format!(
-                        "missing value after --memory-writeback-queue-name\n{}",
-                        usage()
-                    )
-                })?;
-                options.memory_writeback_queue_name = value.clone();
-                idx += 2;
-            }
-            "--memory-rebuild-queue-name" => {
-                let value = args.get(idx + 1).ok_or_else(|| {
-                    format!(
-                        "missing value after --memory-rebuild-queue-name\n{}",
-                        usage()
-                    )
-                })?;
-                options.memory_rebuild_queue_name = value.clone();
-                idx += 2;
-            }
             "--export-queue-name" => {
                 let value = args.get(idx + 1).ok_or_else(|| {
                     format!("missing value after --export-queue-name\n{}", usage())
@@ -376,8 +352,6 @@ fn materialize_runtime_job_queue_metric_names(
 ) -> RuntimeJobQueueMetricNames {
     RuntimeJobQueueMetricNames {
         task_queue_name: options.task_queue_name.clone(),
-        memory_writeback_queue_name: options.memory_writeback_queue_name.clone(),
-        memory_rebuild_queue_name: options.memory_rebuild_queue_name.clone(),
         export_queue_name: options.export_queue_name.clone(),
         backup_queue_name: options.backup_queue_name.clone(),
         restore_queue_name: options.restore_queue_name.clone(),
@@ -574,18 +548,6 @@ mod tests {
             "python_rollback_available"
         );
         assert_eq!(bundle.metrics.owner_modes.python_fallback_usage, "none");
-        let default_job_queue_names = default_runtime_job_queue_metric_names();
-        assert_eq!(
-            bundle
-                .metrics
-                .job_queue_metrics
-                .queues
-                .iter()
-                .find(|queue| queue.domain == "memory_writeback_execute")
-                .expect("memory_writeback_execute queue should exist")
-                .queue_name,
-            default_job_queue_names.memory_writeback_queue_name
-        );
         assert_eq!(
             bundle.metrics.observability_dimensions,
             RuntimeObservabilityDimensions {
@@ -793,10 +755,6 @@ mod tests {
         let options = parse_args(&to_args(&[
             "--task-queue-name",
             "taskiq-custom",
-            "--memory-writeback-queue-name",
-            "writeback-custom",
-            "--memory-rebuild-queue-name",
-            "rebuild-custom",
             "--export-queue-name",
             "export-custom",
             "--backup-queue-name",
@@ -833,14 +791,6 @@ mod tests {
                 .state
                 .production_config
                 .runtime_queue_names
-                .memory_writeback_queue_name,
-            "writeback-custom"
-        );
-        assert_eq!(
-            bundle
-                .state
-                .production_config
-                .runtime_queue_names
                 .moments_dead_letter_queue_name,
             "moments-dl-custom"
         );
@@ -863,14 +813,6 @@ mod tests {
                 .expect("queue contract should exist")
         };
 
-        assert_eq!(
-            lookup("memory_writeback_execute").queue_name.as_str(),
-            "writeback-custom"
-        );
-        assert_eq!(
-            lookup("memory_rebuild_vectors").queue_name.as_str(),
-            "rebuild-custom"
-        );
         assert_eq!(
             lookup("export_artifact_execute").queue_name.as_str(),
             "export-custom"

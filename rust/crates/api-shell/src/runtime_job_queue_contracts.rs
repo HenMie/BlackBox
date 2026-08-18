@@ -3,9 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::{
     DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
     DEFAULT_ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, DEFAULT_ERROR_LOG_CLEANUP_QUEUE_NAME,
-    DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_MEMORY_REBUILD_QUEUE_NAME,
-    DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME,
-    DEFAULT_MOMENTS_QUEUE_NAME, DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME,
+    DEFAULT_EXPORT_QUEUE_NAME, DEFAULT_MOMENTS_DEAD_LETTER_QUEUE_NAME, DEFAULT_MOMENTS_QUEUE_NAME,
+    DEFAULT_RESTORE_QUEUE_NAME, DEFAULT_TASK_QUEUE_NAME,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,10 +25,7 @@ pub struct RuntimeJobQueueContract {
     pub stop_line: String,
 }
 
-pub const RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS: [&str; 16] = [
-    "memory_writeback_execute",
-    "memory_writeback_finalize",
-    "memory_rebuild_vectors",
+pub const RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS: [&str; 11] = [
     "export_artifact_execute",
     "backup_artifact_execute",
     "restore_trigger_to_python_taskiq",
@@ -37,8 +33,6 @@ pub const RUNTIME_JOB_QUEUE_CONTRACT_DOMAINS: [&str; 16] = [
     "python_scheduler_cron_domains",
     "moments_publish_ai_reply",
     "diary_generation",
-    "memory_rebuild_table_fill_all",
-    "memory_rebuild_table_fill_handoff_evidence",
     "maintenance_error_log_cleanup",
     "reliable_queue_scaffold",
     "scheduler_lock_scaffold",
@@ -53,54 +47,6 @@ pub struct RuntimeJobQueueContracts {
 pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
     RuntimeJobQueueContracts {
         contracts: vec![
-            RuntimeJobQueueContract {
-                domain: "memory_writeback_execute".to_string(),
-                queue: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
-                task_name: "rust.memory_writeback.execute".to_string(),
-                producer_owner: "rust candidate_write".to_string(),
-                consumer_owner: "rust memory-writeback-worker".to_string(),
-                status_owner: "rust for skipped/error terminal progress plus auto-fill-not-required and due auto-fill finalize closeout; Python finalize task is rollback compatibility only".to_string(),
-                idempotency_key: "implicit command identity: user_id + conversation_id + ordered message_ids; no durable queue-level idempotency key yet".to_string(),
-                retry_policy: "none at Redis list layer; worker error exits and must be supervised by the runtime unit".to_string(),
-                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
-                dead_letter: "none; terminal progress/error status is the current failure surface".to_string(),
-                rollback_target: "Python TaskIQ memory_writeback_task opt-in rollback fallback (PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED=true); Python memory_writeback_finalize_task is separately default-disabled rollback compatibility (PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=true)".to_string(),
-                in_flight_rollback_policy: "drain: let already-claimed Rust execute messages finish to a terminal progress state; rollback requires explicitly enabling the default-disabled Python memory_writeback_task fallback and, for legacy finalize payloads, explicitly enabling the default-disabled Python memory_writeback_finalize_task fallback".to_string(),
-                dual_completion_window: "forbidden: Rust execute and Python memory_writeback_task must not both process the same ordered message_ids; Rust due auto-fill finalize closeout and Python memory_writeback_finalize_task must not both close the same execute_result unless rollback is explicitly enabled after Rust drain".to_string(),
-                stop_line: "Rust execute ownership now includes finalize eligibility, skip closeout, and due auto-fill finalize runtime closeout; Python memory_writeback_task and memory_writeback_finalize_task are default-disabled rollback compatibility gates, but this does not migrate memory_rebuild table_fill/all runtime, scheduler/storage handoff, broad /api cutover, or Python retirement.".to_string(),
-            },
-            RuntimeJobQueueContract {
-                domain: "memory_writeback_finalize".to_string(),
-                queue: DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string(),
-                task_name: "rust.memory_writeback.execute::due_auto_fill_finalize".to_string(),
-                producer_owner: "rust memory-writeback-worker when finalize eligibility finds due auto-fill work".to_string(),
-                consumer_owner: "rust memory-writeback-worker due auto-fill runtime; Python memory_writeback_finalize_task is default-disabled opt-in rollback compatibility through PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=false".to_string(),
-                status_owner: "rust for due auto-fill finalize progress/result closeout; Python finalize task is rollback compatibility only".to_string(),
-                idempotency_key: "inherits Rust memory_writeback.execute command identity: user_id + conversation_id + ordered message_ids; no separate TaskIQ finalize payload in the default path".to_string(),
-                retry_policy: "same Rust memory-writeback-worker supervision semantics as execute path; no Python TaskIQ retry in the default path".to_string(),
-                visibility_timeout: "none; Rust memory-writeback worker closes due-case inline after BRPOP execute consumption".to_string(),
-                dead_letter: "none; terminal progress/error status is the current Rust due-case failure surface".to_string(),
-                rollback_target: "Python memory_writeback_finalize_task opt-in rollback fallback (PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=true) for legacy/manual finalize payloads only".to_string(),
-                in_flight_rollback_policy: "drain: let already-claimed Rust memory-writeback execute/finalize due-case work finish terminal progress before explicitly enabling Python memory_writeback_finalize_task rollback for new legacy finalize payloads".to_string(),
-                dual_completion_window: "forbidden: Rust due auto-fill finalize runtime and Python memory_writeback_finalize_task must not both close out the same execute_result/message_ids".to_string(),
-                stop_line: "Rust memory-writeback-worker now owns default due auto-fill finalize progress/result closeout and Python memory_writeback_finalize_task is default-disabled rollback compatibility only; this is not memory_rebuild table_fill/all runtime migration, not full scheduler/runtime handoff, not storage/artifact handoff, not broad /api cutover, not Phase 5 decommission, and not Python retirement.".to_string(),
-            },
-            RuntimeJobQueueContract {
-                domain: "memory_rebuild_vectors".to_string(),
-                queue: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
-                task_name: "rust.memory_rebuild.execute".to_string(),
-                producer_owner: "rust candidate_write memory_rebuild_runtime start".to_string(),
-                consumer_owner: "rust memory-rebuild-worker vectors runtime; Python memory_rebuild_task vectors branch is default-disabled opt-in rollback compatibility through PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=false".to_string(),
-                status_owner: "rust vectors-mode AsyncJob progress/result/cancel/discard; Python vectors branch is rollback compatibility only".to_string(),
-                idempotency_key: "active-job/advisory-lock guard before enqueue; queue payload carries job_id".to_string(),
-                retry_policy: "none at Redis list layer; failed execution writes AsyncJob failed status and the worker continues".to_string(),
-                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
-                dead_letter: "none; AsyncJob failed status is the current failure surface".to_string(),
-                rollback_target: "Python memory_rebuild_task vectors branch opt-in rollback fallback (PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=true)".to_string(),
-                in_flight_rollback_policy: "drain: active Rust vectors jobs finish or write failed/cancelled AsyncJob status before explicitly enabling Python memory_rebuild_task vectors rollback for new vectors jobs".to_string(),
-                dual_completion_window: "forbidden: Rust memory-rebuild-worker and Python memory_rebuild_task vectors branch must not both mutate vectors for the same AsyncJob job_id".to_string(),
-                stop_line: "Rust memory-rebuild-worker owns vectors-mode default and Python memory_rebuild_task vectors branch is default-disabled rollback compatibility only; vectors and table_fill/all now share Rust-owned default memory_rebuild runtime lanes, while Python fallbacks are explicit rollback gates; this is not auto_fill_if_due broad orchestration, not full scheduler/runtime handoff, not storage/artifact handoff, not broad /api cutover, and not Python retirement.".to_string(),
-            },
             RuntimeJobQueueContract {
                 domain: "export_artifact_execute".to_string(),
                 queue: DEFAULT_EXPORT_QUEUE_NAME.to_string(),
@@ -216,38 +162,6 @@ pub fn runtime_job_queue_contracts() -> RuntimeJobQueueContracts {
                 in_flight_rollback_policy: "drain: active Rust diary closeout-runtime envelopes must finish success ack or retry/dead-letter disposition before Python diary_generation_task rollback/current path handles new jobs".to_string(),
                 dual_completion_window: "forbidden: Python diary_generation_task and Rust moments-diary-worker closeout runtime must not both close out the same user_id/character_id/target_date diary identity; Rust success ack is allowed only after source-bound diary_generation closeout".to_string(),
                 stop_line: "Diary worker closeout runtime can claim, classify, execute source-bound diary_generation closeout, and success-ack only after Rust closeout completes. This is not Python worker shutdown, not no-dual-consumer production proof, not scheduler handoff, not top-level worker/runtime handoff, not diary route ownership, and not Python retirement.".to_string(),
-            },
-            RuntimeJobQueueContract {
-                domain: "memory_rebuild_table_fill_all".to_string(),
-                queue: DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string(),
-                task_name: "rust.memory_rebuild.execute".to_string(),
-                producer_owner: "rust candidate_write memory_rebuild_runtime start".to_string(),
-                consumer_owner: "rust memory-rebuild-worker table_fill/all runtime; Python memory_rebuild_task table_fill/all branch is default-disabled opt-in rollback compatibility through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false".to_string(),
-                status_owner: "rust table_fill/all AsyncJob progress/result/cancel/discard; Python table_fill/all branch is rollback compatibility only".to_string(),
-                idempotency_key: "active-job/advisory-lock guard before enqueue; queue payload carries job_id".to_string(),
-                retry_policy: "none at Redis list layer; failed table_fill/all execution writes AsyncJob failed status and the worker continues".to_string(),
-                visibility_timeout: "none; Redis BRPOP removes the item when consumed".to_string(),
-                dead_letter: "none; AsyncJob failed status is the current failure surface".to_string(),
-                rollback_target: "Python memory_rebuild_task table_fill/all branch opt-in rollback fallback (PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true)".to_string(),
-                in_flight_rollback_policy: "drain: active Rust table_fill/all jobs finish or write failed/cancelled AsyncJob status before explicitly enabling Python memory_rebuild_task table_fill/all rollback for new table_fill/all jobs".to_string(),
-                dual_completion_window: "forbidden: Rust memory-rebuild-worker table_fill/all runtime and Python memory_rebuild_task table_fill/all branch must not both mutate the same rebuild AsyncJob job_id".to_string(),
-                stop_line: "Rust memory-rebuild-worker owns table_fill/all default and Python memory_rebuild_task table_fill/all branch is default-disabled rollback compatibility only; this is not auto_fill_if_due broad orchestration, not full scheduler/runtime handoff, not storage/artifact handoff, not broad /api cutover, and not Python retirement.".to_string(),
-            },
-            RuntimeJobQueueContract {
-                domain: "memory_rebuild_table_fill_handoff_evidence".to_string(),
-                queue: "rust-memory-rebuild-table-fill-handoff-evidence".to_string(),
-                task_name: "rust.memory_rebuild.table_fill_handoff.evaluate".to_string(),
-                producer_owner: "operator/leader evidence packet for table_fill / all memory rebuild modes; source-bound current evidence only, not production-wired".to_string(),
-                consumer_owner: "Rust memory_rebuild table_fill/all owner-flip guard evaluator only; Python memory_rebuild_task table_fill/all branch is default-disabled opt-in rollback compatibility through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false".to_string(),
-                status_owner: "n/a evidence packet; no production AsyncJob mutation".to_string(),
-                idempotency_key: "mode + AsyncJob job_id + rust_queue_name + old_owner_queue_name evidence tuple".to_string(),
-                retry_policy: "n/a evidence packet; rollback policy is recorded by the Rust-owned table_fill/all default lane".to_string(),
-                visibility_timeout: "n/a evidence packet; queue partition observation includes ready/processing queue depths and same AsyncJob proof".to_string(),
-                dead_letter: "n/a evidence packet; Rust-owned table_fill/all default lane uses AsyncJob failed status as current failure surface".to_string(),
-                rollback_target: "Python memory_rebuild_task table_fill/all branch opt-in rollback fallback (PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true)".to_string(),
-                in_flight_rollback_policy: "drain: evidence packet records active Rust table_fill/all jobs finish or write failed/cancelled AsyncJob status before explicitly enabling Python memory_rebuild_task table_fill/all rollback for new table_fill/all jobs".to_string(),
-                dual_completion_window: "forbidden: Rust memory-rebuild-worker table_fill/all runtime and Python memory_rebuild_task table_fill/all branch must not both mutate the same rebuild AsyncJob job_id".to_string(),
-                stop_line: "Memory rebuild table_fill/all handoff evidence records source-bound owner-flip evidence for already Rust-owned table_fill/all runtime: Rust table-fill runtime parity, finalize/token follow-up parity, Python old-emitter shutdown, queue partition, no-dual-consumer, in-flight drain policy, and rollback-target evidence; it does not transfer broad scheduler/runtime handoff, does not transfer public memory route ownership, does not prove storage/artifact handoff, does not broaden /api cutover, does not change auto_fill_if_due broad orchestration, and does not retire Python.".to_string(),
             },
             RuntimeJobQueueContract {
                 domain: "maintenance_error_log_cleanup".to_string(),
@@ -372,14 +286,6 @@ mod tests {
                 .as_str()
         };
 
-        assert_eq!(
-            lookup("memory_writeback_execute"),
-            defaults.memory_writeback_queue_name
-        );
-        assert_eq!(
-            lookup("memory_rebuild_vectors"),
-            defaults.memory_rebuild_queue_name
-        );
         assert_eq!(
             lookup("export_artifact_execute"),
             defaults.export_queue_name

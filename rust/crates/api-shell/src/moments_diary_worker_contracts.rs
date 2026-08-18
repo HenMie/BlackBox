@@ -207,9 +207,9 @@ pub fn materialize_moment_publish_worker_closeout_readiness() -> MomentsDiaryWor
                 bound_effect: "writes ai_moments(id,user_id,character_id,content,trigger_type) and returns published_at/created_at",
             },
             MomentsDiaryWorkerCloseoutPrimitiveBinding {
-                primitive: "moment_vector_best_effort",
-                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::best_effort_vectorize_moment",
-                bound_effect: "splits generated moment content, executes embedding runtime, stores chat_memory_vectors source_type='moment', and records embedding token usage best-effort",
+                primitive: "moment_hindsight_retain",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::retain_moment_memory",
+                bound_effect: "retains the published moment as a stable Hindsight document in the character bank",
             },
             MomentsDiaryWorkerCloseoutPrimitiveBinding {
                 primitive: "worker_moment_publish_closeout_execution",
@@ -295,14 +295,14 @@ pub fn materialize_diary_generation_worker_closeout_readiness()
                 bound_effect: "writes ai_diary_entries(id,user_id,character_id,entry_date,content,scope='diary') with unique-date conflict semantics",
             },
             MomentsDiaryWorkerCloseoutPrimitiveBinding {
-                primitive: "diary_vector_best_effort",
-                rust_source_ref: "rust/crates/api-shell/src/public_api/diary.rs::best_effort_vectorize_diary",
-                bound_effect: "splits generated diary content, executes embedding runtime, stores chat_memory_vectors source_type='diary', and records embedding token usage best-effort",
+                primitive: "diary_hindsight_retain",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/diary.rs::retain_diary_memory",
+                bound_effect: "retains the generated diary entry as a stable Hindsight document in the character bank",
             },
             MomentsDiaryWorkerCloseoutPrimitiveBinding {
                 primitive: "worker_diary_generation_closeout_execution",
                 rust_source_ref: "rust/crates/api-shell/src/candidate_write.rs::execute_moments_diary_worker_closeout",
-                bound_effect: "maps a claimed DiaryGenerate envelope into generate_diary_closeout and allows worker success ack only after Rust diary/vector closeout returns",
+                bound_effect: "maps a claimed DiaryGenerate envelope into generate_diary_closeout and allows worker success ack only after Rust diary/Hindsight closeout returns",
             },
         ],
         missing_worker_closeout_primitives: vec![MomentsDiaryWorkerCloseoutGap {
@@ -1236,7 +1236,7 @@ mod tests {
                 .existing_rust_primitives
                 .iter()
                 .any(|primitive| primitive.rust_source_ref
-                    == "rust/crates/api-shell/src/public_api/moments.rs::best_effort_vectorize_moment")
+                    == "rust/crates/api-shell/src/public_api/moments.rs::retain_moment_memory")
         );
         assert!(
             moment_publish
@@ -1279,7 +1279,7 @@ mod tests {
                 .existing_rust_primitives
                 .iter()
                 .any(|primitive| primitive.rust_source_ref
-                    == "rust/crates/api-shell/src/public_api/diary.rs::best_effort_vectorize_diary")
+                    == "rust/crates/api-shell/src/public_api/diary.rs::retain_diary_memory")
         );
         assert!(
             diary
@@ -2049,7 +2049,7 @@ mod tests {
             MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
         )
         .expect("canonical processing key should claim");
-        wrong_domain.message.domain = "memory_writeback_execute".to_string();
+        wrong_domain.message.domain = "unsupported_domain".to_string();
         assert_eq!(
             build_moments_diary_reliable_queue_failure_plan(
                 &wrong_domain,

@@ -61,8 +61,6 @@ pub enum WorkerRollbackPolicyStrategy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkerRollbackTargetStrategy {
-    PythonMemoryWritebackTask,
-    PythonMemoryRebuildTask,
     PythonExportUserTask,
     PythonBackupUserTask,
     PythonRestoreUserTask,
@@ -276,8 +274,6 @@ pub fn worker_rollback_target_strategy(
     value: &str,
 ) -> Option<WorkerRollbackTargetStrategy> {
     let strategy = match leading_policy_token(value).as_str() {
-        "python_memory_writeback_task" => WorkerRollbackTargetStrategy::PythonMemoryWritebackTask,
-        "python_memory_rebuild_task" => WorkerRollbackTargetStrategy::PythonMemoryRebuildTask,
         "python_export_user_task" => WorkerRollbackTargetStrategy::PythonExportUserTask,
         "python_backup_user_task" => WorkerRollbackTargetStrategy::PythonBackupUserTask,
         "python_restore_user_task" => WorkerRollbackTargetStrategy::PythonRestoreUserTask,
@@ -310,12 +306,6 @@ fn worker_rollback_target_matches_domain(
     matches!(
         (domain, strategy),
         (
-            "memory_writeback_finalize",
-            WorkerRollbackTargetStrategy::PythonMemoryWritebackTask
-        ) | (
-            "memory_rebuild_table_fill_all",
-            WorkerRollbackTargetStrategy::PythonMemoryRebuildTask
-        ) | (
             "export_artifact_execute",
             WorkerRollbackTargetStrategy::PythonExportUserTask
         ) | (
@@ -446,12 +436,6 @@ mod tests {
 
     fn rollback_target_evidence_for_domain(domain: &str) -> &'static str {
         match domain {
-            "memory_writeback_finalize" => {
-                "python_memory_writeback_task: Python memory writeback rollback target verified"
-            }
-            "memory_rebuild_table_fill_all" => {
-                "python_memory_rebuild_task: Python memory rebuild rollback target verified"
-            }
             "export_artifact_execute" => {
                 "python_export_user_task: Python export rollback target verified"
             }
@@ -1013,8 +997,6 @@ mod tests {
     #[test]
     fn worker_handoff_evidence_allows_only_complete_supported_domains() {
         for domain in [
-            "memory_writeback_finalize",
-            "memory_rebuild_table_fill_all",
             "export_artifact_execute",
             "backup_artifact_execute",
             "restore_executor",

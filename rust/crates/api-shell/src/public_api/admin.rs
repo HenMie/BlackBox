@@ -9,28 +9,24 @@ use blackbox_auth::{decrypt_api_key, encrypt_api_key, hash_password, key_hint};
 use blackbox_provider_gateway::validate_provider_api_key;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use redis::AsyncCommands;
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AdminUser};
 use crate::{
-    app::AppState, build_error_log_cleanup_execute_payload, canonicalize_model_preset_type,
-    expected_preset_type_for_task, resolve_model_preset_request_filter,
+    app::AppState,
+    build_error_log_cleanup_execute_payload, canonicalize_model_preset_type,
+    expected_preset_type_for_task,
+    hindsight::{HindsightDeploymentConfig, HindsightError, memory_bank_id},
+    resolve_model_preset_request_filter,
 };
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
 const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
-const ADMIN_MODEL_TASK_TYPES: [&str; 7] = [
-    "main_chat",
-    "embedding",
-    "memory_query",
-    "memory_rerank",
-    "image_generation",
-    "vision",
-    "table_fill",
-];
+const ADMIN_MODEL_TASK_TYPES: [&str; 4] = ["main_chat", "embedding", "image_generation", "vision"];
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
@@ -42,6 +38,13 @@ pub struct AdminSystemSettingsResponse {
 #[derive(Debug, Deserialize)]
 pub struct AdminSystemSettingsUpdateRequest {
     pub allow_public_registration: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AdminHindsightConfigResponse {
+    #[serde(flatten)]
+    pub deployment: HindsightDeploymentConfig,
+    pub runtime_status: String,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -560,6 +563,17 @@ fn admin_user_update_query() -> &'static str {
 
 fn admin_user_delete_query() -> &'static str {
     "DELETE FROM users WHERE id = $1"
+}
+
+fn admin_user_character_banks_query() -> &'static str {
+    "SELECT id, name FROM ai_characters WHERE user_id = $1 ORDER BY id"
+}
+
+fn map_hindsight_error(error: HindsightError) -> ApiError {
+    ApiError {
+        status: error.status(),
+        detail: error.to_string(),
+    }
 }
 
 fn admin_user_admin_count_query() -> &'static str {
@@ -1907,6 +1921,27 @@ pub async fn read_system_settings(
     Ok(Json(response_from_row(row)))
 }
 
+pub async fn read_hindsight_config(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminHindsightConfigResponse>, ApiError> {
+    let health = state
+        .hindsight
+        .health_ready()
+        .await
+        .map_err(map_hindsight_error)?;
+    let runtime_status = health
+        .get("status")
+        .and_then(Value::as_str)
+        .filter(|status| !status.trim().is_empty())
+        .ok_or_else(|| ApiError::internal("Hindsight health response is missing status"))?;
+
+    Ok(Json(AdminHindsightConfigResponse {
+        deployment: state.hindsight_deployment_config.clone(),
+        runtime_status: runtime_status.to_string(),
+    }))
+}
+
 pub async fn update_system_settings(
     State(state): State<AppState>,
     admin: AdminUser,
@@ -2164,6 +2199,33 @@ pub async fn delete_admin_user(
     let current = load_admin_user_row(pool, user_id).await?;
     if current.role == "admin" && count_admin_users(pool).await? <= 1 {
         return Err(ApiError::bad_request("Cannot delete the last admin"));
+    }
+
+    let characters = sqlx::query(admin_user_character_banks_query())
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load user character banks"))?;
+    for character in characters {
+        let character_id: Uuid = character.get("id");
+        let character_name: String = character.get("name");
+        let bank_id = memory_bank_id(user_id, character_id);
+        state
+            .hindsight
+            .bank_request(
+                Method::PUT,
+                &bank_id,
+                &[],
+                &[],
+                Some(json!({"name": character_name})),
+            )
+            .await
+            .map_err(map_hindsight_error)?;
+        state
+            .hindsight
+            .bank_request(Method::DELETE, &bank_id, &[], &[], None)
+            .await
+            .map_err(map_hindsight_error)?;
     }
 
     let mut tx = pool
@@ -2800,6 +2862,9 @@ pub async fn cleanup_error_logs(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
     use axum::{
         Json,
         extract::Path,
@@ -2808,14 +2873,14 @@ mod tests {
         http::{HeaderMap, StatusCode},
     };
     use chrono::{DateTime, Utc};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use uuid::Uuid;
 
     use super::{
         ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow,
-        AdminModelPresetCreateRequest, AdminModelPresetMutationRow, AdminModelPresetQuery,
-        AdminModelPresetResponse, AdminModelPresetRow, AdminModelPresetUpdateRequest,
-        AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
+        AdminHindsightConfigResponse, AdminModelPresetCreateRequest, AdminModelPresetMutationRow,
+        AdminModelPresetQuery, AdminModelPresetResponse, AdminModelPresetRow,
+        AdminModelPresetUpdateRequest, AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserCreateRequest,
         AdminUserListQuery, AdminUserListResponse, AdminUserResponse, AdminUserRow,
@@ -2845,8 +2910,8 @@ mod tests {
         global_model_preset_for_task_default_query, ip_address_from_headers, read_admin_audit_logs,
         read_admin_model_preset, read_admin_model_presets, read_admin_model_task_default,
         read_admin_model_task_defaults, read_admin_stats, read_admin_user, read_admin_users,
-        read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
-        response_from_row, system_settings_audit_insert_query,
+        read_error_log, read_error_log_stats, read_error_logs, read_hindsight_config,
+        read_system_settings, response_from_row, system_settings_audit_insert_query,
         system_settings_insert_default_query, system_settings_query,
         system_settings_update_registration_query, update_admin_model_preset,
         update_admin_model_task_default, update_admin_user, update_system_settings,
@@ -2857,11 +2922,34 @@ mod tests {
     };
     use crate::{
         app::AppState,
+        hindsight::{HindsightError, HindsightPort},
         public_api::middleware::{AdminUser, AuthUser},
     };
     use blackbox_runtime_kernel::RuntimeMode;
     use sqlx::{Postgres, QueryBuilder};
     use std::collections::BTreeMap;
+
+    struct HealthyHindsight;
+
+    #[async_trait]
+    impl HindsightPort for HealthyHindsight {
+        async fn health_ready(&self) -> Result<Value, HindsightError> {
+            Ok(json!({"status": "healthy"}))
+        }
+
+        async fn bank_request(
+            &self,
+            _method: reqwest::Method,
+            _bank_id: &str,
+            _path: &[&str],
+            _query: &[(String, String)],
+            _body: Option<Value>,
+        ) -> Result<Value, HindsightError> {
+            Err(HindsightError::InvalidResponse(
+                "bank request is not expected in this test".to_string(),
+            ))
+        }
+    }
 
     fn sample_admin() -> AdminUser {
         AdminUser(AuthUser {
@@ -3063,6 +3151,23 @@ mod tests {
                 updated_at: ts("2026-01-02T00:00:00Z"),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn read_hindsight_config_returns_injected_environment_summary() {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.hindsight = Arc::new(HealthyHindsight);
+        state.hindsight_deployment_config.version = "0.9.1-test".to_string();
+
+        let Json(response): Json<AdminHindsightConfigResponse> =
+            read_hindsight_config(State(state), sample_admin())
+                .await
+                .expect("healthy Hindsight config should be readable");
+
+        assert_eq!(response.runtime_status, "healthy");
+        assert_eq!(response.deployment.version, "0.9.1-test");
+        assert_eq!(response.deployment.configuration_source, "environment");
+        assert!(response.deployment.changes_require_restart);
     }
 
     #[test]
@@ -3751,7 +3856,7 @@ mod tests {
         assert!(query.contains("defaults.task_type"));
         assert!(query.contains("presets.preset_type"));
         assert!(ADMIN_MODEL_TASK_TYPES.contains(&"main_chat"));
-        assert!(ADMIN_MODEL_TASK_TYPES.contains(&"table_fill"));
+        assert_eq!(ADMIN_MODEL_TASK_TYPES.len(), 4);
         assert!(!query.contains("encrypted_key"));
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));

@@ -29,8 +29,7 @@ def test_public_route_family_matrix_names_current_route_families_in_order():
         "/api/v1/data import trigger",
         "/api/v1/data restore/import runtime closeout residuals",
         "/api/v1/conversations + chat import",
-        "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
+        "/api/v1/characters CRUD",
         "/api/v1/memory",
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
         "/api/v1/usage/tokens",
@@ -182,14 +181,12 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
         assert "broad /api" in row["stop_line"]
 
     for route_family in [
-        "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
+        "/api/v1/characters CRUD",
         "/api/v1/conversations + chat import",
         "/api/v1/stickers",
         "/api/v1/admin*",
         "/api/v1/media",
         "/api/v1/moments + /api/v1/diary",
-        "/api/v1/memory",
     ]:
         row = _row(route_family)
         assert row["traffic_owner"].startswith(
@@ -227,16 +224,17 @@ def test_public_route_family_matrix_keeps_hybrid_exceptions_narrow():
             assert row["rollback_target"].startswith(
                 "No Python diary/moments route rollback target"
             )
-        elif route_family == "/api/v1/memory":
-            assert "no mounted Python memory rollback target" in row["traffic_owner"]
-            assert row["rollback_target"].startswith(
-                "No mounted Python memory rollback target"
-            )
         else:
             assert "no mounted Python characters rollback target" in row["traffic_owner"]
             assert row["rollback_target"].startswith("No Python characters rollback target")
         assert row["cutover_ready"] is False
         assert "broad /api" in row["stop_line"]
+
+    memory = _row("/api/v1/memory")
+    assert memory["traffic_owner"] == "rust"
+    assert memory["readiness_mode"] == "direct_cutover"
+    assert memory["cutover_ready"] is True
+    assert memory["rollback_target"].startswith("restore the complete pre-cutover")
 
     restore = _row("/api/v1/data restore trigger")
     assert restore["storage_artifact_owner"] == "Python"
@@ -287,36 +285,26 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     provider = _row(
         "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
     )
-    character_memory_toggle = _row("/api/v1/characters memory-toggle writes")
-    character_crud = _row("/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles")
-    characters = _row("/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles")
+    character_crud = _row("/api/v1/characters CRUD")
+    characters = character_crud
     conversation = _row("/api/v1/conversations + chat import")
 
-    assert "table_fill/all" in memory["stop_line"]
-    assert "Memory public route-family Python rollback dependency is retired" in memory["stop_line"]
-    assert "exact vector-clear DELETE" in memory["stop_line"]
-    assert (
-        "gateway-routed Rust GET/OPTIONS vector list/page/detail, table-scheme list/create/update/delete/duplicate/default materialization handlers, public table-fill generate/apply handlers, public table-fill scheme list/create/update/delete/duplicate plus block create/update/delete/reorder handlers, auto-fill config GET/PUT handlers, health/audit/visibility support handlers, memory record CRUD/search/AI-update handlers, writeback status polling and writeback-progress SSE handlers, and exact Rust DELETE"
-        in memory["rust_public_surface"]
-    )
-    assert (
-        "internal table-fill scheme/block and auto-config upsert preflights, vector-clear preflight"
-        in memory["rust_public_surface"]
-    )
-    assert "Rust public memory rebuild estimate/start/active/status/cancel control-plane handlers" in memory["rust_public_surface"]
-    assert memory["traffic_owner"].startswith("Rust-owned route-family")
-    assert "no mounted Python memory rollback target" in memory["traffic_owner"]
-    assert memory["rollback_target"].startswith("No mounted Python memory rollback target")
-    assert "RUST_API_UPSTREAM" in memory["gateway_surface"]
-    assert "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}" in memory["gateway_surface"]
-    assert "vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel control-plane routes, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update are Rust-owned among memory public routes" in memory["gateway_surface"]
-    assert "auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff" in memory["gateway_surface"]
-    assert "table-scheme list/create/update/delete/duplicate/default materialization" in memory["stop_line"]
-    assert "vector-clear ownership covers chat_memory_vectors delete" in memory["stop_line"]
-    assert "embedding lock reset" in memory["stop_line"]
-    assert "memory audit log write only for DELETE" in memory["stop_line"]
-    assert "auto_fill_if_due orchestration" in memory["stop_line"]
-    assert "default table-fill scheme creation/legacy block patching" in memory["stop_line"]
+    assert memory["traffic_owner"] == "rust"
+    assert memory["python_router"] == "removed"
+    assert memory["readiness_mode"] == "direct_cutover"
+    assert memory["cutover_ready"] is True
+    assert "overview, recall/reflect queries, memories, documents" in memory[
+        "rust_public_surface"
+    ]
+    assert "mental models, and operations" in memory["rust_public_surface"]
+    assert "without exposing bank IDs" in memory["rust_public_surface"]
+    assert "POST /query" in memory["gateway_surface"]
+    assert memory["db_owner"].startswith("Hindsight v0.9.1")
+    assert memory["job_owner"] == "Hindsight operations"
+    assert memory["shadow_review_approval"] == "not_applicable_no_shadow_lane"
+    assert "No legacy memory route" in memory["stop_line"]
+    for legacy_term in ["memory_writeback", "memory_rebuild", "table_fill", "vectors/"]:
+        assert legacy_term not in memory["gateway_surface"]
     assert media["traffic_owner"].startswith("Rust-owned route-family")
     assert "no mounted Python media rollback target" in media["traffic_owner"]
     assert media["rollback_target"].startswith("No Python media rollback target")
@@ -365,9 +353,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "admin user create/update/delete are Rust-owned" in admin["gateway_surface"]
     assert "not broad admin audit-write transfer beyond system-settings/admin-user/admin-model-preset/task-default side effects" in admin["stop_line"]
     assert "not non-maintenance worker/runtime transfer" in admin["stop_line"]
-    assert "memory-toggle write exception is Rust-owned" in character_memory_toggle["parity_status"]
-    assert "RUST_API_UPSTREAM" in character_memory_toggle["gateway_surface"]
-    assert "character CRUD is Rust-owned in the paired row with no mounted Python rollback target" in character_memory_toggle["stop_line"]
+    assert "memory_enabled" in character_crud["rust_public_surface"]
+    assert "legacy memory toggle route is absent" in character_crud["parity_status"]
     assert "gateway-routed Rust GET/POST/OPTIONS list/create route registration" in character_crud["rust_public_surface"]
     assert "GET/PATCH/DELETE/OPTIONS detail route registration" in character_crud["rust_public_surface"]
     assert character_crud["traffic_owner"].startswith("Rust-owned route-family")
@@ -389,8 +376,8 @@ def test_public_route_family_matrix_identifies_blocked_dependency_lanes():
     assert "GET/PATCH/DELETE/OPTIONS detail route registration" in characters["rust_public_surface"]
     assert characters["traffic_owner"].startswith("Rust-owned route-family")
     assert "no mounted Python characters rollback target" in characters["traffic_owner"]
-    assert "character create/update/exact DELETE are Rust-owned among character writes" in characters["gateway_surface"]
-    assert "memory-write side-effect ownership beyond character row/default auto-fill config setup" in characters["stop_line"]
+    assert "memory_enabled" in characters["db_write_owner"]
+    assert "character detail PATCH" in characters["stop_line"]
     assert conversation["traffic_owner"].startswith("Rust-owned route-family")
     assert "no mounted Python conversation/chat-import rollback target" in conversation["traffic_owner"]
     assert conversation["python_router"].startswith("Removed:")

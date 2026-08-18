@@ -28,7 +28,7 @@ def _make_profile(**overrides) -> UserModelProfile:
     profile = UserModelProfile()
     profile.id = overrides.get("id")
     profile.user_id = USER_ID
-    profile.task_type = overrides.get("task_type", "table_fill")
+    profile.task_type = overrides.get("task_type", "vision")
     profile.provider = overrides.get("provider", "openai")
     profile.model = overrides.get("model", "gpt-4o-mini")
     profile.config = overrides.get("config")
@@ -85,11 +85,11 @@ async def test_list_effective_model_profiles_follows_admin_default(mock_db):
     responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
 
     embedding = next(item for item in responses if item.task_type == "embedding")
-    table_fill = next(item for item in responses if item.task_type == "table_fill")
+    vision = next(item for item in responses if item.task_type == "vision")
     assert embedding.assignment_mode == "follow_admin"
     assert embedding.provider == "openai"
     assert embedding.model == "text-embedding-3-large"
-    assert table_fill.is_admin_default_configured is False
+    assert vision.is_admin_default_configured is False
 
 
 @pytest.mark.asyncio
@@ -102,10 +102,10 @@ async def test_list_effective_model_profiles_marks_legacy_custom(mock_db):
 
     responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
 
-    table_fill = next(item for item in responses if item.task_type == "table_fill")
-    assert table_fill.assignment_mode == "custom"
-    assert table_fill.is_legacy_custom_config is True
-    assert table_fill.provider == "openai"
+    vision = next(item for item in responses if item.task_type == "vision")
+    assert vision.assignment_mode == "custom"
+    assert vision.is_legacy_custom_config is True
+    assert vision.provider == "openai"
 
 
 @pytest.mark.asyncio
@@ -123,7 +123,7 @@ async def test_set_custom_model_profile_updates_existing_record(mock_db):
     returned = await set_custom_model_profile(
         mock_db,
         user_id=USER_ID,
-        task_type="table_fill",
+        task_type="vision",
         preset=preset,
     )
 
@@ -144,7 +144,7 @@ async def test_clear_custom_model_profile_deletes_existing_record(mock_db):
     await clear_custom_model_profile(
         mock_db,
         user_id=USER_ID,
-        task_type="table_fill",
+        task_type="vision",
     )
 
     mock_db.delete.assert_awaited_once_with(profile)

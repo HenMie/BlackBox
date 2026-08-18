@@ -155,27 +155,22 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
     };
     let follow_admin_settings = SettingsModelReadResponseContract {
         id: None,
-        task_type: "table_fill".to_string(),
+        task_type: "vision".to_string(),
         assignment_mode: "follow_admin".to_string(),
         provider: Some("openai".to_string()),
         model: Some("gpt-4o-mini".to_string()),
         config: None,
         effective_preset_id: Some("00000000-0000-0000-0000-000000000041".to_string()),
-        effective_preset_name: Some("Table Fill Default".to_string()),
+        effective_preset_name: Some("Vision Default".to_string()),
         admin_preset_id: Some("00000000-0000-0000-0000-000000000041".to_string()),
-        admin_preset_name: Some("Table Fill Default".to_string()),
+        admin_preset_name: Some("Vision Default".to_string()),
         is_admin_default_configured: true,
         is_legacy_custom_config: false,
         created_at: None,
         updated_at: None,
         warning: None,
     };
-    let detailed_settings = SettingsModelReadResponseContract {
-        warning: Some(
-            "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings.".to_string(),
-        ),
-        ..custom_settings.clone()
-    };
+    let detailed_settings = custom_settings.clone();
 
     PromptReadContracts {
         template_list_response: vec![template.clone()],

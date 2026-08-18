@@ -15,20 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.constants import JobStatus, JobType
 from app.models.ai_character import AICharacter
-from app.models.auto_fill_config import AutoFillConfig
-from app.models.calendar import FestivalPreference
+from app.models.calendar import CalendarAnniversary, FestivalPreference
 from app.models.conversation import Conversation, ChatMessage, ChatMessageAsset
 from app.models.media import MediaAsset, Sticker, StickerPack
-from app.models.memory import (
-    MemoryCharacter,
-    MemoryChatSummary,
-    MemoryEvent,
-    MemoryGeneric,
-    MemoryMentalState,
-    MemoryTask,
-    MemoryWorldAnchor,
-)
-from app.models.memory_config import MemoryAuditLog, MemoryVisibilityConfig
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
 from app.models.provider import (
@@ -37,8 +26,6 @@ from app.models.provider import (
     UserProviderCredential,
 )
 from app.models.social import AIDiaryEntry, AIMoment, AIMomentInteraction, AIMomentMedia
-from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
-from app.models.table_scheme import TableScheme
 from app.models.token_usage import AsyncJob, TokenUsageDaily, TokenUsageLedger
 from app.models.user import User
 from app.models.user_profile import UserProfile
@@ -76,10 +63,6 @@ _USER_TABLES = [
     PromptTemplate,
     PromptBlock,
     PromptScheme,
-    TableScheme,
-    TableFillScheme,
-    TableFillSchemeBlock,
-    AutoFillConfig,
     AICharacter,
     Conversation,
     ChatMessage,
@@ -87,15 +70,7 @@ _USER_TABLES = [
     MediaAsset,
     StickerPack,
     Sticker,
-    MemoryWorldAnchor,
-    MemoryMentalState,
-    MemoryCharacter,
-    MemoryTask,
-    MemoryChatSummary,
-    MemoryEvent,
-    MemoryGeneric,
-    MemoryVisibilityConfig,
-    MemoryAuditLog,
+    CalendarAnniversary,
     AIDiaryEntry,
     AIMoment,
     AIMomentMedia,
@@ -112,22 +87,11 @@ _DIRECT_USER_ID_TABLES = {
     UserProfile,
     PromptTemplate,
     PromptScheme,
-    TableScheme,
-    TableFillScheme,
-    AutoFillConfig,
     AICharacter,
     Conversation,
     MediaAsset,
     StickerPack,
-    MemoryWorldAnchor,
-    MemoryMentalState,
-    MemoryCharacter,
-    MemoryTask,
-    MemoryChatSummary,
-    MemoryEvent,
-    MemoryGeneric,
-    MemoryVisibilityConfig,
-    MemoryAuditLog,
+    CalendarAnniversary,
     AIDiaryEntry,
     AIMoment,
     AIMomentInteraction,
@@ -141,7 +105,6 @@ _DIRECT_USER_ID_TABLES = {
 
 _INDIRECT_TABLES = {
     PromptBlock: ("template_id", PromptTemplate, "id"),
-    TableFillSchemeBlock: ("scheme_id", TableFillScheme, "id"),
     ChatMessage: ("conversation_id", Conversation, "id"),
     ChatMessageAsset: ("message_id", ChatMessage, "id"),
     Sticker: ("pack_id", StickerPack, "id"),

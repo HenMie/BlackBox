@@ -6,17 +6,15 @@ use uuid::Uuid;
 pub enum CandidateWriteDomain {
     ChatMessageStream,
     TokenUsageLedger,
-    MemoryWriteback,
     ExportArtifact,
     BackupArtifact,
     RestoreTrigger,
 }
 
 impl CandidateWriteDomain {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::ChatMessageStream,
         Self::TokenUsageLedger,
-        Self::MemoryWriteback,
         Self::ExportArtifact,
         Self::BackupArtifact,
         Self::RestoreTrigger,
@@ -26,7 +24,6 @@ impl CandidateWriteDomain {
         match self {
             Self::ChatMessageStream => "chat_message_stream",
             Self::TokenUsageLedger => "token_usage_ledger",
-            Self::MemoryWriteback => "memory_writeback",
             Self::ExportArtifact => "export_artifact",
             Self::BackupArtifact => "backup_artifact",
             Self::RestoreTrigger => "restore_trigger",
@@ -50,32 +47,18 @@ pub struct TokenUsageLedgerWrite {
     pub estimated_cost: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemoryWritebackCommand {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub conversation_id: Uuid,
-    pub user_profile_id: Option<Uuid>,
-    pub message_ids: Vec<Uuid>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatStreamWritePlan {
     pub assistant_message_id: Uuid,
     pub token_usage: TokenUsageLedgerWrite,
-    pub memory_writeback: Option<MemoryWritebackCommand>,
 }
 
 impl ChatStreamWritePlan {
     pub fn candidate_domains(&self) -> Vec<CandidateWriteDomain> {
-        let mut domains = vec![
+        vec![
             CandidateWriteDomain::ChatMessageStream,
             CandidateWriteDomain::TokenUsageLedger,
-        ];
-        if self.memory_writeback.is_some() {
-            domains.push(CandidateWriteDomain::MemoryWriteback);
-        }
-        domains
+        ]
     }
 }
 
@@ -83,9 +66,7 @@ impl ChatStreamWritePlan {
 mod tests {
     use uuid::uuid;
 
-    use super::{
-        CandidateWriteDomain, ChatStreamWritePlan, MemoryWritebackCommand, TokenUsageLedgerWrite,
-    };
+    use super::{CandidateWriteDomain, ChatStreamWritePlan, TokenUsageLedgerWrite};
 
     fn sample_usage() -> TokenUsageLedgerWrite {
         TokenUsageLedgerWrite {
@@ -115,7 +96,6 @@ mod tests {
             vec![
                 "chat_message_stream",
                 "token_usage_ledger",
-                "memory_writeback",
                 "export_artifact",
                 "backup_artifact",
                 "restore_trigger",
@@ -128,7 +108,6 @@ mod tests {
         let plan = ChatStreamWritePlan {
             assistant_message_id: uuid!("00000000-0000-0000-0000-000000000003"),
             token_usage: sample_usage(),
-            memory_writeback: None,
         };
 
         assert_eq!(
@@ -136,33 +115,6 @@ mod tests {
             vec![
                 CandidateWriteDomain::ChatMessageStream,
                 CandidateWriteDomain::TokenUsageLedger,
-            ]
-        );
-    }
-
-    #[test]
-    fn write_plan_with_writeback_exposes_all_phase3_candidate_domains() {
-        let plan = ChatStreamWritePlan {
-            assistant_message_id: uuid!("00000000-0000-0000-0000-000000000003"),
-            token_usage: sample_usage(),
-            memory_writeback: Some(MemoryWritebackCommand {
-                user_id: uuid!("00000000-0000-0000-0000-000000000001"),
-                character_id: uuid!("00000000-0000-0000-0000-000000000004"),
-                conversation_id: uuid!("00000000-0000-0000-0000-000000000002"),
-                user_profile_id: Some(uuid!("00000000-0000-0000-0000-000000000005")),
-                message_ids: vec![
-                    uuid!("00000000-0000-0000-0000-000000000006"),
-                    uuid!("00000000-0000-0000-0000-000000000007"),
-                ],
-            }),
-        };
-
-        assert_eq!(
-            plan.candidate_domains(),
-            vec![
-                CandidateWriteDomain::ChatMessageStream,
-                CandidateWriteDomain::TokenUsageLedger,
-                CandidateWriteDomain::MemoryWriteback,
             ]
         );
     }

@@ -15,20 +15,6 @@
       }
     },
     {
-      "name": "memory_rerank_requires_rerank",
-      "task_type": "memory_rerank",
-      "preset_type": "reranker",
-      "provider": "openai",
-      "model_name": "rerank-1",
-      "expected": {
-        "task_type": "memory_rerank",
-        "required_preset_type": "rerank",
-        "actual_preset_type": "rerank",
-        "compatible": true,
-        "error": null
-      }
-    },
-    {
       "name": "image_generation_rejects_text_chat_preset",
       "task_type": "image_generation",
       "preset_type": "text",

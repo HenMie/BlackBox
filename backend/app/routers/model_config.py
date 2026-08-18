@@ -1,12 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import TaskType
 from app.db import get_db
 from app.deps import get_current_user
 from app.exceptions import NotFoundError, ValidationError
-from app.models.ai_character import AICharacter
 from app.models.user import User
 from app.schemas.provider import ModelProfileAssignmentUpdate, ModelProfileResponse
 from app.services.model_config import (
@@ -83,35 +82,6 @@ async def get_model_profile(
     return await get_effective_model_profile(db, user_id=user.id, task_type=task_type)
 
 
-async def _with_embedding_warning(
-    db: AsyncSession,
-    *,
-    user_id,
-    task_type: str,
-    response: ModelProfileResponse,
-) -> ModelProfileResponse:
-    if task_type != TaskType.EMBEDDING or not response.provider or not response.model:
-        return response
-
-    try:
-        locked_count_result = await db.execute(
-            select(func.count()).select_from(AICharacter).where(
-                AICharacter.user_id == user_id,
-                AICharacter.embedding_model.isnot(None),
-            )
-        )
-        locked_count = locked_count_result.scalar() or 0
-        if locked_count > 0:
-            response.warning = (
-                f"{locked_count} character(s) have existing vectors with a locked embedding model. "
-                "If the new model produces different dimensions, you may need to clear old vectors "
-                "via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
-            )
-    except Exception:
-        return response
-    return response
-
-
 @router.patch("/{task_type}", response_model=ModelProfileResponse)
 async def upsert_model_profile(
     task_type: str,
@@ -163,10 +133,4 @@ async def upsert_model_profile(
         )
         await db.commit()
 
-    response = await get_effective_model_profile(db, user_id=user.id, task_type=task_type)
-    return await _with_embedding_warning(
-        db,
-        user_id=user.id,
-        task_type=task_type,
-        response=response,
-    )
+    return await get_effective_model_profile(db, user_id=user.id, task_type=task_type)

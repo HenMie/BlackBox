@@ -136,9 +136,10 @@ fn canonicalize_stored_preset_type(raw: &str, provider: &str, model_name: &str) 
         PRESET_TYPE_IMAGE_GENERATION | "image" | "images" | "img" | "image_gen" | "imagegen" => {
             PRESET_TYPE_IMAGE_GENERATION
         }
-        PRESET_TYPE_RERANK | "reranker" | "memory_rerank" => PRESET_TYPE_RERANK,
-        PRESET_TYPE_TEXT | "chat" | "llm" | "main_chat" | "table_fill" | "memory_query"
-        | "vision" => infer_preset_type_from_provider_model(provider, model_name),
+        PRESET_TYPE_RERANK | "reranker" => PRESET_TYPE_RERANK,
+        PRESET_TYPE_TEXT | "chat" | "llm" | "main_chat" | "vision" => {
+            infer_preset_type_from_provider_model(provider, model_name)
+        }
         _ => infer_preset_type_from_provider_model(provider, model_name),
     }
 }

@@ -47,14 +47,12 @@ pub enum MessagePart {
     PromptInspect { data: Value },
     #[serde(rename = "data-memory-recall")]
     MemoryRecall { data: Value },
-    #[serde(rename = "data-memory-write")]
-    MemoryWrite { data: Value },
+    #[serde(rename = "data-memory-retain")]
+    MemoryRetain { data: Value },
     #[serde(rename = "data-token-usage")]
     TokenUsage { data: Value },
     #[serde(rename = "data-image-job")]
     ImageJob { data: Value },
-    #[serde(rename = "data-table-edit-suggestion")]
-    TableEditSuggestion { data: Value },
     #[serde(rename = "source")]
     Source {
         id: String,
@@ -178,8 +176,6 @@ pub struct RunCreateRequest {
     pub model_preset_id: Option<Uuid>,
     #[serde(default)]
     pub prompt_template_id: Option<Uuid>,
-    #[serde(default = "default_true")]
-    pub memory_enabled: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -204,14 +200,12 @@ struct StoredMessageRow {
 #[derive(Debug, Clone)]
 struct OwnedConversationLock {
     active_message_id: Option<Uuid>,
-    character_id: Uuid,
 }
 
 impl<'r> FromRow<'r, PgRow> for OwnedConversationLock {
     fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
         Ok(Self {
             active_message_id: row.try_get("active_message_id")?,
-            character_id: row.try_get("character_id")?,
         })
     }
 }
@@ -257,10 +251,6 @@ pub struct MessageHistoryResponse {
 
 fn empty_object() -> Value {
     Value::Object(Default::default())
-}
-
-const fn default_true() -> bool {
-    true
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -377,7 +367,7 @@ async fn lock_owned_conversation(
     user_id: Uuid,
 ) -> Result<Option<OwnedConversationLock>, ApiError> {
     sqlx::query_as::<_, OwnedConversationLock>(
-        "SELECT active_message_id, character_id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE",
+        "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2 FOR UPDATE",
     )
     .bind(conversation_id)
     .bind(user_id)
@@ -574,6 +564,13 @@ pub async fn upsert_message(
     .fetch_one(tx.as_mut())
     .await?;
     tx.commit().await?;
+    super::conversations::replace_hindsight_conversation_document(
+        &state,
+        pool,
+        user.id,
+        conversation_id,
+    )
+    .await?;
     Ok(Json(response_from_row(row)?))
 }
 
@@ -599,6 +596,13 @@ pub async fn update_branch_head(
     .execute(tx.as_mut())
     .await?;
     tx.commit().await?;
+    super::conversations::replace_hindsight_conversation_document(
+        &state,
+        pool,
+        user.id,
+        conversation_id,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -697,6 +701,14 @@ pub async fn create_run(
     .await?;
     tx.commit().await?;
 
+    super::conversations::replace_hindsight_conversation_document(
+        &state,
+        pool,
+        user.id,
+        conversation_id,
+    )
+    .await?;
+
     super::conversations::run_structured_chat(
         &state,
         pool,
@@ -704,7 +716,6 @@ pub async fn create_run(
         conversation_id,
         body.user_message_id,
         body.assistant_message_id,
-        body.memory_enabled,
     )
     .await
 }
@@ -745,6 +756,13 @@ pub async fn edit_message(
     .fetch_one(tx.as_mut())
     .await?;
     tx.commit().await?;
+    super::conversations::replace_hindsight_conversation_document(
+        &state,
+        pool,
+        user.id,
+        conversation_id,
+    )
+    .await?;
     Ok(Json(response_from_row(row)?))
 }
 
@@ -788,13 +806,13 @@ pub async fn delete_message(
         .await?;
     }
     tx.commit().await?;
-    super::conversations::best_effort_conversation_delete_cleanup(
+    super::conversations::replace_hindsight_conversation_document(
+        &state,
         pool,
         user.id,
-        conversation.character_id,
-        &[message_id],
+        conversation_id,
     )
-    .await;
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -806,7 +824,7 @@ pub async fn delete_messages_from(
 ) -> Result<Json<DeleteFromResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let mut tx = pool.begin().await?;
-    let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
+    let _conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
     let parent_id = sqlx::query_scalar::<_, Option<Uuid>>(
@@ -838,13 +856,13 @@ pub async fn delete_messages_from(
     .execute(tx.as_mut())
     .await?;
     tx.commit().await?;
-    super::conversations::best_effort_conversation_delete_cleanup(
+    super::conversations::replace_hindsight_conversation_document(
+        &state,
         pool,
         user.id,
-        conversation.character_id,
-        &deleted_ids,
+        conversation_id,
     )
-    .await;
+    .await?;
     Ok(Json(DeleteFromResponse {
         deleted_count: result.rows_affected(),
     }))
@@ -906,7 +924,7 @@ mod tests {
     }
 
     #[test]
-    fn run_contract_defaults_memory_and_rejects_ambiguous_ids() {
+    fn run_contract_rejects_ambiguous_ids() {
         let user_message_id = Uuid::new_v4();
         let run = serde_json::from_value::<RunCreateRequest>(serde_json::json!({
             "parent_id": null,
@@ -915,7 +933,6 @@ mod tests {
             "parts": [{"type": "text", "text": "hello"}]
         }))
         .expect("run request must deserialize");
-        assert!(run.memory_enabled);
         validate_run_request(&run).expect("run request must validate");
 
         let invalid = RunCreateRequest {

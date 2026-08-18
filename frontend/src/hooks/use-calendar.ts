@@ -10,6 +10,9 @@ export interface CalendarItem {
   date: string;
   note?: string | null;
   is_lunar?: boolean | null;
+  memory_sync_status?: string | null;
+  memory_operation_id?: string | null;
+  memory_sync_error?: string | null;
 }
 
 export interface Anniversary {
@@ -19,6 +22,9 @@ export interface Anniversary {
   note?: string | null;
   created_at: string;
   updated_at: string;
+  memory_sync_status: string;
+  memory_operation_id?: string | null;
+  memory_sync_error?: string | null;
 }
 
 interface CalendarMonthResponse {
@@ -140,6 +146,17 @@ export function useCalendar(characterId: string | null) {
     [characterId],
   );
 
+  const retryAnniversaryMemorySync = useCallback(
+    async (anniversaryId: string): Promise<Anniversary> => {
+      if (!characterId) throw new Error("character_id missing");
+      return api<Anniversary>(
+        `/v1/calendar/${characterId}/anniversaries/${anniversaryId}/memory-sync/retry`,
+        { method: "POST" },
+      );
+    },
+    [characterId],
+  );
+
   return {
     items,
     anniversaries,
@@ -150,5 +167,6 @@ export function useCalendar(characterId: string | null) {
     createAnniversary,
     updateAnniversary,
     deleteAnniversary,
+    retryAnniversaryMemorySync,
   };
 }

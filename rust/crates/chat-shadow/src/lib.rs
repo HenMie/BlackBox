@@ -113,27 +113,15 @@ pub fn payload_contract<'a>(
 
 #[cfg(test)]
 mod tests {
-    use blackbox_runtime_kernel::{ChatSseEventName, MemoryRecallStep};
+    use blackbox_runtime_kernel::ChatSseEventName;
 
-    use super::{catalog_events, load_chat_sse_fixture, transcript};
+    use super::{catalog_events, load_chat_sse_fixture};
 
     #[test]
     fn catalog_matches_runtime_kernel_event_vocabulary() {
         let fixture = load_chat_sse_fixture().expect("fixture should load");
         let actual = catalog_events(&fixture);
         let expected = ChatSseEventName::ALL.map(ChatSseEventName::as_str).to_vec();
-        assert_eq!(actual, expected);
-    }
-
-    #[test]
-    fn memory_recall_step_transcript_matches_runtime_kernel() {
-        let fixture = load_chat_sse_fixture().expect("fixture should load");
-        let actual: Vec<&str> = transcript(&fixture, "memory_recall_steps")
-            .expect("recall transcript should exist")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        let expected = MemoryRecallStep::ALL.map(MemoryRecallStep::as_str).to_vec();
         assert_eq!(actual, expected);
     }
 

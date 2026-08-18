@@ -25,12 +25,6 @@ case "$ROLE" in
   rust-api)
     run_rust_api
     ;;
-  rust-memory-writeback-worker)
-    run_rust_role "memory-writeback-worker"
-    ;;
-  rust-memory-rebuild-worker)
-    run_rust_role "memory-rebuild-worker"
-    ;;
   rust-export-worker)
     run_rust_role "export-worker"
     ;;

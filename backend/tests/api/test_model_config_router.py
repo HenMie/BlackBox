@@ -44,7 +44,7 @@ async def test_list_model_profiles(client):
         _make_response(task_type="embedding"),
         _make_response(
             id=None,
-            task_type="table_fill",
+            task_type="vision",
             assignment_mode=AssignmentMode.FOLLOW_ADMIN,
             provider="openai",
             model="gpt-4o-mini",
@@ -153,15 +153,15 @@ async def test_upsert_model_profile_custom(client, mock_db):
 async def test_upsert_model_profile_follow_admin(client, mock_db):
     response = _make_response(
         id=None,
-        task_type="table_fill",
+        task_type="vision",
         assignment_mode=AssignmentMode.FOLLOW_ADMIN,
         provider="openai",
         model="gpt-4o-mini",
         config=None,
         effective_preset_id=PRESET_ID,
-        effective_preset_name="Table Fill Default",
+        effective_preset_name="Vision Default",
         admin_preset_id=PRESET_ID,
-        admin_preset_name="Table Fill Default",
+        admin_preset_name="Vision Default",
         is_admin_default_configured=True,
         created_at=None,
         updated_at=None,
@@ -177,7 +177,7 @@ async def test_upsert_model_profile_follow_admin(client, mock_db):
         "app.routers.model_config.get_effective_model_profile",
         new=AsyncMock(return_value=response),
     ):
-        resp = await client.patch("/api/v1/settings/models/table_fill", json={
+        resp = await client.patch("/api/v1/settings/models/vision", json={
             "assignment_mode": "follow_admin",
         })
 
@@ -196,7 +196,7 @@ async def test_upsert_model_profile_follow_admin_requires_admin_default(client, 
         "app.routers.model_config.clear_custom_model_profile",
         new=AsyncMock(),
     ) as mock_clear:
-        resp = await client.patch("/api/v1/settings/models/table_fill", json={
+        resp = await client.patch("/api/v1/settings/models/vision", json={
             "assignment_mode": "follow_admin",
         })
 

@@ -2,34 +2,26 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use blackbox_memory_rag::{
-    WritebackMessageInput, WritebackVectorRecordPlan, build_writeback_vector_record_plans,
-    chunk_messages_by_turns,
-};
 use blackbox_provider_gateway::{
-    EmbeddingRuntimeResolver, EmbeddingRuntimeServiceError, ExecutedEmbeddingRuntime,
-    ExecutedTextRuntime, Pricing, SqlxEmbeddingRuntimeResolver, SqlxTextRuntimeResolver,
-    TextRuntimeResolver, TextRuntimeServiceError, execute_embedding_runtime, execute_text_runtime,
-    resolve_embedding_runtime_request, resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
+    TextRuntimeServiceError, execute_text_runtime, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::{
-    ChatStreamWritePlan, ConfigError, MemoryWritebackCommand, OwnershipGate, RuntimeMode,
-    TokenUsageLedgerWrite,
+    ChatStreamWritePlan, ConfigError, OwnershipGate, RuntimeMode, TokenUsageLedgerWrite,
 };
-use pgvector::Vector;
 use redis::AsyncCommands;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value, json};
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{PgPool, Postgres, QueryBuilder, Row, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use tar::{Builder as TarBuilder, Header as TarHeader};
 use thiserror::Error;
 use uuid::Uuid;
@@ -49,12 +41,6 @@ use crate::cleanup_plan::{
     quarantine_cleanup_candidate_plan, restore_quarantined_cleanup_candidates,
 };
 use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
-use crate::effective_active_message_queries::{
-    memory_rebuild_conversation_messages_query, memory_rebuild_flat_messages_query,
-    memory_writeback_source_messages_query, table_fill_chat_summary_position_query,
-    table_fill_chat_summary_source_messages_query, table_fill_conversation_message_count_query,
-    table_fill_conversation_messages_query, table_fill_conversation_messages_since_query,
-};
 use crate::error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_VISIBILITY_TIMEOUT_MS, ErrorLogCleanupExecuteTask,
     ErrorLogCleanupFailureDisposition, ErrorLogCleanupPlanError, ErrorLogCleanupResultPlan,
@@ -63,34 +49,9 @@ use crate::error_log_cleanup_plan::{
     materialize_error_log_cleanup_failure_disposition, materialize_error_log_cleanup_result,
     parse_error_log_cleanup_task_envelope_full,
 };
-use crate::memory_table_fill_apply_runtime::{
-    MemoryTableFillApplyRuntimeError, MemoryTableFillApplyRuntimeRequest,
-    MemoryTableFillApplyRuntimeResponse, MemoryTableFillInstructionResult,
-    apply_memory_table_fill_instructions as apply_memory_table_fill_runtime_instructions,
+use crate::hindsight::{
+    HindsightError, HindsightPort, build_hindsight_client_from_env, memory_bank_id,
 };
-#[cfg(test)]
-use crate::memory_table_fill_apply_runtime::{
-    MemoryTableFillAuditContext, MemoryTableFillCreateRecordCommand,
-    MemoryTableFillDeleteRecordCommand, MemoryTableFillExistingRecord,
-    MemoryTableFillMutationRepository, MemoryTableFillUpdateRecordCommand,
-};
-use crate::memory_table_fill_batch_plan::build_memory_table_fill_batch_ranges;
-use crate::memory_table_fill_embedding_runtime::{
-    MemoryTableFillEmbeddingCandidate, MemoryTableFillEmbeddingGateway,
-    MemoryTableFillEmbeddingGatewayRequest, MemoryTableFillEmbeddingGatewayResponse,
-    MemoryTableFillEmbeddingInstructionResult, MemoryTableFillEmbeddingRepository,
-    MemoryTableFillEmbeddingRuntimeError, MemoryTableFillEmbeddingRuntimeRequest,
-    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillEmbeddingWriteCommand,
-    apply_memory_table_fill_embedding_side_effects,
-};
-use crate::memory_table_fill_finalize_plan::{
-    MemoryTableFillFinalizeInput, MemoryTableFillFinalizePlan, table_fill_finalize_plan,
-};
-use crate::memory_table_fill_response_parser::{
-    MemoryTableFillColumnDescriptor, MemoryTableFillParseRequest, MemoryTableFillParseResponse,
-    MemoryTableFillResponseParserContext, parse_memory_table_fill_apply_request,
-};
-use crate::memory_table_fill_sql_repository::SqlxMemoryTableFillMutationRepository;
 use crate::moments_diary_cron_schedule::{
     DiaryCronCandidate, MomentsCronCandidate, MomentsDiaryCronLeaseGatedDispatchPlan,
     MomentsDiaryCronStartPlan, MomentsDiaryCronStartRequest, build_diary_cron_schedule_plan,
@@ -125,10 +86,9 @@ use crate::restore_archive::{
 };
 use crate::restore_closeout_plan::plan_restore_job_closeout;
 use crate::restore_execution_effects_packet_readiness::{
-    RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket, RestoreExecutionQueuedRebuildJob,
+    RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket,
 };
 use crate::scheduler_lock_redis::RedisSchedulerLeaseStore;
-use crate::validate_candidate_memory_rebuild_runtime_start_mode;
 use crate::{backup_cron_schedule_key, diary_cron_schedule_key, moments_cron_schedule_key};
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
@@ -218,7 +178,6 @@ pub struct CandidateChatFinalizeRequest {
 pub struct CandidateChatFinalizeResponse {
     pub assistant_message_id: Uuid,
     pub token_usage_event: CandidateTokenUsageEvent,
-    pub memory_update_event: Option<CandidateMemoryUpdateEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -261,39 +220,6 @@ pub struct CandidateMessageCancelResponse {
     pub restored_message_id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CandidateMemoryUpdateEvent {
-    pub message_id: Uuid,
-    pub status: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct CandidateMemoryWritebackStatus {
-    pub message_id: Uuid,
-    pub status: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackEnqueueRequest {
-    pub message_id: Uuid,
-    pub command: blackbox_runtime_kernel::MemoryWritebackCommand,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryRebuildRuntimeStartRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub mode: String,
-    pub start_from: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryRebuildRuntimeStartResponse {
-    pub job_id: String,
-    pub status: String,
-    pub mode: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateExportStartRequest {
     pub user_id: Uuid,
@@ -332,7 +258,6 @@ pub struct CandidateImportExecuteResponse {
     pub job_id: String,
     pub status: String,
     pub message: Option<String>,
-    pub queued_rebuild_jobs: Vec<CandidateBackupRestoreVectorRebuildQueuedJob>,
     pub warnings: Vec<String>,
     pub error: Option<String>,
 }
@@ -355,8 +280,6 @@ pub struct CandidateRestoreExecuteResponse {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub staged_upload_files: Vec<String>,
     pub replaced_existing_uploads: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub queued_rebuild_jobs: Vec<CandidateBackupRestoreVectorRebuildQueuedJob>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -528,78 +451,6 @@ pub struct CandidateCleanupQuarantineRollbackDrillResponse {
     pub stop_line: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryRebuildRuntimeCancelRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub job_id: Uuid,
-    pub discard: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryRebuildRuntimeCancelResponse {
-    pub ok: bool,
-    pub discard: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateBackupRestoreVectorRebuildEnqueueRequest {
-    pub user_id: Uuid,
-    pub character_ids: Vec<Uuid>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateBackupRestoreVectorRebuildQueuedJob {
-    pub character_id: String,
-    pub job_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateBackupRestoreVectorRebuildEnqueueResponse {
-    pub queued_jobs: Vec<CandidateBackupRestoreVectorRebuildQueuedJob>,
-    pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackPrepareRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub conversation_id: Uuid,
-    pub message_ids: Vec<Uuid>,
-    pub user_profile_id: Option<Uuid>,
-    pub max_chunk_chars: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackPrepareResponse {
-    pub progress_message_id: Option<Uuid>,
-    pub user_profile_id: Option<Uuid>,
-    pub message_count: usize,
-    pub skip_reason: Option<String>,
-    pub record_plans: Vec<WritebackVectorRecordPlan>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackEmbedRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub conversation_id: Uuid,
-    pub texts: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackEmbedResponse {
-    pub provider: String,
-    pub model: String,
-    pub vectors: Vec<Vec<f32>>,
-    pub prompt_tokens: u32,
-    pub cache_write_prompt_tokens: u32,
-    pub cache_read_prompt_tokens: u32,
-    pub completion_tokens: u32,
-    pub total_tokens: u32,
-    pub estimated_cost: f64,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateTextGenerateRequest {
     pub user_id: Uuid,
@@ -625,161 +476,6 @@ pub struct CandidateTextGenerateResponse {
     pub completion_tokens: u32,
     pub total_tokens: u32,
     pub estimated_cost: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryVectorRecordRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub user_profile_id: Option<Uuid>,
-    pub content: String,
-    pub embedding: Vec<f32>,
-    pub source_type: String,
-    pub chunk_metadata_json: Option<String>,
-    pub source_message_ids: Option<Vec<String>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryVectorStoreRequest {
-    pub records: Vec<CandidateMemoryVectorRecordRequest>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryVectorStoreResponse {
-    pub stored_count: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackProgressRequest {
-    pub user_id: Uuid,
-    pub message_id: Uuid,
-    pub step: String,
-    pub status: String,
-    pub detail: Option<serde_json::Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackProgressResponse {
-    pub message_id: Uuid,
-    pub step: String,
-    pub status: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryCompressionRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryCompressionResponse {
-    pub world_anchor_compressed: bool,
-    pub character_dynamics_compressed: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackExecuteRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub conversation_id: Uuid,
-    pub message_ids: Vec<Uuid>,
-    pub user_profile_id: Option<Uuid>,
-    pub max_chunk_chars: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackExecuteResponse {
-    pub progress_message_id: Option<Uuid>,
-    pub user_profile_id: Option<Uuid>,
-    pub status: String,
-    pub chunks_stored: usize,
-    pub compression: Option<CandidateMemoryCompressionResponse>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CandidateMemoryWritebackFinalizeEligibilityRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub conversation_id: Uuid,
-    pub message_ids: Vec<Uuid>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CandidateMemoryWritebackFinalizeEligibility {
-    pub requires_python_finalize: bool,
-    pub reason: String,
-    pub messages_since_config_updated: Option<i64>,
-    pub update_frequency: Option<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackDueAutoFillFoundationRequest {
-    pub user_id: Uuid,
-    pub character_id: Uuid,
-    pub conversation_id: Uuid,
-    pub message_ids: Vec<Uuid>,
-    pub progress_message_id: Option<Uuid>,
-    pub execute_status: String,
-    pub chunks_stored: usize,
-    pub error: Option<String>,
-    pub prompt: String,
-    #[serde(default = "default_table_fill_max_tokens")]
-    pub max_tokens: u32,
-    #[serde(default = "default_table_fill_temperature")]
-    pub temperature: f64,
-    #[serde(default)]
-    pub parser_context: MemoryTableFillResponseParserContext,
-    #[serde(default)]
-    pub chat_summary_metadata: JsonMap<String, Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CandidateMemoryWritebackDueAutoFillFoundationResponse {
-    pub thought: Option<String>,
-    pub instruction_count: usize,
-    pub applied_count: usize,
-    pub apply_error_count: usize,
-    pub embedding_candidate_count: usize,
-    pub embedding_attempted: bool,
-    pub embedding_error_count: usize,
-    pub embedding_warning_count: usize,
-    pub embedding_results: Vec<MemoryTableFillEmbeddingInstructionResult>,
-    pub finalize_plan: MemoryTableFillFinalizePlan,
-    pub primitive_sequence: Vec<String>,
-    pub runtime_owner: String,
-    pub stop_line: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct MemoryWritebackAutoFillConfigEvidence {
-    enabled: bool,
-    scheme_id: Option<Uuid>,
-    table_scheme_id: Option<Uuid>,
-    context_depth: i32,
-    update_frequency: i32,
-    table_configs: Value,
-    messages_since_config_updated: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct CandidateMemoryWritebackPreparedContext {
-    progress_message_id: Option<Uuid>,
-    user_profile_id: Option<Uuid>,
-    skip_reason: Option<String>,
-    messages: Vec<WritebackMessageInput>,
-    speaker_labels: HashMap<String, String>,
-}
-
-#[derive(Debug, Clone)]
-struct CandidateMemoryVectorPipelineRequest {
-    user_id: Uuid,
-    character_id: Uuid,
-    conversation_id: Uuid,
-    progress_message_id: Option<Uuid>,
-    user_profile_id: Option<Uuid>,
-    record_plans: Vec<WritebackVectorRecordPlan>,
-    skip_compression: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -816,12 +512,6 @@ pub struct CandidateMessageRecord {
     pub role: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CandidateCharacterDynamicsRecord {
-    pub id: Uuid,
-    pub recent_dynamics: String,
-}
-
 #[derive(Debug, Error)]
 pub enum CandidateWriteError {
     #[error("candidate write configuration missing: {0}")]
@@ -840,18 +530,14 @@ pub enum CandidateWriteError {
     Redis(#[from] redis::RedisError),
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
-    #[error("embedding runtime error: {0}")]
-    EmbeddingRuntime(#[from] EmbeddingRuntimeServiceError),
     #[error("text runtime error: {0}")]
     TextRuntime(#[from] TextRuntimeServiceError),
-    #[error("table-fill apply runtime error: {0}")]
-    TableFillApplyRuntime(#[from] MemoryTableFillApplyRuntimeError),
-    #[error("table-fill embedding runtime error: {0}")]
-    TableFillEmbeddingRuntime(#[from] MemoryTableFillEmbeddingRuntimeError),
     #[error("archive io error: {0}")]
     ArchiveIo(#[from] std::io::Error),
     #[error("archive path error: {0}")]
     ArchivePath(String),
+    #[error("Hindsight error: {0}")]
+    Hindsight(#[from] HindsightError),
 }
 
 const CANDIDATE_PARENT_LOCK_QUERY: &str = "WITH RECURSIVE active_path(id, parent_id) AS (
@@ -906,8 +592,6 @@ pub struct CandidateWriteConfig {
     pub runtime_mode: RuntimeMode,
     pub internal_service_token: String,
     pub task_queue_name: String,
-    pub memory_writeback_queue_name: String,
-    pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub restore_queue_name: String,
@@ -1427,8 +1111,6 @@ pub struct MomentsDiaryWorkerRuntimeSummary {
     pub stop_line: &'static str,
 }
 
-const MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute";
-const MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute";
 const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
 const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
 const RESTORE_EXECUTE_TASK_NAME: &str = "rust.restore.execute";
@@ -1472,921 +1154,6 @@ const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
 const RESTORE_START_MESSAGE: &str =
     "Restore job started. Your data will be read-only during restore.";
-pub const CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE: &str = "Memory table-fill parse through candidate_write is a Rust-owned internal parser/assembler primitive: it parses legacy JSON/CoAT output and materializes a Rust apply request behind the candidate_write gate, but it does not change public /api/v1/memory routing, broaden /api, prove scheduler/storage handoff, complete Phase 5 decommission, or retire Python.";
-pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE: &str = "Memory table-fill apply through candidate_write is a Rust-owned internal mutation primitive: it can execute Rust SQLx table-fill mutation/audit semantics behind the candidate_write gate, but it does not change public /api/v1/memory routing, broaden /api, prove scheduler/storage handoff, complete Phase 5 decommission, or retire Python.";
-pub const CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE: &str = "Memory table-fill embedding through candidate_write is a Rust-owned internal side-effect primitive: it can execute Rust provider/dim-lock/token-ledger/embedding-column side effects for vectorized table-fill rows behind the candidate_write gate, but it does not change public /api/v1/memory routing, broaden /api, prove scheduler/storage handoff, complete Phase 5 decommission, or retire Python.";
-pub const CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE: &str = "Memory table-fill batch plan through candidate_write is a Rust-owned rebuild cadence primitive: it mirrors Python _build_table_fill_batches for table_fill/all rebuild planning, but it does not change public /api/v1/memory routing, broaden /api, prove scheduler/storage handoff, complete Phase 5 decommission, or retire Python.";
-pub const CANDIDATE_MEMORY_WRITEBACK_DUE_AUTO_FILL_FOUNDATION_STOP_LINE: &str = "Memory writeback due auto-fill finalize is Rust memory-writeback-worker due-case runtime: it composes candidate text generation, table-fill parse, Rust apply, optional embedding side effects, and finalize progress/result closeout from the Rust worker without emitting the Python TaskIQ finalize payload; Python memory_writeback_finalize_task is opt-in rollback compatibility only, and this does not migrate table_fill/all memory rebuild runtime ownership, does not prove broad scheduler/storage handoff, broaden /api, complete Phase 5 decommission, or retire Python.";
-pub const CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE: &str = "Memory rebuild table_fill/all runtime is Rust-owned by candidate_write memory-rebuild-worker for explicit rebuild jobs; Python memory_rebuild_task table_fill/all is default-disabled opt-in rollback compatibility only, while scheduler handoff, storage/artifact handoff, broad /api cutover, Phase 5 decommission, and full Python retirement remain nonclaims.";
-const DEFAULT_TABLE_FILL_SCHEME_JSON: &str =
-    include_str!("../../../../backend/app/services/table_fill_default_scheme.json");
-const DEFAULT_TABLE_SCHEME_JSON: &str =
-    include_str!("../../../../backend/app/services/table_scheme_default.json");
-const DEFAULT_TABLE_SCHEME_NAME: &str = "默认表格方案";
-const DEFAULT_TABLE_SCHEME_DESCRIPTION: &str =
-    "系统内置默认表格方案，包含6张记忆表的完整结构定义与填表规则。";
-const BUILTIN_TABLE_NAMES: [&str; 6] = [
-    "world_anchor",
-    "mental_state",
-    "characters",
-    "tasks",
-    "chat_summaries",
-    "events",
-];
-
-fn default_table_fill_max_tokens() -> u32 {
-    4096
-}
-
-fn default_table_fill_temperature() -> f64 {
-    0.8
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct CandidateTableFillBlock {
-    role: String,
-    content: String,
-    enabled: bool,
-    order_no: i32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct CandidateTableFillPromptMessage {
-    role: String,
-    content: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct CandidateTableFillConversationMessage {
-    role: String,
-    content: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct CandidateTableFillUserContext {
-    username: String,
-    persona: String,
-    signature: String,
-    birthday: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct CandidateMemoryRecordRow {
-    id: Uuid,
-    content: Option<Value>,
-    version: i32,
-    name: Option<String>,
-    relationship: Option<String>,
-    description: Option<String>,
-    recent_dynamics: Option<String>,
-    title: Option<String>,
-    status: Option<String>,
-    summary: Option<String>,
-    source_date: Option<DateTime<Utc>>,
-    event_date: Option<DateTime<Utc>>,
-    recent_life_track: Option<String>,
-    conversation_id: Option<Uuid>,
-    turn_start: Option<i32>,
-    turn_end: Option<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CandidateMemoryWritebackDueAutoFillRuntimeInput {
-    prompt: String,
-    parser_context: MemoryTableFillResponseParserContext,
-    source_message_ids: Vec<Uuid>,
-    chat_summary_metadata: JsonMap<String, Value>,
-    temperature: f64,
-    window: u64,
-    step: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-struct CandidateChatSummarySourceContext {
-    source_message_ids: Vec<Uuid>,
-    metadata: JsonMap<String, Value>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CandidateMemoryRecordTableKind {
-    WorldAnchor,
-    MentalState,
-    Characters,
-    Tasks,
-    ChatSummaries,
-    Events,
-    Generic,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CandidateMemoryRecordTable {
-    kind: CandidateMemoryRecordTableKind,
-}
-
-impl CandidateMemoryRecordTable {
-    fn from_route_name(table_name: &str) -> Result<Self, CandidateWriteError> {
-        validate_memory_record_table_name_for_candidate(table_name)?;
-        let kind = match table_name {
-            "world_anchor" => CandidateMemoryRecordTableKind::WorldAnchor,
-            "mental_state" => CandidateMemoryRecordTableKind::MentalState,
-            "characters" => CandidateMemoryRecordTableKind::Characters,
-            "tasks" => CandidateMemoryRecordTableKind::Tasks,
-            "chat_summaries" => CandidateMemoryRecordTableKind::ChatSummaries,
-            "events" => CandidateMemoryRecordTableKind::Events,
-            _ => CandidateMemoryRecordTableKind::Generic,
-        };
-        Ok(Self { kind })
-    }
-
-    fn sql_table(self) -> &'static str {
-        match self.kind {
-            CandidateMemoryRecordTableKind::WorldAnchor => "memory_world_anchor",
-            CandidateMemoryRecordTableKind::MentalState => "memory_mental_state",
-            CandidateMemoryRecordTableKind::Characters => "memory_characters",
-            CandidateMemoryRecordTableKind::Tasks => "memory_tasks",
-            CandidateMemoryRecordTableKind::ChatSummaries => "memory_chat_summaries",
-            CandidateMemoryRecordTableKind::Events => "memory_events",
-            CandidateMemoryRecordTableKind::Generic => "memory_generic",
-        }
-    }
-
-    fn is_generic(self) -> bool {
-        self.kind == CandidateMemoryRecordTableKind::Generic
-    }
-}
-
-fn validate_memory_record_table_name_for_candidate(
-    table_name: &str,
-) -> Result<(), CandidateWriteError> {
-    let mut chars = table_name.chars();
-    let first = chars.next().ok_or_else(|| {
-        CandidateWriteError::InvalidInput("memory table name cannot be empty".to_string())
-    })?;
-    if table_name.chars().count() > 100
-        || !(first == '_' || first.is_ascii_alphabetic())
-        || !chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
-    {
-        return Err(CandidateWriteError::InvalidInput(format!(
-            "Invalid table name format: {table_name}"
-        )));
-    }
-    Ok(())
-}
-
-fn default_table_scheme_tables_for_candidate() -> Result<Value, CandidateWriteError> {
-    serde_json::from_str(DEFAULT_TABLE_SCHEME_JSON).map_err(CandidateWriteError::Serialization)
-}
-
-fn default_table_fill_prompt_template_for_candidate() -> Result<String, CandidateWriteError> {
-    let payload: Value = serde_json::from_str(DEFAULT_TABLE_FILL_SCHEME_JSON)
-        .map_err(CandidateWriteError::Serialization)?;
-    payload
-        .get("prompt_template")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .ok_or_else(|| {
-            CandidateWriteError::InvalidInput(
-                "default table-fill prompt template is missing".to_string(),
-            )
-        })
-}
-
-fn builtin_table_name_set_for_candidate() -> BTreeSet<String> {
-    BUILTIN_TABLE_NAMES
-        .iter()
-        .map(|table| (*table).to_string())
-        .collect()
-}
-
-fn table_scheme_object_for_candidate(tables: Option<&Value>) -> Option<&JsonMap<String, Value>> {
-    tables.and_then(Value::as_object)
-}
-
-fn valid_table_names_for_candidate_scheme(table_scheme_tables: Option<&Value>) -> BTreeSet<String> {
-    let mut names = builtin_table_name_set_for_candidate();
-    if let Some(tables) = table_scheme_object_for_candidate(table_scheme_tables) {
-        names.extend(tables.keys().cloned());
-    }
-    names
-}
-
-fn target_table_names_for_candidate(table_scheme_tables: Option<&Value>) -> Vec<String> {
-    if let Some(tables) = table_scheme_object_for_candidate(table_scheme_tables) {
-        return tables.keys().cloned().collect();
-    }
-    BUILTIN_TABLE_NAMES
-        .iter()
-        .map(|table| (*table).to_string())
-        .collect()
-}
-
-fn table_columns_for_candidate(
-    table_scheme_tables: Option<&Value>,
-    table_name: &str,
-) -> Vec<Value> {
-    table_scheme_object_for_candidate(table_scheme_tables)
-        .and_then(|tables| tables.get(table_name))
-        .and_then(|table| table.get("columns"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-}
-
-fn table_fill_column_descriptors_for_candidate(
-    table_scheme_tables: Option<&Value>,
-    table_name: &str,
-) -> Vec<MemoryTableFillColumnDescriptor> {
-    table_columns_for_candidate(table_scheme_tables, table_name)
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, column)| {
-            let object = column.as_object()?;
-            let key = object
-                .get("key")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("col_{index}"));
-            let typed_field = object
-                .get("typed_field")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .map(ToOwned::to_owned);
-            Some(MemoryTableFillColumnDescriptor { key, typed_field })
-        })
-        .collect()
-}
-
-fn candidate_typed_field_from_record(row: &CandidateMemoryRecordRow, field: &str) -> Option<Value> {
-    match field {
-        "name" => row.name.clone().map(Value::String),
-        "relationship" => row.relationship.clone().map(Value::String),
-        "description" => row.description.clone().map(Value::String),
-        "recent_dynamics" => row.recent_dynamics.clone().map(Value::String),
-        "title" => row.title.clone().map(Value::String),
-        "status" => row.status.clone().map(Value::String),
-        "summary" => row.summary.clone().map(Value::String),
-        "source_date" => row
-            .source_date
-            .map(|value| Value::String(value.to_rfc3339())),
-        "event_date" => row
-            .event_date
-            .map(|value| Value::String(value.to_rfc3339())),
-        "recent_life_track" => row.recent_life_track.clone().map(Value::String),
-        "conversation_id" => row
-            .conversation_id
-            .map(|value| Value::String(value.to_string())),
-        "turn_start" => row.turn_start.map(|value| json!(value)),
-        "turn_end" => row.turn_end.map(|value| json!(value)),
-        _ => None,
-    }
-}
-
-fn serialize_candidate_memory_record_for_table_fill(
-    row: &CandidateMemoryRecordRow,
-    columns: &[Value],
-) -> Value {
-    let mut payload = JsonMap::new();
-    payload.insert("id".to_string(), Value::String(row.id.to_string()));
-    payload.insert("version".to_string(), json!(row.version));
-    payload.insert(
-        "content".to_string(),
-        row.content.clone().unwrap_or_else(|| json!({})),
-    );
-
-    if columns.is_empty() {
-        for field in [
-            "name",
-            "relationship",
-            "description",
-            "recent_dynamics",
-            "title",
-            "status",
-            "summary",
-            "source_date",
-            "event_date",
-            "recent_life_track",
-        ] {
-            if let Some(value) = candidate_typed_field_from_record(row, field) {
-                payload.insert(field.to_string(), value);
-            }
-        }
-    } else {
-        for column in columns {
-            let Some(typed_field) = column.get("typed_field").and_then(Value::as_str) else {
-                continue;
-            };
-            if let Some(value) = candidate_typed_field_from_record(row, typed_field) {
-                payload.insert(typed_field.to_string(), value);
-            }
-        }
-    }
-
-    Value::Object(payload)
-}
-
-fn candidate_table_fill_legacy_schema(table_name: &str) -> Option<Value> {
-    match table_name {
-        "world_anchor" => Some(json!({
-            "type": "single-row",
-            "typed_fields": {"recent_life_track": "string - 近期生活轨迹摘要"},
-            "content": "JSONB 自由字段 - 存放世界/环境状态的结构化数据",
-        })),
-        "mental_state" => Some(json!({
-            "type": "single-row",
-            "typed_fields": {},
-            "content": "JSONB 自由字段 - 存放角色心理/情绪状态的结构化数据",
-        })),
-        "characters" => Some(json!({
-            "type": "multi-row",
-            "typed_fields": {
-                "name": "string (required) - 人物名称",
-                "relationship": "string - 与用户的关系",
-                "description": "string - 人物描述",
-                "recent_dynamics": "string - 近期动态"
-            },
-            "content": "JSONB 自由字段 - 额外信息",
-        })),
-        "tasks" => Some(json!({
-            "type": "multi-row",
-            "typed_fields": {
-                "title": "string (required) - 任务标题",
-                "status": "string - 任务状态 (pending/in_progress/done)"
-            },
-            "content": "JSONB 自由字段 - 任务详情",
-        })),
-        "chat_summaries" => Some(json!({
-            "type": "multi-row",
-            "typed_fields": {
-                "summary": "string (required) - 对话摘要内容",
-                "source_date": "datetime - 摘要对应的日期"
-            },
-            "content": "JSONB 自由字段 - 额外元数据",
-        })),
-        "events" => Some(json!({
-            "type": "multi-row",
-            "typed_fields": {
-                "title": "string (required) - 事件标题",
-                "event_date": "datetime - 事件日期",
-                "description": "string - 事件描述"
-            },
-            "content": "JSONB 自由字段 - 额外信息",
-        })),
-        _ => None,
-    }
-}
-
-fn build_candidate_legacy_table_desc(table_name: &str) -> Vec<String> {
-    let Some(schema) = candidate_table_fill_legacy_schema(table_name) else {
-        return Vec::new();
-    };
-    let mut lines = vec![format!(
-        "\n### {} ({})",
-        table_name,
-        schema
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("multi-row")
-    )];
-    if let Some(fields) = schema.get("typed_fields").and_then(Value::as_object)
-        && !fields.is_empty()
-    {
-        lines.push("typed 字段:".to_string());
-        for (field, desc) in fields {
-            lines.push(format!(
-                "  - {}: {}",
-                field,
-                desc.as_str().unwrap_or_default()
-            ));
-        }
-    }
-    lines.push(format!(
-        "content: {}",
-        schema
-            .get("content")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-    ));
-    lines
-}
-
-fn build_candidate_table_desc(
-    target_tables: &[String],
-    table_scheme_tables: Option<&Value>,
-) -> String {
-    let mut lines = Vec::new();
-    let scheme = table_scheme_object_for_candidate(table_scheme_tables);
-    for table_name in target_tables {
-        let Some(table_def) = scheme.and_then(|tables| tables.get(table_name)) else {
-            lines.extend(build_candidate_legacy_table_desc(table_name));
-            continue;
-        };
-        let row_type = if table_def
-            .get("single_row")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            "single-row"
-        } else {
-            "multi-row"
-        };
-        let display = table_def
-            .get("display_name")
-            .and_then(Value::as_str)
-            .unwrap_or(table_name);
-        lines.push(format!("\n### {table_name} - {display} ({row_type})"));
-        if let Some(desc) = table_def
-            .get("description")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-        {
-            lines.push(format!("说明: {desc}"));
-        }
-        if let Some(columns) = table_def.get("columns").and_then(Value::as_array)
-            && !columns.is_empty()
-        {
-            lines.push("列定义:".to_string());
-            for (index, column) in columns.iter().enumerate() {
-                let key = column
-                    .get("key")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| format!("col_{index}"));
-                let name = column.get("name").and_then(Value::as_str).unwrap_or(&key);
-                let desc = column
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                lines.push(format!("  - [列{index}] {key} ({name}): {desc}"));
-                if let Some(examples) = column.get("examples").and_then(Value::as_array)
-                    && !examples.is_empty()
-                {
-                    let rendered = examples
-                        .iter()
-                        .map(|value| {
-                            value
-                                .as_str()
-                                .map(ToOwned::to_owned)
-                                .unwrap_or_else(|| value.to_string())
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    lines.push(format!("    示例: {rendered}"));
-                }
-            }
-        }
-        if let Some(rules) = table_def.get("rules").and_then(Value::as_object)
-            && !rules.is_empty()
-        {
-            lines.push("填表规则:".to_string());
-            for rule_key in ["init", "insert", "update", "delete"] {
-                if let Some(rule_text) = rules
-                    .get(rule_key)
-                    .and_then(Value::as_str)
-                    .filter(|value| !value.is_empty())
-                {
-                    lines.push(format!("  - {rule_key}: {rule_text}"));
-                }
-            }
-        }
-        if let Some(checks) = table_def
-            .get("checks")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-        {
-            lines.push(format!("检查: {checks}"));
-        }
-    }
-    lines.join("\n")
-}
-
-fn candidate_record_to_coat_row(record: &Value, columns: &[Value]) -> JsonMap<String, Value> {
-    let mut row = JsonMap::new();
-    let content = record.get("content").and_then(Value::as_object);
-    for (index, column) in columns.iter().enumerate() {
-        let key = column
-            .get("key")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let typed_field = column.get("typed_field").and_then(Value::as_str);
-        let value = typed_field
-            .and_then(|field| record.get(field))
-            .cloned()
-            .or_else(|| content.and_then(|content| content.get(key)).cloned())
-            .unwrap_or_else(|| Value::String(String::new()));
-        row.insert(index.to_string(), value);
-    }
-    row
-}
-
-fn build_candidate_coat_table_data(
-    target_tables: &[String],
-    memory_data: &BTreeMap<String, Vec<Value>>,
-    table_scheme_tables: Option<&Value>,
-) -> String {
-    let Some(scheme) = table_scheme_object_for_candidate(table_scheme_tables) else {
-        return String::new();
-    };
-    let mut parts = Vec::new();
-    for (index, table_name) in target_tables.iter().enumerate() {
-        let table_def = scheme.get(table_name).cloned().unwrap_or_else(|| json!({}));
-        let display = table_def
-            .get("display_name")
-            .and_then(Value::as_str)
-            .unwrap_or(table_name);
-        parts.push(format!("[{index}:{display}]"));
-        let columns = table_def
-            .get("columns")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for (column_index, column) in columns.iter().enumerate() {
-            let key = column
-                .get("key")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let name = column
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let desc = column
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            parts.push(format!("  [列{column_index}] {key} ({name}): {desc}"));
-        }
-        if let Some(rules) = table_def.get("rules").and_then(Value::as_object) {
-            let mut rule_lines = Vec::new();
-            for rule_key in ["init", "insert", "update", "delete"] {
-                if let Some(rule_text) = rules
-                    .get(rule_key)
-                    .and_then(Value::as_str)
-                    .filter(|value| !value.is_empty())
-                {
-                    rule_lines.push(format!("  {rule_key}: {rule_text}"));
-                }
-            }
-            if !rule_lines.is_empty() {
-                parts.push("填表规则:".to_string());
-                parts.extend(rule_lines);
-            }
-        }
-        if let Some(checks) = table_def
-            .get("checks")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-        {
-            parts.push(format!("检查: {checks}"));
-        }
-        let records = memory_data.get(table_name).cloned().unwrap_or_default();
-        if records.is_empty() {
-            parts.push("(该表格为空，请进行初始化。)".to_string());
-        } else {
-            for (row_index, record) in records.iter().enumerate() {
-                parts.push(format!(
-                    "Row {row_index}: {}",
-                    Value::Object(candidate_record_to_coat_row(record, &columns))
-                ));
-            }
-        }
-        parts.push(String::new());
-    }
-    parts.join("\n")
-}
-
-fn build_candidate_user_context_text(
-    user_context: &CandidateTableFillUserContext,
-    character_name: &str,
-) -> String {
-    let user_name = if user_context.username.trim().is_empty() {
-        "用户"
-    } else {
-        user_context.username.trim()
-    };
-    let character_name = if character_name.trim().is_empty() {
-        "角色"
-    } else {
-        character_name.trim()
-    };
-    let mut lines = vec![
-        format!("当前会话绑定人设用户名：{user_name}"),
-        format!("当前会话绑定角色名：{character_name}"),
-    ];
-    if !user_context.persona.trim().is_empty() {
-        lines.push(format!("人设个性：{}", user_context.persona.trim()));
-    }
-    if !user_context.signature.trim().is_empty() {
-        lines.push(format!("人设签名：{}", user_context.signature.trim()));
-    }
-    if !user_context.birthday.trim().is_empty() {
-        lines.push(format!("人设生日：{}", user_context.birthday.trim()));
-    }
-    lines.push(format!(
-        "写作硬规则：涉及双方互动的记忆文本必须使用“{user_name}”与“{character_name}”作为主体，不得使用“User”或“用户”等泛称。"
-    ));
-    lines.join("\n")
-}
-
-fn build_candidate_coat_vars(
-    messages: &[CandidateTableFillConversationMessage],
-    memory_data: &BTreeMap<String, Vec<Value>>,
-    target_tables: &[String],
-    character_name: &str,
-    table_scheme_tables: Option<&Value>,
-    user_context: &CandidateTableFillUserContext,
-) -> BTreeMap<&'static str, String> {
-    let conversation = messages
-        .iter()
-        .map(|message| format!("[{}] {}", message.role, message.content))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let user_name = if user_context.username.trim().is_empty() {
-        "用户".to_string()
-    } else {
-        user_context.username.trim().to_string()
-    };
-    BTreeMap::from([
-        (
-            "{{table_data}}",
-            build_candidate_coat_table_data(target_tables, memory_data, table_scheme_tables),
-        ),
-        ("{{conversation}}", conversation),
-        (
-            "{{user_profile}}",
-            build_candidate_user_context_text(user_context, character_name),
-        ),
-        ("{{user_name}}", user_name),
-        ("{{character_extra}}", String::new()),
-        ("{{extension}}", String::new()),
-    ])
-}
-
-fn replace_candidate_magic_vars(text: &str, values: &BTreeMap<&'static str, String>) -> String {
-    let mut rendered = text.to_string();
-    for (key, value) in values {
-        rendered = rendered.replace(key, value);
-    }
-    for (legacy, key) in [
-        ("$0", "{{table_data}}"),
-        ("$1", "{{conversation}}"),
-        ("$U", "{{user_profile}}"),
-        ("$4", "{{character_extra}}"),
-        ("$8", "{{extension}}"),
-    ] {
-        if let Some(value) = values.get(key) {
-            rendered = rendered.replace(legacy, value);
-        }
-    }
-    rendered
-}
-
-fn candidate_has_magic_vars(text: &str) -> bool {
-    text.contains("{{")
-        || ["$0", "$1", "$U", "$4", "$8"]
-            .iter()
-            .any(|needle| text.contains(needle))
-}
-
-fn substitute_candidate_fill_prompt_vars(
-    text: &str,
-    character_name: &str,
-    table_desc: &str,
-    magic_vars: Option<&BTreeMap<&'static str, String>>,
-) -> String {
-    let rendered = magic_vars
-        .map(|vars| replace_candidate_magic_vars(text, vars))
-        .unwrap_or_else(|| text.to_string());
-    rendered
-        .replace("{character_name}", character_name)
-        .replace("{table_desc}", table_desc)
-}
-
-fn build_candidate_legacy_user_context(
-    messages: &[CandidateTableFillConversationMessage],
-    memory_data: &BTreeMap<String, Vec<Value>>,
-    target_tables: &[String],
-) -> String {
-    let mut parts = Vec::new();
-    if !messages.is_empty() {
-        parts.push("## 近期对话记录".to_string());
-        for message in messages {
-            parts.push(format!("[{}] {}", message.role, message.content));
-        }
-    }
-    parts.push("\n## 当前记忆数据".to_string());
-    for table_name in target_tables {
-        let records = memory_data.get(table_name).cloned().unwrap_or_default();
-        parts.push(format!("\n### {table_name}"));
-        if records.is_empty() {
-            parts.push("(空)".to_string());
-        } else {
-            parts.push(serde_json::to_string_pretty(&records).unwrap_or_else(|_| "[]".to_string()));
-        }
-    }
-    parts.push("\n请分析以上信息，生成需要执行的记忆表格操作指令。".to_string());
-    parts.join("\n")
-}
-
-fn build_candidate_fill_prompt_messages(
-    character_name: &str,
-    messages: &[CandidateTableFillConversationMessage],
-    memory_data: &BTreeMap<String, Vec<Value>>,
-    target_tables: &[String],
-    prompt_text: &str,
-    blocks: &[CandidateTableFillBlock],
-    table_scheme_tables: Option<&Value>,
-    user_context: &CandidateTableFillUserContext,
-) -> Vec<CandidateTableFillPromptMessage> {
-    let table_desc = build_candidate_table_desc(target_tables, table_scheme_tables);
-    let enabled_blocks = blocks
-        .iter()
-        .filter(|block| block.enabled)
-        .collect::<Vec<_>>();
-    if !enabled_blocks.is_empty() {
-        let has_coat_placeholders = enabled_blocks
-            .iter()
-            .any(|block| candidate_has_magic_vars(&block.content));
-        let magic_vars = has_coat_placeholders.then(|| {
-            build_candidate_coat_vars(
-                messages,
-                memory_data,
-                target_tables,
-                character_name,
-                table_scheme_tables,
-                user_context,
-            )
-        });
-        let mut rendered = enabled_blocks
-            .into_iter()
-            .map(|block| CandidateTableFillPromptMessage {
-                role: block.role.clone(),
-                content: substitute_candidate_fill_prompt_vars(
-                    &block.content,
-                    character_name,
-                    &table_desc,
-                    magic_vars.as_ref(),
-                ),
-            })
-            .collect::<Vec<_>>();
-        if !has_coat_placeholders {
-            rendered.push(CandidateTableFillPromptMessage {
-                role: "user".to_string(),
-                content: build_candidate_legacy_user_context(messages, memory_data, target_tables),
-            });
-        }
-        return rendered;
-    }
-
-    vec![
-        CandidateTableFillPromptMessage {
-            role: "system".to_string(),
-            content: substitute_candidate_fill_prompt_vars(
-                prompt_text,
-                character_name,
-                &table_desc,
-                None,
-            ),
-        },
-        CandidateTableFillPromptMessage {
-            role: "user".to_string(),
-            content: build_candidate_legacy_user_context(messages, memory_data, target_tables),
-        },
-    ]
-}
-
-fn render_candidate_table_fill_text_prompt(messages: &[CandidateTableFillPromptMessage]) -> String {
-    messages
-        .iter()
-        .filter_map(|message| {
-            let content = message.content.trim();
-            (!content.is_empty()).then(|| format!("[{}]\n{content}", message.role))
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
-fn candidate_table_fill_parser_context(
-    valid_names: &BTreeSet<String>,
-    target_tables: &[String],
-    row_id_map: BTreeMap<String, Vec<Uuid>>,
-    column_maps: BTreeMap<String, Vec<MemoryTableFillColumnDescriptor>>,
-) -> MemoryTableFillResponseParserContext {
-    MemoryTableFillResponseParserContext {
-        valid_tables: valid_names.iter().cloned().collect(),
-        builtin_tables: BUILTIN_TABLE_NAMES
-            .iter()
-            .map(|value| (*value).to_string())
-            .collect(),
-        table_index_map: target_tables
-            .iter()
-            .enumerate()
-            .map(|(index, table)| (index, table.clone()))
-            .collect(),
-        row_id_map,
-        column_maps,
-    }
-}
-
-fn candidate_memory_record_select_sql(table: CandidateMemoryRecordTable) -> String {
-    let sql_table = table.sql_table();
-    match table.kind {
-        CandidateMemoryRecordTableKind::WorldAnchor => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, updated_at, \
-             NULL::text AS name, NULL::text AS relationship, NULL::text AS description, \
-             NULL::text AS recent_dynamics, NULL::text AS title, NULL::text AS status, \
-             NULL::text AS summary, NULL::timestamptz AS source_date, NULL::timestamptz AS event_date, \
-             recent_life_track, NULL::uuid AS conversation_id, NULL::integer AS turn_start, \
-             NULL::integer AS turn_end FROM {sql_table}"
-        ),
-        CandidateMemoryRecordTableKind::MentalState => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, updated_at, \
-             NULL::text AS name, NULL::text AS relationship, NULL::text AS description, \
-             NULL::text AS recent_dynamics, NULL::text AS title, NULL::text AS status, \
-             NULL::text AS summary, NULL::timestamptz AS source_date, NULL::timestamptz AS event_date, \
-             NULL::text AS recent_life_track, NULL::uuid AS conversation_id, NULL::integer AS turn_start, \
-             NULL::integer AS turn_end FROM {sql_table}"
-        ),
-        CandidateMemoryRecordTableKind::Characters => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, updated_at, \
-             name, relationship, description, recent_dynamics, NULL::text AS title, NULL::text AS status, \
-             NULL::text AS summary, NULL::timestamptz AS source_date, NULL::timestamptz AS event_date, \
-             NULL::text AS recent_life_track, NULL::uuid AS conversation_id, NULL::integer AS turn_start, \
-             NULL::integer AS turn_end FROM {sql_table}"
-        ),
-        CandidateMemoryRecordTableKind::Tasks => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, updated_at, \
-             NULL::text AS name, NULL::text AS relationship, NULL::text AS description, \
-             NULL::text AS recent_dynamics, title, status, NULL::text AS summary, \
-             NULL::timestamptz AS source_date, NULL::timestamptz AS event_date, \
-             NULL::text AS recent_life_track, NULL::uuid AS conversation_id, NULL::integer AS turn_start, \
-             NULL::integer AS turn_end FROM {sql_table}"
-        ),
-        CandidateMemoryRecordTableKind::ChatSummaries => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, NULL::timestamptz AS updated_at, \
-             NULL::text AS name, NULL::text AS relationship, NULL::text AS description, \
-             NULL::text AS recent_dynamics, NULL::text AS title, NULL::text AS status, summary, source_date, \
-             NULL::timestamptz AS event_date, NULL::text AS recent_life_track, conversation_id, turn_start, \
-             turn_end FROM {sql_table}"
-        ),
-        CandidateMemoryRecordTableKind::Events => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, updated_at, \
-             NULL::text AS name, NULL::text AS relationship, description, NULL::text AS recent_dynamics, \
-             title, NULL::text AS status, NULL::text AS summary, NULL::timestamptz AS source_date, event_date, \
-             NULL::text AS recent_life_track, NULL::uuid AS conversation_id, NULL::integer AS turn_start, \
-             NULL::integer AS turn_end FROM {sql_table}"
-        ),
-        CandidateMemoryRecordTableKind::Generic => format!(
-            "SELECT id, user_id, character_id, content, version, created_at, updated_at, \
-             NULL::text AS name, NULL::text AS relationship, NULL::text AS description, \
-             NULL::text AS recent_dynamics, NULL::text AS title, NULL::text AS status, \
-             NULL::text AS summary, NULL::timestamptz AS source_date, NULL::timestamptz AS event_date, \
-             NULL::text AS recent_life_track, NULL::uuid AS conversation_id, NULL::integer AS turn_start, \
-             NULL::integer AS turn_end FROM {sql_table}"
-        ),
-    }
-}
-
-fn push_candidate_memory_record_scope(
-    builder: &mut QueryBuilder<'_, Postgres>,
-    table: CandidateMemoryRecordTable,
-    user_id: Uuid,
-    character_id: Uuid,
-    table_name: &str,
-) {
-    builder
-        .push(" WHERE user_id = ")
-        .push_bind(user_id)
-        .push(" AND character_id = ")
-        .push_bind(character_id);
-    if table.is_generic() {
-        builder
-            .push(" AND table_name = ")
-            .push_bind(table_name.to_string());
-    }
-}
-
-fn candidate_memory_record_row_from_pg(row: sqlx::postgres::PgRow) -> CandidateMemoryRecordRow {
-    CandidateMemoryRecordRow {
-        id: row.get("id"),
-        content: row.get("content"),
-        version: row.get("version"),
-        name: row.get("name"),
-        relationship: row.get("relationship"),
-        description: row.get("description"),
-        recent_dynamics: row.get("recent_dynamics"),
-        title: row.get("title"),
-        status: row.get("status"),
-        summary: row.get("summary"),
-        source_date: row.get("source_date"),
-        event_date: row.get("event_date"),
-        recent_life_track: row.get("recent_life_track"),
-        conversation_id: row.get("conversation_id"),
-        turn_start: row.get("turn_start"),
-        turn_end: row.get("turn_end"),
-    }
-}
-
 impl CandidateWriteConfig {
     pub fn from_api_shell_config(config: &ApiShellConfig) -> Result<Self, CandidateWriteError> {
         Self::from_api_shell_config_with_role(config, std::env::var("BLACKBOX_RUST_ROLE").ok())
@@ -2397,16 +1164,16 @@ impl CandidateWriteConfig {
         rust_role: Option<String>,
     ) -> Result<Self, CandidateWriteError> {
         let runtime_mode = config.ownership_mode.into_runtime_mode();
-        let candidate_runtime_assets_required =
+        let runtime_assets_required =
             candidate_runtime_assets_required(runtime_mode, rust_role.as_deref());
-        let redis_url = if candidate_runtime_assets_required {
+        let redis_url = if runtime_assets_required {
             required_config_value("REDIS_URL", &config.redis_url)?
         } else {
             String::new()
         };
         let encryption_key_b64 = match config.auth.encryption_key_b64.clone() {
             Some(key) => key,
-            None if candidate_runtime_assets_required => {
+            None if runtime_assets_required => {
                 return Err(CandidateWriteError::MissingConfig("ENCRYPTION_KEY"));
             }
             None => String::new(),
@@ -2420,8 +1187,6 @@ impl CandidateWriteConfig {
             runtime_mode,
             internal_service_token: config.internal_service_token.clone(),
             task_queue_name: config.task_queue_name.clone(),
-            memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
-            memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
             export_queue_name: config.export_queue_name.clone(),
             backup_queue_name: config.backup_queue_name.clone(),
             restore_queue_name: config.restore_queue_name.clone(),
@@ -2467,9 +1232,7 @@ fn candidate_runtime_assets_required(runtime_mode: RuntimeMode, rust_role: Optio
         || matches!(
             rust_role,
             Some(
-                "memory-writeback-worker"
-                    | "memory-rebuild-worker"
-                    | "export-worker"
+                "export-worker"
                     | "backup-worker"
                     | "backup-cron-scheduler"
                     | "backup-cron-scheduler-once"
@@ -2516,35 +1279,6 @@ fn build_artifact_worker_queue_payload(
     payload["max_attempts"] = json!(ARTIFACT_WORKER_MAX_ATTEMPTS);
     payload["last_error"] = serde_json::Value::Null;
     payload
-}
-
-fn build_memory_writeback_execute_payload(command: &MemoryWritebackCommand) -> serde_json::Value {
-    build_queue_payload(
-        MEMORY_WRITEBACK_EXECUTE_TASK_NAME,
-        json!({
-            "user_id": command.user_id.to_string(),
-            "character_id": command.character_id.to_string(),
-            "conversation_id": command.conversation_id.to_string(),
-            "user_profile_id": command.user_profile_id.map(|id| id.to_string()),
-            "message_ids": command.message_ids.iter().map(Uuid::to_string).collect::<Vec<_>>(),
-        }),
-    )
-}
-
-fn build_memory_rebuild_execute_payload(
-    request: &CandidateMemoryRebuildRuntimeStartRequest,
-    job_id: Uuid,
-) -> serde_json::Value {
-    build_queue_payload(
-        MEMORY_REBUILD_EXECUTE_TASK_NAME,
-        json!({
-            "user_id": request.user_id.to_string(),
-            "character_id": request.character_id.to_string(),
-            "job_id": job_id.to_string(),
-            "mode": request.mode,
-            "start_from": request.start_from.unwrap_or(0),
-        }),
-    )
 }
 
 fn build_export_execute_payload(request: &CandidateExportExecuteRequest) -> serde_json::Value {
@@ -2641,23 +1375,9 @@ pub type LiveCandidateWriteService =
     CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueue>;
 
 #[derive(Debug, Clone, PartialEq)]
-struct CandidateMemoryWritebackEmbedExecution {
-    response: CandidateMemoryWritebackEmbedResponse,
-    token_usage: TokenUsageLedgerWrite,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 struct CandidateTextGenerateExecution {
     response: CandidateTextGenerateResponse,
     token_usage: TokenUsageLedgerWrite,
-}
-
-#[async_trait]
-trait CandidateEmbeddingGateway: Send + Sync {
-    async fn embed_texts(
-        &self,
-        request: &CandidateMemoryWritebackEmbedRequest,
-    ) -> Result<CandidateMemoryWritebackEmbedExecution, CandidateWriteError>;
 }
 
 #[async_trait]
@@ -2667,30 +1387,6 @@ trait CandidateTextGateway: Send + Sync {
         request: &CandidateTextGenerateRequest,
     ) -> Result<CandidateTextGenerateExecution, CandidateWriteError>;
 }
-
-struct LiveCandidateEmbeddingGateway {
-    resolver: Arc<dyn EmbeddingRuntimeResolver>,
-    client: Client,
-    encryption_key_b64: String,
-    openai_compat_litellm_enabled: bool,
-}
-
-impl LiveCandidateEmbeddingGateway {
-    fn new(
-        resolver: Arc<dyn EmbeddingRuntimeResolver>,
-        client: Client,
-        encryption_key_b64: String,
-        openai_compat_litellm_enabled: bool,
-    ) -> Self {
-        Self {
-            resolver,
-            client,
-            encryption_key_b64,
-            openai_compat_litellm_enabled,
-        }
-    }
-}
-
 struct LiveCandidateTextGateway {
     resolver: Arc<dyn TextRuntimeResolver>,
     client: Client,
@@ -2713,21 +1409,6 @@ impl LiveCandidateTextGateway {
         }
     }
 }
-
-struct DisabledCandidateEmbeddingGateway;
-
-#[async_trait]
-impl CandidateEmbeddingGateway for DisabledCandidateEmbeddingGateway {
-    async fn embed_texts(
-        &self,
-        _request: &CandidateMemoryWritebackEmbedRequest,
-    ) -> Result<CandidateMemoryWritebackEmbedExecution, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory writeback embedding gateway is not configured".to_string(),
-        ))
-    }
-}
-
 struct DisabledCandidateTextGateway;
 
 #[async_trait]
@@ -2778,85 +1459,6 @@ fn calculate_estimated_cost(
     let completion_cost =
         (f64::from(completion_tokens) * pricing.output_price_per_million) / 1_000_000.0;
     prompt_cost + completion_cost
-}
-
-#[async_trait]
-impl CandidateEmbeddingGateway for LiveCandidateEmbeddingGateway {
-    async fn embed_texts(
-        &self,
-        request: &CandidateMemoryWritebackEmbedRequest,
-    ) -> Result<CandidateMemoryWritebackEmbedExecution, CandidateWriteError> {
-        let mut runtime_request = self
-            .resolver
-            .resolve_for_user(request.user_id)
-            .await
-            .map_err(CandidateWriteError::EmbeddingRuntime)?;
-        runtime_request.character_id = request.character_id;
-
-        let resolved = resolve_embedding_runtime_request(
-            runtime_request,
-            &self.encryption_key_b64,
-            self.openai_compat_litellm_enabled,
-        )
-        .map_err(CandidateWriteError::EmbeddingRuntime)?;
-
-        let provider = resolved.provider.clone();
-        let model = resolved.model.clone();
-        let pricing = resolved.pricing.clone();
-        let mut vectors = Vec::with_capacity(request.texts.len());
-        let mut prompt_tokens = 0_u32;
-        let mut cache_read_prompt_tokens = 0_u32;
-        let mut total_tokens = 0_u32;
-
-        for text in &request.texts {
-            let ExecutedEmbeddingRuntime { response, .. } =
-                execute_embedding_runtime(&self.client, resolved.clone(), text)
-                    .await
-                    .map_err(CandidateWriteError::EmbeddingRuntime)?;
-            prompt_tokens = prompt_tokens.saturating_add(response.prompt_tokens);
-            cache_read_prompt_tokens =
-                cache_read_prompt_tokens.saturating_add(response.cache_read_prompt_tokens);
-            total_tokens = total_tokens.saturating_add(response.total_tokens);
-            vectors.push(response.vector);
-        }
-
-        let estimated_cost = calculate_estimated_cost(
-            prompt_tokens,
-            0,
-            cache_read_prompt_tokens,
-            0,
-            &pricing.pricing,
-        );
-        let token_usage = TokenUsageLedgerWrite {
-            user_id: request.user_id,
-            conversation_id: Some(request.conversation_id),
-            model_preset_id: pricing.model_preset_id,
-            provider: provider.clone(),
-            model: model.clone(),
-            task_type: "embedding".to_string(),
-            prompt_tokens,
-            cache_write_prompt_tokens: 0,
-            cache_read_prompt_tokens,
-            completion_tokens: 0,
-            total_tokens,
-            estimated_cost,
-        };
-
-        Ok(CandidateMemoryWritebackEmbedExecution {
-            response: CandidateMemoryWritebackEmbedResponse {
-                provider,
-                model,
-                vectors,
-                prompt_tokens,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens,
-                completion_tokens: 0,
-                total_tokens,
-                estimated_cost,
-            },
-            token_usage,
-        })
-    }
 }
 
 #[async_trait]
@@ -2964,132 +1566,6 @@ pub trait CandidateWriteRepository: Send + Sync {
         &self,
         usage: &TokenUsageLedgerWrite,
     ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError>;
-
-    async fn insert_memory_vector_records(
-        &self,
-        request: &CandidateMemoryVectorStoreRequest,
-    ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError>;
-
-    async fn prepare_memory_writeback_context(
-        &self,
-        request: &CandidateMemoryWritebackPrepareRequest,
-    ) -> Result<CandidateMemoryWritebackPreparedContext, CandidateWriteError>;
-
-    async fn inspect_memory_writeback_finalize_eligibility(
-        &self,
-        _request: &CandidateMemoryWritebackFinalizeEligibilityRequest,
-    ) -> Result<CandidateMemoryWritebackFinalizeEligibility, CandidateWriteError> {
-        Ok(memory_writeback_finalize_eligibility_from_config(None))
-    }
-
-    async fn build_memory_writeback_due_auto_fill_runtime_input(
-        &self,
-        _request: &CandidateMemoryWritebackFinalizeEligibilityRequest,
-    ) -> Result<CandidateMemoryWritebackDueAutoFillRuntimeInput, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory writeback due auto-fill runtime input is not configured".to_string(),
-        ))
-    }
-
-    async fn mark_memory_writeback_auto_fill_config_updated(
-        &self,
-        _user_id: Uuid,
-        _character_id: Uuid,
-    ) -> Result<(), CandidateWriteError> {
-        Ok(())
-    }
-
-    async fn validate_and_lock_embedding_dim(
-        &self,
-        character_id: Uuid,
-        embedding_dim: usize,
-        embedding_model: &str,
-    ) -> Result<(), CandidateWriteError>;
-
-    async fn load_world_anchor_recent_life_track(
-        &self,
-        _user_id: Uuid,
-        _character_id: Uuid,
-    ) -> Result<Option<String>, CandidateWriteError> {
-        Ok(None)
-    }
-
-    async fn update_world_anchor_recent_life_track(
-        &self,
-        _user_id: Uuid,
-        _character_id: Uuid,
-        _recent_life_track: &str,
-    ) -> Result<(), CandidateWriteError> {
-        Ok(())
-    }
-
-    async fn list_character_dynamics_for_compression(
-        &self,
-        _user_id: Uuid,
-        _character_id: Uuid,
-    ) -> Result<Vec<CandidateCharacterDynamicsRecord>, CandidateWriteError> {
-        Ok(vec![])
-    }
-
-    async fn update_character_recent_dynamics(
-        &self,
-        _record_id: Uuid,
-        _recent_dynamics: &str,
-    ) -> Result<(), CandidateWriteError> {
-        Ok(())
-    }
-
-    async fn parse_memory_table_fill_response(
-        &self,
-        request: &MemoryTableFillParseRequest,
-    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
-        Ok(parse_memory_table_fill_apply_request(request))
-    }
-
-    async fn apply_memory_table_fill(
-        &self,
-        _request: &MemoryTableFillApplyRuntimeRequest,
-    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory table-fill apply runtime is not configured".to_string(),
-        ))
-    }
-
-    async fn apply_memory_table_fill_embedding(
-        &self,
-        _gateway: &dyn MemoryTableFillEmbeddingGateway,
-        _request: &MemoryTableFillEmbeddingRuntimeRequest,
-    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory table-fill embedding runtime is not configured".to_string(),
-        ))
-    }
-
-    async fn begin_memory_rebuild_runtime(
-        &self,
-        _request: &CandidateMemoryRebuildRuntimeStartRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory rebuild runtime start is not configured".to_string(),
-        ))
-    }
-
-    async fn cancel_memory_rebuild_runtime(
-        &self,
-        _request: &CandidateMemoryRebuildRuntimeCancelRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory rebuild runtime cancel is not configured".to_string(),
-        ))
-    }
-
-    async fn mark_memory_rebuild_runtime_failed(
-        &self,
-        _job_id: Uuid,
-        _error_message: &str,
-    ) -> Result<(), CandidateWriteError> {
-        Ok(())
-    }
 
     async fn begin_backup_runtime(
         &self,
@@ -3201,12 +1677,21 @@ pub trait CandidateWriteRepository: Send + Sync {
 
 pub struct SqlxCandidateWriteRepository {
     pool: PgPool,
+    hindsight: Arc<dyn HindsightPort>,
 }
 
 #[derive(Debug, Clone)]
 struct ExportArchiveData {
     payload: Value,
     uploads_root: PathBuf,
+    hindsight_banks: Vec<HindsightBankArchive>,
+}
+
+#[derive(Debug, Clone)]
+struct HindsightBankArchive {
+    character_id: Uuid,
+    archive_path: String,
+    archive: Vec<u8>,
 }
 
 fn cleanup_skip_reason_label(reason: CleanupSkipReason) -> &'static str {
@@ -3366,6 +1851,15 @@ pub fn write_storage_archive(
     payload: &Value,
     uploads_root: &Path,
 ) -> Result<u64, CandidateWriteError> {
+    write_storage_archive_with_hindsight(archive_path, payload, uploads_root, &[])
+}
+
+fn write_storage_archive_with_hindsight(
+    archive_path: &Path,
+    payload: &Value,
+    uploads_root: &Path,
+    hindsight_banks: &[HindsightBankArchive],
+) -> Result<u64, CandidateWriteError> {
     if let Some(parent) = archive_path.parent() {
         ensure_storage_archive_output_parent_no_follow(parent)?;
     }
@@ -3387,6 +1881,46 @@ pub fn write_storage_archive(
     header.set_mode(0o644);
     header.set_cksum();
     tar.append_data(&mut header, "data.json", Cursor::new(json_bytes))?;
+
+    let manifest = json!({
+        "format_version": 1,
+        "banks": hindsight_banks
+            .iter()
+            .map(|bank| json!({
+                "character_id": bank.character_id,
+                "archive": bank.archive_path,
+            }))
+            .collect::<Vec<_>>(),
+    });
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
+    let mut manifest_header = TarHeader::new_gnu();
+    manifest_header.set_size(manifest_bytes.len() as u64);
+    manifest_header.set_mode(0o600);
+    manifest_header.set_cksum();
+    tar.append_data(
+        &mut manifest_header,
+        "hindsight/manifest.json",
+        Cursor::new(manifest_bytes),
+    )?;
+    for bank in hindsight_banks {
+        if bank.archive.is_empty()
+            || bank.archive_path != format!("hindsight/banks/{}.zip", bank.character_id)
+        {
+            return Err(CandidateWriteError::ArchivePath(format!(
+                "invalid Hindsight archive for character {}",
+                bank.character_id
+            )));
+        }
+        let mut bank_header = TarHeader::new_gnu();
+        bank_header.set_size(bank.archive.len() as u64);
+        bank_header.set_mode(0o600);
+        bank_header.set_cksum();
+        tar.append_data(
+            &mut bank_header,
+            &bank.archive_path,
+            Cursor::new(&bank.archive),
+        )?;
+    }
 
     if storage_archive_uploads_root_is_directory_no_follow(uploads_root) {
         for entry in WalkDir::new(uploads_root) {
@@ -3532,404 +2066,16 @@ fn create_storage_archive_output_file(path: &Path) -> Result<fs::File, Candidate
 }
 
 impl SqlxCandidateWriteRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
-
-    async fn ensure_candidate_default_table_scheme(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Value, CandidateWriteError> {
-        let rows = sqlx::query(
-            "SELECT id, tables
-             FROM table_schemes
-             WHERE user_id = $1 AND is_system = TRUE
-             ORDER BY created_at, id",
-        )
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await?;
-
-        if rows.is_empty() {
-            let tables = default_table_scheme_tables_for_candidate()?;
-            sqlx::query(
-                "INSERT INTO table_schemes (id, user_id, name, description, is_system, tables)
-                 VALUES ($1, $2, $3, $4, TRUE, $5)",
-            )
-            .bind(Uuid::new_v4())
-            .bind(user_id)
-            .bind(DEFAULT_TABLE_SCHEME_NAME)
-            .bind(DEFAULT_TABLE_SCHEME_DESCRIPTION)
-            .bind(&tables)
-            .execute(&self.pool)
-            .await?;
-            return Ok(tables);
-        }
-
-        for duplicate in rows.iter().skip(1) {
-            let duplicate_id: Uuid = duplicate.get("id");
-            sqlx::query(
-                "UPDATE table_schemes SET is_system = FALSE, updated_at = NOW() WHERE id = $1",
-            )
-            .bind(duplicate_id)
-            .execute(&self.pool)
-            .await?;
-        }
-
-        Ok(rows[0].get("tables"))
-    }
-
-    async fn load_candidate_table_scheme_tables(
-        &self,
-        user_id: Uuid,
-        table_scheme_id: Option<Uuid>,
-    ) -> Result<Option<Value>, CandidateWriteError> {
-        if let Some(scheme_id) = table_scheme_id {
-            let row = sqlx::query(
-                "SELECT tables
-                 FROM table_schemes
-                 WHERE id = $1 AND user_id = $2
-                 LIMIT 1",
-            )
-            .bind(scheme_id)
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await?;
-            return Ok(row.map(|row| row.get("tables")));
-        }
-
-        Ok(Some(
-            self.ensure_candidate_default_table_scheme(user_id).await?,
-        ))
-    }
-
-    async fn load_candidate_table_fill_scheme_blocks_and_temperature(
-        &self,
-        user_id: Uuid,
-        scheme_id: Uuid,
-    ) -> Result<(Vec<CandidateTableFillBlock>, String, f64), CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT
-                 s.prompt_text,
-                 s.temperature,
-                 COALESCE(
-                     jsonb_agg(
-                         jsonb_build_object(
-                             'role', b.role,
-                             'content', b.content,
-                             'enabled', b.enabled,
-                             'order_no', b.order_no
-                         ) ORDER BY b.order_no
-                     ) FILTER (WHERE b.id IS NOT NULL),
-                     '[]'::jsonb
-                 ) AS blocks
-             FROM table_fill_schemes s
-             LEFT JOIN table_fill_scheme_blocks b ON b.scheme_id = s.id
-             WHERE s.id = $1 AND s.user_id = $2
-             GROUP BY s.id, s.prompt_text, s.temperature",
-        )
-        .bind(scheme_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| CandidateWriteError::NotFound("Scheme not found".to_string()))?;
-
-        let blocks_value: Value = row.get("blocks");
-        let mut blocks = blocks_value
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|block| {
-                let object = block.as_object()?;
-                Some(CandidateTableFillBlock {
-                    role: object
-                        .get("role")
-                        .and_then(Value::as_str)
-                        .unwrap_or("system")
-                        .to_string(),
-                    content: object
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                    enabled: object
-                        .get("enabled")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
-                    order_no: object
-                        .get("order_no")
-                        .and_then(Value::as_i64)
-                        .and_then(|value| i32::try_from(value).ok())
-                        .unwrap_or_default(),
-                })
-            })
-            .collect::<Vec<_>>();
-        blocks.sort_by_key(|block| block.order_no);
-
-        let prompt_text = row.get::<String, _>("prompt_text").trim().to_string();
-        let prompt_text = if prompt_text.is_empty() {
-            default_table_fill_prompt_template_for_candidate()?
-        } else {
-            prompt_text
-        };
-        Ok((blocks, prompt_text, row.get("temperature")))
-    }
-
-    async fn load_candidate_table_fill_bound_profile_id(
-        &self,
-        user_id: Uuid,
-        conversation_id: Uuid,
-    ) -> Result<Option<Uuid>, CandidateWriteError> {
-        sqlx::query_scalar::<_, Option<Uuid>>(
-            "SELECT user_profile_id
-             FROM conversations
-             WHERE id = $1 AND user_id = $2
-             LIMIT 1",
-        )
-        .bind(conversation_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map(|value| value.flatten())
-        .map_err(CandidateWriteError::Database)
-    }
-
-    async fn load_candidate_table_fill_conversation_messages(
-        &self,
-        user_id: Uuid,
-        conversation_id: Uuid,
-        context_depth: i32,
-    ) -> Result<Vec<CandidateTableFillConversationMessage>, CandidateWriteError> {
-        if !(1..=200).contains(&context_depth) {
-            return Err(CandidateWriteError::InvalidInput(
-                "context_depth must be between 1 and 200".to_string(),
-            ));
-        }
-        let query = table_fill_conversation_messages_query();
-        let rows = sqlx::query(&query)
-            .bind(conversation_id)
-            .bind(user_id)
-            .bind(i64::from(context_depth) * 2)
-            .fetch_all(&self.pool)
-            .await?;
-
-        Ok(rows
-            .into_iter()
-            .rev()
-            .map(|row| CandidateTableFillConversationMessage {
-                role: row.get("role"),
-                content: row.get("content"),
-            })
-            .collect())
-    }
-
-    async fn load_candidate_table_fill_user_context(
-        &self,
-        user_id: Uuid,
-        user_profile_id: Option<Uuid>,
-    ) -> Result<CandidateTableFillUserContext, CandidateWriteError> {
-        if let Some(profile_id) = user_profile_id
-            && let Some(row) = sqlx::query(
-                "SELECT username, persona, signature, birthday::text AS birthday
-                 FROM user_profiles
-                 WHERE id = $1 AND user_id = $2
-                 LIMIT 1",
-            )
-            .bind(profile_id)
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await?
-        {
-            return Ok(CandidateTableFillUserContext {
-                username: row.get("username"),
-                persona: row.get::<Option<String>, _>("persona").unwrap_or_default(),
-                signature: row
-                    .get::<Option<String>, _>("signature")
-                    .unwrap_or_default(),
-                birthday: row.get::<Option<String>, _>("birthday").unwrap_or_default(),
-            });
-        }
-
-        if let Some(row) = sqlx::query(
-            "SELECT username, persona, signature, birthday::text AS birthday
-             FROM user_profiles
-             WHERE user_id = $1 AND is_default = TRUE
-             LIMIT 1",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?
-        {
-            return Ok(CandidateTableFillUserContext {
-                username: row.get("username"),
-                persona: row.get::<Option<String>, _>("persona").unwrap_or_default(),
-                signature: row
-                    .get::<Option<String>, _>("signature")
-                    .unwrap_or_default(),
-                birthday: row.get::<Option<String>, _>("birthday").unwrap_or_default(),
-            });
-        }
-
-        let username = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT username FROM users WHERE id = $1 LIMIT 1",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten()
-        .unwrap_or_else(|| "用户".to_string());
-
-        Ok(CandidateTableFillUserContext {
-            username,
-            persona: String::new(),
-            signature: String::new(),
-            birthday: String::new(),
+    pub fn new(pool: PgPool) -> Result<Self, HindsightError> {
+        Ok(Self {
+            pool,
+            hindsight: build_hindsight_client_from_env()?,
         })
     }
 
-    async fn load_candidate_character_name(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<String, CandidateWriteError> {
-        sqlx::query_scalar::<_, String>(
-            "SELECT name FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
-        )
-        .bind(character_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| CandidateWriteError::NotFound("Ai Character not found".to_string()))
-    }
-
-    async fn load_candidate_table_fill_memory_context(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-        target_tables: &[String],
-        table_scheme_tables: Option<&Value>,
-    ) -> Result<
-        (
-            BTreeMap<String, Vec<Value>>,
-            BTreeMap<String, Vec<Uuid>>,
-            BTreeMap<String, Vec<MemoryTableFillColumnDescriptor>>,
-        ),
-        CandidateWriteError,
-    > {
-        let mut memory_data = BTreeMap::new();
-        let mut row_id_map = BTreeMap::new();
-        let mut column_maps = BTreeMap::new();
-
-        for table_name in target_tables {
-            let table = CandidateMemoryRecordTable::from_route_name(table_name)?;
-            let columns = table_columns_for_candidate(table_scheme_tables, table_name);
-            let descriptors =
-                table_fill_column_descriptors_for_candidate(table_scheme_tables, table_name);
-
-            let mut builder = QueryBuilder::new(candidate_memory_record_select_sql(table));
-            push_candidate_memory_record_scope(
-                &mut builder,
-                table,
-                user_id,
-                character_id,
-                table_name,
-            );
-            builder.push(" ORDER BY created_at");
-            let rows = builder
-                .build()
-                .fetch_all(&self.pool)
-                .await?
-                .into_iter()
-                .map(candidate_memory_record_row_from_pg)
-                .collect::<Vec<_>>();
-
-            row_id_map.insert(table_name.clone(), rows.iter().map(|row| row.id).collect());
-            memory_data.insert(
-                table_name.clone(),
-                rows.iter()
-                    .map(|row| serialize_candidate_memory_record_for_table_fill(row, &columns))
-                    .collect(),
-            );
-            column_maps.insert(table_name.clone(), descriptors);
-        }
-
-        Ok((memory_data, row_id_map, column_maps))
-    }
-
-    async fn build_candidate_chat_summary_source_context(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-        conversation_id: Uuid,
-        source_message_ids: &[Uuid],
-    ) -> Result<CandidateChatSummarySourceContext, CandidateWriteError> {
-        if source_message_ids.is_empty() {
-            return Ok(CandidateChatSummarySourceContext::default());
-        }
-
-        let source_query = table_fill_chat_summary_source_messages_query();
-        let rows = sqlx::query(&source_query)
-            .bind(conversation_id)
-            .bind(user_id)
-            .bind(source_message_ids)
-            .bind(character_id)
-            .fetch_all(&self.pool)
-            .await?;
-        if rows.is_empty() {
-            return Ok(CandidateChatSummarySourceContext::default());
-        }
-
-        let first_msg = rows.first().expect("non-empty source rows");
-        let last_msg = rows.last().expect("non-empty source rows");
-
-        let first_created_at: DateTime<Utc> = first_msg.get("created_at");
-        let last_created_at: DateTime<Utc> = last_msg.get("created_at");
-        let first_message_id: Uuid = first_msg.get("id");
-        let last_message_id: Uuid = last_msg.get("id");
-        let position_query = table_fill_chat_summary_position_query();
-        let first_pos: i64 = sqlx::query_scalar(&position_query)
-            .bind(conversation_id)
-            .bind(user_id)
-            .bind(first_created_at)
-            .bind(first_message_id)
-            .fetch_one(&self.pool)
-            .await?;
-        let last_pos: i64 = sqlx::query_scalar(&position_query)
-            .bind(conversation_id)
-            .bind(user_id)
-            .bind(last_created_at)
-            .bind(last_message_id)
-            .fetch_one(&self.pool)
-            .await?;
-
-        let mut metadata = JsonMap::new();
-        metadata.insert(
-            "conversation_id".to_string(),
-            Value::String(conversation_id.to_string()),
-        );
-        metadata.insert(
-            "message_id_start".to_string(),
-            Value::String(first_message_id.to_string()),
-        );
-        metadata.insert(
-            "message_id_end".to_string(),
-            Value::String(last_message_id.to_string()),
-        );
-        if first_pos > 0 {
-            metadata.insert("turn_start".to_string(), json!((first_pos + 1) / 2));
-        }
-        if last_pos > 0 {
-            metadata.insert("turn_end".to_string(), json!((last_pos + 1) / 2));
-        }
-        metadata.insert(
-            "source_date".to_string(),
-            Value::String(last_created_at.to_rfc3339()),
-        );
-        Ok(CandidateChatSummarySourceContext {
-            source_message_ids: rows.iter().map(|row| row.get("id")).collect(),
-            metadata,
-        })
+    #[cfg(test)]
+    fn new_with_hindsight(pool: PgPool, hindsight: Arc<dyn HindsightPort>) -> Self {
+        Self { pool, hindsight }
     }
 
     async fn load_export_archive_data(
@@ -3984,9 +2130,29 @@ impl SqlxCandidateWriteRepository {
             root.insert(table_name.to_string(), Value::Array(values));
         }
 
+        let character_rows =
+            sqlx::query("SELECT id FROM ai_characters WHERE user_id = $1 ORDER BY created_at, id")
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await?;
+        let mut hindsight_banks = Vec::new();
+        for row in character_rows {
+            let character_id: Uuid = row.get("id");
+            let bank_id = memory_bank_id(user_id, character_id);
+            let Some(archive) = self.hindsight.export_bank_archive(&bank_id).await? else {
+                continue;
+            };
+            hindsight_banks.push(HindsightBankArchive {
+                character_id,
+                archive_path: format!("hindsight/banks/{character_id}.zip"),
+                archive,
+            });
+        }
+
         Ok(ExportArchiveData {
             payload: Value::Object(root),
             uploads_root,
+            hindsight_banks,
         })
     }
 
@@ -4120,7 +2286,36 @@ impl SqlxCandidateWriteRepository {
             .await?;
             tx.commit().await?;
 
-            Ok::<_, CandidateWriteError>((import_plan.rebuild_character_ids, upload_stage))
+            for bank_archive in payload.hindsight_bank_archives {
+                let character_name = sqlx::query_scalar::<_, String>(
+                    "SELECT name FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
+                )
+                .bind(bank_archive.character_id)
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await?
+                .ok_or_else(|| {
+                    CandidateWriteError::InvalidInput(format!(
+                        "Hindsight backup references missing character {}",
+                        bank_archive.character_id
+                    ))
+                })?;
+                let bank_id = memory_bank_id(user_id, bank_archive.character_id);
+                self.hindsight
+                    .bank_request(
+                        reqwest::Method::PUT,
+                        &bank_id,
+                        &[],
+                        &[],
+                        Some(json!({ "name": character_name })),
+                    )
+                    .await?;
+                self.hindsight
+                    .import_bank_archive(&bank_id, bank_archive.archive)
+                    .await?;
+            }
+
+            Ok::<_, CandidateWriteError>((Vec::new(), upload_stage))
         }
         .await;
 
@@ -4156,421 +2351,12 @@ impl SqlxCandidateWriteRepository {
         archive_path: &Path,
         archive_data: &ExportArchiveData,
     ) -> Result<u64, CandidateWriteError> {
-        write_storage_archive(
+        write_storage_archive_with_hindsight(
             archive_path,
             &archive_data.payload,
             &archive_data.uploads_root,
+            &archive_data.hindsight_banks,
         )
-    }
-
-    async fn clear_character_vectors_for_rebuild(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<u64, CandidateWriteError> {
-        let deleted = sqlx::query(
-            "DELETE FROM chat_memory_vectors
-             WHERE user_id = $1
-               AND character_id = $2",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .execute(&self.pool)
-        .await?
-        .rows_affected();
-
-        sqlx::query(
-            "UPDATE ai_characters
-             SET embedding_model = NULL,
-                 embedding_dim = 4096
-             WHERE id = $1
-               AND user_id = $2",
-        )
-        .bind(character_id)
-        .bind(user_id)
-        .execute(&self.pool)
-        .await?;
-
-        Ok(deleted)
-    }
-
-    async fn load_rebuild_conversation_messages(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-        start_from: u64,
-    ) -> Result<Vec<(Uuid, Vec<WritebackMessageInput>)>, CandidateWriteError> {
-        let query = memory_rebuild_conversation_messages_query();
-        let rows = sqlx::query(&query)
-            .bind(user_id)
-            .bind(character_id)
-            .fetch_all(&self.pool)
-            .await?;
-
-        let start_idx = usize::try_from(start_from).unwrap_or(usize::MAX);
-        let mut grouped: Vec<(Uuid, Vec<WritebackMessageInput>)> = Vec::new();
-        for (idx, row) in rows.into_iter().enumerate() {
-            if idx < start_idx {
-                continue;
-            }
-            let conversation_id: Uuid = row.get("conversation_id");
-            let message = WritebackMessageInput {
-                id: row.get("id"),
-                role: row.get("role"),
-                content: row.get("content"),
-                created_at: row.get("created_at"),
-            };
-            if let Some((last_conversation_id, messages)) = grouped.last_mut()
-                && *last_conversation_id == conversation_id
-            {
-                messages.push(message);
-                continue;
-            }
-            grouped.push((conversation_id, vec![message]));
-        }
-        Ok(grouped)
-    }
-
-    async fn load_rebuild_flat_messages(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-        start_from: u64,
-    ) -> Result<Vec<(Uuid, WritebackMessageInput)>, CandidateWriteError> {
-        let query = memory_rebuild_flat_messages_query();
-        let rows = sqlx::query(&query)
-            .bind(user_id)
-            .bind(character_id)
-            .fetch_all(&self.pool)
-            .await?;
-
-        let start_idx = usize::try_from(start_from).unwrap_or(usize::MAX);
-        Ok(rows
-            .into_iter()
-            .enumerate()
-            .filter_map(|(idx, row)| {
-                (idx >= start_idx).then(|| {
-                    (
-                        row.get("conversation_id"),
-                        WritebackMessageInput {
-                            id: row.get("id"),
-                            role: row.get("role"),
-                            content: row.get("content"),
-                            created_at: row.get("created_at"),
-                        },
-                    )
-                })
-            })
-            .collect())
-    }
-
-    async fn load_memory_rebuild_table_fill_runtime_input(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-        messages: &[WritebackMessageInput],
-        conversation_id: Option<Uuid>,
-        source_message_ids: &[Uuid],
-    ) -> Result<CandidateMemoryWritebackDueAutoFillRuntimeInput, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT scheme_id, table_scheme_id, context_depth, update_frequency
-             FROM auto_fill_configs
-             WHERE user_id = $1 AND character_id = $2
-             LIMIT 1",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        let scheme_id: Option<Uuid> = row.as_ref().and_then(|row| row.get("scheme_id"));
-        let table_scheme_id: Option<Uuid> = row.as_ref().and_then(|row| row.get("table_scheme_id"));
-        let context_depth: i32 = row
-            .as_ref()
-            .map(|row| row.get("context_depth"))
-            .unwrap_or(3);
-        let update_frequency: i32 = row
-            .as_ref()
-            .map(|row| row.get("update_frequency"))
-            .unwrap_or(1);
-        let window = u64::try_from((context_depth * 2).max(2)).unwrap_or(2);
-        let step = u64::try_from((update_frequency * 2).max(2)).unwrap_or(2);
-        let table_scheme_tables = self
-            .load_candidate_table_scheme_tables(user_id, table_scheme_id)
-            .await?;
-        let target_tables = target_table_names_for_candidate(table_scheme_tables.as_ref());
-        let valid_names = valid_table_names_for_candidate_scheme(table_scheme_tables.as_ref());
-        let character_name = self
-            .load_candidate_character_name(user_id, character_id)
-            .await?;
-        let user_context = self
-            .load_candidate_table_fill_user_context(user_id, None)
-            .await?;
-        let (blocks, prompt_text, temperature) = if let Some(scheme_id) = scheme_id {
-            self.load_candidate_table_fill_scheme_blocks_and_temperature(user_id, scheme_id)
-                .await?
-        } else {
-            (
-                Vec::new(),
-                default_table_fill_prompt_template_for_candidate()?,
-                default_table_fill_temperature(),
-            )
-        };
-        let (memory_data, row_id_map, column_maps) = self
-            .load_candidate_table_fill_memory_context(
-                user_id,
-                character_id,
-                &target_tables,
-                table_scheme_tables.as_ref(),
-            )
-            .await?;
-        let prompt_messages = messages
-            .iter()
-            .map(|message| CandidateTableFillConversationMessage {
-                role: message.role.clone(),
-                content: message.content.clone().unwrap_or_default(),
-            })
-            .collect::<Vec<_>>();
-        let prompt_messages = build_candidate_fill_prompt_messages(
-            &character_name,
-            &prompt_messages,
-            &memory_data,
-            &target_tables,
-            &prompt_text,
-            &blocks,
-            table_scheme_tables.as_ref(),
-            &user_context,
-        );
-        let source_context = match conversation_id {
-            Some(conversation_id) => {
-                self.build_candidate_chat_summary_source_context(
-                    user_id,
-                    character_id,
-                    conversation_id,
-                    source_message_ids,
-                )
-                .await?
-            }
-            None if source_message_ids.is_empty() => CandidateChatSummarySourceContext::default(),
-            None => {
-                return Err(CandidateWriteError::InvalidInput(
-                    "table-fill source messages must belong to one conversation".to_string(),
-                ));
-            }
-        };
-
-        Ok(CandidateMemoryWritebackDueAutoFillRuntimeInput {
-            prompt: render_candidate_table_fill_text_prompt(&prompt_messages),
-            parser_context: candidate_table_fill_parser_context(
-                &valid_names,
-                &target_tables,
-                row_id_map,
-                column_maps,
-            ),
-            source_message_ids: source_context.source_message_ids,
-            chat_summary_metadata: source_context.metadata,
-            temperature,
-            window,
-            step,
-        })
-    }
-
-    async fn clear_character_memory_tables_for_rebuild(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<u64, CandidateWriteError> {
-        let mut total = 0_u64;
-        for table in [
-            "memory_world_anchor",
-            "memory_mental_state",
-            "memory_characters",
-            "memory_tasks",
-            "memory_chat_summaries",
-            "memory_events",
-            "memory_generic",
-        ] {
-            let statement = format!("DELETE FROM {table} WHERE user_id = $1 AND character_id = $2");
-            total += sqlx::query(&statement)
-                .bind(user_id)
-                .bind(character_id)
-                .execute(&self.pool)
-                .await?
-                .rows_affected();
-        }
-        Ok(total)
-    }
-
-    async fn persist_memory_rebuild_runtime_failure(
-        &self,
-        job_id: Uuid,
-        error_message: &str,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE async_jobs
-             SET status = 'failed',
-                 error_message = $2,
-                 updated_at = NOW()
-             WHERE id = $1
-               AND status IN ('pending', 'running')",
-        )
-        .bind(job_id)
-        .bind(error_message.chars().take(500).collect::<String>())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    async fn ensure_memory_rebuild_character_exists(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<(), CandidateWriteError> {
-        let exists = sqlx::query(
-            "SELECT id
-             FROM ai_characters
-             WHERE id = $1
-               AND user_id = $2
-             LIMIT 1",
-        )
-        .bind(character_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        if exists.is_none() {
-            return Err(CandidateWriteError::NotFound(
-                "Character not found".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    async fn load_rebuild_conversation_profile_map(
-        &self,
-        conversation_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Uuid>, CandidateWriteError> {
-        if conversation_ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let rows = sqlx::query(
-            "SELECT id, user_profile_id
-             FROM conversations
-             WHERE id = ANY($1)",
-        )
-        .bind(conversation_ids)
-        .fetch_all(&self.pool)
-        .await?;
-        let mut map = HashMap::new();
-        for row in rows {
-            let profile_id: Option<Uuid> = row.get("user_profile_id");
-            if let Some(profile_id) = profile_id {
-                map.insert(row.get("id"), profile_id);
-            }
-        }
-        Ok(map)
-    }
-
-    async fn load_profile_username_map(
-        &self,
-        user_id: Uuid,
-        profile_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, CandidateWriteError> {
-        if profile_ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let rows = sqlx::query(
-            "SELECT id, username
-             FROM user_profiles
-             WHERE user_id = $1
-               AND id = ANY($2)",
-        )
-        .bind(user_id)
-        .bind(profile_ids)
-        .fetch_all(&self.pool)
-        .await?;
-        let mut map = HashMap::new();
-        for row in rows {
-            let username: Option<String> = row.get("username");
-            if let Some(username) = Self::normalize_label(username) {
-                map.insert(row.get("id"), username);
-            }
-        }
-        Ok(map)
-    }
-
-    async fn load_character_name_for_rebuild(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<String, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT name
-             FROM ai_characters
-             WHERE id = $1
-               AND user_id = $2
-             LIMIT 1",
-        )
-        .bind(character_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row
-            .and_then(|value| value.get::<Option<String>, _>("name"))
-            .and_then(|value| Self::normalize_label(Some(value)))
-            .unwrap_or_default())
-    }
-
-    fn speaker_labels_for_rebuild(
-        username: Option<&String>,
-        character_name: &str,
-    ) -> HashMap<String, String> {
-        let mut labels = HashMap::new();
-        if let Some(username) = username {
-            labels.insert("user".to_string(), username.clone());
-        }
-        if !character_name.is_empty() {
-            labels.insert("assistant".to_string(), character_name.to_string());
-        }
-        labels
-    }
-
-    async fn update_memory_rebuild_job_stage(
-        &self,
-        job_id: Uuid,
-        stage: &str,
-        processed: u64,
-        total: u64,
-        detail: Option<&Value>,
-    ) -> Result<bool, CandidateWriteError> {
-        let empty_detail = json!({});
-        let progress = memory_rebuild_progress_result(
-            stage,
-            processed,
-            total,
-            detail.unwrap_or(&empty_detail),
-        );
-        let updated = sqlx::query(memory_rebuild_progress_query())
-            .bind(job_id)
-            .bind(progress)
-            .execute(&self.pool)
-            .await?;
-        Ok(updated.rows_affected() == 1)
-    }
-
-    async fn is_memory_rebuild_cancelled(&self, job_id: Uuid) -> Result<bool, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT status
-             FROM async_jobs
-             WHERE id = $1
-             LIMIT 1",
-        )
-        .bind(job_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row
-            .and_then(|value| value.get::<Option<String>, _>("status"))
-            .as_deref()
-            == Some("cancelled"))
     }
 
     async fn insert_token_usage_row(
@@ -4638,131 +2424,6 @@ impl SqlxCandidateWriteRepository {
             has_split_cache_tokens: row.get("has_split_cache_tokens"),
         })
     }
-
-    async fn resolve_writeback_profile_id(
-        &self,
-        conversation_id: Uuid,
-        user_profile_id: Option<Uuid>,
-    ) -> Result<Option<Uuid>, CandidateWriteError> {
-        if user_profile_id.is_some() {
-            return Ok(user_profile_id);
-        }
-
-        let row = sqlx::query(
-            "SELECT user_profile_id
-             FROM conversations
-             WHERE id = $1",
-        )
-        .bind(conversation_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row.and_then(|value| value.get("user_profile_id")))
-    }
-
-    fn normalize_label(raw: Option<String>) -> Option<String> {
-        raw.and_then(|value| {
-            let trimmed = value.trim().to_string();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed)
-            }
-        })
-    }
-
-    async fn load_user_speaker_label(
-        &self,
-        user_id: Uuid,
-        user_profile_id: Option<Uuid>,
-    ) -> Result<String, CandidateWriteError> {
-        if let Some(profile_id) = user_profile_id {
-            let row = sqlx::query(
-                "SELECT username
-                 FROM user_profiles
-                 WHERE id = $1
-                   AND user_id = $2",
-            )
-            .bind(profile_id)
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await?;
-            if let Some(label) = Self::normalize_label(row.and_then(|value| value.get("username")))
-            {
-                return Ok(label);
-            }
-        }
-
-        let default_profile_row = sqlx::query(
-            "SELECT username
-             FROM user_profiles
-             WHERE user_id = $1
-               AND is_default = TRUE
-             ORDER BY created_at
-             LIMIT 1",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        if let Some(label) =
-            Self::normalize_label(default_profile_row.and_then(|value| value.get("username")))
-        {
-            return Ok(label);
-        }
-
-        let user_row = sqlx::query(
-            "SELECT username
-             FROM users
-             WHERE id = $1",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(
-            Self::normalize_label(user_row.and_then(|value| value.get("username")))
-                .unwrap_or_else(|| "用户".to_string()),
-        )
-    }
-
-    async fn load_assistant_speaker_label(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<Option<String>, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT name
-             FROM ai_characters
-             WHERE id = $1
-               AND user_id = $2",
-        )
-        .bind(character_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(Self::normalize_label(
-            row.and_then(|value| value.get("name")),
-        ))
-    }
-
-    async fn is_rebuild_in_progress(
-        &self,
-        character_id: Uuid,
-    ) -> Result<bool, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT id
-             FROM async_jobs
-             WHERE job_type = 'memory_rebuild'
-               AND status = ANY($1)
-               AND payload->>'character_id' = $2
-             LIMIT 1",
-        )
-        .bind(vec!["pending", "running"])
-        .bind(character_id.to_string())
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.is_some())
-    }
 }
 
 fn export_table_names() -> &'static [&'static str] {
@@ -4771,10 +2432,6 @@ fn export_table_names() -> &'static [&'static str] {
         "prompt_templates",
         "prompt_blocks",
         "prompt_schemes",
-        "table_schemes",
-        "table_fill_schemes",
-        "table_fill_scheme_blocks",
-        "auto_fill_configs",
         "ai_characters",
         "conversations",
         "chat_messages",
@@ -4782,20 +2439,12 @@ fn export_table_names() -> &'static [&'static str] {
         "media_assets",
         "sticker_packs",
         "stickers",
-        "memory_world_anchor",
-        "memory_mental_state",
-        "memory_characters",
-        "memory_tasks",
-        "memory_chat_summaries",
-        "memory_events",
-        "memory_generic",
-        "memory_visibility_config",
-        "memory_audit_log",
         "ai_diary_entries",
         "ai_moments",
         "ai_moment_media",
         "ai_moment_interactions",
         "calendar_festival_preferences",
+        "calendar_anniversaries",
         "token_usage_ledger",
         "token_usage_daily",
         "user_provider_credentials",
@@ -4807,7 +2456,6 @@ fn export_table_names() -> &'static [&'static str] {
 fn build_export_table_query(table_name: &str) -> String {
     match table_name {
         "prompt_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT pb.* FROM prompt_blocks pb JOIN prompt_templates pt ON pt.id = pb.template_id WHERE pt.user_id = $1) AS row_payload".to_string(),
-        "table_fill_scheme_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT tfsb.* FROM table_fill_scheme_blocks tfsb JOIN table_fill_schemes tfs ON tfs.id = tfsb.scheme_id WHERE tfs.user_id = $1) AS row_payload".to_string(),
         "chat_messages" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT m.* FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
         "chat_message_assets" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT mm.* FROM chat_message_assets mm JOIN chat_messages m ON m.id = mm.message_id JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
         "stickers" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT s.* FROM stickers s JOIN sticker_packs sp ON sp.id = s.pack_id WHERE sp.user_id = $1) AS row_payload".to_string(),
@@ -4823,31 +2471,19 @@ fn restore_import_table_names() -> &'static [&'static str] {
         "user_profiles",
         "prompt_templates",
         "prompt_schemes",
-        "table_schemes",
-        "table_fill_schemes",
         "ai_characters",
         "conversations",
         "media_assets",
         "sticker_packs",
         "ai_moments",
-        "auto_fill_configs",
         "calendar_festival_preferences",
+        "calendar_anniversaries",
         "chat_messages",
         "chat_message_assets",
         "stickers",
         "prompt_blocks",
-        "table_fill_scheme_blocks",
         "ai_moment_media",
         "ai_moment_interactions",
-        "memory_world_anchor",
-        "memory_mental_state",
-        "memory_characters",
-        "memory_tasks",
-        "memory_chat_summaries",
-        "memory_events",
-        "memory_generic",
-        "memory_visibility_config",
-        "memory_audit_log",
         "ai_diary_entries",
         "token_usage_ledger",
         "token_usage_daily",
@@ -4859,19 +2495,10 @@ fn restore_import_table_names() -> &'static [&'static str] {
 
 fn restore_delete_user_id_table_names(keep_user_profiles: bool) -> Vec<&'static str> {
     let mut tables = vec![
-        "auto_fill_configs",
         "calendar_festival_preferences",
+        "calendar_anniversaries",
         "ai_moments",
         "ai_diary_entries",
-        "memory_audit_log",
-        "memory_visibility_config",
-        "memory_events",
-        "memory_generic",
-        "memory_chat_summaries",
-        "memory_tasks",
-        "memory_characters",
-        "memory_mental_state",
-        "memory_world_anchor",
         "token_usage_ledger",
         "token_usage_daily",
         "sticker_packs",
@@ -4879,8 +2506,6 @@ fn restore_delete_user_id_table_names(keep_user_profiles: bool) -> Vec<&'static 
         "conversations",
         "prompt_schemes",
         "prompt_templates",
-        "table_fill_schemes",
-        "table_schemes",
         "user_provider_credentials",
         "user_model_profiles",
         "external_data_sources",
@@ -4952,7 +2577,6 @@ fn normalize_restore_import_rows(
                 | "chat_message_assets"
                 | "stickers"
                 | "prompt_blocks"
-                | "table_fill_scheme_blocks"
                 | "ai_moment_media"
         ) {
             row.insert("user_id".to_string(), Value::String(user_id.to_string()));
@@ -5202,13 +2826,11 @@ async fn delete_restore_owned_rows(
     keep_user_profiles: bool,
 ) -> Result<(), CandidateWriteError> {
     for query in [
-        "DELETE FROM chat_memory_vectors WHERE user_id = $1",
         "DELETE FROM ai_moment_media WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
         "DELETE FROM ai_moment_interactions WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
         "DELETE FROM chat_message_assets WHERE message_id IN (SELECT m.id FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1)",
         "DELETE FROM chat_messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = $1)",
         "DELETE FROM prompt_blocks WHERE template_id IN (SELECT id FROM prompt_templates WHERE user_id = $1)",
-        "DELETE FROM table_fill_scheme_blocks WHERE scheme_id IN (SELECT id FROM table_fill_schemes WHERE user_id = $1)",
         "DELETE FROM stickers WHERE pack_id IN (SELECT id FROM sticker_packs WHERE user_id = $1)",
     ] {
         sqlx::query(query)
@@ -5786,555 +3408,6 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         self.insert_token_usage_row(usage).await
     }
 
-    async fn insert_memory_vector_records(
-        &self,
-        request: &CandidateMemoryVectorStoreRequest,
-    ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-        for record in &request.records {
-            sqlx::query(
-                "INSERT INTO chat_memory_vectors
-                 (id, user_id, character_id, user_profile_id, content, embedding, source_type, chunk_metadata, source_message_ids)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)",
-            )
-            .bind(Uuid::new_v4())
-            .bind(record.user_id)
-            .bind(record.character_id)
-            .bind(record.user_profile_id)
-            .bind(&record.content)
-            .bind(Vector::from(record.embedding.clone()))
-            .bind(&record.source_type)
-            .bind(&record.chunk_metadata_json)
-            .bind(record.source_message_ids.as_ref().map(|value| json!(value)))
-            .execute(&self.pool)
-            .await?;
-        }
-
-        Ok(CandidateMemoryVectorStoreResponse {
-            stored_count: request.records.len(),
-        })
-    }
-
-    async fn prepare_memory_writeback_context(
-        &self,
-        request: &CandidateMemoryWritebackPrepareRequest,
-    ) -> Result<CandidateMemoryWritebackPreparedContext, CandidateWriteError> {
-        if self.is_rebuild_in_progress(request.character_id).await? {
-            return Ok(CandidateMemoryWritebackPreparedContext {
-                progress_message_id: request.message_ids.last().copied(),
-                user_profile_id: request.user_profile_id,
-                skip_reason: Some("rebuild_in_progress".to_string()),
-                messages: vec![],
-                speaker_labels: HashMap::new(),
-            });
-        }
-
-        let rows = sqlx::query(&memory_writeback_source_messages_query())
-            .bind(request.conversation_id)
-            .bind(request.user_id)
-            .bind(&request.message_ids)
-            .bind(request.character_id)
-            .fetch_all(&self.pool)
-            .await?;
-
-        let messages = rows
-            .into_iter()
-            .map(|row| WritebackMessageInput {
-                id: row.get("id"),
-                role: row.get("role"),
-                content: row.get("content"),
-                created_at: row.get("created_at"),
-            })
-            .collect::<Vec<_>>();
-
-        let user_profile_id = self
-            .resolve_writeback_profile_id(request.conversation_id, request.user_profile_id)
-            .await?;
-
-        let mut speaker_labels = HashMap::new();
-        speaker_labels.insert(
-            "user".to_string(),
-            self.load_user_speaker_label(request.user_id, user_profile_id)
-                .await?,
-        );
-        if let Some(label) = self
-            .load_assistant_speaker_label(request.user_id, request.character_id)
-            .await?
-        {
-            speaker_labels.insert("assistant".to_string(), label);
-        }
-
-        Ok(CandidateMemoryWritebackPreparedContext {
-            progress_message_id: messages.last().map(|message| message.id),
-            user_profile_id,
-            skip_reason: None,
-            messages,
-            speaker_labels,
-        })
-    }
-
-    async fn inspect_memory_writeback_finalize_eligibility(
-        &self,
-        request: &CandidateMemoryWritebackFinalizeEligibilityRequest,
-    ) -> Result<CandidateMemoryWritebackFinalizeEligibility, CandidateWriteError> {
-        let Some(row) = sqlx::query(
-            "SELECT enabled, scheme_id, table_scheme_id, context_depth,
-                    update_frequency, table_configs, updated_at
-             FROM auto_fill_configs
-             WHERE user_id = $1 AND character_id = $2
-             LIMIT 1",
-        )
-        .bind(request.user_id)
-        .bind(request.character_id)
-        .fetch_optional(&self.pool)
-        .await?
-        else {
-            return Ok(memory_writeback_finalize_eligibility_from_config(None));
-        };
-
-        let updated_at: Option<DateTime<Utc>> = row.try_get("updated_at").ok();
-        let messages_since_config_updated = if let Some(updated_at) = updated_at {
-            let query = table_fill_conversation_messages_since_query();
-            let count: i64 = sqlx::query_scalar(&query)
-                .bind(request.conversation_id)
-                .bind(request.user_id)
-                .bind(updated_at)
-                .fetch_one(&self.pool)
-                .await?;
-            count
-        } else {
-            let query = table_fill_conversation_message_count_query();
-            let count: i64 = sqlx::query_scalar(&query)
-                .bind(request.conversation_id)
-                .bind(request.user_id)
-                .fetch_one(&self.pool)
-                .await?;
-            count
-        };
-
-        Ok(memory_writeback_finalize_eligibility_from_config(Some(
-            MemoryWritebackAutoFillConfigEvidence {
-                enabled: row.get("enabled"),
-                scheme_id: row.get("scheme_id"),
-                table_scheme_id: row.get("table_scheme_id"),
-                context_depth: row.get("context_depth"),
-                update_frequency: row.get("update_frequency"),
-                table_configs: row.get("table_configs"),
-                messages_since_config_updated,
-            },
-        )))
-    }
-
-    async fn build_memory_writeback_due_auto_fill_runtime_input(
-        &self,
-        request: &CandidateMemoryWritebackFinalizeEligibilityRequest,
-    ) -> Result<CandidateMemoryWritebackDueAutoFillRuntimeInput, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT enabled, scheme_id, table_scheme_id, context_depth,
-                    update_frequency, table_configs
-             FROM auto_fill_configs
-             WHERE user_id = $1 AND character_id = $2
-             LIMIT 1",
-        )
-        .bind(request.user_id)
-        .bind(request.character_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| {
-            CandidateWriteError::InvalidInput(
-                "memory writeback due auto-fill config is missing".to_string(),
-            )
-        })?;
-
-        let enabled: bool = row.get("enabled");
-        if !enabled {
-            return Err(CandidateWriteError::InvalidInput(
-                "memory writeback due auto-fill config is disabled".to_string(),
-            ));
-        }
-        let scheme_id: Option<Uuid> = row.get("scheme_id");
-        let scheme_id = scheme_id.ok_or_else(|| {
-            CandidateWriteError::InvalidInput(
-                "memory writeback due auto-fill scheme is missing".to_string(),
-            )
-        })?;
-        let table_scheme_id: Option<Uuid> = row.get("table_scheme_id");
-        let context_depth: i32 = row.get("context_depth");
-
-        let table_scheme_tables = self
-            .load_candidate_table_scheme_tables(request.user_id, table_scheme_id)
-            .await?;
-        let target_tables = target_table_names_for_candidate(table_scheme_tables.as_ref());
-        let valid_names = valid_table_names_for_candidate_scheme(table_scheme_tables.as_ref());
-        let messages = self
-            .load_candidate_table_fill_conversation_messages(
-                request.user_id,
-                request.conversation_id,
-                context_depth,
-            )
-            .await?;
-        let user_profile_id = self
-            .load_candidate_table_fill_bound_profile_id(request.user_id, request.conversation_id)
-            .await?;
-        let user_context = self
-            .load_candidate_table_fill_user_context(request.user_id, user_profile_id)
-            .await?;
-        let character_name = self
-            .load_candidate_character_name(request.user_id, request.character_id)
-            .await?;
-        let (blocks, prompt_text, temperature) = self
-            .load_candidate_table_fill_scheme_blocks_and_temperature(request.user_id, scheme_id)
-            .await?;
-        let (memory_data, row_id_map, column_maps) = self
-            .load_candidate_table_fill_memory_context(
-                request.user_id,
-                request.character_id,
-                &target_tables,
-                table_scheme_tables.as_ref(),
-            )
-            .await?;
-        let prompt_messages = build_candidate_fill_prompt_messages(
-            &character_name,
-            &messages,
-            &memory_data,
-            &target_tables,
-            &prompt_text,
-            &blocks,
-            table_scheme_tables.as_ref(),
-            &user_context,
-        );
-        let source_context = self
-            .build_candidate_chat_summary_source_context(
-                request.user_id,
-                request.character_id,
-                request.conversation_id,
-                &request.message_ids,
-            )
-            .await?;
-
-        Ok(CandidateMemoryWritebackDueAutoFillRuntimeInput {
-            prompt: render_candidate_table_fill_text_prompt(&prompt_messages),
-            parser_context: candidate_table_fill_parser_context(
-                &valid_names,
-                &target_tables,
-                row_id_map,
-                column_maps,
-            ),
-            source_message_ids: source_context.source_message_ids,
-            chat_summary_metadata: source_context.metadata,
-            temperature,
-            window: u64::try_from((context_depth * 2).max(2)).unwrap_or(2),
-            step: u64::try_from((row.get::<i32, _>("update_frequency") * 2).max(2)).unwrap_or(2),
-        })
-    }
-
-    async fn mark_memory_writeback_auto_fill_config_updated(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE auto_fill_configs
-             SET updated_at = NOW()
-             WHERE user_id = $1 AND character_id = $2",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    async fn validate_and_lock_embedding_dim(
-        &self,
-        character_id: Uuid,
-        embedding_dim: usize,
-        embedding_model: &str,
-    ) -> Result<(), CandidateWriteError> {
-        let embedding_dim_i32 = i32::try_from(embedding_dim).map_err(|_| {
-            CandidateWriteError::InvalidInput("embedding_dim exceeds i32 range".to_string())
-        })?;
-        let row = sqlx::query(
-            "SELECT embedding_model, embedding_dim
-             FROM ai_characters
-             WHERE id = $1
-             LIMIT 1",
-        )
-        .bind(character_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| CandidateWriteError::NotFound("Character not found".to_string()))?;
-
-        let current_model: Option<String> = row.get("embedding_model");
-        let current_dim: i32 = row.get("embedding_dim");
-
-        if current_model.is_none() {
-            sqlx::query(
-                "UPDATE ai_characters
-                 SET embedding_model = $2,
-                     embedding_dim = $3
-                 WHERE id = $1",
-            )
-            .bind(character_id)
-            .bind(embedding_model)
-            .bind(embedding_dim_i32)
-            .execute(&self.pool)
-            .await?;
-            return Ok(());
-        }
-
-        if current_dim != embedding_dim_i32 {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "Embedding dimension mismatch: character locked to {current_dim}, got {embedding_dim}. Clear vectors first via DELETE /api/v1/memory/vectors/{character_id}"
-            )));
-        }
-
-        Ok(())
-    }
-
-    async fn load_world_anchor_recent_life_track(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<Option<String>, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT recent_life_track
-             FROM memory_world_anchor
-             WHERE user_id = $1
-               AND character_id = $2
-             LIMIT 1",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row.and_then(|value| value.get("recent_life_track")))
-    }
-
-    async fn update_world_anchor_recent_life_track(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-        recent_life_track: &str,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE memory_world_anchor
-             SET recent_life_track = $3,
-                 version = version + 1,
-                 updated_at = NOW()
-             WHERE user_id = $1
-               AND character_id = $2",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .bind(recent_life_track)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    async fn list_character_dynamics_for_compression(
-        &self,
-        user_id: Uuid,
-        character_id: Uuid,
-    ) -> Result<Vec<CandidateCharacterDynamicsRecord>, CandidateWriteError> {
-        let rows = sqlx::query(
-            "SELECT id, recent_dynamics
-             FROM memory_characters
-             WHERE user_id = $1
-               AND character_id = $2",
-        )
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_all(&self.pool)
-        .await?;
-
-        Ok(rows
-            .into_iter()
-            .filter_map(|row| {
-                row.get::<Option<String>, _>("recent_dynamics")
-                    .map(|recent_dynamics| CandidateCharacterDynamicsRecord {
-                        id: row.get("id"),
-                        recent_dynamics,
-                    })
-            })
-            .collect())
-    }
-
-    async fn update_character_recent_dynamics(
-        &self,
-        record_id: Uuid,
-        recent_dynamics: &str,
-    ) -> Result<(), CandidateWriteError> {
-        sqlx::query(
-            "UPDATE memory_characters
-             SET recent_dynamics = $2,
-                 version = version + 1,
-                 updated_at = NOW()
-             WHERE id = $1",
-        )
-        .bind(record_id)
-        .bind(recent_dynamics)
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
-    async fn apply_memory_table_fill(
-        &self,
-        request: &MemoryTableFillApplyRuntimeRequest,
-    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-        let repository = SqlxMemoryTableFillMutationRepository::new(self.pool.clone());
-        Ok(apply_memory_table_fill_runtime_instructions(&repository, request).await)
-    }
-
-    async fn apply_memory_table_fill_embedding(
-        &self,
-        gateway: &dyn MemoryTableFillEmbeddingGateway,
-        request: &MemoryTableFillEmbeddingRuntimeRequest,
-    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-        Ok(apply_memory_table_fill_embedding_side_effects(self, gateway, request).await)
-    }
-
-    async fn begin_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeStartRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-        validate_candidate_memory_rebuild_runtime_start_mode(&request.mode)
-            .map_err(CandidateWriteError::InvalidInput)?;
-
-        self.ensure_memory_rebuild_character_exists(request.user_id, request.character_id)
-            .await?;
-
-        let mut tx = self.pool.begin().await?;
-        let lock_key = i64::from_be_bytes(
-            format!("{}{}", request.user_id, request.character_id).as_bytes()[..8]
-                .try_into()
-                .unwrap_or([0; 8]),
-        ) & 0x7FFF_FFFF_FFFF_FFFF;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(lock_key)
-            .execute(tx.as_mut())
-            .await?;
-
-        let active = sqlx::query(
-            "SELECT id
-             FROM async_jobs
-             WHERE job_type = 'memory_rebuild'
-               AND status = ANY($1)
-               AND user_id = $2
-               AND payload->>'character_id' = $3
-             LIMIT 1",
-        )
-        .bind(vec!["pending", "running"])
-        .bind(request.user_id)
-        .bind(request.character_id.to_string())
-        .fetch_optional(tx.as_mut())
-        .await?;
-        if active.is_some() {
-            return Err(CandidateWriteError::OwnershipGate(
-                "A rebuild job is already active for this character".to_string(),
-            ));
-        }
-
-        let job_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO async_jobs
-             (id, user_id, job_type, status, payload, result, attempts, max_attempts, error_message)
-             VALUES ($1, $2, 'memory_rebuild', 'pending', $3::jsonb, NULL, 0, 3, NULL)",
-        )
-        .bind(job_id)
-        .bind(request.user_id)
-        .bind(json!({
-            "character_id": request.character_id.to_string(),
-            "mode": request.mode,
-            "start_from": request.start_from.unwrap_or(0),
-        }))
-        .execute(tx.as_mut())
-        .await?;
-
-        tx.commit().await?;
-
-        Ok(CandidateMemoryRebuildRuntimeStartResponse {
-            job_id: job_id.to_string(),
-            status: "pending".to_string(),
-            mode: request.mode.clone(),
-        })
-    }
-
-    async fn cancel_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeCancelRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-        let row = sqlx::query(
-            "SELECT payload
-             FROM async_jobs
-             WHERE id = $1
-               AND user_id = $2
-               AND job_type = 'memory_rebuild'
-               AND status = ANY($3)
-             LIMIT 1",
-        )
-        .bind(request.job_id)
-        .bind(request.user_id)
-        .bind(vec!["pending", "running"])
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| {
-            CandidateWriteError::NotFound("Job not found or not cancellable".to_string())
-        })?;
-
-        let mut payload = row
-            .get::<Option<Value>, _>("payload")
-            .and_then(|value| value.as_object().cloned())
-            .unwrap_or_default();
-        if payload.get("character_id").and_then(Value::as_str)
-            != Some(&request.character_id.to_string())
-        {
-            return Err(CandidateWriteError::NotFound(
-                "Job not found or not cancellable".to_string(),
-            ));
-        }
-        if request.discard {
-            payload.insert("cancel_discard".to_string(), Value::Bool(true));
-        }
-
-        let updated = sqlx::query(
-            "UPDATE async_jobs
-             SET status = 'cancelled',
-                 payload = $4::jsonb,
-                 updated_at = NOW()
-             WHERE id = $1
-               AND user_id = $2
-               AND job_type = 'memory_rebuild'
-               AND status = ANY($3)",
-        )
-        .bind(request.job_id)
-        .bind(request.user_id)
-        .bind(vec!["pending", "running"])
-        .bind(Value::Object(payload))
-        .execute(&self.pool)
-        .await?;
-        if updated.rows_affected() != 1 {
-            return Err(CandidateWriteError::NotFound(
-                "Job not found or not cancellable".to_string(),
-            ));
-        }
-
-        Ok(CandidateMemoryRebuildRuntimeCancelResponse {
-            ok: true,
-            discard: request.discard,
-        })
-    }
-
-    async fn mark_memory_rebuild_runtime_failed(
-        &self,
-        job_id: Uuid,
-        error_message: &str,
-    ) -> Result<(), CandidateWriteError> {
-        Self::persist_memory_rebuild_runtime_failure(self, job_id, error_message).await
-    }
-
     async fn begin_backup_runtime(
         &self,
         request: &CandidateBackupStartRequest,
@@ -6825,7 +3898,6 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
             let mut result_json = json!({
                 "status": "ok",
                 "message": result.message.clone().unwrap_or_else(|| "Import completed".to_string()),
-                "queued_rebuild_jobs": result.queued_rebuild_jobs,
             });
             if !result.warnings.is_empty() {
                 result_json["warnings"] = json!(result.warnings);
@@ -7016,138 +4088,8 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     }
 }
 
-struct TableFillCandidateEmbeddingGatewayAdapter<'a> {
-    inner: &'a dyn CandidateEmbeddingGateway,
-}
-
-#[async_trait]
-impl MemoryTableFillEmbeddingGateway for TableFillCandidateEmbeddingGatewayAdapter<'_> {
-    async fn embed_text(
-        &self,
-        request: &MemoryTableFillEmbeddingGatewayRequest,
-    ) -> Result<MemoryTableFillEmbeddingGatewayResponse, MemoryTableFillEmbeddingRuntimeError> {
-        let conversation_id = request.conversation_id.ok_or_else(|| {
-            MemoryTableFillEmbeddingRuntimeError::Gateway(
-                "table-fill embedding requires conversation_id for token usage attribution"
-                    .to_string(),
-            )
-        })?;
-        let execution = self
-            .inner
-            .embed_texts(&CandidateMemoryWritebackEmbedRequest {
-                user_id: request.user_id,
-                character_id: request.character_id,
-                conversation_id,
-                texts: vec![request.text.clone()],
-            })
-            .await
-            .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Gateway(error.to_string()))?;
-        let vector = execution
-            .response
-            .vectors
-            .into_iter()
-            .next()
-            .ok_or_else(|| {
-                MemoryTableFillEmbeddingRuntimeError::Gateway(
-                    "embedding response vectors cannot be empty".to_string(),
-                )
-            })?;
-        Ok(MemoryTableFillEmbeddingGatewayResponse {
-            provider: execution.response.provider,
-            model: execution.response.model,
-            model_preset_id: execution.token_usage.model_preset_id,
-            vector,
-            prompt_tokens: execution.response.prompt_tokens,
-            cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
-            cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
-            completion_tokens: execution.response.completion_tokens,
-            total_tokens: execution.response.total_tokens,
-            estimated_cost: execution.response.estimated_cost,
-        })
-    }
-}
-
-#[async_trait]
-impl MemoryTableFillEmbeddingRepository for SqlxCandidateWriteRepository {
-    async fn validate_and_lock_embedding_dim(
-        &self,
-        character_id: Uuid,
-        embedding_dim: usize,
-        embedding_model: &str,
-    ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
-        CandidateWriteRepository::validate_and_lock_embedding_dim(
-            self,
-            character_id,
-            embedding_dim,
-            embedding_model,
-        )
-        .await
-        .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Repository(error.to_string()))
-    }
-
-    async fn write_token_usage(
-        &self,
-        usage: &TokenUsageLedgerWrite,
-    ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
-        self.insert_token_usage_row(usage)
-            .await
-            .map(|_| ())
-            .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Repository(error.to_string()))
-    }
-
-    async fn write_record_embedding(
-        &self,
-        command: MemoryTableFillEmbeddingWriteCommand,
-    ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
-        let table = match command.table.as_str() {
-            "characters" => "memory_characters",
-            "tasks" => "memory_tasks",
-            "events" => "memory_events",
-            _ => {
-                return Err(MemoryTableFillEmbeddingRuntimeError::Repository(format!(
-                    "table-fill embedding table {} is not vectorized",
-                    command.table
-                )));
-            }
-        };
-        let sql = format!(
-            "UPDATE {table} SET embedding = $4, updated_at = NOW() WHERE id = $1 AND user_id = $2 AND character_id = $3"
-        );
-        let result = sqlx::query(&sql)
-            .bind(command.record_id)
-            .bind(command.user_id)
-            .bind(command.character_id)
-            .bind(Vector::from(command.embedding))
-            .execute(&self.pool)
-            .await
-            .map_err(|error| MemoryTableFillEmbeddingRuntimeError::Repository(error.to_string()))?;
-        if result.rows_affected() != 1 {
-            return Err(MemoryTableFillEmbeddingRuntimeError::Repository(
-                "table-fill embedding target row was not found".to_string(),
-            ));
-        }
-        Ok(())
-    }
-}
-
 #[async_trait]
 pub trait CandidateWriteQueue: Send + Sync {
-    async fn enqueue_memory_writeback(
-        &self,
-        command: &blackbox_runtime_kernel::MemoryWritebackCommand,
-    ) -> Result<(), CandidateWriteError>;
-
-    async fn enqueue_memory_rebuild(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeStartRequest,
-        job_id: Uuid,
-    ) -> Result<(), CandidateWriteError>;
-
-    async fn write_memory_writeback_progress(
-        &self,
-        request: &CandidateMemoryWritebackProgressRequest,
-    ) -> Result<(), CandidateWriteError>;
-
     async fn enqueue_export_runtime(
         &self,
         request: &CandidateExportExecuteRequest,
@@ -7168,8 +4110,6 @@ pub trait CandidateWriteQueue: Send + Sync {
 pub struct RedisCandidateWriteQueue {
     client: redis::Client,
     task_queue_name: String,
-    memory_writeback_queue_name: String,
-    memory_rebuild_queue_name: String,
     export_queue_name: String,
     backup_queue_name: String,
     restore_queue_name: String,
@@ -7178,8 +4118,6 @@ pub struct RedisCandidateWriteQueue {
 
 pub struct RedisCandidateWriteQueueNames {
     pub task_queue_name: String,
-    pub memory_writeback_queue_name: String,
-    pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub restore_queue_name: String,
@@ -7210,19 +4148,12 @@ impl RedisCandidateWriteQueue {
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         validate_redis_list_queue_name(&queue_names.task_queue_name, "taskiq")?;
-        validate_redis_list_queue_name(
-            &queue_names.memory_writeback_queue_name,
-            "memory writeback",
-        )?;
-        validate_redis_list_queue_name(&queue_names.memory_rebuild_queue_name, "memory rebuild")?;
         validate_redis_list_queue_name(&queue_names.export_queue_name, "export")?;
         validate_redis_list_queue_name(&queue_names.backup_queue_name, "backup")?;
         validate_redis_list_queue_name(&queue_names.restore_queue_name, "restore")?;
         Ok(Self {
             client,
             task_queue_name: queue_names.task_queue_name,
-            memory_writeback_queue_name: queue_names.memory_writeback_queue_name,
-            memory_rebuild_queue_name: queue_names.memory_rebuild_queue_name,
             export_queue_name: queue_names.export_queue_name,
             backup_queue_name: queue_names.backup_queue_name,
             restore_queue_name: queue_names.restore_queue_name,
@@ -7233,55 +4164,6 @@ impl RedisCandidateWriteQueue {
 
 #[async_trait]
 impl CandidateWriteQueue for RedisCandidateWriteQueue {
-    async fn enqueue_memory_writeback(
-        &self,
-        command: &MemoryWritebackCommand,
-    ) -> Result<(), CandidateWriteError> {
-        let payload = build_memory_writeback_execute_payload(command);
-        let encoded = serde_json::to_string(&payload)?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let _: i64 = conn
-            .lpush(&self.memory_writeback_queue_name, encoded)
-            .await?;
-        Ok(())
-    }
-
-    async fn enqueue_memory_rebuild(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeStartRequest,
-        job_id: Uuid,
-    ) -> Result<(), CandidateWriteError> {
-        let payload = build_memory_rebuild_execute_payload(request, job_id);
-        let encoded = serde_json::to_string(&payload)?;
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let _: i64 = conn.lpush(&self.memory_rebuild_queue_name, encoded).await?;
-        Ok(())
-    }
-
-    async fn write_memory_writeback_progress(
-        &self,
-        request: &CandidateMemoryWritebackProgressRequest,
-    ) -> Result<(), CandidateWriteError> {
-        let payload = json!({
-            "step": request.step,
-            "status": request.status,
-            "detail": request.detail.clone().unwrap_or_else(|| json!({})),
-        });
-        let encoded = serde_json::to_string(&payload)?;
-        let key = format!(
-            "memory_writeback:{}:{}",
-            request.user_id, request.message_id
-        );
-        let channel = format!(
-            "writeback_progress:{}:{}",
-            request.user_id, request.message_id
-        );
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let _: () = conn.set_ex(key, encoded.clone(), 120).await?;
-        let _: i64 = conn.publish(channel, encoded).await?;
-        Ok(())
-    }
-
     async fn enqueue_export_runtime(
         &self,
         request: &CandidateExportExecuteRequest,
@@ -7443,15 +4325,6 @@ fn materialize_artifact_worker_failure_disposition<T>(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct MemoryRebuildExecuteTask {
-    user_id: Uuid,
-    character_id: Uuid,
-    job_id: Uuid,
-    mode: String,
-    start_from: u64,
-}
-
 struct RedisExportWorkerQueue {
     client: redis::Client,
     queue_name: String,
@@ -7476,51 +4349,12 @@ struct RedisRestoreWorkerQueue {
     dead_letter_queue_name: String,
 }
 
-struct RedisMemoryWritebackWorkerQueue {
-    client: redis::Client,
-    memory_writeback_queue_name: String,
-}
-
-struct RedisMemoryRebuildWorkerQueue {
-    client: redis::Client,
-    queue_name: String,
-}
-
 struct RedisErrorLogCleanupWorkerQueue {
     client: redis::Client,
     queue_name: String,
     processing_queue_name: String,
     processing_deadline_set_name: String,
     dead_letter_queue_name: String,
-}
-
-impl RedisMemoryRebuildWorkerQueue {
-    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
-        let client = redis::Client::open(redis_url)?;
-        let queue_name = queue_name.into();
-        validate_redis_list_queue_name(&queue_name, "memory rebuild worker")?;
-        Ok(Self { client, queue_name })
-    }
-
-    async fn dequeue_memory_rebuild(
-        &self,
-    ) -> Result<MemoryRebuildExecuteTask, CandidateWriteError> {
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
-            .arg(&self.queue_name)
-            .arg(0)
-            .query_async(&mut conn)
-            .await?;
-        let envelope: QueuedTaskEnvelope<MemoryRebuildExecuteTask> =
-            serde_json::from_str(&payload)?;
-        if envelope.task_name != MEMORY_REBUILD_EXECUTE_TASK_NAME {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "unexpected memory rebuild task name: {}",
-                envelope.task_name
-            )));
-        }
-        Ok(envelope.kwargs)
-    }
 }
 
 async fn dequeue_artifact_worker_lease<T>(
@@ -8199,404 +5033,10 @@ impl RedisRestoreWorkerQueue {
     }
 }
 
-impl RedisMemoryWritebackWorkerQueue {
-    fn new(
-        redis_url: &str,
-        memory_writeback_queue_name: impl Into<String>,
-    ) -> Result<Self, CandidateWriteError> {
-        let client = redis::Client::open(redis_url)?;
-        let memory_writeback_queue_name = memory_writeback_queue_name.into();
-        validate_redis_list_queue_name(&memory_writeback_queue_name, "memory writeback worker")?;
-        Ok(Self {
-            client,
-            memory_writeback_queue_name,
-        })
-    }
-
-    async fn dequeue_memory_writeback(
-        &self,
-    ) -> Result<MemoryWritebackCommand, CandidateWriteError> {
-        let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
-            .arg(&self.memory_writeback_queue_name)
-            .arg(0)
-            .query_async(&mut conn)
-            .await?;
-        let envelope: QueuedTaskEnvelope<MemoryWritebackCommand> = serde_json::from_str(&payload)?;
-        if envelope.task_name != MEMORY_WRITEBACK_EXECUTE_TASK_NAME {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "unexpected memory writeback task name: {}",
-                envelope.task_name
-            )));
-        }
-        Ok(envelope.kwargs)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct MemoryWritebackTerminalProgressUpdate {
-    status: String,
-    detail: serde_json::Value,
-}
-
-fn memory_writeback_status_requires_python_finalize(status: &str) -> bool {
-    matches!(status, "ok" | "partial_error")
-}
-
-fn memory_writeback_finalize_eligibility_from_config(
-    config: Option<MemoryWritebackAutoFillConfigEvidence>,
-) -> CandidateMemoryWritebackFinalizeEligibility {
-    let Some(config) = config else {
-        return CandidateMemoryWritebackFinalizeEligibility {
-            requires_python_finalize: false,
-            reason: "auto_fill_config_missing".to_string(),
-            messages_since_config_updated: None,
-            update_frequency: None,
-        };
-    };
-
-    if !config.enabled {
-        return CandidateMemoryWritebackFinalizeEligibility {
-            requires_python_finalize: false,
-            reason: "auto_fill_config_disabled".to_string(),
-            messages_since_config_updated: Some(config.messages_since_config_updated),
-            update_frequency: Some(config.update_frequency),
-        };
-    }
-
-    if config.scheme_id.is_none() {
-        return CandidateMemoryWritebackFinalizeEligibility {
-            requires_python_finalize: false,
-            reason: "auto_fill_scheme_missing".to_string(),
-            messages_since_config_updated: Some(config.messages_since_config_updated),
-            update_frequency: Some(config.update_frequency),
-        };
-    }
-
-    if config.update_frequency <= 0 {
-        return CandidateMemoryWritebackFinalizeEligibility {
-            requires_python_finalize: true,
-            reason: "auto_fill_invalid_update_frequency".to_string(),
-            messages_since_config_updated: Some(config.messages_since_config_updated),
-            update_frequency: Some(config.update_frequency),
-        };
-    }
-
-    let threshold = i64::from(config.update_frequency) * 2;
-    if config.messages_since_config_updated < threshold {
-        return CandidateMemoryWritebackFinalizeEligibility {
-            requires_python_finalize: false,
-            reason: "auto_fill_below_update_frequency".to_string(),
-            messages_since_config_updated: Some(config.messages_since_config_updated),
-            update_frequency: Some(config.update_frequency),
-        };
-    }
-
-    CandidateMemoryWritebackFinalizeEligibility {
-        requires_python_finalize: true,
-        reason: "auto_fill_due".to_string(),
-        messages_since_config_updated: Some(config.messages_since_config_updated),
-        update_frequency: Some(config.update_frequency),
-    }
-}
-
-fn memory_writeback_finalize_eligibility_detail(
-    eligibility: &CandidateMemoryWritebackFinalizeEligibility,
-) -> serde_json::Value {
-    let mut detail = json!({"reason": eligibility.reason});
-    if let Some(messages_since_config_updated) = eligibility.messages_since_config_updated {
-        detail["messages_since_config_updated"] = json!(messages_since_config_updated);
-    }
-    if let Some(update_frequency) = eligibility.update_frequency {
-        detail["update_frequency"] = json!(update_frequency);
-        detail["required_message_count"] = json!(i64::from(update_frequency) * 2);
-    }
-    detail
-}
-
-fn resolve_memory_writeback_progress_message_id(
-    command: &MemoryWritebackCommand,
-    execute_result: &CandidateMemoryWritebackExecuteResponse,
-) -> Option<Uuid> {
-    execute_result
-        .progress_message_id
-        .or_else(|| command.message_ids.last().copied())
-}
-
-fn build_memory_writeback_terminal_progress_update(
-    execute_result: &CandidateMemoryWritebackExecuteResponse,
-) -> Option<MemoryWritebackTerminalProgressUpdate> {
-    match execute_result.status.as_str() {
-        "skipped_rebuild_in_progress" | "no_messages" | "no_chunks" => {
-            Some(MemoryWritebackTerminalProgressUpdate {
-                status: "skipped".to_string(),
-                detail: json!({"reason": execute_result.status}),
-            })
-        }
-        "embedding_error" | "error" => {
-            let mut detail = json!({
-                "chunks_stored": execute_result.chunks_stored,
-            });
-            if let Some(error) = execute_result.error.as_deref() {
-                detail["error"] = json!(error);
-            }
-            Some(MemoryWritebackTerminalProgressUpdate {
-                status: "error".to_string(),
-                detail,
-            })
-        }
-        _ => None,
-    }
-}
-
-fn memory_table_fill_embedding_candidates_from_results(
-    instructions: &[crate::memory_table_fill_apply_plan::MemoryTableFillInstructionPlan],
-    results: &[MemoryTableFillInstructionResult],
-) -> Vec<MemoryTableFillEmbeddingCandidate> {
-    instructions
-        .iter()
-        .zip(results.iter())
-        .enumerate()
-        .filter_map(|(index, (instruction, result))| {
-            (matches!(
-                instruction.table.as_str(),
-                "characters" | "tasks" | "events"
-            ) && matches!(instruction.op.as_str(), "insert" | "update")
-                && result.success
-                && result.record_id.is_some())
-            .then(|| MemoryTableFillEmbeddingCandidate {
-                index,
-                op: instruction.op.clone(),
-                table: instruction.table.clone(),
-                record_id: result.record_id,
-                typed_fields: result.typed_fields.clone(),
-            })
-        })
-        .collect()
-}
-
-fn memory_rebuild_batch_source_context(
-    messages: &[(Uuid, WritebackMessageInput)],
-) -> (Option<Uuid>, Vec<Uuid>) {
-    let mut conversation_id: Option<Uuid> = None;
-    let mut source_message_ids = Vec::with_capacity(messages.len());
-    for (message_conversation_id, message) in messages {
-        match conversation_id {
-            Some(existing) if existing != *message_conversation_id => return (None, vec![]),
-            None => conversation_id = Some(*message_conversation_id),
-            _ => {}
-        }
-        source_message_ids.push(message.id);
-    }
-    (conversation_id, source_message_ids)
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-struct MemoryRebuildEmbeddingSummary {
-    candidate_count: u64,
-    error_count: u64,
-    warning_count: u64,
-    batches: Vec<MemoryRebuildEmbeddingBatchResult>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct MemoryRebuildEmbeddingBatchResult {
-    batch_index: usize,
-    results: Vec<MemoryTableFillEmbeddingInstructionResult>,
-}
-
-impl MemoryRebuildEmbeddingSummary {
-    fn with_batch(
-        mut self,
-        batch_index: usize,
-        results: Vec<MemoryTableFillEmbeddingInstructionResult>,
-    ) -> Self {
-        self.candidate_count += results.len() as u64;
-        self.error_count += results
-            .iter()
-            .filter(|result| result.status == "embedding_error")
-            .count() as u64;
-        self.warning_count += results
-            .iter()
-            .map(|result| {
-                result.warnings.len()
-                    + usize::from(result.status == "skipped" && result.error.is_some())
-            })
-            .sum::<usize>() as u64;
-        self.batches.push(MemoryRebuildEmbeddingBatchResult {
-            batch_index,
-            results,
-        });
-        self
-    }
-}
-
-fn memory_rebuild_table_fill_result(
-    tables_deleted: u64,
-    instructions_count: u64,
-    instructions_applied: u64,
-    instructions_failed: u64,
-    batches_total: u64,
-    batches_processed: u64,
-    embedding: &MemoryRebuildEmbeddingSummary,
-    compression: Option<Value>,
-) -> Value {
-    let compression_failed = compression
-        .as_ref()
-        .is_some_and(|value| value.get("error").is_some());
-    let mut result = json!({
-        "status": if instructions_failed > 0 || embedding.error_count > 0 || compression_failed {
-            "partial_error"
-        } else {
-            "ok"
-        },
-        "tables_deleted": tables_deleted,
-        "instructions_count": instructions_count,
-        "instructions_applied": instructions_applied,
-        "instructions_failed": instructions_failed,
-        "batches_total": batches_total,
-        "batches_processed": batches_processed,
-        "embedding_candidate_count": embedding.candidate_count,
-        "embedding_error_count": embedding.error_count,
-        "embedding_warning_count": embedding.warning_count,
-        "embedding_results": embedding.batches,
-        "runtime_owner": "rust memory-rebuild-worker table_fill/all",
-        "stop_line": CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE,
-    });
-    if let Some(compression) = compression {
-        result["compression"] = compression;
-    }
-    result
-}
-
-fn memory_rebuild_vectors_result(
-    vectors_deleted: u64,
-    conversations_processed: u64,
-    chunks_stored: u64,
-    compression: Option<Value>,
-    error: Option<&str>,
-) -> Value {
-    let compression_failed = compression
-        .as_ref()
-        .is_some_and(|value| value.get("error").is_some());
-    let mut result = json!({
-        "status": if error.is_some() || compression_failed {
-            "partial_error"
-        } else {
-            "ok"
-        },
-        "vectors_deleted": vectors_deleted,
-        "conversations_processed": conversations_processed,
-        "chunks_stored": chunks_stored,
-    });
-    if let Some(compression) = compression {
-        result["compression"] = compression;
-    }
-    if let Some(error) = error {
-        result["error"] = json!(error);
-    }
-    result
-}
-
-fn memory_rebuild_progress_result(
-    stage: &str,
-    processed: u64,
-    total: u64,
-    detail: &Value,
-) -> Value {
-    let mut result = detail.clone();
-    result["stage"] = json!(stage);
-    result["processed"] = json!(processed);
-    result["total"] = json!(total);
-    result
-}
-
-fn memory_rebuild_all_result(vectors: Value, table_fill: Option<Value>) -> Value {
-    let children = std::iter::once(&vectors).chain(table_fill.as_ref());
-    let cancelled = children.clone().any(|value| {
-        value.get("cancelled").and_then(Value::as_bool) == Some(true)
-            || value.get("status").and_then(Value::as_str) == Some("cancelled")
-    });
-    let discarded = children
-        .clone()
-        .any(|value| value.get("discarded").and_then(Value::as_bool) == Some(true));
-    let partial_error = children.clone().any(|value| {
-        value.get("status").and_then(Value::as_str) == Some("partial_error")
-            || value.get("error").is_some()
-    });
-    let mut result = json!({
-        "status": if cancelled {
-            "cancelled"
-        } else if partial_error {
-            "partial_error"
-        } else {
-            "ok"
-        },
-        "vectors": vectors,
-        "runtime_owner": "rust memory-rebuild-worker all mode",
-        "stop_line": CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE,
-    });
-    if let Some(table_fill) = table_fill {
-        result["table_fill"] = table_fill;
-    }
-    if cancelled {
-        result["cancelled"] = json!(true);
-        result["discarded"] = json!(discarded);
-    }
-    result
-}
-
-fn memory_rebuild_complete_query() -> &'static str {
-    "UPDATE async_jobs
-     SET status = 'completed',
-         result = $2::jsonb,
-         updated_at = NOW()
-     WHERE id = $1
-       AND status = 'running'"
-}
-
-fn memory_rebuild_progress_query() -> &'static str {
-    "UPDATE async_jobs
-     SET result = $2::jsonb,
-         updated_at = NOW()
-     WHERE id = $1
-       AND status = 'running'"
-}
-
-fn memory_rebuild_cancel_result_query() -> &'static str {
-    "UPDATE async_jobs
-     SET result = $2::jsonb,
-         updated_at = NOW()
-     WHERE id = $1
-       AND status = 'cancelled'"
-}
-
-fn memory_rebuild_begin_query() -> &'static str {
-    "UPDATE async_jobs
-     SET status = 'running',
-         attempts = attempts + 1,
-         updated_at = NOW()
-     WHERE id = $1
-       AND status = 'pending'"
-}
-
-fn memory_rebuild_discard_tables() -> [&'static str; 7] {
-    [
-        "memory_world_anchor",
-        "memory_mental_state",
-        "memory_characters",
-        "memory_tasks",
-        "memory_chat_summaries",
-        "memory_events",
-        "memory_generic",
-    ]
-}
-
 pub struct CandidateWriteService<R, Q> {
     gate: OwnershipGate,
     repo: R,
     queue: Q,
-    embedding_gateway: Arc<dyn CandidateEmbeddingGateway>,
     text_gateway: Arc<dyn CandidateTextGateway>,
 }
 
@@ -8627,87 +5067,10 @@ pub trait CandidateWritePort: Send + Sync {
         plan: &ChatStreamWritePlan,
     ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError>;
 
-    async fn enqueue_memory_writeback(
-        &self,
-        command: &blackbox_runtime_kernel::MemoryWritebackCommand,
-        message_id: Uuid,
-    ) -> Result<CandidateMemoryWritebackStatus, CandidateWriteError>;
-
-    async fn prepare_memory_writeback(
-        &self,
-        request: &CandidateMemoryWritebackPrepareRequest,
-    ) -> Result<CandidateMemoryWritebackPrepareResponse, CandidateWriteError>;
-
-    async fn embed_memory_writeback_texts(
-        &self,
-        request: &CandidateMemoryWritebackEmbedRequest,
-    ) -> Result<CandidateMemoryWritebackEmbedResponse, CandidateWriteError>;
-
     async fn generate_text(
         &self,
         request: &CandidateTextGenerateRequest,
     ) -> Result<CandidateTextGenerateResponse, CandidateWriteError>;
-
-    async fn store_memory_vector_records(
-        &self,
-        request: &CandidateMemoryVectorStoreRequest,
-    ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError>;
-
-    async fn write_memory_writeback_progress(
-        &self,
-        request: &CandidateMemoryWritebackProgressRequest,
-    ) -> Result<CandidateMemoryWritebackProgressResponse, CandidateWriteError>;
-
-    async fn compress_memory_tables(
-        &self,
-        request: &CandidateMemoryCompressionRequest,
-    ) -> Result<CandidateMemoryCompressionResponse, CandidateWriteError>;
-
-    async fn execute_memory_writeback(
-        &self,
-        request: &CandidateMemoryWritebackExecuteRequest,
-    ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError>;
-
-    async fn execute_memory_writeback_due_auto_fill_foundation(
-        &self,
-        _request: &CandidateMemoryWritebackDueAutoFillFoundationRequest,
-    ) -> Result<CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateWriteError> {
-        Err(CandidateWriteError::InvalidInput(
-            "memory writeback due auto-fill foundation is not configured".to_string(),
-        ))
-    }
-
-    async fn parse_memory_table_fill_response(
-        &self,
-        request: &MemoryTableFillParseRequest,
-    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
-        Ok(parse_memory_table_fill_apply_request(request))
-    }
-
-    async fn apply_memory_table_fill(
-        &self,
-        request: &MemoryTableFillApplyRuntimeRequest,
-    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError>;
-
-    async fn apply_memory_table_fill_embedding(
-        &self,
-        request: &MemoryTableFillEmbeddingRuntimeRequest,
-    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError>;
-
-    async fn start_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeStartRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError>;
-
-    async fn cancel_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeCancelRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError>;
-
-    async fn enqueue_backup_restore_vector_rebuilds(
-        &self,
-        request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
-    ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>;
 
     async fn start_backup_runtime(
         &self,
@@ -8755,294 +5118,26 @@ where
     Q: CandidateWriteQueue,
 {
     pub fn new(runtime_mode: RuntimeMode, repo: R, queue: Q) -> Self {
-        Self::new_with_gateways(
+        Self::new_with_text_gateway(
             runtime_mode,
             repo,
             queue,
-            Arc::new(DisabledCandidateEmbeddingGateway),
             Arc::new(DisabledCandidateTextGateway),
         )
     }
 
-    fn new_with_gateways(
+    fn new_with_text_gateway(
         runtime_mode: RuntimeMode,
         repo: R,
         queue: Q,
-        embedding_gateway: Arc<dyn CandidateEmbeddingGateway>,
         text_gateway: Arc<dyn CandidateTextGateway>,
     ) -> Self {
         Self {
             gate: OwnershipGate::new(runtime_mode),
             repo,
             queue,
-            embedding_gateway,
             text_gateway,
         }
-    }
-
-    fn build_compression_prompt(text: &str, max_chars: u32) -> String {
-        format!("请将以下内容压缩到{max_chars}字以内，保留关键信息，直接输出压缩结果：\n\n{text}")
-    }
-
-    async fn summarize_memory_text(
-        &self,
-        user_id: Uuid,
-        prompt: String,
-        max_chars: u32,
-    ) -> Result<String, CandidateWriteError> {
-        let response = self
-            .generate_text(&CandidateTextGenerateRequest {
-                user_id,
-                conversation_id: None,
-                task_type: "main_chat".to_string(),
-                prompt,
-                max_tokens: max_chars,
-                temperature: 0.3,
-                reasoning_effort: None,
-                enable_thinking: false,
-            })
-            .await?;
-        Ok(response.content.chars().take(max_chars as usize).collect())
-    }
-
-    async fn write_progress_detail(
-        &self,
-        user_id: Uuid,
-        message_id: Uuid,
-        step: &str,
-        status: &str,
-        detail: serde_json::Value,
-    ) -> Result<(), CandidateWriteError> {
-        self.write_memory_writeback_progress(&CandidateMemoryWritebackProgressRequest {
-            user_id,
-            message_id,
-            step: step.to_string(),
-            status: status.to_string(),
-            detail: Some(detail),
-        })
-        .await?;
-        Ok(())
-    }
-
-    async fn close_memory_writeback_terminal_progress_if_possible(
-        &self,
-        command: &MemoryWritebackCommand,
-        execute_result: &CandidateMemoryWritebackExecuteResponse,
-    ) -> Result<bool, CandidateWriteError> {
-        if memory_writeback_status_requires_python_finalize(&execute_result.status) {
-            let eligibility = self
-                .repo
-                .inspect_memory_writeback_finalize_eligibility(
-                    &CandidateMemoryWritebackFinalizeEligibilityRequest {
-                        user_id: command.user_id,
-                        character_id: command.character_id,
-                        conversation_id: command.conversation_id,
-                        message_ids: command.message_ids.clone(),
-                    },
-                )
-                .await?;
-
-            let message_id = resolve_memory_writeback_progress_message_id(command, execute_result);
-            if let Some(message_id) = message_id {
-                self.write_progress_detail(
-                    command.user_id,
-                    message_id,
-                    "auto_filling",
-                    "running",
-                    memory_writeback_finalize_eligibility_detail(&eligibility),
-                )
-                .await?;
-            }
-
-            if eligibility.reason == "auto_fill_due" {
-                let runtime_input = self
-                    .repo
-                    .build_memory_writeback_due_auto_fill_runtime_input(
-                        &CandidateMemoryWritebackFinalizeEligibilityRequest {
-                            user_id: command.user_id,
-                            character_id: command.character_id,
-                            conversation_id: command.conversation_id,
-                            message_ids: command.message_ids.clone(),
-                        },
-                    )
-                    .await?;
-                let response = self
-                    .execute_memory_writeback_due_auto_fill_foundation(
-                        &CandidateMemoryWritebackDueAutoFillFoundationRequest {
-                            user_id: command.user_id,
-                            character_id: command.character_id,
-                            conversation_id: command.conversation_id,
-                            message_ids: runtime_input.source_message_ids,
-                            progress_message_id: message_id,
-                            execute_status: execute_result.status.clone(),
-                            chunks_stored: execute_result.chunks_stored,
-                            error: execute_result.error.clone(),
-                            prompt: runtime_input.prompt,
-                            max_tokens: default_table_fill_max_tokens(),
-                            temperature: runtime_input.temperature,
-                            parser_context: runtime_input.parser_context,
-                            chat_summary_metadata: runtime_input.chat_summary_metadata,
-                        },
-                    )
-                    .await;
-
-                match response {
-                    Ok(response) => {
-                        if response.applied_count > 0 {
-                            self.repo
-                                .mark_memory_writeback_auto_fill_config_updated(
-                                    command.user_id,
-                                    command.character_id,
-                                )
-                                .await?;
-                        }
-                        if let Some(message_id) = message_id {
-                            let mut auto_fill_detail = response.finalize_plan.auto_fill_detail;
-                            auto_fill_detail["reason"] = json!(eligibility.reason);
-                            auto_fill_detail["instruction_count"] =
-                                json!(response.instruction_count);
-                            auto_fill_detail["applied_count"] = json!(response.applied_count);
-                            auto_fill_detail["apply_error_count"] =
-                                json!(response.apply_error_count);
-                            auto_fill_detail["embedding_candidate_count"] =
-                                json!(response.embedding_candidate_count);
-                            auto_fill_detail["embedding_error_count"] =
-                                json!(response.embedding_error_count);
-                            auto_fill_detail["embedding_warning_count"] =
-                                json!(response.embedding_warning_count);
-                            auto_fill_detail["embedding_results"] =
-                                json!(&response.embedding_results);
-                            self.write_progress_detail(
-                                command.user_id,
-                                message_id,
-                                "auto_filling",
-                                &response.finalize_plan.auto_fill_step_status,
-                                auto_fill_detail,
-                            )
-                            .await?;
-                            self.write_progress_detail(
-                                command.user_id,
-                                message_id,
-                                "done",
-                                &response.finalize_plan.done_status,
-                                response.finalize_plan.done_detail,
-                            )
-                            .await?;
-                        }
-                        return Ok(true);
-                    }
-                    Err(err) => {
-                        if let Some(message_id) = message_id {
-                            self.write_progress_detail(
-                                command.user_id,
-                                message_id,
-                                "auto_filling",
-                                "error",
-                                json!({
-                                    "reason": eligibility.reason,
-                                    "error": "auto_fill_failed",
-                                    "detail": err.to_string(),
-                                }),
-                            )
-                            .await?;
-                            self.write_progress_detail(
-                                command.user_id,
-                                message_id,
-                                "done",
-                                "error",
-                                json!({
-                                    "chunks_stored": execute_result.chunks_stored,
-                                    "reason": "auto_fill_failed",
-                                }),
-                            )
-                            .await?;
-                        }
-                        return Ok(true);
-                    }
-                }
-            }
-
-            if let Some(message_id) = message_id {
-                let chunks_stored = u32::try_from(execute_result.chunks_stored).map_err(|_| {
-                    CandidateWriteError::InvalidInput(
-                        "memory writeback chunks_stored exceeds u32 range".to_string(),
-                    )
-                })?;
-                let plan = table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
-                    execute_status: execute_result.status.clone(),
-                    chunks_stored,
-                    error: execute_result.error.clone(),
-                    auto_fill_updated: false,
-                    auto_fill_error: eligibility.reason == "auto_fill_invalid_update_frequency",
-                    progress_message_id: Some(message_id),
-                });
-                let mut auto_fill_detail = plan.auto_fill_detail.clone();
-                auto_fill_detail["reason"] = json!(eligibility.reason);
-                if let Some(messages_since_config_updated) =
-                    eligibility.messages_since_config_updated
-                {
-                    auto_fill_detail["messages_since_config_updated"] =
-                        json!(messages_since_config_updated);
-                }
-                if let Some(update_frequency) = eligibility.update_frequency {
-                    auto_fill_detail["update_frequency"] = json!(update_frequency);
-                    auto_fill_detail["required_message_count"] =
-                        json!(i64::from(update_frequency) * 2);
-                }
-
-                self.write_progress_detail(
-                    command.user_id,
-                    message_id,
-                    "auto_filling",
-                    &plan.auto_fill_step_status,
-                    auto_fill_detail,
-                )
-                .await?;
-                self.write_progress_detail(
-                    command.user_id,
-                    message_id,
-                    "done",
-                    &plan.done_status,
-                    plan.done_detail,
-                )
-                .await?;
-            }
-
-            return Ok(true);
-        }
-
-        if let (Some(message_id), Some(update)) = (
-            resolve_memory_writeback_progress_message_id(command, execute_result),
-            build_memory_writeback_terminal_progress_update(execute_result),
-        ) {
-            self.write_progress_detail(
-                command.user_id,
-                message_id,
-                "done",
-                &update.status,
-                update.detail,
-            )
-            .await?;
-        }
-
-        Ok(true)
-    }
-
-    async fn close_memory_writeback_error_progress(
-        &self,
-        command: &MemoryWritebackCommand,
-        err: &CandidateWriteError,
-    ) -> Result<bool, CandidateWriteError> {
-        let execute_result = CandidateMemoryWritebackExecuteResponse {
-            progress_message_id: command.message_ids.last().copied(),
-            user_profile_id: command.user_profile_id,
-            status: "error".to_string(),
-            chunks_stored: 0,
-            compression: None,
-            error: Some(err.to_string()),
-        };
-        self.close_memory_writeback_terminal_progress_if_possible(command, &execute_result)
-            .await
     }
 
     pub async fn create_message_start(
@@ -9072,16 +5167,6 @@ where
         self.repo.finalize_chat_message(request).await?;
         let ledger = self.repo.insert_token_usage_entry(&request.plan).await?;
 
-        let memory_update_event = if let Some(command) = &request.plan.memory_writeback {
-            self.queue.enqueue_memory_writeback(command).await?;
-            Some(CandidateMemoryUpdateEvent {
-                message_id: request.assistant_message_id,
-                status: "enqueued",
-            })
-        } else {
-            None
-        };
-
         Ok(CandidateChatFinalizeResponse {
             assistant_message_id: request.assistant_message_id,
             token_usage_event: CandidateTokenUsageEvent {
@@ -9094,7 +5179,6 @@ where
                 total_tokens: ledger.total_tokens,
                 estimated_cost: request.plan.token_usage.estimated_cost,
             },
-            memory_update_event,
         })
     }
 
@@ -9131,95 +5215,6 @@ where
         self.repo.insert_token_usage_entry(plan).await
     }
 
-    pub async fn enqueue_memory_writeback(
-        &self,
-        command: &blackbox_runtime_kernel::MemoryWritebackCommand,
-        message_id: Uuid,
-    ) -> Result<CandidateMemoryWritebackStatus, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback producer")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        self.queue.enqueue_memory_writeback(command).await?;
-        Ok(CandidateMemoryWritebackStatus {
-            message_id,
-            status: "enqueued",
-        })
-    }
-
-    pub async fn prepare_memory_writeback(
-        &self,
-        request: &CandidateMemoryWritebackPrepareRequest,
-    ) -> Result<CandidateMemoryWritebackPrepareResponse, CandidateWriteError> {
-        let prepared = self.repo.prepare_memory_writeback_context(request).await?;
-        if let Some(skip_reason) = prepared.skip_reason {
-            return Ok(CandidateMemoryWritebackPrepareResponse {
-                progress_message_id: prepared.progress_message_id,
-                user_profile_id: prepared.user_profile_id,
-                message_count: prepared.messages.len(),
-                skip_reason: Some(skip_reason),
-                record_plans: vec![],
-            });
-        }
-        let record_plans = build_writeback_vector_record_plans(
-            &chunk_messages_by_turns(
-                &prepared.messages,
-                request.max_chunk_chars,
-                Some(&prepared.speaker_labels),
-            ),
-            prepared.user_profile_id,
-        )?;
-        Ok(CandidateMemoryWritebackPrepareResponse {
-            progress_message_id: prepared.progress_message_id,
-            user_profile_id: prepared.user_profile_id,
-            message_count: prepared.messages.len(),
-            skip_reason: None,
-            record_plans,
-        })
-    }
-
-    pub async fn embed_memory_writeback_texts(
-        &self,
-        request: &CandidateMemoryWritebackEmbedRequest,
-    ) -> Result<CandidateMemoryWritebackEmbedResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback embedding execution")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        if request.texts.is_empty() {
-            return Err(CandidateWriteError::InvalidInput(
-                "memory writeback embedding texts cannot be empty".to_string(),
-            ));
-        }
-        let execution = self.embedding_gateway.embed_texts(request).await?;
-        if execution.response.vectors.len() != request.texts.len() {
-            return Err(CandidateWriteError::InvalidInput(format!(
-                "embedding_vector_count_mismatch: expected={} actual={}",
-                request.texts.len(),
-                execution.response.vectors.len()
-            )));
-        }
-        let embedding_dim = execution
-            .response
-            .vectors
-            .first()
-            .map(Vec::len)
-            .ok_or_else(|| {
-                CandidateWriteError::InvalidInput(
-                    "embedding response vectors cannot be empty".to_string(),
-                )
-            })?;
-        self.repo
-            .validate_and_lock_embedding_dim(
-                request.character_id,
-                embedding_dim,
-                &execution.response.model,
-            )
-            .await?;
-        self.repo
-            .insert_token_usage_write(&execution.token_usage)
-            .await?;
-        Ok(execution.response)
-    }
-
     pub async fn generate_text(
         &self,
         request: &CandidateTextGenerateRequest,
@@ -9237,550 +5232,6 @@ where
             .insert_token_usage_write(&execution.token_usage)
             .await?;
         Ok(execution.response)
-    }
-
-    pub async fn store_memory_vector_records(
-        &self,
-        request: &CandidateMemoryVectorStoreRequest,
-    ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback vector record store primitive")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        self.repo.insert_memory_vector_records(request).await
-    }
-
-    pub async fn write_memory_writeback_progress(
-        &self,
-        request: &CandidateMemoryWritebackProgressRequest,
-    ) -> Result<CandidateMemoryWritebackProgressResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback progress tracking")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        self.queue.write_memory_writeback_progress(request).await?;
-        Ok(CandidateMemoryWritebackProgressResponse {
-            message_id: request.message_id,
-            step: request.step.clone(),
-            status: request.status.clone(),
-        })
-    }
-
-    pub async fn compress_memory_tables(
-        &self,
-        request: &CandidateMemoryCompressionRequest,
-    ) -> Result<CandidateMemoryCompressionResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback compression execution")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-
-        let mut world_anchor_compressed = false;
-        if let Some(recent_life_track) = self
-            .repo
-            .load_world_anchor_recent_life_track(request.user_id, request.character_id)
-            .await?
-            && recent_life_track.chars().count() > 500
-        {
-            let compressed = self
-                .summarize_memory_text(
-                    request.user_id,
-                    Self::build_compression_prompt(&recent_life_track, 500),
-                    500,
-                )
-                .await?;
-            self.repo
-                .update_world_anchor_recent_life_track(
-                    request.user_id,
-                    request.character_id,
-                    &compressed,
-                )
-                .await?;
-            world_anchor_compressed = true;
-        }
-
-        let mut character_dynamics_compressed = 0usize;
-        for record in self
-            .repo
-            .list_character_dynamics_for_compression(request.user_id, request.character_id)
-            .await?
-        {
-            if record.recent_dynamics.chars().count() <= 300 {
-                continue;
-            }
-            let compressed = self
-                .summarize_memory_text(
-                    request.user_id,
-                    Self::build_compression_prompt(&record.recent_dynamics, 300),
-                    300,
-                )
-                .await?;
-            self.repo
-                .update_character_recent_dynamics(record.id, &compressed)
-                .await?;
-            character_dynamics_compressed += 1;
-        }
-
-        Ok(CandidateMemoryCompressionResponse {
-            world_anchor_compressed,
-            character_dynamics_compressed,
-        })
-    }
-
-    async fn execute_memory_vector_pipeline(
-        &self,
-        request: CandidateMemoryVectorPipelineRequest,
-    ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
-        if request.record_plans.is_empty() {
-            if let Some(message_id) = request.progress_message_id {
-                self.write_progress_detail(
-                    request.user_id,
-                    message_id,
-                    "chunking",
-                    "skipped",
-                    json!({"reason": "no_chunks"}),
-                )
-                .await?;
-            }
-            return Ok(CandidateMemoryWritebackExecuteResponse {
-                progress_message_id: request.progress_message_id,
-                user_profile_id: request.user_profile_id,
-                status: "no_chunks".to_string(),
-                chunks_stored: 0,
-                compression: None,
-                error: None,
-            });
-        }
-
-        if let Some(message_id) = request.progress_message_id {
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "chunking",
-                "running",
-                json!({}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "chunking",
-                "completed",
-                json!({"chunk_count": request.record_plans.len()}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "embedding",
-                "running",
-                json!({}),
-            )
-            .await?;
-        }
-
-        let texts = request
-            .record_plans
-            .iter()
-            .map(|plan| plan.content.clone())
-            .collect::<Vec<_>>();
-
-        let embed_response = match self
-            .embed_memory_writeback_texts(&CandidateMemoryWritebackEmbedRequest {
-                user_id: request.user_id,
-                character_id: request.character_id,
-                conversation_id: request.conversation_id,
-                texts,
-            })
-            .await
-        {
-            Ok(response) => response,
-            Err(err) => {
-                if let Some(message_id) = request.progress_message_id {
-                    self.write_progress_detail(
-                        request.user_id,
-                        message_id,
-                        "embedding",
-                        "error",
-                        json!({"error": "embedding_error"}),
-                    )
-                    .await?;
-                }
-                return Ok(CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: request.progress_message_id,
-                    user_profile_id: request.user_profile_id,
-                    status: "embedding_error".to_string(),
-                    chunks_stored: 0,
-                    compression: None,
-                    error: Some(err.to_string()),
-                });
-            }
-        };
-
-        if let Some(message_id) = request.progress_message_id {
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "embedding",
-                "completed",
-                json!({"vector_count": embed_response.vectors.len()}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "storing",
-                "running",
-                json!({}),
-            )
-            .await?;
-        }
-
-        let store_response = self
-            .store_memory_vector_records(&CandidateMemoryVectorStoreRequest {
-                records: request
-                    .record_plans
-                    .iter()
-                    .zip(embed_response.vectors.iter())
-                    .map(|(plan, vector)| CandidateMemoryVectorRecordRequest {
-                        user_id: request.user_id,
-                        character_id: request.character_id,
-                        user_profile_id: request.user_profile_id,
-                        content: plan.content.clone(),
-                        embedding: vector.clone(),
-                        source_type: "chat".to_string(),
-                        chunk_metadata_json: Some(plan.chunk_metadata_json.clone()),
-                        source_message_ids: Some(plan.source_message_ids.clone()),
-                    })
-                    .collect(),
-            })
-            .await?;
-
-        if let Some(message_id) = request.progress_message_id {
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "storing",
-                "completed",
-                json!({"stored_count": store_response.stored_count}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "compressing",
-                "running",
-                json!({}),
-            )
-            .await?;
-        }
-
-        if request.skip_compression {
-            return Ok(CandidateMemoryWritebackExecuteResponse {
-                progress_message_id: request.progress_message_id,
-                user_profile_id: request.user_profile_id,
-                status: "ok".to_string(),
-                chunks_stored: store_response.stored_count,
-                compression: None,
-                error: None,
-            });
-        }
-
-        let compression = match self
-            .compress_memory_tables(&CandidateMemoryCompressionRequest {
-                user_id: request.user_id,
-                character_id: request.character_id,
-            })
-            .await
-        {
-            Ok(response) => {
-                if let Some(message_id) = request.progress_message_id {
-                    self.write_progress_detail(
-                        request.user_id,
-                        message_id,
-                        "compressing",
-                        "completed",
-                        json!({}),
-                    )
-                    .await?;
-                }
-                Some(response)
-            }
-            Err(err) => {
-                if let Some(message_id) = request.progress_message_id {
-                    self.write_progress_detail(
-                        request.user_id,
-                        message_id,
-                        "compressing",
-                        "error",
-                        json!({"error": "compression_error"}),
-                    )
-                    .await?;
-                }
-                return Ok(CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: request.progress_message_id,
-                    user_profile_id: request.user_profile_id,
-                    status: "partial_error".to_string(),
-                    chunks_stored: store_response.stored_count,
-                    compression: None,
-                    error: Some(err.to_string()),
-                });
-            }
-        };
-
-        Ok(CandidateMemoryWritebackExecuteResponse {
-            progress_message_id: request.progress_message_id,
-            user_profile_id: request.user_profile_id,
-            status: "ok".to_string(),
-            chunks_stored: store_response.stored_count,
-            compression,
-            error: None,
-        })
-    }
-
-    pub async fn execute_memory_writeback(
-        &self,
-        request: &CandidateMemoryWritebackExecuteRequest,
-    ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback consumer execution")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-
-        let prepared = self
-            .prepare_memory_writeback(&CandidateMemoryWritebackPrepareRequest {
-                user_id: request.user_id,
-                character_id: request.character_id,
-                conversation_id: request.conversation_id,
-                message_ids: request.message_ids.clone(),
-                user_profile_id: request.user_profile_id,
-                max_chunk_chars: request.max_chunk_chars,
-            })
-            .await?;
-
-        let progress_message_id = prepared
-            .progress_message_id
-            .or_else(|| request.message_ids.last().copied());
-
-        if let Some(skip_reason) = prepared.skip_reason.as_deref() {
-            let status = match skip_reason {
-                "rebuild_in_progress" => "skipped_rebuild_in_progress",
-                _ => "skipped",
-            };
-            return Ok(CandidateMemoryWritebackExecuteResponse {
-                progress_message_id,
-                user_profile_id: prepared.user_profile_id,
-                status: status.to_string(),
-                chunks_stored: 0,
-                compression: None,
-                error: None,
-            });
-        }
-
-        if prepared.message_count == 0 {
-            return Ok(CandidateMemoryWritebackExecuteResponse {
-                progress_message_id,
-                user_profile_id: prepared.user_profile_id,
-                status: "no_messages".to_string(),
-                chunks_stored: 0,
-                compression: None,
-                error: None,
-            });
-        }
-
-        self.execute_memory_vector_pipeline(CandidateMemoryVectorPipelineRequest {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            conversation_id: request.conversation_id,
-            progress_message_id,
-            user_profile_id: prepared.user_profile_id,
-            record_plans: prepared.record_plans,
-            skip_compression: false,
-        })
-        .await
-    }
-
-    pub fn parse_memory_table_fill_response(
-        &self,
-        request: &MemoryTableFillParseRequest,
-    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory table-fill parse primitive")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        let mut response = parse_memory_table_fill_apply_request(request);
-        response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE.to_string();
-        Ok(response)
-    }
-
-    pub async fn apply_memory_table_fill(
-        &self,
-        request: &MemoryTableFillApplyRuntimeRequest,
-    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory table-fill apply primitive")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        let mut response = self.repo.apply_memory_table_fill(request).await?;
-        response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE.to_string();
-        Ok(response)
-    }
-
-    pub async fn apply_memory_table_fill_embedding(
-        &self,
-        request: &MemoryTableFillEmbeddingRuntimeRequest,
-    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory table-fill embedding primitive")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        let gateway = TableFillCandidateEmbeddingGatewayAdapter {
-            inner: self.embedding_gateway.as_ref(),
-        };
-        let mut response = self
-            .repo
-            .apply_memory_table_fill_embedding(&gateway, request)
-            .await?;
-        response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE.to_string();
-        Ok(response)
-    }
-
-    pub async fn execute_memory_writeback_due_auto_fill_foundation(
-        &self,
-        request: &CandidateMemoryWritebackDueAutoFillFoundationRequest,
-    ) -> Result<CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory writeback due auto-fill foundation")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        if request.prompt.trim().is_empty() {
-            return Err(CandidateWriteError::InvalidInput(
-                "memory writeback due auto-fill prompt cannot be empty".to_string(),
-            ));
-        }
-        let chunks_stored = u32::try_from(request.chunks_stored).map_err(|_| {
-            CandidateWriteError::InvalidInput(
-                "memory writeback chunks_stored exceeds u32 range".to_string(),
-            )
-        })?;
-
-        let generated = self
-            .generate_text(&CandidateTextGenerateRequest {
-                user_id: request.user_id,
-                conversation_id: Some(request.conversation_id),
-                task_type: "table_fill".to_string(),
-                prompt: request.prompt.clone(),
-                max_tokens: request.max_tokens,
-                temperature: request.temperature,
-                reasoning_effort: None,
-                enable_thinking: false,
-            })
-            .await?;
-        let parsed = self.parse_memory_table_fill_response(&MemoryTableFillParseRequest {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            content: generated.content,
-            context: request.parser_context.clone(),
-            source_message_ids: request.message_ids.clone(),
-            chat_summary_metadata: request.chat_summary_metadata.clone(),
-        })?;
-        let apply_response = self.apply_memory_table_fill(&parsed.apply_request).await?;
-        let embedding_candidates = memory_table_fill_embedding_candidates_from_results(
-            &parsed.apply_request.instructions,
-            &apply_response.results,
-        );
-        let embedding_candidate_count = embedding_candidates.len();
-        let mut embedding_attempted = false;
-        let mut embedding_error_count = 0;
-        let mut embedding_warning_count = 0;
-        let mut embedding_results = Vec::new();
-        if !embedding_candidates.is_empty() {
-            embedding_attempted = true;
-            let embedding_response = self
-                .apply_memory_table_fill_embedding(&MemoryTableFillEmbeddingRuntimeRequest {
-                    user_id: request.user_id,
-                    character_id: request.character_id,
-                    conversation_id: Some(request.conversation_id),
-                    candidates: embedding_candidates,
-                })
-                .await?;
-            embedding_error_count = embedding_response
-                .results
-                .iter()
-                .filter(|result| result.status == "embedding_error")
-                .count();
-            embedding_warning_count = embedding_response
-                .results
-                .iter()
-                .map(|result| {
-                    result.warnings.len()
-                        + usize::from(result.status == "skipped" && result.error.is_some())
-                })
-                .sum();
-            embedding_results = embedding_response.results;
-        }
-
-        let applied_count = apply_response
-            .results
-            .iter()
-            .filter(|result| result.success)
-            .count();
-        let apply_error_count = apply_response
-            .results
-            .iter()
-            .filter(|result| !result.success)
-            .count();
-        let mut finalize_plan = table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
-            execute_status: request.execute_status.clone(),
-            chunks_stored,
-            error: request.error.clone(),
-            auto_fill_updated: applied_count > 0,
-            auto_fill_error: apply_error_count > 0 || embedding_error_count > 0,
-            progress_message_id: request.progress_message_id,
-        });
-        finalize_plan.auto_fill_detail["embedding_error_count"] = json!(embedding_error_count);
-        finalize_plan.auto_fill_detail["embedding_warning_count"] = json!(embedding_warning_count);
-
-        Ok(CandidateMemoryWritebackDueAutoFillFoundationResponse {
-            thought: parsed.parsed.thought,
-            instruction_count: parsed.apply_request.instructions.len(),
-            applied_count,
-            apply_error_count,
-            embedding_candidate_count,
-            embedding_attempted,
-            embedding_error_count,
-            embedding_warning_count,
-            embedding_results,
-            finalize_plan,
-            primitive_sequence: vec![
-                "candidate_text_generate:table_fill".to_string(),
-                "memory_table_fill_parse".to_string(),
-                "memory_table_fill_apply".to_string(),
-                "memory_table_fill_embedding_optional".to_string(),
-                "memory_table_fill_finalize_plan".to_string(),
-            ],
-            runtime_owner:
-                "rust memory-writeback-worker due-case runtime; Python finalize is opt-in rollback compatibility"
-                    .to_string(),
-            stop_line: CANDIDATE_MEMORY_WRITEBACK_DUE_AUTO_FILL_FOUNDATION_STOP_LINE.to_string(),
-        })
-    }
-
-    pub async fn start_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeStartRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory rebuild runtime producer")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        validate_candidate_memory_rebuild_runtime_start_mode(&request.mode)
-            .map_err(CandidateWriteError::InvalidInput)?;
-        let response = self.repo.begin_memory_rebuild_runtime(request).await?;
-        let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
-            CandidateWriteError::InvalidInput(
-                "memory rebuild runtime returned invalid job id".to_string(),
-            )
-        })?;
-        if let Err(err) = self.queue.enqueue_memory_rebuild(request, job_id).await {
-            let _ = self
-                .repo
-                .mark_memory_rebuild_runtime_failed(job_id, &format!("Failed to enqueue: {err}"))
-                .await;
-            return Err(err);
-        }
-        Ok(response)
     }
 
     pub async fn start_backup_runtime(
@@ -9874,26 +5325,12 @@ where
             .repo
             .execute_import_upload_archive(request, storage_path)
             .await?;
-        let mut queued_rebuild_jobs = Vec::new();
-        let mut warnings = outcome.warnings;
-        if outcome.status == "ok" && outcome.error.is_none() {
-            let rebuild_response = self
-                .enqueue_backup_restore_vector_rebuilds(
-                    &CandidateBackupRestoreVectorRebuildEnqueueRequest {
-                        user_id: request.user_id,
-                        character_ids: outcome.rebuild_character_ids,
-                    },
-                )
-                .await?;
-            queued_rebuild_jobs = rebuild_response.queued_jobs;
-            warnings.extend(rebuild_response.warnings);
-        }
+        let warnings = outcome.warnings;
 
         let response = CandidateImportExecuteResponse {
             job_id: outcome.job_id.to_string(),
             status: outcome.status,
             message: outcome.message,
-            queued_rebuild_jobs,
             warnings,
             error: outcome.error,
         };
@@ -9917,20 +5354,7 @@ where
             .repo
             .execute_restore_runtime_import(request, storage_path)
             .await?;
-        let mut queued_rebuild_jobs = Vec::new();
-        let mut warnings = outcome.warnings;
-        if outcome.status == "ok" && outcome.error.is_none() {
-            let rebuild_response = self
-                .enqueue_backup_restore_vector_rebuilds(
-                    &CandidateBackupRestoreVectorRebuildEnqueueRequest {
-                        user_id: request.user_id,
-                        character_ids: outcome.rebuild_character_ids,
-                    },
-                )
-                .await?;
-            queued_rebuild_jobs = rebuild_response.queued_jobs;
-            warnings.extend(rebuild_response.warnings);
-        }
+        let warnings = outcome.warnings;
 
         let response = CandidateRestoreExecuteResponse {
             user_id: request.user_id.to_string(),
@@ -9940,7 +5364,6 @@ where
             message: outcome.message,
             staged_upload_files: outcome.staged_upload_files,
             replaced_existing_uploads: outcome.replaced_existing_uploads,
-            queued_rebuild_jobs,
             warnings,
             error: outcome.error,
             execution_effects_packet: None,
@@ -9954,14 +5377,7 @@ where
                     status: response.status.clone(),
                     staged_upload_files: response.staged_upload_files.clone(),
                     replaced_existing_uploads: response.replaced_existing_uploads,
-                    queued_rebuild_jobs: response
-                        .queued_rebuild_jobs
-                        .iter()
-                        .map(|job| RestoreExecutionQueuedRebuildJob {
-                            character_id: job.character_id.clone(),
-                            job_id: job.job_id.clone(),
-                        })
-                        .collect(),
+                    queued_rebuild_jobs: vec![],
                     warnings: response.warnings.clone(),
                     error: response.error.clone(),
                     closeout_result: RestoreExecutionCloseoutResult {
@@ -9970,14 +5386,7 @@ where
                         filename: response.filename.clone(),
                         status: response.status.clone(),
                         staged_upload_files: response.staged_upload_files.clone(),
-                        queued_rebuild_jobs: response
-                            .queued_rebuild_jobs
-                            .iter()
-                            .map(|job| RestoreExecutionQueuedRebuildJob {
-                                character_id: job.character_id.clone(),
-                                job_id: job.job_id.clone(),
-                            })
-                            .collect(),
+                        queued_rebuild_jobs: vec![],
                     },
                     closeout_error_message: response.error.clone(),
                 })
@@ -10077,58 +5486,6 @@ where
             restore_report,
         ))
     }
-
-    pub async fn cancel_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeCancelRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory rebuild runtime cancel path")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        self.repo.cancel_memory_rebuild_runtime(request).await
-    }
-
-    pub async fn enqueue_backup_restore_vector_rebuilds(
-        &self,
-        request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
-    ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("backup restore vector rebuild follow-up")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-
-        let mut queued_jobs = Vec::new();
-        let mut warnings = Vec::new();
-        let mut seen_character_ids = HashSet::new();
-        let unique_character_ids: Vec<Uuid> = request
-            .character_ids
-            .iter()
-            .copied()
-            .filter(|character_id| seen_character_ids.insert(*character_id))
-            .collect();
-
-        for character_id in unique_character_ids {
-            let start_request = CandidateMemoryRebuildRuntimeStartRequest {
-                user_id: request.user_id,
-                character_id,
-                mode: "vectors".to_string(),
-                start_from: Some(0),
-            };
-            match self.start_memory_rebuild_runtime(&start_request).await {
-                Ok(response) => queued_jobs.push(CandidateBackupRestoreVectorRebuildQueuedJob {
-                    character_id: character_id.to_string(),
-                    job_id: response.job_id,
-                }),
-                Err(err) => warnings.push(format!(
-                    "Failed to queue vector rebuild for character {character_id}: {err}"
-                )),
-            }
-        }
-
-        Ok(CandidateBackupRestoreVectorRebuildEnqueueResponse {
-            queued_jobs,
-            warnings,
-        })
-    }
 }
 
 fn cleanup_retention_keep(
@@ -10190,111 +5547,11 @@ where
         CandidateWriteService::record_token_usage(self, plan).await
     }
 
-    async fn enqueue_memory_writeback(
-        &self,
-        command: &blackbox_runtime_kernel::MemoryWritebackCommand,
-        message_id: Uuid,
-    ) -> Result<CandidateMemoryWritebackStatus, CandidateWriteError> {
-        CandidateWriteService::enqueue_memory_writeback(self, command, message_id).await
-    }
-
-    async fn prepare_memory_writeback(
-        &self,
-        request: &CandidateMemoryWritebackPrepareRequest,
-    ) -> Result<CandidateMemoryWritebackPrepareResponse, CandidateWriteError> {
-        CandidateWriteService::prepare_memory_writeback(self, request).await
-    }
-
-    async fn embed_memory_writeback_texts(
-        &self,
-        request: &CandidateMemoryWritebackEmbedRequest,
-    ) -> Result<CandidateMemoryWritebackEmbedResponse, CandidateWriteError> {
-        CandidateWriteService::embed_memory_writeback_texts(self, request).await
-    }
-
     async fn generate_text(
         &self,
         request: &CandidateTextGenerateRequest,
     ) -> Result<CandidateTextGenerateResponse, CandidateWriteError> {
         CandidateWriteService::generate_text(self, request).await
-    }
-
-    async fn store_memory_vector_records(
-        &self,
-        request: &CandidateMemoryVectorStoreRequest,
-    ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-        CandidateWriteService::store_memory_vector_records(self, request).await
-    }
-
-    async fn write_memory_writeback_progress(
-        &self,
-        request: &CandidateMemoryWritebackProgressRequest,
-    ) -> Result<CandidateMemoryWritebackProgressResponse, CandidateWriteError> {
-        CandidateWriteService::write_memory_writeback_progress(self, request).await
-    }
-
-    async fn compress_memory_tables(
-        &self,
-        request: &CandidateMemoryCompressionRequest,
-    ) -> Result<CandidateMemoryCompressionResponse, CandidateWriteError> {
-        CandidateWriteService::compress_memory_tables(self, request).await
-    }
-
-    async fn execute_memory_writeback(
-        &self,
-        request: &CandidateMemoryWritebackExecuteRequest,
-    ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
-        CandidateWriteService::execute_memory_writeback(self, request).await
-    }
-
-    async fn execute_memory_writeback_due_auto_fill_foundation(
-        &self,
-        request: &CandidateMemoryWritebackDueAutoFillFoundationRequest,
-    ) -> Result<CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateWriteError> {
-        CandidateWriteService::execute_memory_writeback_due_auto_fill_foundation(self, request)
-            .await
-    }
-
-    async fn parse_memory_table_fill_response(
-        &self,
-        request: &MemoryTableFillParseRequest,
-    ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
-        CandidateWriteService::parse_memory_table_fill_response(self, request)
-    }
-
-    async fn apply_memory_table_fill(
-        &self,
-        request: &MemoryTableFillApplyRuntimeRequest,
-    ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-        CandidateWriteService::apply_memory_table_fill(self, request).await
-    }
-
-    async fn apply_memory_table_fill_embedding(
-        &self,
-        request: &MemoryTableFillEmbeddingRuntimeRequest,
-    ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-        CandidateWriteService::apply_memory_table_fill_embedding(self, request).await
-    }
-
-    async fn start_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeStartRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-        CandidateWriteService::start_memory_rebuild_runtime(self, request).await
-    }
-
-    async fn cancel_memory_rebuild_runtime(
-        &self,
-        request: &CandidateMemoryRebuildRuntimeCancelRequest,
-    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-        CandidateWriteService::cancel_memory_rebuild_runtime(self, request).await
-    }
-
-    async fn enqueue_backup_restore_vector_rebuilds(
-        &self,
-        request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
-    ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError> {
-        CandidateWriteService::enqueue_backup_restore_vector_rebuilds(self, request).await
     }
 
     async fn start_backup_runtime(
@@ -10374,732 +5631,6 @@ impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueu
         storage_path: &str,
     ) -> Result<CandidateRestoreExecuteResponse, CandidateWriteError> {
         self.execute_restore_runtime(request, storage_path).await
-    }
-
-    async fn begin_memory_rebuild_execution(
-        &self,
-        job_id: Uuid,
-    ) -> Result<bool, CandidateWriteError> {
-        let updated = sqlx::query(memory_rebuild_begin_query())
-            .bind(job_id)
-            .execute(&self.repo.pool)
-            .await?;
-        Ok(updated.rows_affected() == 1)
-    }
-
-    async fn complete_memory_rebuild_execution(
-        &self,
-        job_id: Uuid,
-        result: &Value,
-    ) -> Result<bool, CandidateWriteError> {
-        let updated = sqlx::query(memory_rebuild_complete_query())
-            .bind(job_id)
-            .bind(result.clone())
-            .execute(&self.repo.pool)
-            .await?;
-        Ok(updated.rows_affected() == 1)
-    }
-
-    async fn fail_memory_rebuild_execution(
-        &self,
-        job_id: Uuid,
-        result: &Value,
-        error: &str,
-    ) -> Result<bool, CandidateWriteError> {
-        let updated = sqlx::query(
-            "UPDATE async_jobs
-             SET status = 'failed',
-                 result = $2::jsonb,
-                 error_message = $3,
-                 updated_at = NOW()
-             WHERE id = $1
-               AND status = 'running'",
-        )
-        .bind(job_id)
-        .bind(result.clone())
-        .bind(error.chars().take(500).collect::<String>())
-        .execute(&self.repo.pool)
-        .await?;
-        Ok(updated.rows_affected() == 1)
-    }
-
-    async fn persist_memory_rebuild_result(
-        &self,
-        job_id: Uuid,
-        result: &Value,
-    ) -> Result<(), CandidateWriteError> {
-        let updated = sqlx::query(memory_rebuild_cancel_result_query())
-            .bind(job_id)
-            .bind(result.clone())
-            .execute(&self.repo.pool)
-            .await?;
-        if updated.rows_affected() != 1 {
-            return Err(CandidateWriteError::Conflict(
-                "memory rebuild job was not cancelled while persisting result".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    async fn update_memory_rebuild_stage_or_cancel(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-        stage: &str,
-        processed: u64,
-        total: u64,
-        detail: Value,
-    ) -> Result<Option<Value>, CandidateWriteError> {
-        if self
-            .repo
-            .update_memory_rebuild_job_stage(task.job_id, stage, processed, total, Some(&detail))
-            .await?
-        {
-            return Ok(None);
-        }
-        if let Some(cancelled) = self.memory_rebuild_cancel_result(task, detail).await? {
-            return Ok(Some(cancelled));
-        }
-        Err(CandidateWriteError::Conflict(
-            "memory rebuild job was not running while updating progress".to_string(),
-        ))
-    }
-
-    async fn finish_memory_rebuild_execution(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-        result: Value,
-    ) -> Result<Value, CandidateWriteError> {
-        if let Some(cancelled) = self
-            .memory_rebuild_cancel_result(task, result.clone())
-            .await?
-        {
-            return Ok(cancelled);
-        }
-        if self
-            .complete_memory_rebuild_execution(task.job_id, &result)
-            .await?
-        {
-            return Ok(result);
-        }
-        if let Some(cancelled) = self.memory_rebuild_cancel_result(task, result).await? {
-            return Ok(cancelled);
-        }
-        Err(CandidateWriteError::Conflict(
-            "memory rebuild job was not running at completion".to_string(),
-        ))
-    }
-
-    async fn finish_memory_rebuild_failure(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-        result: Value,
-        error: &str,
-    ) -> Result<Value, CandidateWriteError> {
-        if let Some(cancelled) = self
-            .memory_rebuild_cancel_result(task, result.clone())
-            .await?
-        {
-            return Ok(cancelled);
-        }
-        if self
-            .fail_memory_rebuild_execution(task.job_id, &result, error)
-            .await?
-        {
-            return Ok(result);
-        }
-        if let Some(cancelled) = self.memory_rebuild_cancel_result(task, result).await? {
-            return Ok(cancelled);
-        }
-        Err(CandidateWriteError::Conflict(
-            "memory rebuild job was not running at failure".to_string(),
-        ))
-    }
-
-    async fn memory_rebuild_cancel_result(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-        mut result: Value,
-    ) -> Result<Option<Value>, CandidateWriteError> {
-        let mut tx = self.repo.pool.begin().await?;
-        let cancelled = sqlx::query(
-            "SELECT payload
-             FROM async_jobs
-             WHERE id = $1
-               AND status = 'cancelled'
-             LIMIT 1",
-        )
-        .bind(task.job_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if cancelled.is_none() {
-            tx.rollback().await?;
-            return Ok(None);
-        }
-        let discard = cancelled
-            .and_then(|row| row.get::<Option<Value>, _>("payload"))
-            .and_then(|value| value.as_object().cloned())
-            .and_then(|payload| payload.get("cancel_discard").and_then(Value::as_bool))
-            .unwrap_or(false);
-        if discard {
-            for table in memory_rebuild_discard_tables() {
-                let statement =
-                    format!("DELETE FROM {table} WHERE user_id = $1 AND character_id = $2");
-                sqlx::query(&statement)
-                    .bind(task.user_id)
-                    .bind(task.character_id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-        }
-        result["status"] = json!("cancelled");
-        result["cancelled"] = json!(true);
-        result["discarded"] = json!(discard);
-        let updated = sqlx::query(memory_rebuild_cancel_result_query())
-            .bind(task.job_id)
-            .bind(result.clone())
-            .execute(&mut *tx)
-            .await?;
-        if updated.rows_affected() != 1 {
-            return Err(CandidateWriteError::Conflict(
-                "memory rebuild job changed state while recording cancellation".to_string(),
-            ));
-        }
-        tx.commit().await?;
-        Ok(Some(result))
-    }
-
-    async fn execute_memory_rebuild_vectors_stage(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-        finalize: bool,
-    ) -> Result<Value, CandidateWriteError> {
-        let deleted_vectors = if task.start_from == 0 {
-            self.repo
-                .clear_character_vectors_for_rebuild(task.user_id, task.character_id)
-                .await?
-        } else {
-            0
-        };
-
-        let conversations = self
-            .repo
-            .load_rebuild_conversation_messages(task.user_id, task.character_id, task.start_from)
-            .await?;
-        if conversations.is_empty() {
-            let result = memory_rebuild_vectors_result(deleted_vectors, 0, 0, None, None);
-            if finalize {
-                return self.finish_memory_rebuild_execution(task, result).await;
-            }
-            if let Some(cancelled) = self
-                .memory_rebuild_cancel_result(task, result.clone())
-                .await?
-            {
-                return Ok(cancelled);
-            }
-            return Ok(result);
-        }
-
-        let conversation_ids = conversations.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-        let conversation_profiles = self
-            .repo
-            .load_rebuild_conversation_profile_map(&conversation_ids)
-            .await?;
-        let profile_ids = conversation_profiles.values().copied().collect::<Vec<_>>();
-        let usernames = self
-            .repo
-            .load_profile_username_map(task.user_id, &profile_ids)
-            .await?;
-        let character_name = self
-            .repo
-            .load_character_name_for_rebuild(task.user_id, task.character_id)
-            .await?;
-
-        let total_conversations = conversations.len() as u64;
-        let mut processed_conversations = 0_u64;
-        let mut chunks_stored = 0_u64;
-
-        for (conversation_id, messages) in conversations {
-            let partial = memory_rebuild_vectors_result(
-                deleted_vectors,
-                processed_conversations,
-                chunks_stored,
-                None,
-                None,
-            );
-            if let Some(cancelled) = self
-                .memory_rebuild_cancel_result(task, partial.clone())
-                .await?
-            {
-                return Ok(cancelled);
-            }
-
-            let profile_id = conversation_profiles.get(&conversation_id).copied();
-            let labels = SqlxCandidateWriteRepository::speaker_labels_for_rebuild(
-                profile_id.and_then(|id| usernames.get(&id)),
-                &character_name,
-            );
-            let chunk_plans = build_writeback_vector_record_plans(
-                &chunk_messages_by_turns(&messages, 2000, Some(&labels)),
-                profile_id,
-            )?;
-            if chunk_plans.is_empty() {
-                processed_conversations += 1;
-                let progress = memory_rebuild_vectors_result(
-                    deleted_vectors,
-                    processed_conversations,
-                    chunks_stored,
-                    None,
-                    None,
-                );
-                if let Some(cancelled) = self
-                    .update_memory_rebuild_stage_or_cancel(
-                        task,
-                        "vectorizing",
-                        processed_conversations,
-                        total_conversations,
-                        progress,
-                    )
-                    .await?
-                {
-                    return Ok(cancelled);
-                }
-                continue;
-            }
-
-            let execution = self
-                .execute_memory_vector_pipeline(CandidateMemoryVectorPipelineRequest {
-                    user_id: task.user_id,
-                    character_id: task.character_id,
-                    conversation_id,
-                    progress_message_id: None,
-                    user_profile_id: profile_id,
-                    record_plans: chunk_plans,
-                    skip_compression: true,
-                })
-                .await?;
-
-            if let Some(error) = execution.error.clone() {
-                let result = memory_rebuild_vectors_result(
-                    deleted_vectors,
-                    processed_conversations,
-                    chunks_stored,
-                    None,
-                    Some(&error),
-                );
-                if finalize {
-                    return self
-                        .finish_memory_rebuild_failure(task, result, &error)
-                        .await;
-                }
-                return Ok(result);
-            }
-
-            processed_conversations += 1;
-            chunks_stored += execution.chunks_stored as u64;
-            let progress = memory_rebuild_vectors_result(
-                deleted_vectors,
-                processed_conversations,
-                chunks_stored,
-                None,
-                None,
-            );
-            if let Some(cancelled) = self
-                .update_memory_rebuild_stage_or_cancel(
-                    task,
-                    "vectorizing",
-                    processed_conversations,
-                    total_conversations,
-                    progress,
-                )
-                .await?
-            {
-                return Ok(cancelled);
-            }
-        }
-
-        let progress = memory_rebuild_vectors_result(
-            deleted_vectors,
-            processed_conversations,
-            chunks_stored,
-            None,
-            None,
-        );
-        if let Some(cancelled) = self
-            .update_memory_rebuild_stage_or_cancel(
-                task,
-                "compressing",
-                total_conversations,
-                total_conversations,
-                progress,
-            )
-            .await?
-        {
-            return Ok(cancelled);
-        }
-
-        let compression = match self
-            .compress_memory_tables(&CandidateMemoryCompressionRequest {
-                user_id: task.user_id,
-                character_id: task.character_id,
-            })
-            .await
-        {
-            Ok(response) => json!({
-                "world_anchor_compressed": response.world_anchor_compressed,
-                "character_dynamics_compressed": response.character_dynamics_compressed,
-            }),
-            Err(err) => json!({
-                "error": err.to_string(),
-            }),
-        };
-
-        let result = memory_rebuild_vectors_result(
-            deleted_vectors,
-            processed_conversations,
-            chunks_stored,
-            Some(compression),
-            None,
-        );
-        if finalize {
-            return self.finish_memory_rebuild_execution(task, result).await;
-        }
-        if let Some(cancelled) = self
-            .memory_rebuild_cancel_result(task, result.clone())
-            .await?
-        {
-            return Ok(cancelled);
-        }
-        Ok(result)
-    }
-
-    async fn execute_memory_rebuild_table_fill_stage(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-        finalize: bool,
-    ) -> Result<Value, CandidateWriteError> {
-        let mut embedding_summary = MemoryRebuildEmbeddingSummary::default();
-        let tables_deleted = if task.start_from == 0 {
-            let progress =
-                memory_rebuild_table_fill_result(0, 0, 0, 0, 0, 0, &embedding_summary, None);
-            if let Some(cancelled) = self
-                .update_memory_rebuild_stage_or_cancel(task, "clearing_tables", 0, 1, progress)
-                .await?
-            {
-                return Ok(cancelled);
-            }
-            self.repo
-                .clear_character_memory_tables_for_rebuild(task.user_id, task.character_id)
-                .await?
-        } else {
-            0
-        };
-
-        let base_result = memory_rebuild_table_fill_result(
-            tables_deleted,
-            0,
-            0,
-            0,
-            0,
-            0,
-            &embedding_summary,
-            None,
-        );
-        if let Some(cancelled) = self
-            .memory_rebuild_cancel_result(task, base_result.clone())
-            .await?
-        {
-            return Ok(cancelled);
-        }
-
-        let flat_messages = self
-            .repo
-            .load_rebuild_flat_messages(task.user_id, task.character_id, task.start_from)
-            .await?;
-        if flat_messages.is_empty() {
-            if finalize {
-                return self
-                    .finish_memory_rebuild_execution(task, base_result)
-                    .await;
-            }
-            return Ok(base_result);
-        }
-
-        let all_message_inputs = flat_messages
-            .iter()
-            .map(|(_, message)| message.clone())
-            .collect::<Vec<_>>();
-        let runtime_input = self
-            .repo
-            .load_memory_rebuild_table_fill_runtime_input(
-                task.user_id,
-                task.character_id,
-                &all_message_inputs,
-                None,
-                &[],
-            )
-            .await?;
-        let batches = build_memory_table_fill_batch_ranges(
-            all_message_inputs.len() as u64,
-            runtime_input.window,
-            runtime_input.step,
-        );
-        let total_batches = batches.len() as u64;
-        let mut instructions_count = 0_u64;
-        let mut applied_count = 0_u64;
-        let mut failed_count = 0_u64;
-        let mut batches_processed = 0_u64;
-
-        for (batch_idx, (batch_start, batch_end)) in batches.iter().copied().enumerate() {
-            let partial = memory_rebuild_table_fill_result(
-                tables_deleted,
-                instructions_count,
-                applied_count,
-                failed_count,
-                total_batches,
-                batches_processed,
-                &embedding_summary,
-                None,
-            );
-            if let Some(cancelled) = self
-                .memory_rebuild_cancel_result(task, partial.clone())
-                .await?
-            {
-                return Ok(cancelled);
-            }
-
-            if let Some(cancelled) = self
-                .update_memory_rebuild_stage_or_cancel(
-                    task,
-                    "table_filling",
-                    batch_idx as u64,
-                    total_batches,
-                    partial,
-                )
-                .await?
-            {
-                return Ok(cancelled);
-            }
-
-            let batch_messages = &flat_messages[batch_start as usize..batch_end as usize];
-            let batch_inputs = batch_messages
-                .iter()
-                .map(|(_, message)| message.clone())
-                .collect::<Vec<_>>();
-            let (conversation_id, source_message_ids) =
-                memory_rebuild_batch_source_context(batch_messages);
-            let batch_runtime_input = self
-                .repo
-                .load_memory_rebuild_table_fill_runtime_input(
-                    task.user_id,
-                    task.character_id,
-                    &batch_inputs,
-                    conversation_id,
-                    &source_message_ids,
-                )
-                .await?;
-            let generated = self
-                .generate_text(&CandidateTextGenerateRequest {
-                    user_id: task.user_id,
-                    conversation_id,
-                    task_type: "table_fill".to_string(),
-                    prompt: batch_runtime_input.prompt,
-                    max_tokens: default_table_fill_max_tokens(),
-                    temperature: batch_runtime_input.temperature,
-                    reasoning_effort: None,
-                    enable_thinking: false,
-                })
-                .await?;
-            let parsed = self.parse_memory_table_fill_response(&MemoryTableFillParseRequest {
-                user_id: task.user_id,
-                character_id: task.character_id,
-                content: generated.content,
-                context: batch_runtime_input.parser_context,
-                source_message_ids: batch_runtime_input.source_message_ids,
-                chat_summary_metadata: batch_runtime_input.chat_summary_metadata,
-            })?;
-            instructions_count += parsed.apply_request.instructions.len() as u64;
-            if !parsed.apply_request.instructions.is_empty() {
-                let apply_response = self.apply_memory_table_fill(&parsed.apply_request).await?;
-                applied_count += apply_response
-                    .results
-                    .iter()
-                    .filter(|result| result.success)
-                    .count() as u64;
-                failed_count += apply_response
-                    .results
-                    .iter()
-                    .filter(|result| !result.success)
-                    .count() as u64;
-                let embedding_candidates = memory_table_fill_embedding_candidates_from_results(
-                    &parsed.apply_request.instructions,
-                    &apply_response.results,
-                );
-                if !embedding_candidates.is_empty() {
-                    let embedding_response = self
-                        .apply_memory_table_fill_embedding(
-                            &MemoryTableFillEmbeddingRuntimeRequest {
-                                user_id: task.user_id,
-                                character_id: task.character_id,
-                                conversation_id,
-                                candidates: embedding_candidates,
-                            },
-                        )
-                        .await?;
-                    embedding_summary =
-                        embedding_summary.with_batch(batch_idx, embedding_response.results);
-                }
-            }
-
-            batches_processed += 1;
-            let completed_batch = memory_rebuild_table_fill_result(
-                tables_deleted,
-                instructions_count,
-                applied_count,
-                failed_count,
-                total_batches,
-                batches_processed,
-                &embedding_summary,
-                None,
-            );
-            if let Some(cancelled) = self
-                .update_memory_rebuild_stage_or_cancel(
-                    task,
-                    "table_filling",
-                    batches_processed,
-                    total_batches,
-                    completed_batch,
-                )
-                .await?
-            {
-                return Ok(cancelled);
-            }
-        }
-
-        let progress = memory_rebuild_table_fill_result(
-            tables_deleted,
-            instructions_count,
-            applied_count,
-            failed_count,
-            total_batches,
-            batches_processed,
-            &embedding_summary,
-            None,
-        );
-        if let Some(cancelled) = self
-            .update_memory_rebuild_stage_or_cancel(
-                task,
-                "compressing",
-                total_batches,
-                total_batches,
-                progress,
-            )
-            .await?
-        {
-            return Ok(cancelled);
-        }
-        let compression = match self
-            .compress_memory_tables(&CandidateMemoryCompressionRequest {
-                user_id: task.user_id,
-                character_id: task.character_id,
-            })
-            .await
-        {
-            Ok(response) => json!({
-                "world_anchor_compressed": response.world_anchor_compressed,
-                "character_dynamics_compressed": response.character_dynamics_compressed,
-            }),
-            Err(err) => json!({
-                "error": err.to_string(),
-            }),
-        };
-
-        let result = memory_rebuild_table_fill_result(
-            tables_deleted,
-            instructions_count,
-            applied_count,
-            failed_count,
-            total_batches,
-            batches_processed,
-            &embedding_summary,
-            Some(compression),
-        );
-        if finalize {
-            return self.finish_memory_rebuild_execution(task, result).await;
-        }
-        if let Some(cancelled) = self
-            .memory_rebuild_cancel_result(task, result.clone())
-            .await?
-        {
-            return Ok(cancelled);
-        }
-        Ok(result)
-    }
-
-    async fn execute_memory_rebuild_task(
-        &self,
-        task: &MemoryRebuildExecuteTask,
-    ) -> Result<Value, CandidateWriteError> {
-        self.gate
-            .forbid_production_write("memory rebuild runtime consumer execution")
-            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
-        validate_candidate_memory_rebuild_runtime_start_mode(&task.mode)
-            .map_err(CandidateWriteError::InvalidInput)?;
-        if !self.begin_memory_rebuild_execution(task.job_id).await? {
-            if self.repo.is_memory_rebuild_cancelled(task.job_id).await? {
-                let result = json!({
-                    "status": "cancelled",
-                    "cancelled": true,
-                    "discarded": false,
-                    "mode": task.mode,
-                    "reason": "cancelled_before_execution",
-                });
-                self.persist_memory_rebuild_result(task.job_id, &result)
-                    .await?;
-                return Ok(result);
-            }
-            return Err(CandidateWriteError::Conflict(
-                "memory rebuild job was not pending at execution start".to_string(),
-            ));
-        }
-
-        match task.mode.as_str() {
-            "vectors" => self.execute_memory_rebuild_vectors_stage(task, true).await,
-            "table_fill" => {
-                self.execute_memory_rebuild_table_fill_stage(task, true)
-                    .await
-            }
-            "all" => {
-                let vectors = self
-                    .execute_memory_rebuild_vectors_stage(task, false)
-                    .await?;
-                if vectors.get("cancelled").and_then(Value::as_bool) == Some(true) {
-                    let result = memory_rebuild_all_result(vectors, None);
-                    self.persist_memory_rebuild_result(task.job_id, &result)
-                        .await?;
-                    return Ok(result);
-                }
-                if let Some(error) = vectors.get("error").and_then(Value::as_str) {
-                    let result = memory_rebuild_all_result(vectors.clone(), None);
-                    return self
-                        .finish_memory_rebuild_failure(task, result, error)
-                        .await;
-                }
-                let table_fill = self
-                    .execute_memory_rebuild_table_fill_stage(task, false)
-                    .await?;
-                let result = memory_rebuild_all_result(vectors, Some(table_fill));
-                if result.get("cancelled").and_then(Value::as_bool) == Some(true) {
-                    self.persist_memory_rebuild_result(task.job_id, &result)
-                        .await?;
-                    return Ok(result);
-                }
-                self.finish_memory_rebuild_execution(task, result).await
-            }
-            _ => Err(CandidateWriteError::InvalidInput(format!(
-                "Unknown rebuild mode: {}",
-                task.mode
-            ))),
-        }
     }
 }
 
@@ -11804,36 +6335,27 @@ pub fn build_live_candidate_write_service(
     let pool = PgPoolOptions::new()
         .max_connections(5)
         .connect_lazy(&config.database_url)?;
-    let repo = SqlxCandidateWriteRepository::new(pool.clone());
+    let repo = SqlxCandidateWriteRepository::new(pool.clone())?;
     let queue = RedisCandidateWriteQueue::new(
         &config.redis_url,
         RedisCandidateWriteQueueNames {
             task_queue_name: config.task_queue_name.clone(),
-            memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
-            memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
             export_queue_name: config.export_queue_name.clone(),
             backup_queue_name: config.backup_queue_name.clone(),
             restore_queue_name: config.restore_queue_name.clone(),
         },
         config.rust_restore_executor_enabled,
     )?;
-    let embedding_gateway = Arc::new(LiveCandidateEmbeddingGateway::new(
-        Arc::new(SqlxEmbeddingRuntimeResolver::new(pool.clone())),
-        Client::new(),
-        config.encryption_key_b64.clone(),
-        config.openai_compat_litellm_enabled,
-    ));
     let text_gateway = Arc::new(LiveCandidateTextGateway::new(
         Arc::new(SqlxTextRuntimeResolver::new(pool)),
         Client::new(),
         config.encryption_key_b64.clone(),
         config.openai_compat_litellm_enabled,
     ));
-    Ok(CandidateWriteService::new_with_gateways(
+    Ok(CandidateWriteService::new_with_text_gateway(
         config.runtime_mode,
         repo,
         queue,
-        embedding_gateway,
         text_gateway,
     ))
 }
@@ -15180,43 +9702,6 @@ pub async fn run_moments_diary_worker(
     ))
 }
 
-pub async fn run_memory_writeback_worker(
-    config: &CandidateWriteConfig,
-) -> Result<(), CandidateWriteError> {
-    let service = build_live_candidate_write_service(config)?;
-    let queue = RedisMemoryWritebackWorkerQueue::new(
-        &config.redis_url,
-        config.memory_writeback_queue_name.clone(),
-    )?;
-
-    loop {
-        let command = queue.dequeue_memory_writeback().await?;
-        let execute_result = match service
-            .execute_memory_writeback(&CandidateMemoryWritebackExecuteRequest {
-                user_id: command.user_id,
-                character_id: command.character_id,
-                conversation_id: command.conversation_id,
-                message_ids: command.message_ids.clone(),
-                user_profile_id: command.user_profile_id,
-                max_chunk_chars: 2000,
-            })
-            .await
-        {
-            Ok(execute_result) => execute_result,
-            Err(err) => {
-                service
-                    .close_memory_writeback_error_progress(&command, &err)
-                    .await?;
-                continue;
-            }
-        };
-
-        service
-            .close_memory_writeback_terminal_progress_if_possible(&command, &execute_result)
-            .await?;
-    }
-}
-
 pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), CandidateWriteError> {
     let service = build_live_candidate_write_service(config)?;
     let queue = RedisBackupWorkerQueue::new(&config.redis_url, config.backup_queue_name.clone())?;
@@ -15326,43 +9811,15 @@ pub async fn run_export_worker(config: &CandidateWriteConfig) -> Result<(), Cand
     }
 }
 
-pub async fn run_memory_rebuild_worker(
-    config: &CandidateWriteConfig,
-) -> Result<(), CandidateWriteError> {
-    let service = build_live_candidate_write_service(config)?;
-    let queue = RedisMemoryRebuildWorkerQueue::new(
-        &config.redis_url,
-        config.memory_rebuild_queue_name.clone(),
-    )?;
-
-    loop {
-        let task = queue.dequeue_memory_rebuild().await?;
-        let result = match service.execute_memory_rebuild_task(&task).await {
-            Ok(result) => result,
-            Err(err) => {
-                service
-                    .repo
-                    .mark_memory_rebuild_runtime_failed(task.job_id, &err.to_string())
-                    .await?;
-                continue;
-            }
-        };
-        if result.get("cancelled").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MemoryTableFillEmbeddingCandidate;
     use crate::cleanup_plan::CleanupCandidateFile;
     use crate::config::DEFAULT_BACKUP_QUEUE_NAME;
     use crate::error_log_cleanup_plan::{
         ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_QUEUE_NAME,
     };
-    use blackbox_runtime_kernel::{MemoryWritebackCommand, TokenUsageLedgerWrite};
+    use blackbox_runtime_kernel::TokenUsageLedgerWrite;
     use std::sync::{Arc, LazyLock, Mutex};
 
     static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -15500,8 +9957,6 @@ mod tests {
                 secret_key: Some("secret"),
                 encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
                 task_queue_name: Some("taskiq-custom"),
-                memory_writeback_queue_name: Some("writeback-custom"),
-                memory_rebuild_queue_name: Some("rebuild-custom"),
                 export_queue_name: Some("export-custom"),
                 backup_queue_name: Some("backup-custom"),
                 restore_queue_name: Some("restore-custom"),
@@ -15519,8 +9974,6 @@ mod tests {
             .expect("candidate write config should bridge api shell config");
 
         assert_eq!(config.task_queue_name, "taskiq-custom");
-        assert_eq!(config.memory_writeback_queue_name, "writeback-custom");
-        assert_eq!(config.memory_rebuild_queue_name, "rebuild-custom");
         assert_eq!(config.export_queue_name, "export-custom");
         assert_eq!(config.backup_queue_name, "backup-custom");
         assert_eq!(config.restore_queue_name, "restore-custom");
@@ -18789,153 +13242,9 @@ mod tests {
         assert!(response.stop_line.contains("cleanup handoff"));
         assert!(response.stop_line.contains("Python retirement"));
     }
-
-    #[derive(Clone)]
-    struct StubEmbeddingGateway {
-        execution: CandidateMemoryWritebackEmbedExecution,
-    }
-
-    #[async_trait]
-    impl CandidateEmbeddingGateway for StubEmbeddingGateway {
-        async fn embed_texts(
-            &self,
-            _request: &CandidateMemoryWritebackEmbedRequest,
-        ) -> Result<CandidateMemoryWritebackEmbedExecution, CandidateWriteError> {
-            Ok(self.execution.clone())
-        }
-    }
-
-    #[derive(Clone)]
-    struct StubTextGateway {
-        execution: CandidateTextGenerateExecution,
-    }
-
-    #[async_trait]
-    impl CandidateTextGateway for StubTextGateway {
-        async fn generate_text(
-            &self,
-            _request: &CandidateTextGenerateRequest,
-        ) -> Result<CandidateTextGenerateExecution, CandidateWriteError> {
-            Ok(self.execution.clone())
-        }
-    }
-
     #[derive(Clone, Default)]
     struct StubRepository {
         records: Arc<Mutex<Vec<String>>>,
-        memory_writeback_finalize_config: Arc<Mutex<Option<MemoryWritebackAutoFillConfigEvidence>>>,
-        memory_writeback_due_auto_fill_runtime_input:
-            Arc<Mutex<Option<CandidateMemoryWritebackDueAutoFillRuntimeInput>>>,
-        fail_table_fill_embedding_token_usage: Arc<Mutex<bool>>,
-    }
-
-    struct StubTableFillEmbeddingRepository {
-        records: Arc<Mutex<Vec<String>>>,
-        fail_token_usage: bool,
-    }
-
-    struct StubTableFillMutationRepository {
-        records: Arc<Mutex<Vec<String>>>,
-    }
-
-    #[async_trait]
-    impl MemoryTableFillMutationRepository for StubTableFillMutationRepository {
-        async fn create_record_and_audit(
-            &self,
-            command: MemoryTableFillCreateRecordCommand,
-            _audit: MemoryTableFillAuditContext,
-        ) -> Result<Uuid, MemoryTableFillApplyRuntimeError> {
-            let mut records = self.records.lock().unwrap();
-            records.push(format!("table_fill_create:{}", command.table));
-            records.push(format!(
-                "table_fill_source_ids:{:?}",
-                command.source_message_ids
-            ));
-            records.push(format!("table_fill_audit:{}", command.table));
-            Ok(Uuid::from_u128(0xA11CE))
-        }
-
-        async fn get_record(
-            &self,
-            _user_id: Uuid,
-            _character_id: Uuid,
-            _table: &str,
-            record_id: Uuid,
-        ) -> Result<Option<MemoryTableFillExistingRecord>, MemoryTableFillApplyRuntimeError>
-        {
-            Ok(Some(MemoryTableFillExistingRecord {
-                id: record_id,
-                content: JsonMap::new(),
-                typed_fields: JsonMap::new(),
-                source_message_ids: vec![],
-            }))
-        }
-
-        async fn update_record_and_audit(
-            &self,
-            command: MemoryTableFillUpdateRecordCommand,
-            _audit: MemoryTableFillAuditContext,
-        ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
-            let mut records = self.records.lock().unwrap();
-            records.push(format!("table_fill_update:{}", command.table));
-            records.push(format!("table_fill_audit:{}", command.table));
-            Ok(true)
-        }
-
-        async fn delete_record_and_audit(
-            &self,
-            command: MemoryTableFillDeleteRecordCommand,
-            _audit: MemoryTableFillAuditContext,
-        ) -> Result<bool, MemoryTableFillApplyRuntimeError> {
-            let mut records = self.records.lock().unwrap();
-            records.push(format!("table_fill_delete:{}", command.table));
-            records.push(format!("table_fill_audit:{}", command.table));
-            Ok(true)
-        }
-    }
-
-    #[async_trait]
-    impl MemoryTableFillEmbeddingRepository for StubTableFillEmbeddingRepository {
-        async fn validate_and_lock_embedding_dim(
-            &self,
-            _character_id: Uuid,
-            embedding_dim: usize,
-            embedding_model: &str,
-        ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("embedding_lock:{embedding_model}:{embedding_dim}"));
-            Ok(())
-        }
-
-        async fn write_token_usage(
-            &self,
-            usage: &TokenUsageLedgerWrite,
-        ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
-            self.records.lock().unwrap().push(format!(
-                "token_write:{}:{}",
-                usage.task_type, usage.total_tokens
-            ));
-            if self.fail_token_usage {
-                return Err(MemoryTableFillEmbeddingRuntimeError::Repository(
-                    "ledger unavailable".to_string(),
-                ));
-            }
-            Ok(())
-        }
-
-        async fn write_record_embedding(
-            &self,
-            command: MemoryTableFillEmbeddingWriteCommand,
-        ) -> Result<(), MemoryTableFillEmbeddingRuntimeError> {
-            self.records.lock().unwrap().push(format!(
-                "table_fill_embedding:{}:{}",
-                command.table,
-                command.embedding.len()
-            ));
-            Ok(())
-        }
     }
 
     #[async_trait]
@@ -19034,165 +13343,6 @@ mod tests {
             })
         }
 
-        async fn insert_memory_vector_records(
-            &self,
-            request: &CandidateMemoryVectorStoreRequest,
-        ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("memory_vectors:{}", request.records.len()));
-            Ok(CandidateMemoryVectorStoreResponse {
-                stored_count: request.records.len(),
-            })
-        }
-
-        async fn prepare_memory_writeback_context(
-            &self,
-            request: &CandidateMemoryWritebackPrepareRequest,
-        ) -> Result<CandidateMemoryWritebackPreparedContext, CandidateWriteError> {
-            let user_message_id = Uuid::new_v4();
-            let assistant_message_id = Uuid::new_v4();
-            Ok(CandidateMemoryWritebackPreparedContext {
-                progress_message_id: Some(assistant_message_id),
-                user_profile_id: request.user_profile_id,
-                skip_reason: None,
-                messages: vec![
-                    WritebackMessageInput {
-                        id: user_message_id,
-                        role: "user".to_string(),
-                        content: Some("hello".to_string()),
-                        created_at: None,
-                    },
-                    WritebackMessageInput {
-                        id: assistant_message_id,
-                        role: "assistant".to_string(),
-                        content: Some("world".to_string()),
-                        created_at: None,
-                    },
-                ],
-                speaker_labels: HashMap::from([
-                    ("user".to_string(), "小林".to_string()),
-                    ("assistant".to_string(), "Ava".to_string()),
-                ]),
-            })
-        }
-
-        async fn inspect_memory_writeback_finalize_eligibility(
-            &self,
-            _request: &CandidateMemoryWritebackFinalizeEligibilityRequest,
-        ) -> Result<CandidateMemoryWritebackFinalizeEligibility, CandidateWriteError> {
-            Ok(memory_writeback_finalize_eligibility_from_config(
-                self.memory_writeback_finalize_config
-                    .lock()
-                    .unwrap()
-                    .clone(),
-            ))
-        }
-
-        async fn build_memory_writeback_due_auto_fill_runtime_input(
-            &self,
-            _request: &CandidateMemoryWritebackFinalizeEligibilityRequest,
-        ) -> Result<CandidateMemoryWritebackDueAutoFillRuntimeInput, CandidateWriteError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push("due_auto_fill_runtime_input".to_string());
-            self.memory_writeback_due_auto_fill_runtime_input
-                .lock()
-                .unwrap()
-                .clone()
-                .ok_or_else(|| {
-                    CandidateWriteError::InvalidInput(
-                        "stub due auto-fill runtime input missing".to_string(),
-                    )
-                })
-        }
-
-        async fn mark_memory_writeback_auto_fill_config_updated(
-            &self,
-            _user_id: Uuid,
-            _character_id: Uuid,
-        ) -> Result<(), CandidateWriteError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push("auto_fill_config_updated".to_string());
-            Ok(())
-        }
-
-        async fn validate_and_lock_embedding_dim(
-            &self,
-            _character_id: Uuid,
-            embedding_dim: usize,
-            embedding_model: &str,
-        ) -> Result<(), CandidateWriteError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("embedding_lock:{embedding_model}:{embedding_dim}"));
-            Ok(())
-        }
-
-        async fn apply_memory_table_fill(
-            &self,
-            request: &MemoryTableFillApplyRuntimeRequest,
-        ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-            Ok(apply_memory_table_fill_runtime_instructions(
-                &StubTableFillMutationRepository {
-                    records: self.records.clone(),
-                },
-                request,
-            )
-            .await)
-        }
-
-        async fn apply_memory_table_fill_embedding(
-            &self,
-            gateway: &dyn MemoryTableFillEmbeddingGateway,
-            request: &MemoryTableFillEmbeddingRuntimeRequest,
-        ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-            let fail_token_usage = *self.fail_table_fill_embedding_token_usage.lock().unwrap();
-            Ok(apply_memory_table_fill_embedding_side_effects(
-                &StubTableFillEmbeddingRepository {
-                    records: self.records.clone(),
-                    fail_token_usage,
-                },
-                gateway,
-                request,
-            )
-            .await)
-        }
-
-        async fn begin_memory_rebuild_runtime(
-            &self,
-            request: &CandidateMemoryRebuildRuntimeStartRequest,
-        ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-            self.records.lock().unwrap().push(format!(
-                "memory_rebuild_start:{}:{}",
-                request.character_id, request.mode
-            ));
-            Ok(CandidateMemoryRebuildRuntimeStartResponse {
-                job_id: "00000000-0000-0000-0000-000000000123".to_string(),
-                status: "pending".to_string(),
-                mode: request.mode.clone(),
-            })
-        }
-
-        async fn cancel_memory_rebuild_runtime(
-            &self,
-            request: &CandidateMemoryRebuildRuntimeCancelRequest,
-        ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-            self.records.lock().unwrap().push(format!(
-                "memory_rebuild_cancel:{}:{}",
-                request.job_id, request.discard
-            ));
-            Ok(CandidateMemoryRebuildRuntimeCancelResponse {
-                ok: true,
-                discard: request.discard,
-            })
-        }
-
         async fn begin_backup_runtime(
             &self,
             request: &CandidateBackupStartRequest,
@@ -19284,12 +13434,10 @@ mod tests {
             job_id: Uuid,
             result: &CandidateRestoreExecuteResponse,
         ) -> Result<(), CandidateWriteError> {
-            self.records.lock().unwrap().push(format!(
-                "restore_completed:{}:{}:{}",
-                job_id,
-                result.status,
-                result.queued_rebuild_jobs.len()
-            ));
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("restore_completed:{}:{}", job_id, result.status));
             Ok(())
         }
 
@@ -19355,52 +13503,13 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct StubQueue {
-        entries: Arc<Mutex<Vec<MemoryWritebackCommand>>>,
-        memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         export_entries: Arc<Mutex<Vec<CandidateExportExecuteRequest>>>,
         backup_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         restore_entries: Arc<Mutex<Vec<(Uuid, Uuid, String)>>>,
-        progress_entries: Arc<Mutex<Vec<String>>>,
-        progress_details: Arc<Mutex<Vec<Option<Value>>>>,
     }
 
     #[async_trait]
     impl CandidateWriteQueue for StubQueue {
-        async fn enqueue_memory_writeback(
-            &self,
-            command: &MemoryWritebackCommand,
-        ) -> Result<(), CandidateWriteError> {
-            self.entries.lock().unwrap().push(command.clone());
-            Ok(())
-        }
-
-        async fn enqueue_memory_rebuild(
-            &self,
-            request: &CandidateMemoryRebuildRuntimeStartRequest,
-            job_id: Uuid,
-        ) -> Result<(), CandidateWriteError> {
-            self.memory_rebuild_entries
-                .lock()
-                .unwrap()
-                .push((job_id, request.mode.clone()));
-            Ok(())
-        }
-
-        async fn write_memory_writeback_progress(
-            &self,
-            request: &CandidateMemoryWritebackProgressRequest,
-        ) -> Result<(), CandidateWriteError> {
-            self.progress_entries
-                .lock()
-                .unwrap()
-                .push(format!("{}:{}", request.step, request.status));
-            self.progress_details
-                .lock()
-                .unwrap()
-                .push(request.detail.clone());
-            Ok(())
-        }
-
         async fn enqueue_export_runtime(
             &self,
             request: &CandidateExportExecuteRequest,
@@ -19434,7 +13543,7 @@ mod tests {
         }
     }
 
-    fn sample_plan(with_writeback: bool) -> ChatStreamWritePlan {
+    fn sample_plan(_with_writeback: bool) -> ChatStreamWritePlan {
         ChatStreamWritePlan {
             assistant_message_id: Uuid::new_v4(),
             token_usage: TokenUsageLedgerWrite {
@@ -19451,13 +13560,6 @@ mod tests {
                 total_tokens: 18,
                 estimated_cost: 0.0,
             },
-            memory_writeback: with_writeback.then(|| MemoryWritebackCommand {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                user_profile_id: Some(Uuid::new_v4()),
-                message_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
-            }),
         }
     }
 
@@ -19488,13 +13590,6 @@ mod tests {
             .await
             .expect("finalize should succeed");
         assert_eq!(response.token_usage_event.total_tokens, 18);
-        assert_eq!(
-            response.memory_update_event,
-            Some(CandidateMemoryUpdateEvent {
-                message_id: start.message_id,
-                status: "enqueued",
-            })
-        );
     }
 
     #[tokio::test]
@@ -19548,83 +13643,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enqueue_backup_restore_vector_rebuilds_deduplicates_successes() {
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            StubRepository::default(),
-            queue.clone(),
-        );
-        let user_id = Uuid::new_v4();
-        let character_a = Uuid::new_v4();
-        let character_b = Uuid::new_v4();
-
-        let response = service
-            .enqueue_backup_restore_vector_rebuilds(
-                &CandidateBackupRestoreVectorRebuildEnqueueRequest {
-                    user_id,
-                    character_ids: vec![character_a, character_a, character_b],
-                },
-            )
-            .await
-            .expect("batch enqueue should succeed");
-
-        assert_eq!(
-            response.queued_jobs,
-            vec![
-                CandidateBackupRestoreVectorRebuildQueuedJob {
-                    character_id: character_a.to_string(),
-                    job_id: "00000000-0000-0000-0000-000000000123".to_string(),
-                },
-                CandidateBackupRestoreVectorRebuildQueuedJob {
-                    character_id: character_b.to_string(),
-                    job_id: "00000000-0000-0000-0000-000000000123".to_string(),
-                },
-            ]
-        );
-        assert!(response.warnings.is_empty());
-        assert_eq!(queue.memory_rebuild_entries.lock().unwrap().len(), 2);
-    }
-
-    #[tokio::test]
-    async fn start_memory_rebuild_runtime_enqueues_table_fill_runtime() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let service =
-            CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
-        let character_id = Uuid::new_v4();
-
-        let response = service
-            .start_memory_rebuild_runtime(&CandidateMemoryRebuildRuntimeStartRequest {
-                user_id: Uuid::new_v4(),
-                character_id,
-                mode: "table_fill".to_string(),
-                start_from: Some(0),
-            })
-            .await
-            .expect("table_fill runtime start should enqueue Rust memory rebuild work");
-
-        assert_eq!(response.status, "pending");
-        assert_eq!(response.mode, "table_fill");
-        assert_eq!(response.job_id, "00000000-0000-0000-0000-000000000123");
-        assert!(
-            repo.records
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|entry| entry == &format!("memory_rebuild_start:{character_id}:table_fill"))
-        );
-        assert_eq!(
-            queue.memory_rebuild_entries.lock().unwrap().as_slice(),
-            &[(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000123")
-                    .expect("stub job id should parse"),
-                "table_fill".to_string()
-            )]
-        );
-    }
-
-    #[tokio::test]
     async fn start_backup_runtime_enqueues_backup_job() {
         let queue = StubQueue::default();
         let service = CandidateWriteService::new(
@@ -19649,97 +13667,6 @@ mod tests {
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].0.to_string(), response.job_id);
         assert_eq!(queued[0].1, response.target_date);
-    }
-
-    #[tokio::test]
-    async fn start_backup_runtime_marks_job_failed_when_queue_enqueue_fails() {
-        #[derive(Clone, Default)]
-        struct FailingBackupQueue {
-            inner: StubQueue,
-        }
-
-        #[async_trait]
-        impl CandidateWriteQueue for FailingBackupQueue {
-            async fn enqueue_memory_writeback(
-                &self,
-                command: &MemoryWritebackCommand,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_memory_writeback(command).await
-            }
-
-            async fn enqueue_memory_rebuild(
-                &self,
-                request: &CandidateMemoryRebuildRuntimeStartRequest,
-                job_id: Uuid,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_memory_rebuild(request, job_id).await
-            }
-
-            async fn write_memory_writeback_progress(
-                &self,
-                request: &CandidateMemoryWritebackProgressRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.write_memory_writeback_progress(request).await
-            }
-
-            async fn enqueue_export_runtime(
-                &self,
-                request: &CandidateExportExecuteRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_export_runtime(request).await
-            }
-
-            async fn enqueue_backup_runtime(
-                &self,
-                _request: &CandidateBackupExecuteRequest,
-            ) -> Result<(), CandidateWriteError> {
-                Err(CandidateWriteError::MissingConfig(
-                    "backup queue unavailable",
-                ))
-            }
-
-            async fn enqueue_restore_runtime(
-                &self,
-                request: &CandidateRestoreStartRequest,
-                job_id: Uuid,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_restore_runtime(request, job_id).await
-            }
-        }
-
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            FailingBackupQueue::default(),
-        );
-        let user_id = Uuid::new_v4();
-        let err = service
-            .start_backup_runtime(&CandidateBackupStartRequest {
-                user_id,
-                target_date: "2026-04-15".to_string(),
-            })
-            .await
-            .expect_err("queue enqueue should fail");
-
-        match err {
-            CandidateWriteError::MissingConfig(detail) => {
-                assert_eq!(detail, "backup queue unavailable");
-            }
-            other => panic!("unexpected error: {other}"),
-        }
-        let records = repo.records.lock().unwrap().clone();
-        assert!(
-            records
-                .iter()
-                .any(|entry| entry == &format!("backup_start:{user_id}:2026-04-15"))
-        );
-        assert!(records.iter().any(|entry| {
-            entry.contains("backup_failed:00000000-0000-0000-0000-000000000322:")
-                && entry.contains(
-                    "Failed to enqueue: candidate write configuration missing: backup queue unavailable",
-                )
-        }));
     }
 
     #[tokio::test]
@@ -19872,94 +13799,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn start_export_runtime_marks_job_failed_when_queue_enqueue_fails() {
-        #[derive(Clone, Default)]
-        struct FailingExportQueue {
-            inner: StubQueue,
-        }
-
-        #[async_trait]
-        impl CandidateWriteQueue for FailingExportQueue {
-            async fn enqueue_memory_writeback(
-                &self,
-                command: &MemoryWritebackCommand,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_memory_writeback(command).await
-            }
-
-            async fn enqueue_memory_rebuild(
-                &self,
-                request: &CandidateMemoryRebuildRuntimeStartRequest,
-                job_id: Uuid,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_memory_rebuild(request, job_id).await
-            }
-
-            async fn write_memory_writeback_progress(
-                &self,
-                request: &CandidateMemoryWritebackProgressRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.write_memory_writeback_progress(request).await
-            }
-
-            async fn enqueue_export_runtime(
-                &self,
-                _request: &CandidateExportExecuteRequest,
-            ) -> Result<(), CandidateWriteError> {
-                Err(CandidateWriteError::MissingConfig(
-                    "export queue unavailable",
-                ))
-            }
-
-            async fn enqueue_backup_runtime(
-                &self,
-                request: &CandidateBackupExecuteRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_backup_runtime(request).await
-            }
-
-            async fn enqueue_restore_runtime(
-                &self,
-                request: &CandidateRestoreStartRequest,
-                job_id: Uuid,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_restore_runtime(request, job_id).await
-            }
-        }
-
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            FailingExportQueue::default(),
-        );
-        let user_id = Uuid::new_v4();
-        let err = service
-            .start_export_runtime(&CandidateExportStartRequest { user_id })
-            .await
-            .expect_err("queue enqueue should fail");
-
-        match err {
-            CandidateWriteError::MissingConfig(detail) => {
-                assert_eq!(detail, "export queue unavailable");
-            }
-            other => panic!("unexpected error: {other}"),
-        }
-        let records = repo.records.lock().unwrap().clone();
-        assert!(
-            records
-                .iter()
-                .any(|entry| entry == &format!("export_start:{user_id}"))
-        );
-        assert!(records.iter().any(|entry| {
-            entry.contains("export_failed:00000000-0000-0000-0000-000000000222:")
-                && entry.contains(
-                    "Failed to enqueue: candidate write configuration missing: export queue unavailable",
-                )
-        }));
-    }
-
-    #[tokio::test]
     async fn start_restore_runtime_enqueues_python_restore_job() {
         let queue = StubQueue::default();
         let service = CandidateWriteService::new(
@@ -20019,185 +13858,6 @@ mod tests {
             assert!(repo.records.lock().unwrap().is_empty());
             assert!(queue.restore_entries.lock().unwrap().is_empty());
         }
-    }
-
-    #[tokio::test]
-    async fn start_restore_runtime_marks_job_failed_when_queue_enqueue_fails() {
-        #[derive(Clone, Default)]
-        struct FailingRestoreQueue {
-            inner: StubQueue,
-        }
-
-        #[async_trait]
-        impl CandidateWriteQueue for FailingRestoreQueue {
-            async fn enqueue_memory_writeback(
-                &self,
-                command: &MemoryWritebackCommand,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_memory_writeback(command).await
-            }
-
-            async fn enqueue_memory_rebuild(
-                &self,
-                request: &CandidateMemoryRebuildRuntimeStartRequest,
-                job_id: Uuid,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_memory_rebuild(request, job_id).await
-            }
-
-            async fn write_memory_writeback_progress(
-                &self,
-                request: &CandidateMemoryWritebackProgressRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.write_memory_writeback_progress(request).await
-            }
-
-            async fn enqueue_export_runtime(
-                &self,
-                request: &CandidateExportExecuteRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_export_runtime(request).await
-            }
-
-            async fn enqueue_backup_runtime(
-                &self,
-                request: &CandidateBackupExecuteRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.enqueue_backup_runtime(request).await
-            }
-
-            async fn enqueue_restore_runtime(
-                &self,
-                _request: &CandidateRestoreStartRequest,
-                _job_id: Uuid,
-            ) -> Result<(), CandidateWriteError> {
-                Err(CandidateWriteError::MissingConfig(
-                    "restore queue unavailable",
-                ))
-            }
-        }
-
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            FailingRestoreQueue::default(),
-        );
-        let user_id = Uuid::new_v4();
-        let err = service
-            .start_restore_runtime(&CandidateRestoreStartRequest {
-                user_id,
-                filename: "2026-04-15.tar.gz".to_string(),
-            })
-            .await
-            .expect_err("queue enqueue should fail");
-
-        match err {
-            CandidateWriteError::MissingConfig(detail) => {
-                assert_eq!(detail, "restore queue unavailable");
-            }
-            other => panic!("unexpected error: {other}"),
-        }
-        let records = repo.records.lock().unwrap().clone();
-        assert!(
-            records
-                .iter()
-                .any(|entry| { entry == &format!("restore_start:{user_id}:2026-04-15.tar.gz") })
-        );
-        assert!(records.iter().any(|entry| {
-            entry.contains("restore_failed:00000000-0000-0000-0000-000000000323:")
-                && entry.contains(
-                    "Failed to enqueue: candidate write configuration missing: restore queue unavailable",
-                )
-        }));
-    }
-
-    #[tokio::test]
-    async fn execute_restore_runtime_enqueues_vector_rebuilds_and_marks_completion() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let service =
-            CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
-        let request = CandidateRestoreExecuteRequest {
-            user_id: Uuid::new_v4(),
-            job_id: Uuid::new_v4(),
-            filename: "2026-04-15.tar.gz".to_string(),
-        };
-
-        let response = service
-            .execute_restore_runtime(&request, "/tmp/blackbox-restore-storage")
-            .await
-            .expect("restore execute should succeed");
-
-        assert_eq!(response.user_id, request.user_id.to_string());
-        assert_eq!(response.job_id, request.job_id.to_string());
-        assert_eq!(response.filename, request.filename);
-        assert_eq!(response.status, "ok");
-        assert_eq!(
-            response.message.as_deref(),
-            Some("Restore completed successfully")
-        );
-        assert_eq!(
-            response.staged_upload_files,
-            vec!["uploads/images/photo.png".to_string()]
-        );
-        assert!(response.replaced_existing_uploads);
-        assert_eq!(response.queued_rebuild_jobs.len(), 2);
-        assert_eq!(response.warnings.len(), 0);
-        assert!(response.error.is_none());
-        let packet = response
-            .execution_effects_packet
-            .as_ref()
-            .expect("restore execute should materialize an execution effects packet");
-        assert_eq!(packet.user_id, response.user_id);
-        assert_eq!(packet.job_id, response.job_id);
-        assert_eq!(packet.filename, response.filename);
-        assert_eq!(packet.status, response.status);
-        assert_eq!(packet.staged_upload_files, response.staged_upload_files);
-        assert_eq!(
-            packet.replaced_existing_uploads,
-            response.replaced_existing_uploads
-        );
-        assert_eq!(packet.warnings, response.warnings);
-        assert_eq!(packet.error, response.error);
-        assert_eq!(packet.closeout_result.user_id, response.user_id);
-        assert_eq!(packet.closeout_result.job_id, response.job_id);
-        assert_eq!(packet.closeout_result.filename, response.filename);
-        assert_eq!(packet.closeout_result.status, response.status);
-        assert_eq!(
-            packet.closeout_result.staged_upload_files,
-            response.staged_upload_files
-        );
-        assert_eq!(
-            packet.closeout_result.queued_rebuild_jobs.len(),
-            response.queued_rebuild_jobs.len()
-        );
-
-        let queued = queue.memory_rebuild_entries.lock().unwrap().clone();
-        assert_eq!(
-            queued,
-            vec![
-                (
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
-                    "vectors".to_string()
-                ),
-                (
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
-                    "vectors".to_string()
-                ),
-            ]
-        );
-
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.iter().any(|entry| entry.starts_with(&format!(
-            "restore_execute:{}:{}:/tmp/blackbox-restore-storage",
-            request.job_id, request.filename
-        ))));
-        assert!(
-            records
-                .iter()
-                .any(|entry| entry == &format!("restore_completed:{}:ok:2", request.job_id))
-        );
     }
 
     #[tokio::test]
@@ -20262,10 +13922,16 @@ mod tests {
     }
 
     fn sqlx_repo_without_live_connection() -> SqlxCandidateWriteRepository {
-        SqlxCandidateWriteRepository::new(
+        SqlxCandidateWriteRepository::new_with_hindsight(
             sqlx::postgres::PgPoolOptions::new()
                 .connect_lazy("postgresql://blackbox:blackbox@localhost:5432/blackbox")
                 .expect("lazy pool"),
+            Arc::new(
+                crate::hindsight::HttpHindsightClient::new(
+                    crate::hindsight::DEFAULT_HINDSIGHT_API_URL,
+                )
+                .expect("test Hindsight URL"),
+            ),
         )
     }
 
@@ -20274,6 +13940,7 @@ mod tests {
         use std::io::Read as _;
 
         let repo = sqlx_repo_without_live_connection();
+        let character_id = Uuid::new_v4();
         let temp_dir =
             std::env::temp_dir().join(format!("blackbox-export-archive-{}", Uuid::new_v4()));
         let uploads_root = temp_dir.join("uploads-root");
@@ -20289,6 +13956,11 @@ mod tests {
                 "conversations": [{"id": "conversation-1"}],
             }),
             uploads_root: uploads_root.clone(),
+            hindsight_banks: vec![HindsightBankArchive {
+                character_id,
+                archive_path: format!("hindsight/banks/{character_id}.zip"),
+                archive: b"hindsight-bank-archive".to_vec(),
+            }],
         };
 
         let size = repo
@@ -20307,6 +13979,7 @@ mod tests {
         let mut entry_names = Vec::new();
         let mut data_json = None;
         let mut upload_bytes = None;
+        let mut hindsight_archive = None;
 
         for entry in archive.entries().expect("entries") {
             let mut entry = entry.expect("entry");
@@ -20325,6 +13998,13 @@ mod tests {
                     .expect("upload bytes should read");
                 upload_bytes = Some(body);
             }
+            if path == format!("hindsight/banks/{character_id}.zip") {
+                let mut body = Vec::new();
+                entry
+                    .read_to_end(&mut body)
+                    .expect("Hindsight archive bytes should read");
+                hindsight_archive = Some(body);
+            }
             entry_names.push(path);
         }
 
@@ -20334,11 +14014,37 @@ mod tests {
                 .iter()
                 .any(|name| name == "uploads/nested/image.txt")
         );
+        assert!(
+            entry_names
+                .iter()
+                .any(|name| name == "hindsight/manifest.json")
+        );
+        assert!(
+            entry_names
+                .iter()
+                .any(|name| { name == &format!("hindsight/banks/{character_id}.zip") })
+        );
         assert_eq!(
             serde_json::from_str::<Value>(&data_json.expect("data.json payload")).expect("json"),
             archive_data.payload,
         );
         assert_eq!(upload_bytes.expect("upload body"), b"upload-bytes");
+        assert_eq!(
+            hindsight_archive.expect("Hindsight archive"),
+            b"hindsight-bank-archive"
+        );
+
+        let restored = read_restore_archive_payload(&archive_path)
+            .expect("archive should round-trip through restore reader");
+        assert_eq!(restored.hindsight_bank_archives.len(), 1);
+        assert_eq!(
+            restored.hindsight_bank_archives[0].character_id,
+            character_id
+        );
+        assert_eq!(
+            restored.hindsight_bank_archives[0].archive,
+            b"hindsight-bank-archive"
+        );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
@@ -20367,6 +14073,7 @@ mod tests {
         let archive_data = ExportArchiveData {
             payload: json!({"user": {"id": "user-1"}}),
             uploads_root: temp_dir.join("missing-uploads-root"),
+            hindsight_banks: vec![],
         };
 
         let err = repo
@@ -20418,6 +14125,7 @@ mod tests {
         let archive_data = ExportArchiveData {
             payload: json!({"user": {"id": "user-1"}}),
             uploads_root: temp_dir.join("missing-uploads-root"),
+            hindsight_banks: vec![],
         };
 
         let err = repo
@@ -20478,6 +14186,7 @@ mod tests {
         let archive_data = ExportArchiveData {
             payload: json!({"user": {"id": "user-1"}}),
             uploads_root: uploads_root.clone(),
+            hindsight_banks: vec![],
         };
 
         repo.write_export_archive(&archive_path, &archive_data)
@@ -20548,6 +14257,7 @@ mod tests {
         let archive_data = ExportArchiveData {
             payload: json!({"user": {"id": "user-1"}}),
             uploads_root: uploads_root.clone(),
+            hindsight_banks: vec![],
         };
 
         repo.write_export_archive(&archive_path, &archive_data)
@@ -20570,7 +14280,13 @@ mod tests {
             })
             .collect::<Vec<_>>();
 
-        assert_eq!(entry_names, vec!["data.json".to_string()]);
+        assert_eq!(
+            entry_names,
+            vec![
+                "data.json".to_string(),
+                "hindsight/manifest.json".to_string()
+            ]
+        );
         assert!(outside_upload.exists());
         assert!(
             std::fs::symlink_metadata(&uploads_root)
@@ -20610,6 +14326,7 @@ mod tests {
         let archive_data = ExportArchiveData {
             payload: json!({"user": {"id": "user-1"}}),
             uploads_root: uploads_root.clone(),
+            hindsight_banks: vec![],
         };
 
         let err = repo
@@ -20815,60 +14532,29 @@ mod tests {
 
     #[test]
     fn redis_list_queue_names_reject_empty_or_noncanonical_values() {
-        let empty_error = validate_redis_list_queue_name("   ", "memory rebuild")
+        let empty_error = validate_redis_list_queue_name("   ", "backup artifact")
             .expect_err("blank list queue name should be rejected");
         match empty_error {
             CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains("memory rebuild Redis queue name"));
+                assert!(message.contains("backup artifact Redis queue name"));
                 assert!(message.contains("must not be empty"));
             }
             other => panic!("unexpected error: {other:?}"),
         }
 
         let whitespace_error =
-            validate_redis_list_queue_name(" memory-writeback ", "memory writeback")
+            validate_redis_list_queue_name(" backup-artifact ", "backup artifact")
                 .expect_err("list queue name with surrounding whitespace should be rejected");
         match whitespace_error {
             CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains("memory writeback Redis queue name"));
+                assert!(message.contains("backup artifact Redis queue name"));
                 assert!(message.contains("surrounding whitespace"));
             }
             other => panic!("unexpected error: {other:?}"),
         }
 
-        validate_redis_list_queue_name("memory-writeback", "memory writeback")
+        validate_redis_list_queue_name("backup-artifact", "backup artifact")
             .expect("canonical list queue name should pass");
-    }
-
-    #[test]
-    fn memory_worker_queues_validate_configured_list_names_before_redis_io() {
-        let writeback_error = match RedisMemoryWritebackWorkerQueue::new(
-            "redis://127.0.0.1/",
-            " memory-writeback ".to_string(),
-        ) {
-            Ok(_) => panic!("writeback queue name with whitespace should be rejected"),
-            Err(error) => error,
-        };
-        match writeback_error {
-            CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains("memory writeback worker Redis queue name"));
-                assert!(message.contains("surrounding whitespace"));
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
-
-        let rebuild_error =
-            match RedisMemoryRebuildWorkerQueue::new("redis://127.0.0.1/", "   ".to_string()) {
-                Ok(_) => panic!("blank rebuild queue name should be rejected"),
-                Err(error) => error,
-            };
-        match rebuild_error {
-            CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains("memory rebuild worker Redis queue name"));
-                assert!(message.contains("must not be empty"));
-            }
-            other => panic!("unexpected error: {other:?}"),
-        }
     }
 
     #[test]
@@ -20877,11 +14563,9 @@ mod tests {
             "redis://127.0.0.1/",
             RedisCandidateWriteQueueNames {
                 task_queue_name: "taskiq".to_string(),
-                memory_writeback_queue_name: "memory-writeback".to_string(),
-                memory_rebuild_queue_name: " memory-rebuild ".to_string(),
                 export_queue_name: "export".to_string(),
                 backup_queue_name: "backup".to_string(),
-                restore_queue_name: "restore".to_string(),
+                restore_queue_name: " restore ".to_string(),
             },
             false,
         ) {
@@ -20890,7 +14574,7 @@ mod tests {
         };
         match error {
             CandidateWriteError::InvalidInput(message) => {
-                assert!(message.contains("memory rebuild Redis queue name"));
+                assert!(message.contains("restore Redis queue name"));
                 assert!(message.contains("surrounding whitespace"));
             }
             other => panic!("unexpected error: {other:?}"),
@@ -21364,28 +15048,23 @@ mod tests {
     }
 
     #[test]
-    fn export_table_names_use_current_python_schema_table_names() {
+    fn export_table_names_use_hindsight_cutover_schema() {
         let table_names = export_table_names();
 
-        for expected in [
-            "memory_world_anchor",
-            "memory_mental_state",
-            "memory_visibility_config",
-            "memory_audit_log",
-            "memory_generic",
-            "calendar_festival_preferences",
-        ] {
+        for expected in ["calendar_festival_preferences", "calendar_anniversaries"] {
             assert!(
                 table_names.contains(&expected),
                 "export table list should include current schema table {expected}"
             );
         }
         for stale in [
-            "memory_world_anchors",
-            "memory_mental_states",
-            "memory_visibility_configs",
-            "memory_audit_logs",
-            "festival_preferences",
+            "memory_world_anchor",
+            "memory_mental_state",
+            "memory_visibility_config",
+            "memory_audit_log",
+            "memory_generic",
+            "auto_fill_configs",
+            "table_fill_schemes",
         ] {
             assert!(
                 !table_names.contains(&stale),
@@ -21395,22 +15074,26 @@ mod tests {
     }
 
     #[test]
-    fn restore_table_names_use_current_python_schema_table_names() {
+    fn restore_table_names_use_hindsight_cutover_schema() {
         let table_names = restore_import_table_names();
 
         for expected in [
-            "memory_audit_log",
-            "memory_visibility_config",
             "user_profiles",
             "token_usage_daily",
-            "memory_generic",
+            "calendar_anniversaries",
         ] {
             assert!(
                 table_names.contains(&expected),
                 "restore import table list should include current schema table {expected}"
             );
         }
-        for stale in ["memory_audit_logs", "festival_preferences"] {
+        for stale in [
+            "memory_audit_log",
+            "memory_visibility_config",
+            "memory_generic",
+            "auto_fill_configs",
+            "table_schemes",
+        ] {
             assert!(
                 !table_names.contains(&stale),
                 "restore import table list should not include stale table {stale}"
@@ -21526,7 +15209,8 @@ mod tests {
     fn restore_delete_user_id_table_names_respect_profile_retention_flag() {
         let with_profiles = restore_delete_user_id_table_names(true);
         assert!(with_profiles.contains(&"ai_characters"));
-        assert!(with_profiles.contains(&"memory_generic"));
+        assert!(with_profiles.contains(&"calendar_anniversaries"));
+        assert!(!with_profiles.contains(&"memory_generic"));
         assert!(!with_profiles.contains(&"user_profiles"));
 
         let without_profiles = restore_delete_user_id_table_names(false);
@@ -21535,11 +15219,11 @@ mod tests {
 
     #[test]
     fn restore_insert_query_uses_safe_quoted_identifier() {
-        let query =
-            build_restore_insert_table_query("memory_audit_log").expect("query should be built");
+        let query = build_restore_insert_table_query("calendar_anniversaries")
+            .expect("query should be built");
         assert_eq!(
             query,
-            "INSERT INTO \"memory_audit_log\" SELECT * FROM jsonb_populate_recordset(NULL::\"memory_audit_log\", $1::jsonb)"
+            "INSERT INTO \"calendar_anniversaries\" SELECT * FROM jsonb_populate_recordset(NULL::\"calendar_anniversaries\", $1::jsonb)"
         );
         assert!(build_restore_insert_table_query("memory_audit_logs; DROP TABLE users").is_err());
     }
@@ -21559,11 +15243,12 @@ mod tests {
             "conversation_id": conversation_id,
             "role": "user"
         })];
-        let mut generic_memory = vec![json!({
+        let mut anniversaries = vec![json!({
             "id": Uuid::new_v4(),
             "user_id": foreign_user_id,
             "character_id": Uuid::new_v4(),
-            "table_name": "preferences"
+            "title": "First meeting",
+            "date": "2026-04-15"
         })];
         let active_message_id = Uuid::new_v4();
         let mut conversations = vec![json!({
@@ -21578,13 +15263,13 @@ mod tests {
             .expect("conversation rows should normalize before message import");
         normalize_restore_import_rows("chat_messages", &mut messages, None, user_id)
             .expect("indirect rows should normalize without owner injection");
-        normalize_restore_import_rows("memory_generic", &mut generic_memory, None, user_id)
-            .expect("custom memory rows should normalize tenant ownership");
+        normalize_restore_import_rows("calendar_anniversaries", &mut anniversaries, None, user_id)
+            .expect("anniversary rows should normalize tenant ownership");
 
         assert_eq!(profiles[0]["user_id"], user_id.to_string());
         assert_eq!(conversations[0]["user_id"], user_id.to_string());
         assert!(conversations[0].get("active_message_id").is_none());
-        assert_eq!(generic_memory[0]["user_id"], user_id.to_string());
+        assert_eq!(anniversaries[0]["user_id"], user_id.to_string());
         assert!(messages[0].get("user_id").is_none());
         assert_eq!(messages[0]["conversation_id"], conversation_id.to_string());
         assert!(messages[0].get("is_active").is_none());
@@ -21780,399 +15465,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn enqueue_backup_restore_vector_rebuilds_collects_partial_failures() {
-        #[derive(Clone, Default)]
-        struct ConflictRepository {
-            inner: StubRepository,
-            blocked_character_id: Arc<Mutex<Option<Uuid>>>,
-        }
-
-        #[async_trait]
-        impl CandidateWriteRepository for ConflictRepository {
-            async fn insert_assistant_message(
-                &self,
-                request: &CandidateMessageStartRequest,
-            ) -> Result<CandidateMessageRecord, CandidateWriteError> {
-                self.inner.insert_assistant_message(request).await
-            }
-
-            async fn finalize_chat_message(
-                &self,
-                request: &CandidateChatFinalizeRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.finalize_chat_message(request).await
-            }
-
-            async fn update_chat_message_content(
-                &self,
-                request: &CandidateMessageContentRequest,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner.update_chat_message_content(request).await
-            }
-
-            async fn cancel_chat_message(
-                &self,
-                request: &CandidateMessageCancelRequest,
-            ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
-                self.inner.cancel_chat_message(request).await
-            }
-
-            async fn insert_token_usage_entry(
-                &self,
-                plan: &ChatStreamWritePlan,
-            ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
-                self.inner.insert_token_usage_entry(plan).await
-            }
-
-            async fn insert_token_usage_write(
-                &self,
-                usage: &TokenUsageLedgerWrite,
-            ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
-                self.inner.insert_token_usage_write(usage).await
-            }
-
-            async fn insert_memory_vector_records(
-                &self,
-                request: &CandidateMemoryVectorStoreRequest,
-            ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-                self.inner.insert_memory_vector_records(request).await
-            }
-
-            async fn prepare_memory_writeback_context(
-                &self,
-                request: &CandidateMemoryWritebackPrepareRequest,
-            ) -> Result<CandidateMemoryWritebackPreparedContext, CandidateWriteError> {
-                self.inner.prepare_memory_writeback_context(request).await
-            }
-
-            async fn validate_and_lock_embedding_dim(
-                &self,
-                character_id: Uuid,
-                embedding_dim: usize,
-                embedding_model: &str,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner
-                    .validate_and_lock_embedding_dim(character_id, embedding_dim, embedding_model)
-                    .await
-            }
-
-            async fn load_world_anchor_recent_life_track(
-                &self,
-                user_id: Uuid,
-                character_id: Uuid,
-            ) -> Result<Option<String>, CandidateWriteError> {
-                self.inner
-                    .load_world_anchor_recent_life_track(user_id, character_id)
-                    .await
-            }
-
-            async fn update_world_anchor_recent_life_track(
-                &self,
-                user_id: Uuid,
-                character_id: Uuid,
-                recent_life_track: &str,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner
-                    .update_world_anchor_recent_life_track(user_id, character_id, recent_life_track)
-                    .await
-            }
-
-            async fn list_character_dynamics_for_compression(
-                &self,
-                user_id: Uuid,
-                character_id: Uuid,
-            ) -> Result<Vec<CandidateCharacterDynamicsRecord>, CandidateWriteError> {
-                self.inner
-                    .list_character_dynamics_for_compression(user_id, character_id)
-                    .await
-            }
-
-            async fn update_character_recent_dynamics(
-                &self,
-                record_id: Uuid,
-                recent_dynamics: &str,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner
-                    .update_character_recent_dynamics(record_id, recent_dynamics)
-                    .await
-            }
-
-            async fn begin_memory_rebuild_runtime(
-                &self,
-                request: &CandidateMemoryRebuildRuntimeStartRequest,
-            ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError>
-            {
-                if self
-                    .blocked_character_id
-                    .lock()
-                    .unwrap()
-                    .is_some_and(|blocked| blocked == request.character_id)
-                {
-                    return Err(CandidateWriteError::OwnershipGate(
-                        "A rebuild job is already active for this character".to_string(),
-                    ));
-                }
-                self.inner.begin_memory_rebuild_runtime(request).await
-            }
-
-            async fn cancel_memory_rebuild_runtime(
-                &self,
-                request: &CandidateMemoryRebuildRuntimeCancelRequest,
-            ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError>
-            {
-                self.inner.cancel_memory_rebuild_runtime(request).await
-            }
-
-            async fn mark_memory_rebuild_runtime_failed(
-                &self,
-                job_id: Uuid,
-                error_message: &str,
-            ) -> Result<(), CandidateWriteError> {
-                self.inner
-                    .mark_memory_rebuild_runtime_failed(job_id, error_message)
-                    .await
-            }
-        }
-
-        let blocked_character = Uuid::new_v4();
-        let ok_character = Uuid::new_v4();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            ConflictRepository {
-                inner: StubRepository::default(),
-                blocked_character_id: Arc::new(Mutex::new(Some(blocked_character))),
-            },
-            StubQueue::default(),
-        );
-
-        let response = service
-            .enqueue_backup_restore_vector_rebuilds(
-                &CandidateBackupRestoreVectorRebuildEnqueueRequest {
-                    user_id: Uuid::new_v4(),
-                    character_ids: vec![blocked_character, ok_character],
-                },
-            )
-            .await
-            .expect("batch enqueue should still succeed with warning");
-
-        assert_eq!(response.queued_jobs.len(), 1);
-        assert_eq!(
-            response.queued_jobs[0].character_id,
-            ok_character.to_string()
-        );
-        assert_eq!(response.warnings.len(), 1);
-        assert!(response.warnings[0].contains(&blocked_character.to_string()));
-        assert!(response.warnings[0].contains("ownership gate violation"));
-    }
-
-    #[tokio::test]
-    async fn enqueue_memory_writeback_returns_enqueued_status() {
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            StubRepository::default(),
-            queue.clone(),
-        );
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![Uuid::new_v4()],
-        };
-        let message_id = Uuid::new_v4();
-        let status = service
-            .enqueue_memory_writeback(&command, message_id)
-            .await
-            .expect("enqueue should succeed");
-        assert_eq!(
-            status,
-            CandidateMemoryWritebackStatus {
-                message_id,
-                status: "enqueued",
-            }
-        );
-        assert_eq!(queue.entries.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn memory_writeback_execute_payload_uses_rust_worker_task_name() {
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: Some(Uuid::new_v4()),
-            message_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
-        };
-
-        let payload = build_memory_writeback_execute_payload(&command);
-
-        assert_eq!(payload["task_name"], MEMORY_WRITEBACK_EXECUTE_TASK_NAME);
-        assert_eq!(payload["kwargs"]["user_id"], command.user_id.to_string());
-        assert_eq!(
-            payload["kwargs"]["conversation_id"],
-            command.conversation_id.to_string()
-        );
-        assert_eq!(
-            payload["kwargs"]["message_ids"][0],
-            command.message_ids[0].to_string()
-        );
-    }
-
-    #[test]
-    fn memory_writeback_terminal_statuses_that_require_rust_finalize_closeout() {
-        assert!(!memory_writeback_status_requires_python_finalize(
-            "skipped_rebuild_in_progress"
-        ));
-        assert!(!memory_writeback_status_requires_python_finalize(
-            "no_messages"
-        ));
-        assert!(!memory_writeback_status_requires_python_finalize(
-            "no_chunks"
-        ));
-        assert!(!memory_writeback_status_requires_python_finalize(
-            "embedding_error"
-        ));
-        assert!(!memory_writeback_status_requires_python_finalize("error"));
-        assert!(memory_writeback_status_requires_python_finalize("ok"));
-        assert!(memory_writeback_status_requires_python_finalize(
-            "partial_error"
-        ));
-    }
-
-    #[test]
-    fn memory_writeback_finalize_eligibility_closes_config_absent_disabled_or_missing_scheme() {
-        let absent = memory_writeback_finalize_eligibility_from_config(None);
-        assert!(!absent.requires_python_finalize);
-        assert_eq!(absent.reason, "auto_fill_config_missing");
-
-        let disabled = memory_writeback_finalize_eligibility_from_config(Some(
-            MemoryWritebackAutoFillConfigEvidence {
-                enabled: false,
-                scheme_id: Some(Uuid::new_v4()),
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 1,
-                table_configs: json!({}),
-                messages_since_config_updated: 10,
-            },
-        ));
-        assert!(!disabled.requires_python_finalize);
-        assert_eq!(disabled.reason, "auto_fill_config_disabled");
-
-        let missing_scheme = memory_writeback_finalize_eligibility_from_config(Some(
-            MemoryWritebackAutoFillConfigEvidence {
-                enabled: true,
-                scheme_id: None,
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 1,
-                table_configs: json!({}),
-                messages_since_config_updated: 10,
-            },
-        ));
-        assert!(!missing_scheme.requires_python_finalize);
-        assert_eq!(missing_scheme.reason, "auto_fill_scheme_missing");
-    }
-
-    #[test]
-    fn memory_writeback_finalize_eligibility_uses_round_based_message_threshold() {
-        let scheme_id = Uuid::new_v4();
-        let below = memory_writeback_finalize_eligibility_from_config(Some(
-            MemoryWritebackAutoFillConfigEvidence {
-                enabled: true,
-                scheme_id: Some(scheme_id),
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 3,
-                table_configs: json!({}),
-                messages_since_config_updated: 5,
-            },
-        ));
-        assert!(!below.requires_python_finalize);
-        assert_eq!(below.reason, "auto_fill_below_update_frequency");
-        assert_eq!(below.update_frequency, Some(3));
-        assert_eq!(below.messages_since_config_updated, Some(5));
-
-        let due = memory_writeback_finalize_eligibility_from_config(Some(
-            MemoryWritebackAutoFillConfigEvidence {
-                enabled: true,
-                scheme_id: Some(scheme_id),
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 3,
-                table_configs: json!({}),
-                messages_since_config_updated: 6,
-            },
-        ));
-        assert!(due.requires_python_finalize);
-        assert_eq!(due.reason, "auto_fill_due");
-
-        let invalid_frequency = memory_writeback_finalize_eligibility_from_config(Some(
-            MemoryWritebackAutoFillConfigEvidence {
-                enabled: true,
-                scheme_id: Some(scheme_id),
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 0,
-                table_configs: json!({}),
-                messages_since_config_updated: 0,
-            },
-        ));
-        assert!(invalid_frequency.requires_python_finalize);
-        assert_eq!(
-            invalid_frequency.reason,
-            "auto_fill_invalid_update_frequency"
-        );
-    }
-
-    #[test]
-    fn memory_writeback_terminal_progress_update_maps_skip_statuses_to_done_skipped() {
-        let update = build_memory_writeback_terminal_progress_update(
-            &CandidateMemoryWritebackExecuteResponse {
-                progress_message_id: None,
-                user_profile_id: None,
-                status: "no_chunks".to_string(),
-                chunks_stored: 0,
-                compression: None,
-                error: None,
-            },
-        )
-        .expect("skip statuses should build terminal progress");
-
-        assert_eq!(
-            update,
-            MemoryWritebackTerminalProgressUpdate {
-                status: "skipped".to_string(),
-                detail: json!({"reason": "no_chunks"}),
-            }
-        );
-    }
-
-    #[test]
-    fn memory_writeback_terminal_progress_update_maps_error_statuses_to_done_error() {
-        let update = build_memory_writeback_terminal_progress_update(
-            &CandidateMemoryWritebackExecuteResponse {
-                progress_message_id: None,
-                user_profile_id: None,
-                status: "embedding_error".to_string(),
-                chunks_stored: 3,
-                compression: None,
-                error: Some("boom".to_string()),
-            },
-        )
-        .expect("error statuses should build terminal progress");
-
-        assert_eq!(
-            update,
-            MemoryWritebackTerminalProgressUpdate {
-                status: "error".to_string(),
-                detail: json!({"chunks_stored": 3, "error": "boom"}),
-            }
-        );
-    }
-
-    #[tokio::test]
     async fn persist_chat_message_content_updates_message_without_token_or_queue_side_effects() {
         let repo = StubRepository::default();
         let queue = StubQueue::default();
@@ -22210,1676 +15502,5 @@ mod tests {
         assert!(
             query.contains("($5 OR COALESCE(metadata->>'_stream_lifecycle', '') <> 'finalized')")
         );
-    }
-
-    #[tokio::test]
-    async fn prepare_memory_writeback_builds_record_plans_from_repo_context() {
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            StubRepository::default(),
-            StubQueue::default(),
-        );
-        let profile_id = Uuid::new_v4();
-        let response = service
-            .prepare_memory_writeback(&CandidateMemoryWritebackPrepareRequest {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                message_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
-                user_profile_id: Some(profile_id),
-                max_chunk_chars: 2000,
-            })
-            .await
-            .expect("prepare should succeed");
-
-        assert_eq!(response.message_count, 2);
-        assert!(response.progress_message_id.is_some());
-        assert_eq!(response.user_profile_id, Some(profile_id));
-        assert_eq!(response.skip_reason, None);
-        assert_eq!(response.record_plans.len(), 1);
-        assert!(response.record_plans[0].content.contains("小林: hello"));
-        assert!(response.record_plans[0].content.contains("Ava: world"));
-    }
-
-    #[tokio::test]
-    async fn prepare_memory_writeback_short_circuits_on_skip_reason() {
-        #[derive(Clone, Default)]
-        struct SkipRepository;
-
-        #[async_trait]
-        impl CandidateWriteRepository for SkipRepository {
-            async fn insert_assistant_message(
-                &self,
-                _request: &CandidateMessageStartRequest,
-            ) -> Result<CandidateMessageRecord, CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn update_chat_message_content(
-                &self,
-                _request: &CandidateMessageContentRequest,
-            ) -> Result<(), CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn cancel_chat_message(
-                &self,
-                _request: &CandidateMessageCancelRequest,
-            ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn finalize_chat_message(
-                &self,
-                _request: &CandidateChatFinalizeRequest,
-            ) -> Result<(), CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn insert_token_usage_entry(
-                &self,
-                _plan: &ChatStreamWritePlan,
-            ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn insert_token_usage_write(
-                &self,
-                _usage: &TokenUsageLedgerWrite,
-            ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn insert_memory_vector_records(
-                &self,
-                _request: &CandidateMemoryVectorStoreRequest,
-            ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-                unreachable!("not used")
-            }
-
-            async fn prepare_memory_writeback_context(
-                &self,
-                request: &CandidateMemoryWritebackPrepareRequest,
-            ) -> Result<CandidateMemoryWritebackPreparedContext, CandidateWriteError> {
-                Ok(CandidateMemoryWritebackPreparedContext {
-                    progress_message_id: request.message_ids.last().copied(),
-                    user_profile_id: request.user_profile_id,
-                    skip_reason: Some("rebuild_in_progress".to_string()),
-                    messages: vec![],
-                    speaker_labels: HashMap::new(),
-                })
-            }
-
-            async fn validate_and_lock_embedding_dim(
-                &self,
-                _character_id: Uuid,
-                _embedding_dim: usize,
-                _embedding_model: &str,
-            ) -> Result<(), CandidateWriteError> {
-                unreachable!("not used")
-            }
-        }
-
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            SkipRepository,
-            StubQueue::default(),
-        );
-        let response = service
-            .prepare_memory_writeback(&CandidateMemoryWritebackPrepareRequest {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                message_ids: vec![Uuid::new_v4()],
-                user_profile_id: None,
-                max_chunk_chars: 2000,
-            })
-            .await
-            .expect("prepare should succeed");
-
-        assert_eq!(response.skip_reason.as_deref(), Some("rebuild_in_progress"));
-        assert_eq!(response.message_count, 0);
-        assert!(response.record_plans.is_empty());
-    }
-
-    #[tokio::test]
-    async fn store_memory_vector_records_returns_stored_count() {
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-        );
-        let request = CandidateMemoryVectorStoreRequest {
-            records: vec![
-                CandidateMemoryVectorRecordRequest {
-                    user_id: Uuid::new_v4(),
-                    character_id: Uuid::new_v4(),
-                    user_profile_id: Some(Uuid::new_v4()),
-                    content: "小林: hello".to_string(),
-                    embedding: vec![0.1, 0.2, 0.3],
-                    source_type: "chat".to_string(),
-                    chunk_metadata_json: Some("{\"turn_count\":1}".to_string()),
-                    source_message_ids: Some(vec![Uuid::new_v4().to_string()]),
-                },
-                CandidateMemoryVectorRecordRequest {
-                    user_id: Uuid::new_v4(),
-                    character_id: Uuid::new_v4(),
-                    user_profile_id: None,
-                    content: "Ava: world".to_string(),
-                    embedding: vec![0.4, 0.5, 0.6],
-                    source_type: "chat".to_string(),
-                    chunk_metadata_json: None,
-                    source_message_ids: None,
-                },
-            ],
-        };
-
-        let response = service
-            .store_memory_vector_records(&request)
-            .await
-            .expect("vector store primitive should succeed");
-
-        assert_eq!(
-            response,
-            CandidateMemoryVectorStoreResponse { stored_count: 2 }
-        );
-        assert!(
-            repo.records
-                .lock()
-                .unwrap()
-                .contains(&"memory_vectors:2".to_string())
-        );
-    }
-
-    #[tokio::test]
-    async fn embed_memory_writeback_texts_records_usage_and_embedding_lock() {
-        let repo = StubRepository::default();
-        let execution = CandidateMemoryWritebackEmbedExecution {
-            response: CandidateMemoryWritebackEmbedResponse {
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                vectors: vec![vec![0.1, 0.2], vec![0.3, 0.4]],
-                prompt_tokens: 12,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 2,
-                completion_tokens: 0,
-                total_tokens: 12,
-                estimated_cost: 0.0012,
-            },
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::new_v4(),
-                conversation_id: Some(Uuid::new_v4()),
-                model_preset_id: None,
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                task_type: "embedding".to_string(),
-                prompt_tokens: 12,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 2,
-                completion_tokens: 0,
-                total_tokens: 12,
-                estimated_cost: 0.0012,
-            },
-        };
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway { execution }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: "generated".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 1,
-                        total_tokens: 2,
-                        estimated_cost: 0.0,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: Some(Uuid::new_v4()),
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "main_chat".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 1,
-                        total_tokens: 2,
-                        estimated_cost: 0.0,
-                    },
-                },
-            }),
-        );
-
-        let response = service
-            .embed_memory_writeback_texts(&CandidateMemoryWritebackEmbedRequest {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                texts: vec!["hello".to_string(), "world".to_string()],
-            })
-            .await
-            .expect("embedding should succeed");
-
-        assert_eq!(response.vectors.len(), 2);
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.iter().any(|item| item == "token_write:embedding"));
-        assert!(
-            records
-                .iter()
-                .any(|item| item == "embedding_lock:text-embedding-3-small:2")
-        );
-    }
-
-    #[tokio::test]
-    async fn apply_memory_table_fill_embedding_runs_candidate_gateway_dim_usage_and_column_write() {
-        let repo = StubRepository::default();
-        let execution = CandidateMemoryWritebackEmbedExecution {
-            response: CandidateMemoryWritebackEmbedResponse {
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                vectors: vec![vec![0.1, 0.2]],
-                prompt_tokens: 7,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 1,
-                completion_tokens: 0,
-                total_tokens: 7,
-                estimated_cost: 0.0007,
-            },
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::new_v4(),
-                conversation_id: Some(Uuid::new_v4()),
-                model_preset_id: Some(Uuid::from_u128(99)),
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                task_type: "embedding".to_string(),
-                prompt_tokens: 7,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 1,
-                completion_tokens: 0,
-                total_tokens: 7,
-                estimated_cost: 0.0007,
-            },
-        };
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway { execution }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: "generated".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 1,
-                        total_tokens: 2,
-                        estimated_cost: 0.0,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: None,
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "main_chat".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 1,
-                        total_tokens: 2,
-                        estimated_cost: 0.0,
-                    },
-                },
-            }),
-        );
-
-        let response = service
-            .apply_memory_table_fill_embedding(&MemoryTableFillEmbeddingRuntimeRequest {
-                user_id: Uuid::from_u128(1),
-                character_id: Uuid::from_u128(2),
-                conversation_id: Some(Uuid::from_u128(3)),
-                candidates: vec![MemoryTableFillEmbeddingCandidate {
-                    index: 0,
-                    op: "insert".to_string(),
-                    table: "tasks".to_string(),
-                    record_id: Some(Uuid::from_u128(4)),
-                    typed_fields: json!({"title": "Call Alice", "status": "pending"})
-                        .as_object()
-                        .expect("object")
-                        .clone(),
-                }],
-            })
-            .await
-            .expect("table-fill embedding should succeed");
-
-        assert_eq!(response.results[0].status, "embedded");
-        assert!(
-            response
-                .stop_line
-                .contains("Rust-owned internal side-effect primitive")
-        );
-        assert!(response.stop_line.contains("retire Python"));
-        assert_eq!(
-            repo.records.lock().unwrap().clone(),
-            vec![
-                "embedding_lock:text-embedding-3-small:2".to_string(),
-                "token_write:embedding:7".to_string(),
-                "table_fill_embedding:tasks:2".to_string(),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn embed_memory_writeback_texts_rejects_empty_texts() {
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            StubRepository::default(),
-            StubQueue::default(),
-        );
-        let err = service
-            .embed_memory_writeback_texts(&CandidateMemoryWritebackEmbedRequest {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                texts: vec![],
-            })
-            .await
-            .expect_err("empty texts should fail");
-        assert!(matches!(err, CandidateWriteError::InvalidInput(_)));
-    }
-
-    #[tokio::test]
-    async fn write_memory_writeback_progress_returns_echoed_status() {
-        let service = CandidateWriteService::new(
-            RuntimeMode::CandidateWrite,
-            StubRepository::default(),
-            StubQueue::default(),
-        );
-        let request = CandidateMemoryWritebackProgressRequest {
-            user_id: Uuid::new_v4(),
-            message_id: Uuid::new_v4(),
-            step: "embedding".to_string(),
-            status: "running".to_string(),
-            detail: Some(json!({"vector_count": 1})),
-        };
-
-        let response = service
-            .write_memory_writeback_progress(&request)
-            .await
-            .expect("progress write should succeed");
-
-        assert_eq!(
-            response,
-            CandidateMemoryWritebackProgressResponse {
-                message_id: request.message_id,
-                step: "embedding".to_string(),
-                status: "running".to_string(),
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn execute_memory_writeback_reuses_vector_pipeline_and_reports_progress() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let execution = CandidateMemoryWritebackEmbedExecution {
-            response: CandidateMemoryWritebackEmbedResponse {
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                vectors: vec![vec![0.1, 0.2]],
-                prompt_tokens: 8,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 1,
-                completion_tokens: 0,
-                total_tokens: 8,
-                estimated_cost: 0.0008,
-            },
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::new_v4(),
-                conversation_id: Some(Uuid::new_v4()),
-                model_preset_id: None,
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                task_type: "embedding".to_string(),
-                prompt_tokens: 8,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 1,
-                completion_tokens: 0,
-                total_tokens: 8,
-                estimated_cost: 0.0008,
-            },
-        };
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            queue.clone(),
-            Arc::new(StubEmbeddingGateway { execution }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: "generated".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 1,
-                        total_tokens: 2,
-                        estimated_cost: 0.0,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: Some(Uuid::new_v4()),
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "main_chat".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 1,
-                        total_tokens: 2,
-                        estimated_cost: 0.0,
-                    },
-                },
-            }),
-        );
-
-        let response = service
-            .execute_memory_writeback(&CandidateMemoryWritebackExecuteRequest {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                message_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
-                user_profile_id: Some(Uuid::new_v4()),
-                max_chunk_chars: 2000,
-            })
-            .await
-            .expect("execute should succeed");
-
-        assert_eq!(response.status, "ok");
-        assert_eq!(response.chunks_stored, 1);
-        assert_eq!(
-            response.compression,
-            Some(CandidateMemoryCompressionResponse {
-                world_anchor_compressed: false,
-                character_dynamics_compressed: 0,
-            })
-        );
-
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.iter().any(|item| item == "token_write:embedding"));
-        assert!(records.iter().any(|item| item == "memory_vectors:1"));
-        assert!(
-            records
-                .iter()
-                .any(|item| item == "embedding_lock:text-embedding-3-small:2")
-        );
-
-        let progress = queue.progress_entries.lock().unwrap().clone();
-        assert_eq!(
-            progress,
-            vec![
-                "chunking:running".to_string(),
-                "chunking:completed".to_string(),
-                "embedding:running".to_string(),
-                "embedding:completed".to_string(),
-                "storing:running".to_string(),
-                "storing:completed".to_string(),
-                "compressing:running".to_string(),
-                "compressing:completed".to_string(),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn execute_memory_vector_pipeline_rejects_embedding_count_mismatch() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let execution = CandidateMemoryWritebackEmbedExecution {
-            response: CandidateMemoryWritebackEmbedResponse {
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                vectors: vec![vec![0.1, 0.2]],
-                prompt_tokens: 8,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 0,
-                total_tokens: 8,
-                estimated_cost: 0.0008,
-            },
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::new_v4(),
-                conversation_id: Some(Uuid::new_v4()),
-                model_preset_id: None,
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                task_type: "embedding".to_string(),
-                prompt_tokens: 8,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 0,
-                total_tokens: 8,
-                estimated_cost: 0.0008,
-            },
-        };
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            queue.clone(),
-            Arc::new(StubEmbeddingGateway { execution }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: "unused".to_string(),
-                        prompt_tokens: 0,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 0,
-                        estimated_cost: 0.0,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: None,
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "main_chat".to_string(),
-                        prompt_tokens: 0,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 0,
-                        estimated_cost: 0.0,
-                    },
-                },
-            }),
-        );
-        let plan = |content: &str| WritebackVectorRecordPlan {
-            content: content.to_string(),
-            chunk_metadata_json: "{}".to_string(),
-            source_message_ids: vec![Uuid::new_v4().to_string()],
-            user_profile_id: None,
-        };
-
-        let response = service
-            .execute_memory_vector_pipeline(CandidateMemoryVectorPipelineRequest {
-                user_id: Uuid::new_v4(),
-                character_id: Uuid::new_v4(),
-                conversation_id: Uuid::new_v4(),
-                progress_message_id: Some(Uuid::new_v4()),
-                user_profile_id: None,
-                record_plans: vec![plan("first"), plan("second")],
-                skip_compression: false,
-            })
-            .await
-            .expect("count mismatch should be shaped as an embedding error");
-
-        assert_eq!(response.status, "embedding_error");
-        assert_eq!(response.chunks_stored, 0);
-        assert_eq!(response.compression, None);
-        assert_eq!(
-            response.error.as_deref(),
-            Some("invalid input: embedding_vector_count_mismatch: expected=2 actual=1")
-        );
-        let records = repo.records.lock().unwrap().clone();
-        assert!(
-            !records
-                .iter()
-                .any(|item| item.starts_with("memory_vectors:"))
-        );
-        assert!(!records.iter().any(|item| item.starts_with("token_write:")));
-        assert!(
-            !records
-                .iter()
-                .any(|item| item.starts_with("embedding_lock:"))
-        );
-        assert_eq!(
-            queue.progress_entries.lock().unwrap().clone(),
-            vec![
-                "chunking:running".to_string(),
-                "chunking:completed".to_string(),
-                "embedding:running".to_string(),
-                "embedding:error".to_string(),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn close_memory_writeback_terminal_progress_skips_python_finalize_for_skipped_status() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
-        let message_id = Uuid::new_v4();
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![message_id],
-        };
-
-        let closed = service
-            .close_memory_writeback_terminal_progress_if_possible(
-                &command,
-                &CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: None,
-                    user_profile_id: None,
-                    status: "no_chunks".to_string(),
-                    chunks_stored: 0,
-                    compression: None,
-                    error: None,
-                },
-            )
-            .await
-            .expect("terminal skip progress close should succeed");
-
-        assert!(closed);
-        let progress = queue.progress_entries.lock().unwrap().clone();
-        assert_eq!(progress, vec!["done:skipped".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn close_memory_writeback_terminal_progress_skips_python_finalize_for_error_status() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![Uuid::new_v4()],
-        };
-
-        let closed = service
-            .close_memory_writeback_terminal_progress_if_possible(
-                &command,
-                &CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: None,
-                    user_profile_id: None,
-                    status: "error".to_string(),
-                    chunks_stored: 2,
-                    compression: None,
-                    error: Some("boom".to_string()),
-                },
-            )
-            .await
-            .expect("terminal error progress close should succeed");
-
-        assert!(closed);
-        let progress = queue.progress_entries.lock().unwrap().clone();
-        assert_eq!(progress, vec!["done:error".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn close_memory_writeback_error_progress_records_worker_execution_error() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![Uuid::new_v4()],
-        };
-
-        let closed = service
-            .close_memory_writeback_error_progress(
-                &command,
-                &CandidateWriteError::InvalidInput("provider rejected writeback".to_string()),
-            )
-            .await
-            .expect("worker execution error progress should close");
-
-        assert!(closed);
-        let progress = queue.progress_entries.lock().unwrap().clone();
-        assert_eq!(progress, vec!["done:error".to_string()]);
-    }
-
-    #[tokio::test]
-    async fn close_memory_writeback_finalize_progress_closes_when_auto_fill_config_missing() {
-        let repo = StubRepository::default();
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![Uuid::new_v4()],
-        };
-
-        let closed = service
-            .close_memory_writeback_terminal_progress_if_possible(
-                &command,
-                &CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: None,
-                    user_profile_id: None,
-                    status: "ok".to_string(),
-                    chunks_stored: 2,
-                    compression: None,
-                    error: None,
-                },
-            )
-            .await
-            .expect("missing auto-fill config should close in Rust");
-
-        assert!(closed);
-        let progress = queue.progress_entries.lock().unwrap().clone();
-        assert_eq!(
-            progress,
-            vec![
-                "auto_filling:running".to_string(),
-                "auto_filling:skipped".to_string(),
-                "done:completed".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn memory_rebuild_batch_source_context_requires_one_conversation() {
-        let first_conversation_id = Uuid::new_v4();
-        let second_conversation_id = Uuid::new_v4();
-        let first_message_id = Uuid::new_v4();
-        let second_message_id = Uuid::new_v4();
-        let input = |id| WritebackMessageInput {
-            id,
-            role: "user".to_string(),
-            content: Some("context".to_string()),
-            created_at: None,
-        };
-
-        assert_eq!(
-            memory_rebuild_batch_source_context(&[
-                (first_conversation_id, input(first_message_id)),
-                (first_conversation_id, input(second_message_id)),
-            ]),
-            (
-                Some(first_conversation_id),
-                vec![first_message_id, second_message_id]
-            )
-        );
-        assert_eq!(
-            memory_rebuild_batch_source_context(&[
-                (first_conversation_id, input(first_message_id)),
-                (second_conversation_id, input(second_message_id)),
-            ]),
-            (None, vec![])
-        );
-    }
-
-    #[test]
-    fn memory_rebuild_embedding_summary_preserves_batch_results_and_failure_semantics() {
-        let embedded_record_id = Uuid::new_v4();
-        let failed_record_id = Uuid::new_v4();
-        let summary = MemoryRebuildEmbeddingSummary::default()
-            .with_batch(
-                0,
-                vec![MemoryTableFillEmbeddingInstructionResult {
-                    index: 0,
-                    table: "tasks".to_string(),
-                    record_id: Some(embedded_record_id),
-                    status: "embedded".to_string(),
-                    embedding_dim: Some(1536),
-                    token_usage_recorded: false,
-                    embedding_written: true,
-                    error: None,
-                    warnings: vec!["token usage recording failed".to_string()],
-                }],
-            )
-            .with_batch(
-                1,
-                vec![MemoryTableFillEmbeddingInstructionResult {
-                    index: 0,
-                    table: "events".to_string(),
-                    record_id: Some(failed_record_id),
-                    status: "embedding_error".to_string(),
-                    embedding_dim: None,
-                    token_usage_recorded: false,
-                    embedding_written: false,
-                    error: Some("provider rejected request".to_string()),
-                    warnings: vec![],
-                }],
-            );
-
-        let result = memory_rebuild_table_fill_result(2, 2, 2, 0, 2, 2, &summary, None);
-
-        assert_eq!(result["status"], json!("partial_error"));
-        assert_eq!(result["embedding_candidate_count"], json!(2));
-        assert_eq!(result["embedding_error_count"], json!(1));
-        assert_eq!(result["embedding_warning_count"], json!(1));
-        assert_eq!(result["embedding_results"][0]["batch_index"], json!(0));
-        assert_eq!(result["embedding_results"][1]["batch_index"], json!(1));
-        assert_eq!(
-            result["embedding_results"][1]["results"][0]["index"],
-            json!(0)
-        );
-    }
-
-    #[test]
-    fn memory_rebuild_terminal_results_expose_compression_and_cancellation_failures() {
-        let embedding = MemoryRebuildEmbeddingSummary::default();
-        let table_fill = memory_rebuild_table_fill_result(
-            0,
-            1,
-            1,
-            0,
-            1,
-            1,
-            &embedding,
-            Some(json!({"error": "compression provider unavailable"})),
-        );
-        let vectors = memory_rebuild_vectors_result(
-            0,
-            1,
-            1,
-            Some(json!({"error": "compression provider unavailable"})),
-            None,
-        );
-
-        assert_eq!(table_fill["status"], json!("partial_error"));
-        assert_eq!(vectors["status"], json!("partial_error"));
-
-        let cancelled = memory_rebuild_all_result(
-            json!({"status": "ok", "cancelled": true, "discarded": false}),
-            None,
-        );
-        assert_eq!(cancelled["status"], json!("cancelled"));
-        assert_eq!(cancelled["cancelled"], json!(true));
-        assert_eq!(cancelled["discarded"], json!(false));
-    }
-
-    #[test]
-    fn memory_rebuild_progress_keeps_partial_result_and_completion_is_conditional() {
-        let progress = memory_rebuild_progress_result(
-            "table_filling",
-            1,
-            2,
-            &json!({
-                "status": "partial_error",
-                "embedding_error_count": 1,
-                "embedding_results": [{"batch_index": 0}],
-            }),
-        );
-
-        assert_eq!(progress["stage"], json!("table_filling"));
-        assert_eq!(progress["processed"], json!(1));
-        assert_eq!(progress["embedding_error_count"], json!(1));
-        assert_eq!(progress["embedding_results"][0]["batch_index"], json!(0));
-        assert!(memory_rebuild_begin_query().contains("status = 'pending'"));
-        assert!(memory_rebuild_complete_query().contains("status = 'running'"));
-        assert!(memory_rebuild_progress_query().contains("status = 'running'"));
-        assert!(memory_rebuild_cancel_result_query().contains("status = 'cancelled'"));
-    }
-
-    #[tokio::test]
-    async fn close_memory_writeback_finalize_progress_exposes_due_embedding_error() {
-        let repo = StubRepository::default();
-        let normalized_source_message_id = Uuid::new_v4();
-        repo.memory_writeback_due_auto_fill_runtime_input
-            .lock()
-            .unwrap()
-            .replace(CandidateMemoryWritebackDueAutoFillRuntimeInput {
-                prompt: "fill table from recent messages".to_string(),
-                parser_context: MemoryTableFillResponseParserContext::default(),
-                source_message_ids: vec![normalized_source_message_id],
-                chat_summary_metadata: JsonMap::new(),
-                temperature: 0.4,
-                window: 6,
-                step: 2,
-            });
-        repo.memory_writeback_finalize_config
-            .lock()
-            .unwrap()
-            .replace(MemoryWritebackAutoFillConfigEvidence {
-                enabled: true,
-                scheme_id: Some(Uuid::new_v4()),
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 1,
-                table_configs: json!({}),
-                messages_since_config_updated: 2,
-            });
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            queue.clone(),
-            Arc::new(StubEmbeddingGateway {
-                execution: CandidateMemoryWritebackEmbedExecution {
-                    response: CandidateMemoryWritebackEmbedResponse {
-                        provider: "openai".to_string(),
-                        model: "text-embedding-3-small".to_string(),
-                        vectors: vec![vec![]],
-                        prompt_tokens: 3,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 3,
-                        estimated_cost: 0.0003,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: Some(Uuid::new_v4()),
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "text-embedding-3-small".to_string(),
-                        task_type: "embedding".to_string(),
-                        prompt_tokens: 3,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 3,
-                        estimated_cost: 0.0003,
-                    },
-                },
-            }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: serde_json::json!({
-                            "thought": "due fill",
-                            "instructions": [
-                                {
-                                    "op": "insert",
-                                    "table": "characters",
-                                    "data": {
-                                        "content": {"name": "Ava"},
-                                        "name": "Ava",
-                                        "relationship": "friend",
-                                        "description": "warm",
-                                        "recent_dynamics": "helpful"
-                                    }
-                                }
-                            ]
-                        })
-                        .to_string(),
-                        prompt_tokens: 11,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 7,
-                        total_tokens: 18,
-                        estimated_cost: 0.0018,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: Some(Uuid::new_v4()),
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "table_fill".to_string(),
-                        prompt_tokens: 11,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 7,
-                        total_tokens: 18,
-                        estimated_cost: 0.0018,
-                    },
-                },
-            }),
-        );
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![Uuid::new_v4()],
-        };
-
-        let closed = service
-            .close_memory_writeback_terminal_progress_if_possible(
-                &command,
-                &CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: None,
-                    user_profile_id: None,
-                    status: "partial_error".to_string(),
-                    chunks_stored: 2,
-                    compression: None,
-                    error: Some("boom".to_string()),
-                },
-            )
-            .await
-            .expect("due auto-fill should close in Rust");
-
-        assert!(closed);
-        let progress = queue.progress_entries.lock().unwrap().clone();
-        assert_eq!(
-            progress,
-            vec![
-                "auto_filling:running".to_string(),
-                "auto_filling:error".to_string(),
-                "done:error".to_string(),
-            ]
-        );
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.contains(&"due_auto_fill_runtime_input".to_string()));
-        assert!(records.contains(&"auto_fill_config_updated".to_string()));
-        assert!(records.contains(&"table_fill_create:characters".to_string()));
-        let progress_details = queue.progress_details.lock().unwrap().clone();
-        assert_eq!(
-            progress_details[1].as_ref().unwrap()["embedding_error_count"],
-            1
-        );
-        assert_eq!(
-            progress_details[1].as_ref().unwrap()["embedding_results"][0]["error"],
-            "embedding response vector cannot be empty"
-        );
-        assert!(records.contains(&format!(
-            "table_fill_source_ids:{:?}",
-            vec![normalized_source_message_id]
-        )));
-    }
-
-    fn due_auto_fill_embedding_execution(
-        vector: Vec<f32>,
-    ) -> CandidateMemoryWritebackEmbedExecution {
-        CandidateMemoryWritebackEmbedExecution {
-            response: CandidateMemoryWritebackEmbedResponse {
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                vectors: vec![vector],
-                prompt_tokens: 3,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 0,
-                total_tokens: 3,
-                estimated_cost: 0.0003,
-            },
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::new_v4(),
-                conversation_id: Some(Uuid::new_v4()),
-                model_preset_id: None,
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                task_type: "embedding".to_string(),
-                prompt_tokens: 3,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 0,
-                total_tokens: 3,
-                estimated_cost: 0.0003,
-            },
-        }
-    }
-
-    fn due_auto_fill_text_execution_for_instruction(
-        instruction: Value,
-    ) -> CandidateTextGenerateExecution {
-        CandidateTextGenerateExecution {
-            response: CandidateTextGenerateResponse {
-                provider: "openai".to_string(),
-                model: "gpt-4o-mini".to_string(),
-                content: serde_json::json!({
-                    "thought": "needs character update",
-                    "instructions": [instruction]
-                })
-                .to_string(),
-                prompt_tokens: 11,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 7,
-                total_tokens: 18,
-                estimated_cost: 0.0018,
-            },
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::new_v4(),
-                conversation_id: Some(Uuid::new_v4()),
-                model_preset_id: None,
-                provider: "openai".to_string(),
-                model: "gpt-4o-mini".to_string(),
-                task_type: "table_fill".to_string(),
-                prompt_tokens: 11,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 7,
-                total_tokens: 18,
-                estimated_cost: 0.0018,
-            },
-        }
-    }
-
-    fn due_auto_fill_text_execution() -> CandidateTextGenerateExecution {
-        due_auto_fill_text_execution_for_instruction(json!({
-            "op": "insert",
-            "table": "characters",
-            "data": {
-                "content": {"name": "Ava"},
-                "name": "Ava",
-                "relationship": "friend",
-                "description": "warm",
-                "recent_dynamics": "helpful"
-            }
-        }))
-    }
-
-    fn due_auto_fill_request() -> CandidateMemoryWritebackDueAutoFillFoundationRequest {
-        CandidateMemoryWritebackDueAutoFillFoundationRequest {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            message_ids: vec![Uuid::new_v4()],
-            progress_message_id: Some(Uuid::new_v4()),
-            execute_status: "ok".to_string(),
-            chunks_stored: 1,
-            error: None,
-            prompt: "fill table from recent messages".to_string(),
-            max_tokens: 1024,
-            temperature: 0.4,
-            parser_context: MemoryTableFillResponseParserContext::default(),
-            chat_summary_metadata: JsonMap::new(),
-        }
-    }
-
-    #[tokio::test]
-    async fn due_auto_fill_embedding_error_reports_partial_without_losing_applied_record() {
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway {
-                execution: due_auto_fill_embedding_execution(vec![]),
-            }),
-            Arc::new(StubTextGateway {
-                execution: due_auto_fill_text_execution(),
-            }),
-        );
-
-        let response = service
-            .execute_memory_writeback_due_auto_fill_foundation(&due_auto_fill_request())
-            .await
-            .expect("embedding failures should remain a shaped partial result");
-
-        assert_eq!(response.applied_count, 1);
-        assert_eq!(response.apply_error_count, 0);
-        assert_eq!(response.embedding_candidate_count, 1);
-        assert!(response.embedding_attempted);
-        assert_eq!(response.embedding_error_count, 1);
-        assert_eq!(response.embedding_warning_count, 0);
-        assert_eq!(response.embedding_results.len(), 1);
-        assert_eq!(response.embedding_results[0].status, "embedding_error");
-        assert_eq!(
-            response.embedding_results[0].error.as_deref(),
-            Some("embedding response vector cannot be empty")
-        );
-        assert_eq!(response.finalize_plan.auto_fill_step_status, "error");
-        assert_eq!(response.finalize_plan.result_status, "partial_error");
-        assert_eq!(response.finalize_plan.done_status, "error");
-        assert_eq!(response.finalize_plan.auto_fill_detail["updated"], true);
-        assert_eq!(
-            response.finalize_plan.auto_fill_detail["embedding_error_count"],
-            1
-        );
-        assert_eq!(
-            response.finalize_plan.auto_fill_detail["embedding_warning_count"],
-            0
-        );
-
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.contains(&"table_fill_create:characters".to_string()));
-        assert!(records.contains(&"table_fill_audit:characters".to_string()));
-        assert!(
-            !records
-                .iter()
-                .any(|entry| entry.starts_with("table_fill_embedding:"))
-        );
-    }
-
-    #[tokio::test]
-    async fn due_auto_fill_embedding_warning_stays_successful_and_visible() {
-        let repo = StubRepository::default();
-        *repo.fail_table_fill_embedding_token_usage.lock().unwrap() = true;
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway {
-                execution: due_auto_fill_embedding_execution(vec![0.1, 0.2, 0.3]),
-            }),
-            Arc::new(StubTextGateway {
-                execution: due_auto_fill_text_execution(),
-            }),
-        );
-
-        let response = service
-            .execute_memory_writeback_due_auto_fill_foundation(&due_auto_fill_request())
-            .await
-            .expect("usage warnings should remain a shaped successful result");
-
-        assert_eq!(response.applied_count, 1);
-        assert_eq!(response.embedding_error_count, 0);
-        assert_eq!(response.embedding_warning_count, 1);
-        assert_eq!(response.embedding_results.len(), 1);
-        assert_eq!(response.embedding_results[0].status, "embedded");
-        assert_eq!(
-            response.embedding_results[0].warnings,
-            vec!["token usage recording failed: repository error: ledger unavailable"]
-        );
-        assert_eq!(response.finalize_plan.auto_fill_step_status, "completed");
-        assert_eq!(response.finalize_plan.result_status, "ok");
-        assert_eq!(response.finalize_plan.done_status, "completed");
-        assert_eq!(
-            response.finalize_plan.auto_fill_detail["embedding_error_count"],
-            0
-        );
-        assert_eq!(
-            response.finalize_plan.auto_fill_detail["embedding_warning_count"],
-            1
-        );
-
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.contains(&"table_fill_create:characters".to_string()));
-        assert!(records.contains(&"table_fill_embedding:characters:3".to_string()));
-    }
-
-    #[tokio::test]
-    async fn due_auto_fill_embedding_skip_reason_counts_as_successful_warning() {
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway {
-                execution: due_auto_fill_embedding_execution(vec![0.1, 0.2, 0.3]),
-            }),
-            Arc::new(StubTextGateway {
-                execution: due_auto_fill_text_execution_for_instruction(json!({
-                    "op": "insert",
-                    "table": "characters",
-                    "data": {
-                        "content": {},
-                        "name": "",
-                        "relationship": "",
-                        "description": "",
-                        "recent_dynamics": ""
-                    }
-                })),
-            }),
-        );
-
-        let response = service
-            .execute_memory_writeback_due_auto_fill_foundation(&due_auto_fill_request())
-            .await
-            .expect("embedding skips should remain a shaped successful result");
-
-        assert_eq!(response.applied_count, 1);
-        assert_eq!(response.embedding_error_count, 0);
-        assert_eq!(response.embedding_warning_count, 1);
-        assert_eq!(response.embedding_results.len(), 1);
-        assert_eq!(response.embedding_results[0].status, "skipped");
-        assert_eq!(
-            response.embedding_results[0].error.as_deref(),
-            Some("embedding text is empty")
-        );
-        assert!(response.embedding_results[0].warnings.is_empty());
-        assert_eq!(response.finalize_plan.auto_fill_step_status, "completed");
-        assert_eq!(response.finalize_plan.result_status, "ok");
-        assert_eq!(response.finalize_plan.done_status, "completed");
-        assert_eq!(
-            response.finalize_plan.auto_fill_detail["embedding_warning_count"],
-            1
-        );
-
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.contains(&"table_fill_create:characters".to_string()));
-        assert!(
-            !records
-                .iter()
-                .any(|entry| entry.starts_with("table_fill_embedding:"))
-        );
-    }
-
-    #[tokio::test]
-    async fn close_memory_writeback_progress_exposes_due_embedding_skip_warning() {
-        let repo = StubRepository::default();
-        repo.memory_writeback_due_auto_fill_runtime_input
-            .lock()
-            .unwrap()
-            .replace(CandidateMemoryWritebackDueAutoFillRuntimeInput {
-                prompt: "fill table from recent messages".to_string(),
-                parser_context: MemoryTableFillResponseParserContext::default(),
-                source_message_ids: vec![Uuid::new_v4()],
-                chat_summary_metadata: JsonMap::new(),
-                temperature: 0.4,
-                window: 6,
-                step: 2,
-            });
-        repo.memory_writeback_finalize_config
-            .lock()
-            .unwrap()
-            .replace(MemoryWritebackAutoFillConfigEvidence {
-                enabled: true,
-                scheme_id: Some(Uuid::new_v4()),
-                table_scheme_id: None,
-                context_depth: 3,
-                update_frequency: 1,
-                table_configs: json!({}),
-                messages_since_config_updated: 2,
-            });
-        let queue = StubQueue::default();
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo,
-            queue.clone(),
-            Arc::new(StubEmbeddingGateway {
-                execution: due_auto_fill_embedding_execution(vec![0.1, 0.2, 0.3]),
-            }),
-            Arc::new(StubTextGateway {
-                execution: due_auto_fill_text_execution_for_instruction(json!({
-                    "op": "insert",
-                    "table": "characters",
-                    "data": {
-                        "content": {},
-                        "name": "",
-                        "relationship": "",
-                        "description": "",
-                        "recent_dynamics": ""
-                    }
-                })),
-            }),
-        );
-        let command = MemoryWritebackCommand {
-            user_id: Uuid::new_v4(),
-            character_id: Uuid::new_v4(),
-            conversation_id: Uuid::new_v4(),
-            user_profile_id: None,
-            message_ids: vec![Uuid::new_v4()],
-        };
-
-        let closed = service
-            .close_memory_writeback_terminal_progress_if_possible(
-                &command,
-                &CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id: None,
-                    user_profile_id: None,
-                    status: "ok".to_string(),
-                    chunks_stored: 2,
-                    compression: None,
-                    error: None,
-                },
-            )
-            .await
-            .expect("due embedding skip warning should close in Rust");
-
-        assert!(closed);
-        assert_eq!(
-            queue.progress_entries.lock().unwrap().as_slice(),
-            [
-                "auto_filling:running",
-                "auto_filling:completed",
-                "done:completed"
-            ]
-        );
-        let progress_details = queue.progress_details.lock().unwrap().clone();
-        let completed_detail = progress_details[1]
-            .as_ref()
-            .expect("completed auto-fill progress should include detail");
-        assert_eq!(completed_detail["embedding_warning_count"], 1);
-        assert_eq!(completed_detail["embedding_error_count"], 0);
-        assert_eq!(
-            completed_detail["embedding_results"][0]["status"],
-            "skipped"
-        );
-        assert_eq!(
-            completed_detail["embedding_results"][0]["error"],
-            "embedding text is empty"
-        );
-    }
-
-    #[tokio::test]
-    async fn due_auto_fill_foundation_composes_rust_primitives_without_python_finalize_payload() {
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo.clone(),
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway {
-                execution: CandidateMemoryWritebackEmbedExecution {
-                    response: CandidateMemoryWritebackEmbedResponse {
-                        provider: "openai".to_string(),
-                        model: "text-embedding-3-small".to_string(),
-                        vectors: vec![vec![0.1, 0.2, 0.3]],
-                        prompt_tokens: 3,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 3,
-                        estimated_cost: 0.0003,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: Some(Uuid::new_v4()),
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "text-embedding-3-small".to_string(),
-                        task_type: "embedding".to_string(),
-                        prompt_tokens: 3,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 3,
-                        estimated_cost: 0.0003,
-                    },
-                },
-            }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: serde_json::json!({
-                            "thought": "needs character update",
-                            "instructions": [
-                                {
-                                    "op": "insert",
-                                    "table": "characters",
-                                    "data": {
-                                        "content": {"name": "Ava"},
-                                        "name": "Ava",
-                                        "relationship": "friend",
-                                        "description": "warm",
-                                        "recent_dynamics": "helpful"
-                                    }
-                                }
-                            ]
-                        })
-                        .to_string(),
-                        prompt_tokens: 11,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 7,
-                        total_tokens: 18,
-                        estimated_cost: 0.0018,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: Some(Uuid::new_v4()),
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "table_fill".to_string(),
-                        prompt_tokens: 11,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 7,
-                        total_tokens: 18,
-                        estimated_cost: 0.0018,
-                    },
-                },
-            }),
-        );
-
-        let response = service
-            .execute_memory_writeback_due_auto_fill_foundation(
-                &CandidateMemoryWritebackDueAutoFillFoundationRequest {
-                    user_id: Uuid::new_v4(),
-                    character_id: Uuid::new_v4(),
-                    conversation_id: Uuid::new_v4(),
-                    message_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
-                    progress_message_id: Some(Uuid::new_v4()),
-                    execute_status: "ok".to_string(),
-                    chunks_stored: 2,
-                    error: None,
-                    prompt: "fill table from recent messages".to_string(),
-                    max_tokens: 1024,
-                    temperature: 0.4,
-                    parser_context: MemoryTableFillResponseParserContext::default(),
-                    chat_summary_metadata: JsonMap::new(),
-                },
-            )
-            .await
-            .expect("foundation should compose candidate primitives");
-
-        assert_eq!(response.thought.as_deref(), Some("needs character update"));
-        assert_eq!(response.instruction_count, 1);
-        assert_eq!(response.applied_count, 1);
-        assert_eq!(response.apply_error_count, 0);
-        assert_eq!(response.embedding_candidate_count, 1);
-        assert!(response.embedding_attempted);
-        assert_eq!(response.finalize_plan.auto_fill_step_status, "completed");
-        assert_eq!(response.finalize_plan.done_status, "completed");
-        assert_eq!(response.finalize_plan.result_status, "ok");
-        assert!(
-            response
-                .primitive_sequence
-                .contains(&"memory_table_fill_finalize_plan".to_string())
-        );
-        assert!(response.stop_line.contains("Rust memory-writeback-worker"));
-        assert!(response.stop_line.contains("opt-in rollback compatibility"));
-        assert!(
-            response
-                .stop_line
-                .contains("without emitting the Python TaskIQ finalize payload")
-        );
-        assert!(response.stop_line.contains("retire Python"));
-
-        let records = repo.records.lock().unwrap().clone();
-        assert!(records.contains(&"token_write:table_fill".to_string()));
-        assert!(records.contains(&"table_fill_create:characters".to_string()));
-        assert!(records.contains(&"table_fill_audit:characters".to_string()));
-        assert!(records.contains(&"token_write:embedding:3".to_string()));
-        assert!(records.contains(&"table_fill_embedding:characters:3".to_string()));
-    }
-
-    #[tokio::test]
-    async fn due_auto_fill_foundation_preserves_partial_error_when_apply_fails() {
-        let repo = StubRepository::default();
-        let service = CandidateWriteService::new_with_gateways(
-            RuntimeMode::CandidateWrite,
-            repo,
-            StubQueue::default(),
-            Arc::new(StubEmbeddingGateway {
-                execution: CandidateMemoryWritebackEmbedExecution {
-                    response: CandidateMemoryWritebackEmbedResponse {
-                        provider: "openai".to_string(),
-                        model: "text-embedding-3-small".to_string(),
-                        vectors: vec![vec![0.1]],
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 1,
-                        estimated_cost: 0.0001,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: None,
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "text-embedding-3-small".to_string(),
-                        task_type: "embedding".to_string(),
-                        prompt_tokens: 1,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 0,
-                        total_tokens: 1,
-                        estimated_cost: 0.0001,
-                    },
-                },
-            }),
-            Arc::new(StubTextGateway {
-                execution: CandidateTextGenerateExecution {
-                    response: CandidateTextGenerateResponse {
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        content: serde_json::json!({
-                            "instructions": [
-                                {"op": "noop", "table": "tasks", "data": {"title": "unsupported op"}}
-                            ]
-                        })
-                        .to_string(),
-                        prompt_tokens: 5,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 3,
-                        total_tokens: 8,
-                        estimated_cost: 0.0008,
-                    },
-                    token_usage: TokenUsageLedgerWrite {
-                        user_id: Uuid::new_v4(),
-                        conversation_id: None,
-                        model_preset_id: None,
-                        provider: "openai".to_string(),
-                        model: "gpt-4o-mini".to_string(),
-                        task_type: "table_fill".to_string(),
-                        prompt_tokens: 5,
-                        cache_write_prompt_tokens: 0,
-                        cache_read_prompt_tokens: 0,
-                        completion_tokens: 3,
-                        total_tokens: 8,
-                        estimated_cost: 0.0008,
-                    },
-                },
-            }),
-        );
-
-        let response = service
-            .execute_memory_writeback_due_auto_fill_foundation(
-                &CandidateMemoryWritebackDueAutoFillFoundationRequest {
-                    user_id: Uuid::new_v4(),
-                    character_id: Uuid::new_v4(),
-                    conversation_id: Uuid::new_v4(),
-                    message_ids: vec![Uuid::new_v4()],
-                    progress_message_id: None,
-                    execute_status: "ok".to_string(),
-                    chunks_stored: 1,
-                    error: None,
-                    prompt: "fill table".to_string(),
-                    max_tokens: 1024,
-                    temperature: 0.4,
-                    parser_context: MemoryTableFillResponseParserContext::default(),
-                    chat_summary_metadata: JsonMap::new(),
-                },
-            )
-            .await
-            .expect("foundation should return shaped apply errors");
-
-        assert_eq!(response.instruction_count, 1);
-        assert_eq!(response.applied_count, 0);
-        assert_eq!(response.apply_error_count, 1);
-        assert_eq!(response.embedding_candidate_count, 0);
-        assert!(!response.embedding_attempted);
-        assert_eq!(response.finalize_plan.auto_fill_step_status, "error");
-        assert_eq!(response.finalize_plan.result_status, "partial_error");
-        assert_eq!(response.finalize_plan.done_status, "error");
-        assert!(response.stop_line.contains("Rust memory-writeback-worker"));
     }
 }

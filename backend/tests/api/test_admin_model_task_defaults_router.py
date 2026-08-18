@@ -77,7 +77,7 @@ async def test_list_admin_model_task_defaults(admin_client):
         _make_response(task_type=TaskType.EMBEDDING),
         _make_response(
             id=None,
-            task_type=TaskType.TABLE_FILL,
+            task_type=TaskType.VISION,
             model_preset_id=None,
             preset_name=None,
             provider=None,
@@ -104,19 +104,19 @@ async def test_list_admin_model_task_defaults(admin_client):
 
 @pytest.mark.asyncio
 async def test_update_admin_model_task_default(admin_client):
-    response = _make_response(task_type=TaskType.TABLE_FILL)
+    response = _make_response(task_type=TaskType.VISION)
 
     with patch(
         "app.routers.admin_model_task_defaults.set_admin_model_task_default",
         new=AsyncMock(return_value=response),
     ) as mock_set:
         resp = await admin_client.patch(
-            "/api/v1/admin/model-task-defaults/table_fill",
+            "/api/v1/admin/model-task-defaults/vision",
             json={"model_preset_id": str(PRESET_ID)},
         )
 
     assert resp.status_code == 200
-    assert resp.json()["task_type"] == "table_fill"
+    assert resp.json()["task_type"] == "vision"
     mock_set.assert_awaited_once()
 
 

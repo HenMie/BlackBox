@@ -12,7 +12,6 @@ import {
   Database,
   FileSearch,
   Loader2,
-  Sparkles,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
@@ -22,11 +21,8 @@ import {
   PromptInspector,
   type PromptInspectData,
 } from "@/components/chat/prompt-inspector";
-import { TableFillPreview } from "@/components/memory/table-fill-preview";
 import { Button } from "@/components/ui/button";
 import { getMediaUrl } from "@/hooks/use-media";
-import { useTableFill, type FillInstruction } from "@/hooks/use-table-fill";
-import { useChatStore } from "@/stores/chat-store";
 import { cn } from "@/lib/utils";
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
@@ -52,14 +48,6 @@ function isPromptInspectData(value: unknown): value is PromptInspectData {
     && Array.isArray(data.sections)
     && Array.isArray(data.messages)
     && typeof data.total_token_estimate === "number"
-  );
-}
-
-function isFillInstruction(value: unknown): value is FillInstruction {
-  const instruction = asRecord(value);
-  return (
-    ["insert", "update", "delete"].includes(String(instruction.op))
-    && typeof instruction.table === "string"
   );
 }
 
@@ -181,107 +169,6 @@ const ImageJobPart: DataMessagePartComponent = ({ data }) => {
   );
 };
 
-const TableEditSuggestionPart: DataMessagePartComponent = ({ data }) => {
-  const t = useTranslations("memory");
-  const characterId = useChatStore(
-    (state) => state.currentConversation?.character_id ?? null,
-  );
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const value = asRecord(data);
-  const instructions = Array.isArray(value.instructions)
-    ? value.instructions.filter(isFillInstruction)
-    : [];
-  if (instructions.length === 0) return <InvalidDataPart name="table-edit-suggestion" />;
-  if (dismissed) return null;
-  if (!characterId) {
-    return (
-      <div role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
-        {t("tableFillMissingCharacter")}
-      </div>
-    );
-  }
-  return (
-    <InteractiveTableEditSuggestion
-      instructions={instructions}
-      characterId={characterId}
-      previewOpen={previewOpen}
-      onPreviewOpenChange={setPreviewOpen}
-      onDismiss={() => setDismissed(true)}
-    />
-  );
-};
-
-function InteractiveTableEditSuggestion({
-  instructions,
-  characterId,
-  previewOpen,
-  onPreviewOpenChange,
-  onDismiss,
-}: {
-  instructions: FillInstruction[];
-  characterId: string;
-  previewOpen: boolean;
-  onPreviewOpenChange: (open: boolean) => void;
-  onDismiss: () => void;
-}) {
-  const t = useTranslations("memory");
-  const [activeInstructions, setActiveInstructions] = useState(instructions);
-  const { applying, applyResult, error, apply, reset } = useTableFill(characterId);
-  function unappliedInstructions() {
-    if (!applyResult) return activeInstructions;
-    return activeInstructions.filter(
-      (_, index) => applyResult.results.find((result) => result.index === index)?.success !== true,
-    );
-  }
-
-  function closePreview() {
-    onPreviewOpenChange(false);
-    if (applyResult) {
-      const remaining = unappliedInstructions();
-      if (remaining.length === 0) onDismiss();
-      else setActiveInstructions(remaining);
-    }
-    reset();
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        className="flex w-full items-center gap-2 rounded-xl bg-primary/[0.06] px-3 py-2 text-left text-sm text-foreground ring-1 ring-primary/10 transition-colors hover:bg-primary/[0.1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-expanded={previewOpen}
-        aria-haspopup="dialog"
-        onClick={() => onPreviewOpenChange(true)}
-      >
-        <Sparkles className="size-4 shrink-0 text-primary" />
-        <span>{t("aiTableFill")}</span>
-        <span className="ms-auto rounded-full bg-background/80 px-2 py-0.5 text-xs tabular-nums text-muted-foreground">
-          {activeInstructions.length}
-        </span>
-      </button>
-      <TableFillPreview
-        open={previewOpen}
-        onOpenChange={(open) => {
-          if (open) onPreviewOpenChange(true);
-          else closePreview();
-        }}
-        response={{ instructions: activeInstructions }}
-        onApply={() => apply(activeInstructions)}
-        onRetryFailed={() => {
-          const remaining = unappliedInstructions();
-          setActiveInstructions(remaining);
-          reset();
-          void apply(remaining);
-        }}
-        applying={applying}
-        applyResult={applyResult}
-        error={error}
-      />
-    </>
-  );
-}
-
 const UnknownDataPart: DataMessagePartComponent = ({ name }) => (
   <UnknownDataPartAlert name={name} />
 );
@@ -339,11 +226,10 @@ export const blackBoxDataPartComponents = {
   by_name: {
     sticker: StickerPart,
     "memory-recall": MemoryRecallPart,
-    "memory-write": MemoryWritePart,
+    "memory-retain": MemoryWritePart,
     "token-usage": TokenUsagePart,
     "prompt-inspect": PromptInspectPart,
     "image-job": ImageJobPart,
-    "table-edit-suggestion": TableEditSuggestionPart,
   },
   Fallback: UnknownDataPart,
 } as const;
@@ -352,14 +238,10 @@ export function BlackBoxDataPartRegistry() {
   const aui = useAui();
   useAssistantDataUI({ name: "sticker", render: StickerPart });
   useAssistantDataUI({ name: "memory-recall", render: MemoryRecallPart });
-  useAssistantDataUI({ name: "memory-write", render: MemoryWritePart });
+  useAssistantDataUI({ name: "memory-retain", render: MemoryWritePart });
   useAssistantDataUI({ name: "token-usage", render: TokenUsagePart });
   useAssistantDataUI({ name: "prompt-inspect", render: PromptInspectPart });
   useAssistantDataUI({ name: "image-job", render: ImageJobPart });
-  useAssistantDataUI({
-    name: "table-edit-suggestion",
-    render: TableEditSuggestionPart,
-  });
   useEffect(
     () => aui.dataRenderers.setFallbackDataUI(UnknownDataPart),
     [aui],

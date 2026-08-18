@@ -55,8 +55,8 @@ class MemoryRecallPart(_DataPartBase):
     type: Literal["data-memory-recall"]
 
 
-class MemoryWritePart(_DataPartBase):
-    type: Literal["data-memory-write"]
+class MemoryRetainPart(_DataPartBase):
+    type: Literal["data-memory-retain"]
 
 
 class TokenUsagePart(_DataPartBase):
@@ -65,10 +65,6 @@ class TokenUsagePart(_DataPartBase):
 
 class ImageJobPart(_DataPartBase):
     type: Literal["data-image-job"]
-
-
-class TableEditSuggestionPart(_DataPartBase):
-    type: Literal["data-table-edit-suggestion"]
 
 
 class SourcePart(_PartBase):
@@ -97,10 +93,9 @@ MessagePart = Annotated[
     | StickerPart
     | PromptInspectPart
     | MemoryRecallPart
-    | MemoryWritePart
+    | MemoryRetainPart
     | TokenUsagePart
     | ImageJobPart
-    | TableEditSuggestionPart
     | SourcePart
     | ToolCallPart,
     Field(discriminator="type"),

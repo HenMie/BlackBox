@@ -5,10 +5,11 @@ use uuid::Uuid;
 pub const CHARACTER_UPDATE_PREFLIGHT_ROUTE: &str =
     "/_internal/characters/update-boundary/preflight";
 pub const CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists";
-pub const CHARACTER_UPDATE_PREFLIGHT_STOP_LINE: &str = "Character UPDATE preflight is non-mutating internal prep only: it validates the owned-character permission gate and sparse update-field allowlist before Rust public update, but it does not execute UPDATE by itself, does not validate template/scheme bindings, does not run memory-write side effects beyond the character row, does not cut over broad /api, and does not retire Python.";
+pub const CHARACTER_UPDATE_PREFLIGHT_STOP_LINE: &str = "Character UPDATE preflight is non-mutating internal prep only: it validates the owned-character permission gate and sparse update-field allowlist before Rust public update, but it does not execute UPDATE by itself, does not validate template/scheme bindings, does not cut over broad /api, and does not retire Python.";
 pub const CHARACTER_UPDATE_ALLOWED_FIELDS: [&str; 14] = [
     "name",
     "avatar_url",
+    "memory_enabled",
     "prompt_template_id",
     "diary_template_id",
     "moment_template_id",
@@ -20,7 +21,6 @@ pub const CHARACTER_UPDATE_ALLOWED_FIELDS: [&str; 14] = [
     "moment_enabled",
     "moment_auto_rule",
     "festivals_enabled",
-    "memory_recall_config",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,7 +139,8 @@ mod tests {
         assert!(CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL.contains("id = $1"));
         assert!(CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL.contains("user_id = $2"));
         assert!(!CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
-        assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
+        assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"memory_enabled"));
+        assert!(!CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
         assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"prompt_template_id"));
         assert!(!CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"embedding_model"));
         assert!(CHARACTER_UPDATE_PREFLIGHT_STOP_LINE.contains("before Rust public update"));
@@ -153,7 +154,7 @@ mod tests {
                 .expect("uuid should parse"),
             character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
                 .expect("uuid should parse"),
-            update_fields: vec!["name".to_string(), "memory_recall_config".to_string()],
+            update_fields: vec!["name".to_string(), "memory_enabled".to_string()],
         };
         let response =
             materialize_character_update_preflight_response(&request).expect("preflight response");

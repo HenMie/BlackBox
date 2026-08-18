@@ -17,8 +17,8 @@ serde_json.workspace = true
 sha2 = "0.10"
 subtle.workspace = true
 sqlx.workspace = true
-pgvector.workspace = true
 reqwest.workspace = true
+url.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true
@@ -26,7 +26,6 @@ walkdir.workspace = true
 flate2.workspace = true
 tar.workspace = true
 blackbox-auth = { path = "../auth" }
-blackbox-memory-rag = { path = "../memory-rag" }
 blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }
 tower = { version = "0.5", features = ["util"] }

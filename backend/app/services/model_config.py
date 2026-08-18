@@ -21,11 +21,8 @@ from app.services.rust_candidate_write import (
 TASK_PRESET_TYPE_MAP: dict[str, str] = {
     TaskType.MAIN_CHAT: PresetType.TEXT,
     TaskType.EMBEDDING: PresetType.EMBEDDING,
-    TaskType.MEMORY_QUERY: PresetType.TEXT,
-    TaskType.MEMORY_RERANK: PresetType.RERANK,
     TaskType.IMAGE_GENERATION: PresetType.IMAGE_GENERATION,
     TaskType.VISION: PresetType.TEXT,
-    TaskType.TABLE_FILL: PresetType.TEXT,
 }
 TASK_TYPE_ORDER = tuple(str(task_type) for task_type in TaskType)
 

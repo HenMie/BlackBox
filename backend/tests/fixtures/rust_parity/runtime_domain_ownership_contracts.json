@@ -13,12 +13,6 @@
       "notes": "token usage write path is delegated to Rust; public read/manual aggregate prefix is now a rollback-scoped Rust hybrid exception"
     },
     {
-      "domain": "memory_writeback",
-      "surface": "production_write",
-      "owner": "rust",
-      "notes": "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics"
-    },
-    {
       "domain": "export_artifact",
       "surface": "split_public_trigger_plus_internal_runtime",
       "owner": "rust",
@@ -31,28 +25,10 @@
       "notes": "Rust now owns a split public POST /api/v1/data/backup trigger plus internal backup start + worker execution primitives that can create compatible backup archives and async_jobs closeout; Rust now owns both manual and cron backup producer entrypoints, while broad storage/artifact owner flip remains Python-owned until a later handoff."
     },
     {
-      "domain": "memory_rebuild_control_plane",
-      "surface": "internal_control_plane",
-      "owner": "rust",
-      "notes": "estimate/active/status plus start/cancel orchestration helpers run through Rust internal endpoints in candidate_write mode"
-    },
-    {
       "domain": "backup_public_read_shadow_control_plane",
       "surface": "internal_control_plane",
       "owner": "rust",
       "notes": "backup job-status, export-history, and backup-list shadow lookup helpers run through Rust internal endpoints while Python keeps public /api/v1/data traffic, storage ownership, and rollback target"
-    },
-    {
-      "domain": "backup_restore_vector_rebuild_followup",
-      "surface": "internal_control_plane",
-      "owner": "rust",
-      "notes": "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import worker closeout, import traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback; exact POST /api/v1/data/restore trigger ingress can land on Rust only for restore-start job emission"
-    },
-    {
-      "domain": "memory_rebuild_runtime",
-      "surface": "job_runtime",
-      "owner": "rust",
-      "notes": "public memory rebuild estimate/start/active/status/cancel control-plane routes and vectors-mode rebuild enqueue/cancel run through Rust; explicit table_fill/all worker runtime/orchestration runs through the Rust-owned default memory_rebuild runtime lane; Python memory_rebuild_task table_fill/all remains default-disabled opt-in rollback compatibility. auto_fill_if_due broad orchestration, writeback finalize/result shaping outside the explicit Rust due-case path, scheduler/worker handoff beyond the scoped memory_rebuild runtime lane, storage/artifact handoff, broad public /api cutover, and residual public memory writes outside exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT row read/upsert, memory rebuild control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update remain Python-owned/nonclaims; memory GET/OPTIONS plus the exact gateway exceptions do not prove full Python retirement"
     }
   ]
 }

@@ -4,10 +4,9 @@ import os
 import sys
 import uuid
 import importlib.machinery
-from contextlib import ExitStack
 from datetime import datetime, timezone
-from types import ModuleType, SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from types import ModuleType
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -36,42 +35,6 @@ from app.config import get_settings
 get_settings.cache_clear()
 
 
-@pytest.fixture(autouse=True)
-def _compat_router_runtime_settings(request):
-    """Enable Python fallback emitters only for compatibility-router endpoint tests.
-
-    Production settings still default these lanes off; the endpoint-style tests
-    under tests/api and tests/contracts exercise importable Python routers as
-    rollback/reference surfaces, so they need explicit compatibility defaults.
-    Individual tests that assert disabled behavior can still patch the same
-    router-local get_settings target to False inside the test.
-    """
-    path = str(request.fspath)
-    if "/tests/api/" not in path and "/tests/contracts/" not in path:
-        yield
-        return
-
-    base_settings = get_settings()
-    compat_values = base_settings.model_dump()
-    compat_values.update(
-        PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED=True,
-        PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED=True,
-        PYTHON_MEMORY_REBUILD_EMITTER_ENABLED=True,
-        PYTHON_MOMENTS_EMITTER_ENABLED=True,
-        RUST_RUNTIME_MODE="shadow",
-    )
-    compat_settings = SimpleNamespace(**compat_values)
-
-    with ExitStack() as stack:
-        for target in (
-            "app.routers.backup.get_settings",
-            "app.routers.memory.get_settings",
-            "app.routers.moments.get_settings",
-        ):
-            stack.enter_context(patch(target, return_value=compat_settings))
-        yield
-
-
 # Mock redis at module level before any imports use it
 import app.redis
 app.redis.redis_client = AsyncMock()
@@ -83,16 +46,7 @@ app.taskiq_broker.broker = MagicMock()
 # Now safe to import app modules
 from app.models.user import User
 from app.models.ai_character import AICharacter
-from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
 from app.models.conversation import Conversation, ChatMessage
-from app.models.memory import (
-    MemoryWorldAnchor,
-    MemoryMentalState,
-    MemoryCharacter,
-    MemoryTask,
-    MemoryChatSummary,
-    MemoryEvent,
-)
 
 
 # ---------------------------------------------------------------------------
@@ -196,17 +150,10 @@ def create_compat_test_app(*, routers=None):
             admin_model_task_defaults,
             admin_system_settings,
             auth,
-            backup,
-            calendar,
-            characters,
-            diary,
             error_reports,
-            internal_candidate_write,
             media,
-            memory,
             model_config,
             model_presets,
-            moments,
             prompt_schemes,
             prompts,
             providers,
@@ -221,14 +168,7 @@ def create_compat_test_app(*, routers=None):
             admin_model_presets.router,
             admin_model_task_defaults.router,
             admin_system_settings.router,
-            backup.router,
-            calendar.router,
-            characters.router,
-            diary.router,
             media.router,
-            internal_candidate_write.router,
-            memory.router,
-            moments.router,
             providers.router,
             stickers.router,
             model_config.router,
@@ -282,19 +222,13 @@ def make_character(**overrides) -> AICharacter:
         name="Test Character",
         avatar_url=None,
         is_default=False,
-        embedding_model=None,
-        embedding_dim=4096,
-        memory_recall_enabled=True,
-        memory_write_enabled=True,
-        memory_recall_visible_in_chat=True,
-        memory_write_visible_in_chat=True,
+        memory_enabled=True,
         prompt_template_id=None,
         diary_template_id=None,
         moment_template_id=None,
         chat_scheme_id=None,
         diary_scheme_id=None,
         moment_scheme_id=None,
-        memory_recall_config={**MEMORY_RECALL_CONFIG_DEFAULTS},
         diary_enabled=True,
         diary_auto_rule={"time": "23:00"},
         moment_enabled=True,
@@ -364,38 +298,3 @@ def make_message(**overrides) -> ChatMessage:
     if thinking is not None:
         msg.thinking = thinking
     return msg
-
-
-def make_world_anchor(**overrides) -> MemoryWorldAnchor:
-    defaults = dict(
-        id=uuid.uuid4(),
-        user_id=USER_ID,
-        character_id=CHAR_ID,
-        content={"setting": "modern city"},
-        recent_life_track="User went to school",
-        version=1,
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    )
-    defaults.update(overrides)
-    obj = MemoryWorldAnchor()
-    for k, v in defaults.items():
-        setattr(obj, k, v)
-    return obj
-
-
-def make_mental_state(**overrides) -> MemoryMentalState:
-    defaults = dict(
-        id=uuid.uuid4(),
-        user_id=USER_ID,
-        character_id=CHAR_ID,
-        content={"mood": "happy"},
-        version=1,
-        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-    )
-    defaults.update(overrides)
-    obj = MemoryMentalState()
-    for k, v in defaults.items():
-        setattr(obj, k, v)
-    return obj

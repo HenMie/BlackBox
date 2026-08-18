@@ -25,31 +25,19 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
     "user_profiles",
     "prompt_templates",
     "prompt_schemes",
-    "table_schemes",
-    "table_fill_schemes",
     "ai_characters",
     "conversations",
     "media_assets",
     "sticker_packs",
     "ai_moments",
-    "auto_fill_configs",
     "calendar_festival_preferences",
+    "calendar_anniversaries",
     "chat_messages",
     "chat_message_assets",
     "stickers",
     "prompt_blocks",
-    "table_fill_scheme_blocks",
     "ai_moment_media",
     "ai_moment_interactions",
-    "memory_world_anchor",
-    "memory_mental_state",
-    "memory_characters",
-    "memory_tasks",
-    "memory_chat_summaries",
-    "memory_events",
-    "memory_generic",
-    "memory_visibility_config",
-    "memory_audit_log",
     "ai_diary_entries",
     "token_usage_ledger",
     "token_usage_daily",
@@ -61,33 +49,19 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
 const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("conversations", "character_id", "ai_characters"),
     ("ai_moments", "character_id", "ai_characters"),
-    ("auto_fill_configs", "character_id", "ai_characters"),
     (
         "calendar_festival_preferences",
         "character_id",
         "ai_characters",
     ),
+    ("calendar_anniversaries", "character_id", "ai_characters"),
     ("ai_diary_entries", "character_id", "ai_characters"),
-    ("memory_world_anchor", "character_id", "ai_characters"),
-    ("memory_mental_state", "character_id", "ai_characters"),
-    ("memory_characters", "character_id", "ai_characters"),
-    ("memory_tasks", "character_id", "ai_characters"),
-    ("memory_chat_summaries", "character_id", "ai_characters"),
-    ("memory_events", "character_id", "ai_characters"),
-    ("memory_generic", "character_id", "ai_characters"),
-    ("memory_visibility_config", "character_id", "ai_characters"),
-    ("memory_audit_log", "character_id", "ai_characters"),
     ("chat_messages", "conversation_id", "conversations"),
     ("chat_message_assets", "message_id", "chat_messages"),
     ("chat_message_assets", "media_asset_id", "media_assets"),
     ("stickers", "pack_id", "sticker_packs"),
     ("stickers", "media_asset_id", "media_assets"),
     ("prompt_blocks", "template_id", "prompt_templates"),
-    (
-        "table_fill_scheme_blocks",
-        "scheme_id",
-        "table_fill_schemes",
-    ),
     ("ai_moment_media", "moment_id", "ai_moments"),
     ("ai_moment_media", "media_asset_id", "media_assets"),
     ("ai_moment_interactions", "moment_id", "ai_moments"),
@@ -96,9 +70,6 @@ const RESTORE_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
 const RESTORE_OPTIONAL_INTERNAL_FOREIGN_KEYS: &[(&str, &str, &str)] = &[
     ("conversations", "active_message_id", "chat_messages"),
     ("chat_messages", "parent_id", "chat_messages"),
-    ("memory_chat_summaries", "conversation_id", "conversations"),
-    ("auto_fill_configs", "scheme_id", "table_fill_schemes"),
-    ("auto_fill_configs", "table_scheme_id", "table_schemes"),
     ("token_usage_ledger", "conversation_id", "conversations"),
     ("ai_characters", "prompt_template_id", "prompt_templates"),
     ("ai_characters", "diary_template_id", "prompt_templates"),
@@ -127,6 +98,13 @@ pub struct RestoreArchiveInspection {
 pub struct RestoreArchivePayload {
     pub data_json: Value,
     pub upload_file_entries: Vec<String>,
+    pub hindsight_bank_archives: Vec<RestoreHindsightBankArchive>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreHindsightBankArchive {
+    pub character_id: Uuid,
+    pub archive: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -957,6 +935,8 @@ pub fn read_restore_archive_payload(
     let mut data_json: Option<Value> = None;
     let mut upload_file_entries = Vec::new();
     let mut seen_upload_file_entries = BTreeSet::new();
+    let mut hindsight_manifest: Option<Value> = None;
+    let mut hindsight_archives = BTreeMap::<String, Vec<u8>>::new();
 
     let entries = archive
         .entries()
@@ -985,6 +965,45 @@ pub fn read_restore_archive_payload(
             continue;
         }
 
+        if normalized_path == "hindsight/manifest.json" && entry.header().entry_type().is_file() {
+            let mut body = String::new();
+            entry
+                .read_to_string(&mut body)
+                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            hindsight_manifest = Some(
+                serde_json::from_str(&body)
+                    .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
+            );
+            continue;
+        }
+
+        if normalized_path.starts_with("hindsight/banks/") && entry.header().entry_type().is_file()
+        {
+            if !normalized_path.ends_with(".zip")
+                || normalized_path
+                    .split('/')
+                    .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+            {
+                return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "invalid Hindsight archive path {normalized_path}"
+                )));
+            }
+            let mut body = Vec::new();
+            entry
+                .read_to_end(&mut body)
+                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            if body.is_empty()
+                || hindsight_archives
+                    .insert(normalized_path.clone(), body)
+                    .is_some()
+            {
+                return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "invalid or duplicate Hindsight archive {normalized_path}"
+                )));
+            }
+            continue;
+        }
+
         if normalized_path.starts_with("uploads/") && entry.header().entry_type().is_file() {
             push_unique_upload_file_entry(
                 &mut upload_file_entries,
@@ -998,9 +1017,67 @@ pub fn read_restore_archive_payload(
     parse_data_json_object(data_json.clone())?;
     upload_file_entries.sort();
 
+    let mut hindsight_bank_archives = Vec::new();
+    if let Some(manifest) = hindsight_manifest {
+        let banks = manifest
+            .get("banks")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                RestoreArchiveInspectionError::InvalidImportGraph(
+                    "Hindsight manifest is missing banks".to_string(),
+                )
+            })?;
+        let mut seen_characters = BTreeSet::new();
+        for bank in banks {
+            let character_id = bank
+                .get("character_id")
+                .and_then(Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .filter(|value| !value.is_nil())
+                .ok_or_else(|| {
+                    RestoreArchiveInspectionError::InvalidImportGraph(
+                        "Hindsight manifest contains an invalid character_id".to_string(),
+                    )
+                })?;
+            if !seen_characters.insert(character_id) {
+                return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "Hindsight manifest repeats character {character_id}"
+                )));
+            }
+            let archive_path = bank
+                .get("archive")
+                .and_then(Value::as_str)
+                .filter(|path| *path == format!("hindsight/banks/{character_id}.zip"))
+                .ok_or_else(|| {
+                    RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                        "Hindsight manifest has an invalid archive path for {character_id}"
+                    ))
+                })?;
+            let archive = hindsight_archives.remove(archive_path).ok_or_else(|| {
+                RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "Hindsight archive is missing for character {character_id}"
+                ))
+            })?;
+            hindsight_bank_archives.push(RestoreHindsightBankArchive {
+                character_id,
+                archive,
+            });
+        }
+        if !hindsight_archives.is_empty() {
+            return Err(RestoreArchiveInspectionError::InvalidImportGraph(
+                "backup contains Hindsight archives absent from the manifest".to_string(),
+            ));
+        }
+    } else if !hindsight_archives.is_empty() {
+        return Err(RestoreArchiveInspectionError::InvalidImportGraph(
+            "backup contains Hindsight archives without a manifest".to_string(),
+        ));
+    }
+
     Ok(RestoreArchivePayload {
         data_json,
         upload_file_entries,
+        hindsight_bank_archives,
     })
 }
 
@@ -2852,15 +2929,6 @@ mod tests {
             ),
             (
                 json!({
-                    "auto_fill_configs": [{
-                        "id": Uuid::new_v4().to_string(),
-                        "character_id": Uuid::new_v4().to_string()
-                    }]
-                }),
-                "ai_characters",
-            ),
-            (
-                json!({
                     "calendar_festival_preferences": [{
                         "id": Uuid::new_v4().to_string(),
                         "character_id": Uuid::new_v4().to_string()
@@ -2876,48 +2944,6 @@ mod tests {
                     }]
                 }),
                 "ai_characters",
-            ),
-            (
-                json!({
-                    "memory_generic": [{
-                        "id": Uuid::new_v4().to_string(),
-                        "character_id": Uuid::new_v4().to_string()
-                    }]
-                }),
-                "ai_characters",
-            ),
-            (
-                json!({
-                    "ai_characters": [{"id": character_id.to_string()}],
-                    "memory_chat_summaries": [{
-                        "id": Uuid::new_v4().to_string(),
-                        "character_id": character_id.to_string(),
-                        "conversation_id": Uuid::new_v4().to_string()
-                    }]
-                }),
-                "conversations",
-            ),
-            (
-                json!({
-                    "ai_characters": [{"id": character_id.to_string()}],
-                    "auto_fill_configs": [{
-                        "id": Uuid::new_v4().to_string(),
-                        "character_id": character_id.to_string(),
-                        "scheme_id": Uuid::new_v4().to_string()
-                    }]
-                }),
-                "table_fill_schemes",
-            ),
-            (
-                json!({
-                    "ai_characters": [{"id": character_id.to_string()}],
-                    "auto_fill_configs": [{
-                        "id": Uuid::new_v4().to_string(),
-                        "character_id": character_id.to_string(),
-                        "table_scheme_id": Uuid::new_v4().to_string()
-                    }]
-                }),
-                "table_schemes",
             ),
             (
                 json!({
@@ -3051,15 +3077,6 @@ mod tests {
             ),
             (
                 json!({
-                    "table_fill_scheme_blocks": [{
-                        "id": Uuid::new_v4().to_string(),
-                        "scheme_id": Uuid::new_v4().to_string()
-                    }]
-                }),
-                "table_fill_schemes",
-            ),
-            (
-                json!({
                     "ai_moment_media": [{
                         "id": Uuid::new_v4().to_string(),
                         "moment_id": Uuid::new_v4().to_string()
@@ -3106,38 +3123,6 @@ mod tests {
                 "unexpected error: {err}"
             );
         }
-
-        for child_table in [
-            "memory_world_anchor",
-            "memory_mental_state",
-            "memory_characters",
-            "memory_tasks",
-            "memory_chat_summaries",
-            "memory_events",
-            "memory_visibility_config",
-            "memory_audit_log",
-        ] {
-            let mut data = serde_json::Map::new();
-            data.insert(
-                child_table.to_string(),
-                json!([{
-                    "id": Uuid::new_v4().to_string(),
-                    "character_id": Uuid::new_v4().to_string()
-                }]),
-            );
-
-            let err = plan_restore_import_from_data_json(&data)
-                .expect_err("external memory character should be rejected");
-            assert!(
-                matches!(err, RestoreArchiveInspectionError::InvalidImportGraph(_)),
-                "unexpected {child_table} error: {err}"
-            );
-            assert!(
-                err.to_string()
-                    .contains("references ai_characters outside the archive"),
-                "unexpected {child_table} error: {err}"
-            );
-        }
     }
 
     #[test]
@@ -3153,9 +3138,6 @@ mod tests {
             json!({}),
         ];
         let optional_fields = [
-            ("memory_chat_summaries", "conversation_id"),
-            ("auto_fill_configs", "scheme_id"),
-            ("auto_fill_configs", "table_scheme_id"),
             ("token_usage_ledger", "conversation_id"),
             ("ai_characters", "prompt_template_id"),
             ("ai_characters", "diary_template_id"),
@@ -3556,13 +3538,18 @@ mod tests {
     }
 
     #[test]
-    fn restore_import_table_names_use_current_python_schema_table_names() {
-        assert!(RESTORE_IMPORT_TABLES.contains(&"memory_audit_log"));
-        assert!(RESTORE_IMPORT_TABLES.contains(&"memory_generic"));
-        assert!(
-            !RESTORE_IMPORT_TABLES.contains(&"memory_audit_logs"),
-            "restore import table list should not include stale memory audit table name"
-        );
+    fn restore_import_tables_use_hindsight_cutover_schema() {
+        assert!(RESTORE_IMPORT_TABLES.contains(&"calendar_anniversaries"));
+        for legacy_table in [
+            "memory_audit_log",
+            "memory_generic",
+            "memory_chat_summaries",
+            "chat_memory_vectors",
+            "auto_fill_configs",
+            "table_fill_schemes",
+        ] {
+            assert!(!RESTORE_IMPORT_TABLES.contains(&legacy_table));
+        }
     }
 
     #[test]

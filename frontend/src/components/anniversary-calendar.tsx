@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, Sparkles } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,6 +62,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     createAnniversary,
     updateAnniversary,
     deleteAnniversary,
+    retryAnniversaryMemorySync,
   } = useCalendar(characterId);
 
   const today = useMemo(() => new Date(), []);
@@ -72,6 +73,8 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
   );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<"save" | "delete" | null>(null);
+  const [retryingMemoryId, setRetryingMemoryId] = useState<string | null>(null);
+  const [memorySyncError, setMemorySyncError] = useState<string | null>(null);
   const [form, setForm] = useState<AnniversaryFormState>({
     title: "",
     date: toDateString(today.getFullYear(), today.getMonth() + 1, today.getDate()),
@@ -89,6 +92,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     setPendingAction(null);
     setDialogOpen(false);
     setActionError(null);
+    setMemorySyncError(null);
   }, [characterId]);
 
   const isCurrentCalendarRequest = useCallback((requestSeq: number, requestCharacterId: string, seqRef: { current: number }) => (
@@ -216,6 +220,22 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     }
     setDialogOpen(open);
   }, [pendingAction]);
+
+  const handleMemoryRetry = useCallback(async (item: CalendarItem) => {
+    if (!characterId || !item.code.startsWith("anniversary:")) return;
+    const anniversaryId = item.code.replace("anniversary:", "");
+    setRetryingMemoryId(anniversaryId);
+    setMemorySyncError(null);
+    try {
+      await retryAnniversaryMemorySync(anniversaryId);
+      await refreshMonth(year, month);
+    } catch (error) {
+      const title = t("memorySyncRetryFailed");
+      setMemorySyncError(resolveCalendarActionError(error, title));
+    } finally {
+      setRetryingMemoryId(null);
+    }
+  }, [characterId, month, refreshMonth, retryAnniversaryMemorySync, t, year]);
 
   const isPending = pendingAction !== null;
   const isSavePending = pendingAction === "save";
@@ -368,6 +388,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
           <div className="paper-divider mb-4 border-b border-paper-border/60 pb-4">
             <h4 className="text-sm font-semibold tracking-[0.02em]">{selectedDate}</h4>
           </div>
+          {memorySyncError ? <div role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{memorySyncError}</div> : null}
           {selectedItems.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-8 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
@@ -404,14 +425,21 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
                 }
 
                 return (
-                  <button
-                    key={item.code}
-                    type="button"
-                    className="paper-note w-full rounded-[1.3rem] border-transparent px-4 py-3 text-left transition-colors hover:bg-paper-strong/90"
-                    onClick={() => openEditDialog(item)}
-                  >
-                    {content}
-                  </button>
+                  <article key={item.code} className="paper-note w-full rounded-[1.3rem] border-transparent px-4 py-3">
+                    <button type="button" className="w-full text-left" onClick={() => openEditDialog(item)}>{content}</button>
+                    {item.memory_sync_status && item.memory_sync_status !== "completed" ? (
+                      <div className={cn("mt-2 flex items-start gap-2 border-t border-border/60 pt-2 text-xs", item.memory_sync_status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+                        {item.memory_sync_status === "failed" ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> : <RefreshCw className="mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />}
+                        <span className="min-w-0 flex-1 break-words">{item.memory_sync_error || t("memorySyncStatus", { status: item.memory_sync_status })}</span>
+                        {item.memory_sync_status === "failed" ? (
+                          <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2" disabled={retryingMemoryId === item.code.replace("anniversary:", "")} onClick={() => void handleMemoryRetry(item)}>
+                            <RefreshCw className={cn("size-3", retryingMemoryId === item.code.replace("anniversary:", "") && "animate-spin motion-reduce:animate-none")} />
+                            {t("retryMemorySync")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </article>
                 );
               })}
             </div>

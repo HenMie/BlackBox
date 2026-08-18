@@ -60,9 +60,7 @@ describe("useCharacters", () => {
     const char = result.current.characters[0];
     expect(char.id).toBe("00000000-0000-0000-0000-000000000002");
     expect(char.is_default).toBe(false);
-    expect(char.memory_recall_enabled).toBe(true);
-    expect(char.memory_recall_visible_in_chat).toBe(true);
-    expect(char.memory_write_visible_in_chat).toBe(true);
+    expect(char.memory_enabled).toBe(true);
   });
 
   it("refresh reloads characters", async () => {

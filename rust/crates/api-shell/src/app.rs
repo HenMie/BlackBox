@@ -12,8 +12,7 @@ use axum::{
 use blackbox_auth::TokenKind;
 use blackbox_provider_gateway::AdapterKind;
 use blackbox_runtime_kernel::{
-    AsyncJobStatus, CandidateWriteDomain, ChatSseEventName, MEMORY_RETRIEVE_CONTRACT,
-    MemoryRecallStep, OwnershipGate, RuntimeMode,
+    AsyncJobStatus, CandidateWriteDomain, ChatSseEventName, OwnershipGate, RuntimeMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -43,26 +42,13 @@ use crate::candidate_write::{
     CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
     CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
-    CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
-    CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
-    CandidateBackupRestoreVectorRebuildEnqueueRequest,
-    CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
+    CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
     CandidateCleanupQuarantineRollbackDrillRequest,
     CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
     CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
     CandidateCleanupRetentionPreviewResponse, CandidateExportStartRequest,
-    CandidateExportStartResponse, CandidateMemoryCompressionRequest,
-    CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
-    CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
-    CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
-    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackDueAutoFillFoundationRequest,
-    CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateMemoryWritebackEmbedRequest,
-    CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
-    CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-    CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
-    CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-    CandidateMemoryWritebackStatus, CandidateMessageCancelRequest, CandidateMessageCancelResponse,
+    CandidateExportStartResponse, CandidateMessageCancelRequest, CandidateMessageCancelResponse,
     CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageStartRequest,
     CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
     CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
@@ -82,9 +68,7 @@ use crate::{
     CHARACTER_DELETE_PREFLIGHT_ROUTE, CHARACTER_UPDATE_PREFLIGHT_ROUTE, CalendarContracts,
     CharacterCreatePreflightError, CharacterCreatePreflightRequest, CharacterDeletePreflightError,
     CharacterDeletePreflightRequest, CharacterHttpErrorCase, CharacterHttpErrorContracts,
-    CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
-    CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
-    CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
+    CharacterUpdatePreflightError, CharacterUpdatePreflightRequest,
     CleanupArtifactClassPrerequisiteMatrix,
     CleanupArtifactClassPrerequisiteMatrixMaterializeRequest,
     CleanupArtifactClassPrerequisiteMatrixRequest, CleanupArtifactClassPrerequisitePacket,
@@ -113,65 +97,25 @@ use crate::{
     GeneratedImageUploadMessageMediaLinkRequest,
     GeneratedImageUploadMessageMediaLinkResponseContract, HybridCandidateDomainOwnerChainContracts,
     ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
-    ImportSuccessMaterializeRequest, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE,
-    MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE, MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
-    MediaAssetCreateRequest, MediaAssetCreateResponseContract, MediaAssetDeleteRequest,
-    MediaAssetDeleteResponseContract, MediaAssetListRequest, MediaAssetListResponseContract,
-    MediaAssetLookupRequest, MediaFileDeleteRequest, MediaFileDeleteResponseContract,
-    MediaFileVisibilityRequest, MediaFileVisibilityResponseContract, MediaFileWriteRequest,
-    MediaFileWriteResponseContract, MediaStoragePathMaterializeRequest,
-    MediaStoragePathResponseContract, MediaUploadCreateRequest, MediaUploadCreateResponseContract,
-    MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
+    ImportSuccessMaterializeRequest, MediaAssetCreateRequest, MediaAssetCreateResponseContract,
+    MediaAssetDeleteRequest, MediaAssetDeleteResponseContract, MediaAssetListRequest,
+    MediaAssetListResponseContract, MediaAssetLookupRequest, MediaFileDeleteRequest,
+    MediaFileDeleteResponseContract, MediaFileVisibilityRequest,
+    MediaFileVisibilityResponseContract, MediaFileWriteRequest, MediaFileWriteResponseContract,
+    MediaStoragePathMaterializeRequest, MediaStoragePathResponseContract, MediaUploadCreateRequest,
+    MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
     MediaUploadPublicRouteCandidateValidationContract, MediaUploadPublicRoutePrepareRequest,
-    MediaUploadPublicRoutePrepareResponseContract, MemoryRebuildActiveLookupRequest,
-    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
-    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
-    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
-    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
-    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildRuntimeStartGateDecision,
-    MemoryRebuildRuntimeStartGateRequest, MemoryRebuildStartOrchestrationRequest,
-    MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest,
-    MemoryRebuildTableFillHandoffEvidenceDecision, MemoryRebuildTableFillHandoffEvidenceInput,
-    MemoryRecallFieldState, MemoryRouteFamilyContracts, MemoryTableFillApplyRuntimeRequest,
-    MemoryTableFillApplyRuntimeResponse, MemoryTableFillAutoConfigPreflightError,
-    MemoryTableFillAutoConfigUpsertPreflightRequest,
-    MemoryTableFillAutoConfigUpsertPreflightResponse, MemoryTableFillBatchPlan,
-    MemoryTableFillBatchPlanRequest, MemoryTableFillEmbeddingRuntimeRequest,
-    MemoryTableFillEmbeddingRuntimeResponse, MemoryTableFillFinalizeInput,
-    MemoryTableFillFinalizePlan, MemoryTableFillHttpErrorContracts, MemoryTableFillParseRequest,
-    MemoryTableFillParseResponse, MemoryTableFillSchemeBlockCreatePreflightRequest,
-    MemoryTableFillSchemeBlockCreatePreflightResponse,
-    MemoryTableFillSchemeBlockDeletePreflightRequest,
-    MemoryTableFillSchemeBlockDeletePreflightResponse,
-    MemoryTableFillSchemeBlockReorderPreflightRequest,
-    MemoryTableFillSchemeBlockReorderPreflightResponse,
-    MemoryTableFillSchemeBlockUpdatePreflightRequest,
-    MemoryTableFillSchemeBlockUpdatePreflightResponse, MemoryTableFillSchemeCreatePreflightRequest,
-    MemoryTableFillSchemeCreatePreflightResponse, MemoryTableFillSchemePreflightError,
-    MemoryTableFillSchemeUpdatePreflightRequest, MemoryTableFillSchemeUpdatePreflightResponse,
-    MemoryTableSchemeCreatePreflightRequest, MemoryTableSchemeCreatePreflightResponse,
-    MemoryTableSchemeDeletePreflightRequest, MemoryTableSchemeDeletePreflightResponse,
-    MemoryTableSchemeDuplicatePreflightRequest, MemoryTableSchemeDuplicatePreflightResponse,
-    MemoryTableSchemePreflightError, MemoryTableSchemeUpdatePreflightRequest,
-    MemoryTableSchemeUpdatePreflightResponse, MemoryVectorClearPreflightError,
-    MemoryVectorClearPreflightRequest, MemoryVectorClearPreflightResponse,
-    MessageHistoryPageContract, MessageMediaLinkOwnerGateContract,
-    MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
-    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
-    ModelPresetHttpErrorContracts, ModelPresetReadContracts, ModelPresetRequestFilterRequest,
-    ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
-    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
-    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
-    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
-    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
-    ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
+    MediaUploadPublicRoutePrepareResponseContract, MessageHistoryPageContract,
+    MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
+    MessageMediaLinkResponseContract, ModelPresetCanonicalizeRequest, ModelPresetContracts,
+    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetReadContracts,
+    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
+    PromptDefaultScaffoldingContracts, PromptHttpErrorContracts, PromptReadContracts,
+    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
+    ProviderCredentialHttpErrorContracts, ProviderCredentialReadContracts,
+    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
+    ProviderModelPolicyLookupResponseContract, ProviderModelPromptContracts,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
     RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
@@ -187,23 +131,18 @@ use crate::{
     StickerContracts, StorageArtifactHandoffContracts,
     UploadMediaGeneratedImageCleanupEvidenceContract,
     UploadMediaGeneratedImageCleanupEvidenceRequest, UserProfileContracts,
-    WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput, apply_character_memory_toggle_patch,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_character_create_memory_recall_payload, build_character_create_write_defaults_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_character_update_write_defaults_payload,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload, calendar_contracts,
-    character_http_error_contracts, character_read_contracts, character_write_contracts,
-    conversation_http_error_contracts, conversation_read_contracts,
+    WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput,
+    async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_character_create_write_defaults_payload,
+    build_character_update_write_defaults_payload, calendar_contracts,
+    character_http_error_contracts, conversation_http_error_contracts, conversation_read_contracts,
     create_generated_image_upload_and_link_message_media, create_media_asset, create_media_upload,
     delete_media_asset, delete_media_file, delete_media_upload, error_report_contracts,
     evaluate_cleanup_handoff_evidence, evaluate_error_log_cleanup_handoff_evidence,
-    evaluate_memory_rebuild_table_fill_handoff_evidence, evaluate_restore_handoff_evidence,
-    evaluate_scheduler_handoff_evidence, evaluate_worker_handoff_evidence,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    evaluate_restore_handoff_evidence, evaluate_scheduler_handoff_evidence,
+    evaluate_worker_handoff_evidence, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, link_message_media, list_media_assets, lookup_media_asset,
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
@@ -226,14 +165,7 @@ use crate::{
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
     materialize_import_success_response, materialize_media_storage_path,
     materialize_media_upload_public_route_candidate_validation,
-    materialize_media_upload_public_route_prepare,
-    materialize_memory_rebuild_cancel_not_found_error,
-    materialize_memory_rebuild_control_plane_response,
-    materialize_memory_rebuild_start_conflict_error,
-    materialize_memory_rebuild_start_enqueue_failure_error,
-    materialize_memory_rebuild_status_not_found_error,
-    materialize_memory_table_fill_block_not_found_error,
-    materialize_memory_table_fill_scheme_not_found_error, materialize_model_preset_canonical_type,
+    materialize_media_upload_public_route_prepare, materialize_model_preset_canonical_type,
     materialize_model_preset_not_found_error, materialize_model_preset_request_filter,
     materialize_prompt_block_not_found_error, materialize_prompt_scheme_not_found_error,
     materialize_prompt_template_not_found_error, materialize_provider_credential_not_found_error,
@@ -241,20 +173,10 @@ use crate::{
     materialize_provider_validation_result, materialize_restore_artifact_cleanup_evidence,
     materialize_restore_backup_not_found_detail, materialize_restore_start_response,
     materialize_settings_model_preset_validation,
-    materialize_upload_media_generated_image_cleanup_evidence, memory_rebuild_contract_catalog,
-    memory_rebuild_http_error_contracts, memory_rebuild_runtime_start_gate,
-    memory_route_family_contracts, memory_table_fill_http_error_contracts,
-    message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
-    model_preset_read_contracts, plan_memory_table_fill_batches, plan_restore_archive_preflight,
-    plan_restore_runtime_closeout_for_task, preflight_character_create, preflight_character_delete,
-    preflight_character_update, preflight_memory_table_fill_auto_config_upsert,
-    preflight_memory_table_fill_scheme_block_create,
-    preflight_memory_table_fill_scheme_block_delete,
-    preflight_memory_table_fill_scheme_block_reorder,
-    preflight_memory_table_fill_scheme_block_update, preflight_memory_table_fill_scheme_create,
-    preflight_memory_table_fill_scheme_update, preflight_memory_table_scheme_create,
-    preflight_memory_table_scheme_delete, preflight_memory_table_scheme_duplicate,
-    preflight_memory_table_scheme_update, preflight_memory_vector_clear,
+    materialize_upload_media_generated_image_cleanup_evidence, message_history_read_contracts,
+    model_preset_contracts, model_preset_http_error_contracts, model_preset_read_contracts,
+    plan_restore_archive_preflight, plan_restore_runtime_closeout_for_task,
+    preflight_character_create, preflight_character_delete, preflight_character_update,
     probe_media_file_visibility, prompt_default_scaffolding_contracts, prompt_http_error_contracts,
     prompt_read_contracts, prompt_variable_catalog_contracts,
     provider_credential_http_error_contracts, provider_credential_read_contracts,
@@ -266,14 +188,13 @@ use crate::{
     runtime_metrics_payload_with_runtime_gates, runtime_scheduler_metric_targets,
     runtime_scheduler_metrics_with_status, runtime_state_payload_with_config,
     settings_model_preset_validation_contracts, stage_restore_upload_files, sticker_contracts,
-    storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
+    storage_artifact_handoff_contracts, user_profile_contracts,
     validate_generated_image_upload_message_media_link_request,
     validate_media_asset_create_request, validate_media_asset_delete_request,
     validate_media_asset_list_request, validate_media_asset_lookup_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
-    validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
-    validate_message_media_link_owner_gate_request, validate_message_media_link_request,
-    write_media_file,
+    validate_message_media_link_owner_gate, validate_message_media_link_owner_gate_request,
+    validate_message_media_link_request, write_media_file,
 };
 
 #[derive(Clone)]
@@ -281,7 +202,8 @@ pub struct AppState {
     pub ownership_mode: RuntimeMode,
     pub internal_service_token: String,
     pub candidate_write: Option<Arc<dyn CandidateWritePort>>,
-    pub memory_rebuild_lookup: Option<Arc<dyn MemoryRebuildLookupPort>>,
+    pub hindsight: Arc<dyn crate::hindsight::HindsightPort>,
+    pub hindsight_deployment_config: crate::hindsight::HindsightDeploymentConfig,
     pub backup_job_status_lookup: Option<Arc<dyn AsyncJobBackupStatusLookupPort>>,
     pub export_history_lookup: Option<Arc<dyn AsyncJobExportHistoryLookupPort>>,
     pub backup_list_lookup: Option<Arc<dyn BackupListLookupPort>>,
@@ -293,8 +215,6 @@ pub struct AppState {
     pub storage_cleanup_owner_enabled: bool,
     pub rust_restore_executor_enabled: bool,
     pub task_queue_name: String,
-    pub memory_writeback_queue_name: String,
-    pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
     pub backup_queue_name: String,
     pub restore_queue_name: String,
@@ -317,33 +237,9 @@ pub struct HealthPayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct CharacterMemoryRecallCreateRequest {
-    #[serde(default)]
-    memory_recall_config: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct CharacterMemoryRecallUpdateRequest {
-    #[serde(default)]
-    memory_recall_config: Option<Option<Value>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct CharacterMemoryRecallResponseRequest {
-    #[serde(default)]
-    stored_memory_recall_config: Option<Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct CharacterWriteDefaultsRequest {
     #[serde(flatten)]
     payload: Map<String, Value>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct CharacterMemoryToggleApplyRequest {
-    current_state: CharacterMemoryToggleState,
-    patch: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -353,9 +249,6 @@ pub struct ParityContractsPayload {
     pub production_write_allowed: bool,
     pub async_job_statuses: Vec<&'static str>,
     pub chat_sse_events: Vec<&'static str>,
-    pub memory_recall_steps: Vec<&'static str>,
-    pub memory_retrieve_required_filters: Vec<&'static str>,
-    pub memory_retrieve_format_prefix: &'static str,
     pub auth_token_kinds: Vec<&'static str>,
     pub provider_adapter_kinds: Vec<&'static str>,
     pub candidate_write_domains: Vec<&'static str>,
@@ -375,8 +268,6 @@ pub struct ParityContractsPayload {
     pub import_success_contracts: ImportSuccessContracts,
     pub restore_error_contracts: RestoreErrorContracts,
     pub restore_start_contracts: RestoreStartContracts,
-    pub memory_rebuild_contract_catalog: MemoryRebuildContractCatalog,
-    pub memory_route_family_contracts: MemoryRouteFamilyContracts,
     pub provider_validation_contracts: ProviderValidationContracts,
     pub provider_model_policy_contracts: ProviderModelPolicyContracts,
     pub prompt_variable_catalog_contracts: PromptVariableCatalogContracts,
@@ -386,14 +277,11 @@ pub struct ParityContractsPayload {
     pub settings_model_preset_validation_contracts: SettingsModelPresetValidationContracts,
     pub model_preset_http_error_contracts: ModelPresetHttpErrorContracts,
     pub provider_credential_http_error_contracts: ProviderCredentialHttpErrorContracts,
-    pub memory_table_fill_http_error_contracts: MemoryTableFillHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
     pub calendar_contracts: CalendarContracts,
     pub sticker_contracts: StickerContracts,
     pub error_report_contracts: ErrorReportContracts,
     pub user_profile_contracts: UserProfileContracts,
-    pub character_read_contracts: CharacterReadContracts,
-    pub character_write_contracts: CharacterWriteContracts,
     pub provider_credential_read_contracts: ProviderCredentialReadContracts,
     pub model_preset_read_contracts: ModelPresetReadContracts,
     pub prompt_read_contracts: PromptReadContracts,
@@ -414,9 +302,6 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         production_write_allowed: false,
         async_job_statuses: AsyncJobStatus::ALL.map(AsyncJobStatus::as_str).to_vec(),
         chat_sse_events: ChatSseEventName::ALL.map(ChatSseEventName::as_str).to_vec(),
-        memory_recall_steps: MemoryRecallStep::ALL.map(MemoryRecallStep::as_str).to_vec(),
-        memory_retrieve_required_filters: MEMORY_RETRIEVE_CONTRACT.required_filters.to_vec(),
-        memory_retrieve_format_prefix: MEMORY_RETRIEVE_CONTRACT.format_prefix,
         auth_token_kinds: TokenKind::ALL.map(TokenKind::as_str).to_vec(),
         provider_adapter_kinds: AdapterKind::ALL.map(AdapterKind::as_str).to_vec(),
         candidate_write_domains: CandidateWriteDomain::ALL
@@ -438,8 +323,6 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         import_success_contracts: import_success_contracts(),
         restore_error_contracts: restore_error_contracts(),
         restore_start_contracts: restore_start_contracts(),
-        memory_rebuild_contract_catalog: memory_rebuild_contract_catalog(),
-        memory_route_family_contracts: memory_route_family_contracts(),
         provider_validation_contracts: provider_validation_contracts(),
         provider_model_policy_contracts: provider_model_policy_contracts(),
         prompt_variable_catalog_contracts: prompt_variable_catalog_contracts(),
@@ -449,14 +332,11 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         settings_model_preset_validation_contracts: settings_model_preset_validation_contracts(),
         model_preset_http_error_contracts: model_preset_http_error_contracts(),
         provider_credential_http_error_contracts: provider_credential_http_error_contracts(),
-        memory_table_fill_http_error_contracts: memory_table_fill_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
         calendar_contracts: calendar_contracts(),
         sticker_contracts: sticker_contracts(),
         error_report_contracts: error_report_contracts(),
         user_profile_contracts: user_profile_contracts(),
-        character_read_contracts: character_read_contracts(),
-        character_write_contracts: character_write_contracts(),
         provider_credential_read_contracts: provider_credential_read_contracts(),
         model_preset_read_contracts: model_preset_read_contracts(),
         prompt_read_contracts: prompt_read_contracts(),
@@ -520,80 +400,8 @@ pub fn build_router(state: AppState) -> Router {
             post(candidate_write_token_usage),
         )
         .route(
-            "/_internal/candidate-write/memory-writeback",
-            post(candidate_write_memory_writeback),
-        )
-        .route(
-            "/_internal/candidate-write/memory-rebuild-runtime/start",
-            post(candidate_write_memory_rebuild_runtime_start),
-        )
-        .route(
-            "/_internal/candidate-write/memory-rebuild-runtime/cancel",
-            post(candidate_write_memory_rebuild_runtime_cancel),
-        )
-        .route(
-            "/_internal/candidate-write/memory-rebuild-runtime/start-gate",
-            post(candidate_write_memory_rebuild_runtime_start_gate),
-        )
-        .route(
-            "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
-            post(candidate_write_backup_restore_vector_rebuilds_enqueue),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback-prepare",
-            post(candidate_write_memory_writeback_prepare),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback-embed",
-            post(candidate_write_memory_writeback_embed),
-        )
-        .route(
             "/_internal/candidate-write/text-generate",
             post(candidate_write_text_generate),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback-store",
-            post(candidate_write_memory_writeback_store),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback-progress",
-            post(candidate_write_memory_writeback_progress),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback-compress",
-            post(candidate_write_memory_writeback_compress),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback-execute",
-            post(candidate_write_memory_writeback_execute),
-        )
-        .route(
-            "/_internal/candidate-write/memory-writeback/due-auto-fill-foundation",
-            post(candidate_write_memory_writeback_due_auto_fill_foundation),
-        )
-        .route(
-            "/_internal/candidate-write/memory-table-fill-parse",
-            post(candidate_write_memory_table_fill_parse),
-        )
-        .route(
-            "/_internal/candidate-write/memory-table-fill-apply",
-            post(candidate_write_memory_table_fill_apply),
-        )
-        .route(
-            "/_internal/candidate-write/memory-table-fill-embedding",
-            post(candidate_write_memory_table_fill_embedding),
-        )
-        .route(
-            "/_internal/candidate-write/memory-table-fill-batch-plan",
-            post(candidate_write_memory_table_fill_batch_plan),
-        )
-        .route(
-            "/_internal/candidate-write/memory-table-fill-finalize-plan",
-            post(candidate_write_memory_table_fill_finalize_plan),
-        )
-        .route(
-            "/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate",
-            post(candidate_write_memory_rebuild_table_fill_handoff_evaluate),
         )
         .route(
             "/_internal/candidate-write/scheduler/handoff/evaluate",
@@ -678,106 +486,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_HANDOFF_CURRENT_SUMMARY_ROUTE,
             post(candidate_write_cleanup_handoff_current_summary),
-        )
-        .route(
-            MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
-            post(memory_vector_clear_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
-            post(memory_table_fill_auto_config_upsert_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE,
-            post(memory_table_scheme_create_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE,
-            post(memory_table_scheme_update_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE,
-            post(memory_table_scheme_delete_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE,
-            post(memory_table_scheme_duplicate_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
-            post(memory_table_fill_scheme_create_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE,
-            post(memory_table_fill_scheme_update_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
-            post(memory_table_fill_scheme_block_create_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
-            post(memory_table_fill_scheme_block_update_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
-            post(memory_table_fill_scheme_block_delete_boundary_preflight),
-        )
-        .route(
-            MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
-            post(memory_table_fill_scheme_block_reorder_boundary_preflight),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/materialize",
-            post(memory_rebuild_control_plane_materialize),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/active",
-            post(memory_rebuild_control_plane_active_lookup),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/status",
-            post(memory_rebuild_control_plane_status_lookup),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/estimate",
-            post(memory_rebuild_control_plane_estimate_lookup),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/start-payload",
-            post(memory_rebuild_control_plane_start_payload),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/start-orchestration",
-            post(memory_rebuild_control_plane_start_orchestration),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/cancel-payload",
-            post(memory_rebuild_control_plane_cancel_payload),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/cancel-lookup",
-            post(memory_rebuild_control_plane_cancel_lookup),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/cancel-orchestration",
-            post(memory_rebuild_control_plane_cancel_orchestration),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/error/start-conflict/materialize",
-            post(memory_rebuild_http_start_conflict_materialize),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/error/status-not-found/materialize",
-            post(memory_rebuild_http_status_not_found_materialize),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
-            post(memory_rebuild_http_cancel_not_found_materialize),
-        )
-        .route(
-            "/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize",
-            post(memory_rebuild_http_start_enqueue_failure_materialize),
         )
         .route(
             "/_internal/backup/job-status/materialize",
@@ -942,18 +650,6 @@ pub fn build_router(state: AppState) -> Router {
             post(provider_credential_not_found_materialize),
         )
         .route(
-            "/_internal/memory/table-fill/error/scheme-not-found/materialize",
-            post(memory_table_fill_scheme_not_found_materialize),
-        )
-        .route(
-            "/_internal/memory/table-fill/error/block-not-found/materialize",
-            post(memory_table_fill_block_not_found_materialize),
-        )
-        .route(
-            "/_internal/memory/route-family/contracts",
-            get(memory_route_family_contracts_materialize),
-        )
-        .route(
             "/_internal/prompts/variable-catalog",
             get(|| async move { Json(prompt_variable_catalog_contracts()) }),
         )
@@ -1002,22 +698,6 @@ pub fn build_router(state: AppState) -> Router {
             get(|| async move { Json(provider_model_prompt_contracts()) }),
         )
         .route(
-            "/_internal/character-memory/recall/create-payload",
-            post(character_memory_recall_create_payload),
-        )
-        .route(
-            "/_internal/character-memory/recall/update-payload",
-            post(character_memory_recall_update_payload),
-        )
-        .route(
-            "/_internal/character-memory/recall/response-payload",
-            post(character_memory_recall_response_payload),
-        )
-        .route(
-            "/_internal/character-memory/toggles/apply",
-            post(character_memory_toggle_apply),
-        )
-        .route(
             "/_internal/calendar/contracts",
             get(|| async move { Json(calendar_contracts()) }),
         )
@@ -1032,14 +712,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/user-profiles/contracts",
             get(|| async move { Json(user_profile_contracts()) }),
-        )
-        .route(
-            "/_internal/characters/read-contracts",
-            get(|| async move { Json(character_read_contracts()) }),
-        )
-        .route(
-            "/_internal/characters/write-contracts",
-            get(|| async move { Json(character_write_contracts()) }),
         )
         .route(
             "/_internal/characters/write-defaults/create-payload",
@@ -1180,8 +852,6 @@ fn runtime_config_summary(state: &AppState) -> RuntimeProductionConfigSummary {
         openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
         runtime_queue_names: RuntimeQueueConfigSummary {
             task_queue_name: state.task_queue_name.clone(),
-            memory_writeback_queue_name: state.memory_writeback_queue_name.clone(),
-            memory_rebuild_queue_name: state.memory_rebuild_queue_name.clone(),
             export_queue_name: state.export_queue_name.clone(),
             backup_queue_name: state.backup_queue_name.clone(),
             restore_queue_name: state.restore_queue_name.clone(),
@@ -1216,8 +886,6 @@ async fn runtime_metrics_endpoint(State(state): State<AppState>) -> Json<Runtime
 async fn runtime_job_queue_metrics_for_state(state: &AppState) -> RuntimeJobQueueMetricsPayload {
     let names = RuntimeJobQueueMetricNames {
         task_queue_name: state.task_queue_name.clone(),
-        memory_writeback_queue_name: state.memory_writeback_queue_name.clone(),
-        memory_rebuild_queue_name: state.memory_rebuild_queue_name.clone(),
         export_queue_name: state.export_queue_name.clone(),
         backup_queue_name: state.backup_queue_name.clone(),
         restore_queue_name: state.restore_queue_name.clone(),
@@ -1369,19 +1037,6 @@ pub fn build_app_state_from_config(
             ExportHistoryLookupError::Database(source) => CandidateWriteError::Database(source),
         })?;
     let backup_list_lookup = build_backup_list_lookup_service(&config.storage_path);
-    let memory_rebuild_lookup =
-        build_memory_rebuild_lookup_service(&config.database_url).map_err(|err| match err {
-            MemoryRebuildLookupError::Database(source) => CandidateWriteError::Database(source),
-            MemoryRebuildLookupError::CharacterNotFound => {
-                CandidateWriteError::NotFound("Ai Character not found".to_string())
-            }
-            MemoryRebuildLookupError::CancelNotFound => CandidateWriteError::NotFound(
-                "memory rebuild cancel lookup service missing".to_string(),
-            ),
-            MemoryRebuildLookupError::NotFound => {
-                CandidateWriteError::NotFound("memory rebuild lookup service missing".to_string())
-            }
-        })?;
     let db_pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(10)
         .connect_lazy(&config.database_url)
@@ -1406,7 +1061,10 @@ pub fn build_app_state_from_config(
         ownership_mode: config.runtime_mode,
         internal_service_token: config.internal_service_token.clone(),
         candidate_write,
-        memory_rebuild_lookup: Some(memory_rebuild_lookup),
+        hindsight: crate::hindsight::build_hindsight_client_from_env()
+            .map_err(|error| CandidateWriteError::InvalidInput(error.to_string()))?,
+        hindsight_deployment_config: crate::hindsight::HindsightDeploymentConfig::from_env()
+            .map_err(|error| CandidateWriteError::InvalidInput(error.to_string()))?,
         backup_job_status_lookup: Some(backup_job_status_lookup),
         export_history_lookup: Some(export_history_lookup),
         backup_list_lookup: Some(backup_list_lookup),
@@ -1418,8 +1076,6 @@ pub fn build_app_state_from_config(
         storage_cleanup_owner_enabled: config.storage_cleanup_owner_enabled,
         rust_restore_executor_enabled: config.rust_restore_executor_enabled,
         task_queue_name: config.task_queue_name.clone(),
-        memory_writeback_queue_name: config.memory_writeback_queue_name.clone(),
-        memory_rebuild_queue_name: config.memory_rebuild_queue_name.clone(),
         export_queue_name: config.export_queue_name.clone(),
         backup_queue_name: config.backup_queue_name.clone(),
         restore_queue_name: config.restore_queue_name.clone(),
@@ -1514,114 +1170,6 @@ async fn candidate_write_token_usage(
         .map_err(map_candidate_write_error)
 }
 
-async fn candidate_write_memory_writeback(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryWritebackEnqueueRequest>,
-) -> Result<Json<CandidateMemoryWritebackStatus>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .enqueue_memory_writeback(&request.command, request.message_id)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_rebuild_runtime_start(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryRebuildRuntimeStartRequest>,
-) -> Result<Json<CandidateMemoryRebuildRuntimeStartResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .start_memory_rebuild_runtime(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_rebuild_runtime_cancel(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryRebuildRuntimeCancelRequest>,
-) -> Result<Json<CandidateMemoryRebuildRuntimeCancelResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .cancel_memory_rebuild_runtime(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_rebuild_runtime_start_gate(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildRuntimeStartGateRequest>,
-) -> Result<Json<MemoryRebuildRuntimeStartGateDecision>, (StatusCode, Json<ErrorPayload>)> {
-    if state.ownership_mode != RuntimeMode::CandidateWrite {
-        return Err(map_candidate_write_error(
-            CandidateWriteError::OwnershipGate(
-                "memory rebuild runtime start gate is only exposed in candidate_write mode"
-                    .to_string(),
-            ),
-        ));
-    }
-    Ok(Json(memory_rebuild_runtime_start_gate(&request.mode)))
-}
-
-async fn candidate_write_backup_restore_vector_rebuilds_enqueue(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateBackupRestoreVectorRebuildEnqueueRequest>,
-) -> Result<
-    Json<CandidateBackupRestoreVectorRebuildEnqueueResponse>,
-    (StatusCode, Json<ErrorPayload>),
-> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .enqueue_backup_restore_vector_rebuilds(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_prepare(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryWritebackPrepareRequest>,
-) -> Result<Json<CandidateMemoryWritebackPrepareResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .prepare_memory_writeback(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_embed(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryWritebackEmbedRequest>,
-) -> Result<Json<CandidateMemoryWritebackEmbedResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .embed_memory_writeback_texts(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
 async fn candidate_write_text_generate(
     State(state): State<AppState>,
     Json(request): Json<CandidateTextGenerateRequest>,
@@ -1635,179 +1183,6 @@ async fn candidate_write_text_generate(
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_store(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryVectorStoreRequest>,
-) -> Result<Json<CandidateMemoryVectorStoreResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .store_memory_vector_records(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_progress(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryWritebackProgressRequest>,
-) -> Result<Json<CandidateMemoryWritebackProgressResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .write_memory_writeback_progress(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_compress(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryCompressionRequest>,
-) -> Result<Json<CandidateMemoryCompressionResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .compress_memory_tables(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_execute(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryWritebackExecuteRequest>,
-) -> Result<Json<CandidateMemoryWritebackExecuteResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .execute_memory_writeback(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_writeback_due_auto_fill_foundation(
-    State(state): State<AppState>,
-    Json(request): Json<CandidateMemoryWritebackDueAutoFillFoundationRequest>,
-) -> Result<
-    Json<CandidateMemoryWritebackDueAutoFillFoundationResponse>,
-    (StatusCode, Json<ErrorPayload>),
-> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .execute_memory_writeback_due_auto_fill_foundation(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_table_fill_parse(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillParseRequest>,
-) -> Result<Json<MemoryTableFillParseResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .parse_memory_table_fill_response(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_table_fill_apply(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillApplyRuntimeRequest>,
-) -> Result<Json<MemoryTableFillApplyRuntimeResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .apply_memory_table_fill(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_table_fill_embedding(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillEmbeddingRuntimeRequest>,
-) -> Result<Json<MemoryTableFillEmbeddingRuntimeResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .candidate_write
-        .clone()
-        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
-    service
-        .apply_memory_table_fill_embedding(&request)
-        .await
-        .map(Json)
-        .map_err(map_candidate_write_error)
-}
-
-async fn candidate_write_memory_table_fill_batch_plan(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillBatchPlanRequest>,
-) -> Result<Json<MemoryTableFillBatchPlan>, (StatusCode, Json<ErrorPayload>)> {
-    if state.ownership_mode != RuntimeMode::CandidateWrite {
-        return Err(map_candidate_write_error(
-            CandidateWriteError::OwnershipGate(
-                "memory table-fill batch plan is only exposed in candidate_write mode".to_string(),
-            ),
-        ));
-    }
-    let mut plan = plan_memory_table_fill_batches(&request);
-    plan.stop_line = CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE.to_string();
-    Ok(Json(plan))
-}
-
-async fn candidate_write_memory_table_fill_finalize_plan(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillFinalizeInput>,
-) -> Result<Json<MemoryTableFillFinalizePlan>, (StatusCode, Json<ErrorPayload>)> {
-    if state.ownership_mode != RuntimeMode::CandidateWrite {
-        return Err(map_candidate_write_error(
-            CandidateWriteError::OwnershipGate(
-                "memory table-fill finalize plan is only exposed in candidate_write mode"
-                    .to_string(),
-            ),
-        ));
-    }
-    let mut plan = table_fill_finalize_plan(&request);
-    plan.stop_line = "Memory table-fill finalize plan through candidate_write is Phase D internal progress-shape primitive only: it materializes Rust-side done/auto-fill progress/result semantics used by the Rust memory-writeback due-case runtime and Python rollback compatibility path, but it does not enqueue table_fill/all rebuild jobs, migrate table_fill/all runtime ownership, or retire Python.".to_string();
-    Ok(Json(plan))
-}
-
-async fn candidate_write_memory_rebuild_table_fill_handoff_evaluate(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildTableFillHandoffEvidenceInput>,
-) -> Result<Json<MemoryRebuildTableFillHandoffEvidenceDecision>, (StatusCode, Json<ErrorPayload>)> {
-    if state.ownership_mode != RuntimeMode::CandidateWrite {
-        return Err(map_candidate_write_error(
-            CandidateWriteError::OwnershipGate(
-                "memory rebuild table_fill/all handoff evaluation is only exposed in candidate_write mode"
-                    .to_string(),
-            ),
-        ));
-    }
-    Ok(Json(evaluate_memory_rebuild_table_fill_handoff_evidence(
-        request,
-    )))
 }
 
 async fn candidate_write_scheduler_handoff_evaluate(
@@ -2186,334 +1561,6 @@ async fn candidate_write_cleanup_handoff_current_summary(
         .map_err(|err| {
             map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
         })
-}
-
-async fn memory_vector_clear_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryVectorClearPreflightRequest>,
-) -> Result<Json<MemoryVectorClearPreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_vector_clear(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_vector_clear_preflight_error)
-}
-
-async fn memory_table_fill_auto_config_upsert_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillAutoConfigUpsertPreflightRequest>,
-) -> Result<Json<MemoryTableFillAutoConfigUpsertPreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_fill_auto_config_upsert(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_fill_auto_config_preflight_error)
-}
-
-async fn memory_table_scheme_create_boundary_preflight(
-    Json(request): Json<MemoryTableSchemeCreatePreflightRequest>,
-) -> Result<Json<MemoryTableSchemeCreatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    preflight_memory_table_scheme_create(&request)
-        .map(Json)
-        .map_err(map_memory_table_scheme_preflight_error)
-}
-
-async fn memory_table_scheme_update_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableSchemeUpdatePreflightRequest>,
-) -> Result<Json<MemoryTableSchemeUpdatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_scheme_update(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_scheme_preflight_error)
-}
-
-async fn memory_table_scheme_delete_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableSchemeDeletePreflightRequest>,
-) -> Result<Json<MemoryTableSchemeDeletePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_scheme_delete(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_scheme_preflight_error)
-}
-
-async fn memory_table_scheme_duplicate_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableSchemeDuplicatePreflightRequest>,
-) -> Result<Json<MemoryTableSchemeDuplicatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_scheme_duplicate(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_scheme_preflight_error)
-}
-
-async fn memory_table_fill_scheme_create_boundary_preflight(
-    Json(request): Json<MemoryTableFillSchemeCreatePreflightRequest>,
-) -> Result<Json<MemoryTableFillSchemeCreatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    preflight_memory_table_fill_scheme_create(&request)
-        .map(Json)
-        .map_err(map_memory_table_fill_scheme_preflight_error)
-}
-
-async fn memory_table_fill_scheme_update_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillSchemeUpdatePreflightRequest>,
-) -> Result<Json<MemoryTableFillSchemeUpdatePreflightResponse>, (StatusCode, Json<ErrorPayload>)> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_fill_scheme_update(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_fill_scheme_preflight_error)
-}
-
-async fn memory_table_fill_scheme_block_create_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillSchemeBlockCreatePreflightRequest>,
-) -> Result<Json<MemoryTableFillSchemeBlockCreatePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_fill_scheme_block_create(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_fill_scheme_preflight_error)
-}
-
-async fn memory_table_fill_scheme_block_update_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillSchemeBlockUpdatePreflightRequest>,
-) -> Result<Json<MemoryTableFillSchemeBlockUpdatePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_fill_scheme_block_update(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_fill_scheme_preflight_error)
-}
-
-async fn memory_table_fill_scheme_block_delete_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillSchemeBlockDeletePreflightRequest>,
-) -> Result<Json<MemoryTableFillSchemeBlockDeletePreflightResponse>, (StatusCode, Json<ErrorPayload>)>
-{
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_fill_scheme_block_delete(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_fill_scheme_preflight_error)
-}
-
-async fn memory_table_fill_scheme_block_reorder_boundary_preflight(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryTableFillSchemeBlockReorderPreflightRequest>,
-) -> Result<
-    Json<MemoryTableFillSchemeBlockReorderPreflightResponse>,
-    (StatusCode, Json<ErrorPayload>),
-> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| internal_error("database pool is not configured"))?;
-    preflight_memory_table_fill_scheme_block_reorder(pool, &request)
-        .await
-        .map(Json)
-        .map_err(map_memory_table_fill_scheme_preflight_error)
-}
-
-async fn memory_rebuild_control_plane_materialize(
-    Json(request): Json<MemoryRebuildControlPlaneMaterializeRequest>,
-) -> Json<Option<MemoryRebuildControlPlaneResponseContract>> {
-    Json(materialize_memory_rebuild_control_plane_response(
-        request.job.as_ref(),
-    ))
-}
-
-async fn memory_rebuild_control_plane_active_lookup(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildActiveLookupRequest>,
-) -> Result<Json<Option<MemoryRebuildControlPlaneResponseContract>>, (StatusCode, Json<ErrorPayload>)>
-{
-    let service = state
-        .memory_rebuild_lookup
-        .clone()
-        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
-    service
-        .ensure_character_owned(request.user_id, request.character_id)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    let job = service
-        .load_active_memory_rebuild_job(&request)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    Ok(Json(materialize_memory_rebuild_control_plane_response(
-        job.as_ref(),
-    )))
-}
-
-async fn memory_rebuild_control_plane_status_lookup(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildStatusLookupRequest>,
-) -> Result<Json<MemoryRebuildControlPlaneResponseContract>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .memory_rebuild_lookup
-        .clone()
-        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
-    service
-        .ensure_character_owned(request.user_id, request.character_id)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    let job = service
-        .load_memory_rebuild_job_status(&request)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    Ok(Json(
-        materialize_memory_rebuild_control_plane_response(Some(&job))
-            .expect("status lookup should always materialize a response"),
-    ))
-}
-
-async fn memory_rebuild_control_plane_estimate_lookup(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildEstimateLookupRequest>,
-) -> Result<Json<MemoryRebuildEstimateContract>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .memory_rebuild_lookup
-        .clone()
-        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
-    service
-        .ensure_character_owned(request.user_id, request.character_id)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    let estimate = service
-        .load_memory_rebuild_estimate(&request)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    Ok(Json(estimate))
-}
-
-async fn memory_rebuild_control_plane_start_payload(
-    Json(request): Json<MemoryRebuildStartPayloadRequest>,
-) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
-    validate_memory_rebuild_start_mode(&request.mode).map_err(validation_error)?;
-    Ok(Json(build_memory_rebuild_start_payload(
-        &request.character_id,
-        &request.mode,
-        request.start_from,
-    )))
-}
-
-async fn memory_rebuild_control_plane_start_orchestration(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildStartOrchestrationRequest>,
-) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .memory_rebuild_lookup
-        .clone()
-        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
-    service
-        .ensure_character_owned(request.user_id, request.character_id)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    validate_memory_rebuild_start_mode(&request.mode).map_err(validation_error)?;
-    Ok(Json(build_memory_rebuild_start_payload(
-        &request.character_id.to_string(),
-        &request.mode,
-        request.start_from,
-    )))
-}
-
-async fn memory_rebuild_control_plane_cancel_payload(
-    Json(request): Json<MemoryRebuildCancelPayloadRequest>,
-) -> Json<Map<String, Value>> {
-    Json(apply_memory_rebuild_cancel_payload(
-        &request.payload,
-        request.discard,
-    ))
-}
-
-async fn memory_rebuild_control_plane_cancel_lookup(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildCancelLookupRequest>,
-) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .memory_rebuild_lookup
-        .clone()
-        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
-    let payload = service
-        .load_memory_rebuild_cancel_payload(&request)
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    Ok(Json(payload))
-}
-
-async fn memory_rebuild_control_plane_cancel_orchestration(
-    State(state): State<AppState>,
-    Json(request): Json<MemoryRebuildCancelOrchestrationRequest>,
-) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
-    let service = state
-        .memory_rebuild_lookup
-        .clone()
-        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
-    let payload = service
-        .load_memory_rebuild_cancel_payload(&MemoryRebuildCancelLookupRequest {
-            user_id: request.user_id,
-            character_id: request.character_id,
-            job_id: request.job_id,
-        })
-        .await
-        .map_err(map_memory_rebuild_lookup_error)?;
-    Ok(Json(apply_memory_rebuild_cancel_payload(
-        &payload,
-        request.discard,
-    )))
-}
-
-async fn memory_rebuild_http_start_conflict_materialize() -> Json<MemoryRebuildHttpErrorCase> {
-    Json(materialize_memory_rebuild_start_conflict_error())
-}
-
-async fn memory_rebuild_http_status_not_found_materialize() -> Json<MemoryRebuildHttpErrorCase> {
-    Json(materialize_memory_rebuild_status_not_found_error())
-}
-
-async fn memory_rebuild_http_cancel_not_found_materialize() -> Json<MemoryRebuildHttpErrorCase> {
-    Json(materialize_memory_rebuild_cancel_not_found_error())
-}
-
-async fn memory_rebuild_http_start_enqueue_failure_materialize() -> Json<MemoryRebuildHttpErrorCase>
-{
-    Json(materialize_memory_rebuild_start_enqueue_failure_error())
 }
 
 async fn backup_job_status_materialize(
@@ -3144,18 +2191,6 @@ async fn provider_credential_not_found_materialize() -> Json<ProviderCredentialH
     Json(materialize_provider_credential_not_found_error())
 }
 
-async fn memory_table_fill_scheme_not_found_materialize() -> Json<Value> {
-    Json(json!(materialize_memory_table_fill_scheme_not_found_error()))
-}
-
-async fn memory_table_fill_block_not_found_materialize() -> Json<Value> {
-    Json(json!(materialize_memory_table_fill_block_not_found_error()))
-}
-
-async fn memory_route_family_contracts_materialize() -> Json<MemoryRouteFamilyContracts> {
-    Json(memory_route_family_contracts())
-}
-
 async fn prompt_block_not_found_materialize() -> Json<Value> {
     Json(json!(materialize_prompt_block_not_found_error()))
 }
@@ -3192,14 +2227,6 @@ async fn settings_model_preset_validation(
     materialize_settings_model_preset_validation(&request)
         .map(Json)
         .map_err(|message| validation_error_owned(&message))
-}
-
-async fn character_memory_recall_create_payload(
-    Json(request): Json<CharacterMemoryRecallCreateRequest>,
-) -> Result<Json<CharacterMemoryRecallConfigPayload>, (StatusCode, Json<ErrorPayload>)> {
-    build_character_create_memory_recall_payload(request.memory_recall_config.as_ref())
-        .map(Json)
-        .map_err(map_character_memory_recall_contract_error)
 }
 
 async fn character_write_defaults_create_payload(
@@ -3252,39 +2279,6 @@ async fn character_delete_boundary_preflight(
         .await
         .map(Json)
         .map_err(map_character_delete_preflight_error)
-}
-
-async fn character_memory_recall_update_payload(
-    Json(request): Json<CharacterMemoryRecallUpdateRequest>,
-) -> Result<Json<Option<Value>>, (StatusCode, Json<ErrorPayload>)> {
-    let field_state = match request.memory_recall_config.as_ref() {
-        None => MemoryRecallFieldState::Omitted,
-        Some(None) => MemoryRecallFieldState::Null,
-        Some(Some(value)) => MemoryRecallFieldState::Value(value),
-    };
-
-    build_character_update_memory_recall_payload(field_state)
-        .map(Json)
-        .map_err(map_character_memory_recall_contract_error)
-}
-
-async fn character_memory_recall_response_payload(
-    Json(request): Json<CharacterMemoryRecallResponseRequest>,
-) -> Result<Json<CharacterMemoryRecallConfigPayload>, (StatusCode, Json<ErrorPayload>)> {
-    build_character_response_memory_recall_payload(request.stored_memory_recall_config.as_ref())
-        .map(Json)
-        .map_err(map_character_memory_recall_contract_error)
-}
-
-async fn character_memory_toggle_apply(
-    Json(request): Json<CharacterMemoryToggleApplyRequest>,
-) -> Result<Json<CharacterMemoryToggleState>, (StatusCode, Json<ErrorPayload>)> {
-    let patch = build_character_memory_toggle_patch(&request.patch)
-        .map_err(map_character_memory_toggle_contract_error)?;
-    Ok(Json(apply_character_memory_toggle_patch(
-        request.current_state,
-        patch,
-    )))
 }
 
 async fn character_not_found_materialize() -> Json<CharacterHttpErrorCase> {
@@ -3388,41 +2382,6 @@ fn map_restore_archive_inspection_error(
     }
 }
 
-fn map_memory_rebuild_lookup_error(
-    err: MemoryRebuildLookupError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    match err {
-        MemoryRebuildLookupError::CharacterNotFound => (
-            StatusCode::NOT_FOUND,
-            Json(ErrorPayload {
-                error: "Ai Character not found".to_string(),
-            }),
-        ),
-        MemoryRebuildLookupError::NotFound => (
-            StatusCode::NOT_FOUND,
-            Json(ErrorPayload {
-                error: memory_rebuild_http_error_contracts()
-                    .status_not_found
-                    .detail,
-            }),
-        ),
-        MemoryRebuildLookupError::CancelNotFound => (
-            StatusCode::NOT_FOUND,
-            Json(ErrorPayload {
-                error: memory_rebuild_http_error_contracts()
-                    .cancel_not_found
-                    .detail,
-            }),
-        ),
-        MemoryRebuildLookupError::Database(source) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ErrorPayload {
-                error: source.to_string(),
-            }),
-        ),
-    }
-}
-
 fn map_backup_job_status_lookup_error(
     err: AsyncJobBackupStatusLookupError,
 ) -> (StatusCode, Json<ErrorPayload>) {
@@ -3468,28 +2427,6 @@ fn map_backup_list_lookup_error(err: BackupListLookupError) -> (StatusCode, Json
     }
 }
 
-fn map_character_memory_recall_contract_error(
-    err: CharacterMemoryRecallContractError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Json(ErrorPayload {
-            error: err.to_string(),
-        }),
-    )
-}
-
-fn map_character_memory_toggle_contract_error(
-    err: CharacterMemoryToggleContractError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Json(ErrorPayload {
-            error: err.to_string(),
-        }),
-    )
-}
-
 fn map_character_delete_preflight_error(
     err: CharacterDeletePreflightError,
 ) -> (StatusCode, Json<ErrorPayload>) {
@@ -3532,93 +2469,6 @@ fn map_character_update_preflight_error(
     )
 }
 
-fn map_memory_table_fill_auto_config_preflight_error(
-    err: MemoryTableFillAutoConfigPreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        MemoryTableFillAutoConfigPreflightError::CharacterNotFound
-        | MemoryTableFillAutoConfigPreflightError::SchemeNotFound
-        | MemoryTableFillAutoConfigPreflightError::TableSchemeNotFound => StatusCode::NOT_FOUND,
-        MemoryTableFillAutoConfigPreflightError::InvalidContextDepth
-        | MemoryTableFillAutoConfigPreflightError::InvalidUpdateFrequency
-        | MemoryTableFillAutoConfigPreflightError::InvalidTableConfigs
-        | MemoryTableFillAutoConfigPreflightError::InvalidTableConfigValue(_) => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
-        MemoryTableFillAutoConfigPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_memory_vector_clear_preflight_error(
-    err: MemoryVectorClearPreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        MemoryVectorClearPreflightError::NotFound => StatusCode::NOT_FOUND,
-        MemoryVectorClearPreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_memory_table_scheme_preflight_error(
-    err: MemoryTableSchemePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        MemoryTableSchemePreflightError::SchemeNotFound => StatusCode::NOT_FOUND,
-        MemoryTableSchemePreflightError::SystemSchemeImmutable
-        | MemoryTableSchemePreflightError::SystemSchemeDeleteImmutable => StatusCode::FORBIDDEN,
-        MemoryTableSchemePreflightError::MissingName
-        | MemoryTableSchemePreflightError::InvalidName
-        | MemoryTableSchemePreflightError::InvalidField(_)
-        | MemoryTableSchemePreflightError::InvalidTables
-        | MemoryTableSchemePreflightError::InvalidTableDefinition(_)
-        | MemoryTableSchemePreflightError::InvalidColumnDefinition(_)
-        | MemoryTableSchemePreflightError::InvalidRules(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        MemoryTableSchemePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
-fn map_memory_table_fill_scheme_preflight_error(
-    err: MemoryTableFillSchemePreflightError,
-) -> (StatusCode, Json<ErrorPayload>) {
-    let status = match err {
-        MemoryTableFillSchemePreflightError::SchemeNotFound
-        | MemoryTableFillSchemePreflightError::BlockNotFound => StatusCode::NOT_FOUND,
-        MemoryTableFillSchemePreflightError::DefaultSchemeImmutable => StatusCode::FORBIDDEN,
-        MemoryTableFillSchemePreflightError::MissingName
-        | MemoryTableFillSchemePreflightError::InvalidName
-        | MemoryTableFillSchemePreflightError::InvalidTemperature
-        | MemoryTableFillSchemePreflightError::InvalidField(_)
-        | MemoryTableFillSchemePreflightError::InvalidBlockRole(_)
-        | MemoryTableFillSchemePreflightError::InvalidBlockTitle => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
-        MemoryTableFillSchemePreflightError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    (
-        status,
-        Json(ErrorPayload {
-            error: err.public_message().to_string(),
-        }),
-    )
-}
-
 fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<ErrorPayload>) {
     let status = match err {
         CandidateWriteError::OwnershipGate(_) | CandidateWriteError::Conflict(_) => {
@@ -3630,12 +2480,10 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
         CandidateWriteError::Database(_)
         | CandidateWriteError::Redis(_)
         | CandidateWriteError::Serialization(_)
-        | CandidateWriteError::EmbeddingRuntime(_)
         | CandidateWriteError::TextRuntime(_)
-        | CandidateWriteError::TableFillApplyRuntime(_)
-        | CandidateWriteError::TableFillEmbeddingRuntime(_)
         | CandidateWriteError::ArchiveIo(_)
-        | CandidateWriteError::ArchivePath(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        | CandidateWriteError::ArchivePath(_)
+        | CandidateWriteError::Hindsight(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (
         status,
@@ -3655,7 +2503,9 @@ impl AppState {
             ownership_mode,
             internal_service_token: TEST_INTERNAL_SERVICE_TOKEN.to_string(),
             candidate_write: None,
-            memory_rebuild_lookup: None,
+            hindsight: crate::hindsight::build_hindsight_client_from_env()
+                .expect("default Hindsight client should build"),
+            hindsight_deployment_config: crate::hindsight::HindsightDeploymentConfig::default(),
             backup_job_status_lookup: None,
             export_history_lookup: None,
             backup_list_lookup: None,
@@ -3668,8 +2518,6 @@ impl AppState {
             storage_cleanup_owner_enabled: default_production_config.storage_cleanup_owner_enabled,
             rust_restore_executor_enabled: default_production_config.rust_restore_executor_enabled,
             task_queue_name: default_job_queue_names.task_queue_name,
-            memory_writeback_queue_name: default_job_queue_names.memory_writeback_queue_name,
-            memory_rebuild_queue_name: default_job_queue_names.memory_rebuild_queue_name,
             export_queue_name: default_job_queue_names.export_queue_name,
             backup_queue_name: default_job_queue_names.backup_queue_name,
             restore_queue_name: default_job_queue_names.restore_queue_name,
@@ -3697,7 +2545,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, StatusCode};
     use flate2::{Compression, write::GzEncoder};
-    use serde_json::{Map, Value, json};
+    use serde_json::{Value, json};
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -3765,29 +2613,14 @@ mod tests {
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
         CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
         CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
-        CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
-        CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
-        CandidateBackupRestoreVectorRebuildEnqueueRequest,
-        CandidateBackupRestoreVectorRebuildEnqueueResponse,
-        CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
+        CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE, CandidateBackupStartRequest,
         CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
         CandidateCleanupQuarantineRollbackDrillRequest,
         CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
         CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
         CandidateCleanupRetentionPreviewResponse, CandidateExportStartRequest,
         CandidateExportStartResponse, CandidateImportExecuteRequest,
-        CandidateImportExecuteResponse, CandidateMemoryCompressionRequest,
-        CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
-        CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
-        CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
-        CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
-        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackDueAutoFillFoundationRequest,
-        CandidateMemoryWritebackDueAutoFillFoundationResponse,
-        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
-        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-        CandidateMemoryWritebackStatus, CandidateMessageCancelRequest,
+        CandidateImportExecuteResponse, CandidateMessageCancelRequest,
         CandidateMessageCancelResponse, CandidateMessageContentRequest,
         CandidateMessageContentResponse, CandidateMessageStartRequest,
         CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
@@ -3814,19 +2647,9 @@ mod tests {
         ExportDownloadNotReadyMaterializeRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
         ExportStartMaterializeRequest, ImportSuccessMaterializeRequest,
-        MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-        MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
-        MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-        MemoryRebuildStatusLookupRequest, MemoryTableFillApplyRuntimeRequest,
-        MemoryTableFillApplyRuntimeResponse, MemoryTableFillColumnDescriptor,
-        MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
-        MemoryTableFillFinalizeInput, MemoryTableFillInstructionPlan,
-        MemoryTableFillInstructionResult, MemoryTableFillParseRequest,
-        MemoryTableFillParseResponse, MemoryTableFillResponseParserContext,
         ModelPresetCanonicalizeRequest, ModelPresetRequestFilterRequest,
         ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
         RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
-        table_fill_finalize_plan,
     };
     use crate::{
         BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
@@ -3862,27 +2685,17 @@ mod tests {
     };
     use crate::{
         CHARACTER_CREATE_PREFLIGHT_ROUTE, CHARACTER_DELETE_PREFLIGHT_ROUTE,
-        CHARACTER_UPDATE_PREFLIGHT_ROUTE, MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE,
-        MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE, MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE,
-        MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
+        CHARACTER_UPDATE_PREFLIGHT_ROUTE,
     };
     use crate::{
         async_job_backup_job_status_contracts, backup_list_contracts, backup_start_contracts,
-        calendar_contracts, character_http_error_contracts, character_read_contracts,
-        character_write_contracts, conversation_http_error_contracts, conversation_read_contracts,
-        error_report_contracts, export_download_missing_file_contracts,
-        export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+        calendar_contracts, character_http_error_contracts, conversation_http_error_contracts,
+        conversation_read_contracts, error_report_contracts,
+        export_download_missing_file_contracts, export_download_not_ready_contracts,
+        export_history_contracts, export_start_contracts,
         hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
-        import_success_contracts, memory_rebuild_contract_catalog, memory_route_family_contracts,
-        memory_table_fill_http_error_contracts, message_history_read_contracts,
-        model_preset_contracts, model_preset_http_error_contracts, model_preset_read_contracts,
+        import_success_contracts, message_history_read_contracts, model_preset_contracts,
+        model_preset_http_error_contracts, model_preset_read_contracts,
         prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
         prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
         provider_credential_read_contracts, provider_model_policy_contracts,
@@ -3894,19 +2707,11 @@ mod tests {
     };
     use blackbox_auth::TokenKind;
     use blackbox_provider_gateway::AdapterKind;
-    use blackbox_runtime_kernel::{
-        AsyncJobStatus, ChatSseEventName, MEMORY_RETRIEVE_CONTRACT, MemoryRecallStep,
-    };
-    use blackbox_runtime_kernel::{
-        CandidateWriteDomain, ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode,
-        TokenUsageLedgerWrite,
-    };
+    use blackbox_runtime_kernel::{AsyncJobStatus, ChatSseEventName};
+    use blackbox_runtime_kernel::{CandidateWriteDomain, ChatStreamWritePlan, RuntimeMode};
 
     #[derive(Default)]
     struct StubCandidateWritePort;
-
-    #[derive(Default)]
-    struct StubMemoryRebuildLookupPort;
 
     #[derive(Default)]
     struct StubBackupJobStatusLookupPort;
@@ -4355,12 +3160,6 @@ mod tests {
                     total_tokens: request.plan.token_usage.total_tokens,
                     estimated_cost: request.plan.token_usage.estimated_cost,
                 },
-                memory_update_event: request.plan.memory_writeback.as_ref().map(|_| {
-                    CandidateMemoryUpdateEvent {
-                        message_id: request.assistant_message_id,
-                        status: "enqueued",
-                    }
-                }),
             })
         }
 
@@ -4408,47 +3207,6 @@ mod tests {
             })
         }
 
-        async fn enqueue_memory_writeback(
-            &self,
-            _command: &MemoryWritebackCommand,
-            message_id: Uuid,
-        ) -> Result<CandidateMemoryWritebackStatus, CandidateWriteError> {
-            Ok(CandidateMemoryWritebackStatus {
-                message_id,
-                status: "enqueued",
-            })
-        }
-
-        async fn prepare_memory_writeback(
-            &self,
-            request: &CandidateMemoryWritebackPrepareRequest,
-        ) -> Result<CandidateMemoryWritebackPrepareResponse, CandidateWriteError> {
-            Ok(CandidateMemoryWritebackPrepareResponse {
-                progress_message_id: request.message_ids.last().copied(),
-                user_profile_id: request.user_profile_id,
-                message_count: request.message_ids.len(),
-                skip_reason: None,
-                record_plans: vec![],
-            })
-        }
-
-        async fn embed_memory_writeback_texts(
-            &self,
-            request: &CandidateMemoryWritebackEmbedRequest,
-        ) -> Result<CandidateMemoryWritebackEmbedResponse, CandidateWriteError> {
-            Ok(CandidateMemoryWritebackEmbedResponse {
-                provider: "openai".to_string(),
-                model: "text-embedding-3-small".to_string(),
-                vectors: request.texts.iter().map(|_| vec![0.1, 0.2]).collect(),
-                prompt_tokens: 8,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 2,
-                completion_tokens: 0,
-                total_tokens: 8,
-                estimated_cost: 0.0,
-            })
-        }
-
         async fn generate_text(
             &self,
             request: &CandidateTextGenerateRequest,
@@ -4463,203 +3221,6 @@ mod tests {
                 completion_tokens: 6,
                 total_tokens: 18,
                 estimated_cost: 0.0,
-            })
-        }
-
-        async fn store_memory_vector_records(
-            &self,
-            request: &CandidateMemoryVectorStoreRequest,
-        ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
-            Ok(CandidateMemoryVectorStoreResponse {
-                stored_count: request.records.len(),
-            })
-        }
-
-        async fn write_memory_writeback_progress(
-            &self,
-            request: &CandidateMemoryWritebackProgressRequest,
-        ) -> Result<CandidateMemoryWritebackProgressResponse, CandidateWriteError> {
-            Ok(CandidateMemoryWritebackProgressResponse {
-                message_id: request.message_id,
-                step: request.step.clone(),
-                status: request.status.clone(),
-            })
-        }
-
-        async fn compress_memory_tables(
-            &self,
-            _request: &CandidateMemoryCompressionRequest,
-        ) -> Result<CandidateMemoryCompressionResponse, CandidateWriteError> {
-            Ok(CandidateMemoryCompressionResponse {
-                world_anchor_compressed: true,
-                character_dynamics_compressed: 1,
-            })
-        }
-
-        async fn execute_memory_writeback(
-            &self,
-            request: &CandidateMemoryWritebackExecuteRequest,
-        ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
-            Ok(CandidateMemoryWritebackExecuteResponse {
-                progress_message_id: request.message_ids.last().copied(),
-                user_profile_id: request.user_profile_id,
-                status: "ok".to_string(),
-                chunks_stored: request.message_ids.len().saturating_sub(1),
-                compression: Some(CandidateMemoryCompressionResponse {
-                    world_anchor_compressed: true,
-                    character_dynamics_compressed: 1,
-                }),
-                error: None,
-            })
-        }
-
-        async fn execute_memory_writeback_due_auto_fill_foundation(
-            &self,
-            request: &CandidateMemoryWritebackDueAutoFillFoundationRequest,
-        ) -> Result<CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateWriteError>
-        {
-            let auto_fill_error = request.prompt.contains("apply-error");
-            Ok(CandidateMemoryWritebackDueAutoFillFoundationResponse {
-                thought: Some("stub due auto-fill foundation".to_string()),
-                instruction_count: 1,
-                applied_count: usize::from(!auto_fill_error),
-                apply_error_count: usize::from(auto_fill_error),
-                embedding_candidate_count: usize::from(!auto_fill_error),
-                embedding_attempted: !auto_fill_error,
-                embedding_error_count: 0,
-                embedding_warning_count: 0,
-                embedding_results: vec![],
-                finalize_plan: table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
-                    execute_status: request.execute_status.clone(),
-                    chunks_stored: request.chunks_stored.try_into().unwrap_or(u32::MAX),
-                    error: request.error.clone(),
-                    auto_fill_updated: !auto_fill_error,
-                    auto_fill_error,
-                    progress_message_id: request.progress_message_id,
-                }),
-                primitive_sequence: vec![
-                    "candidate_text_generate:table_fill".to_string(),
-                    "memory_table_fill_parse".to_string(),
-                    "memory_table_fill_apply".to_string(),
-                    "memory_table_fill_embedding_optional".to_string(),
-                    "memory_table_fill_finalize_plan".to_string(),
-                ],
-                runtime_owner:
-                    "rust memory-writeback-worker due auto-fill runtime; Python finalize is opt-in rollback only"
-                        .to_string(),
-                stop_line: crate::candidate_write::CANDIDATE_MEMORY_WRITEBACK_DUE_AUTO_FILL_FOUNDATION_STOP_LINE.to_string(),
-            })
-        }
-
-        async fn parse_memory_table_fill_response(
-            &self,
-            request: &MemoryTableFillParseRequest,
-        ) -> Result<MemoryTableFillParseResponse, CandidateWriteError> {
-            let mut response = crate::parse_memory_table_fill_apply_request(request);
-            response.stop_line = CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE.to_string();
-            Ok(response)
-        }
-
-        async fn apply_memory_table_fill(
-            &self,
-            request: &MemoryTableFillApplyRuntimeRequest,
-        ) -> Result<MemoryTableFillApplyRuntimeResponse, CandidateWriteError> {
-            Ok(MemoryTableFillApplyRuntimeResponse {
-                results: request
-                    .instructions
-                    .iter()
-                    .enumerate()
-                    .map(|(index, instruction)| MemoryTableFillInstructionResult {
-                        index,
-                        success: true,
-                        record_id: instruction.record_id.or_else(|| {
-                            Some(
-                                Uuid::parse_str("00000000-0000-0000-0000-000000000999")
-                                    .expect("uuid should parse"),
-                            )
-                        }),
-                        error: None,
-                        typed_fields: crate::memory_table_fill_apply_plan::extract_memory_table_fill_typed_fields(
-                            &instruction.table,
-                            &instruction.data,
-                        ),
-                    })
-                    .collect(),
-                runtime_owner:
-                    "rust repository-neutral apply service; Python production owner remains"
-                        .to_string(),
-                stop_line: "stubbed table-fill apply; production owner remains Python".to_string(),
-            })
-        }
-
-        async fn apply_memory_table_fill_embedding(
-            &self,
-            request: &MemoryTableFillEmbeddingRuntimeRequest,
-        ) -> Result<MemoryTableFillEmbeddingRuntimeResponse, CandidateWriteError> {
-            Ok(MemoryTableFillEmbeddingRuntimeResponse {
-                results: request
-                    .candidates
-                    .iter()
-                    .map(|candidate| crate::MemoryTableFillEmbeddingInstructionResult {
-                        index: candidate.index,
-                        table: candidate.table.clone(),
-                        record_id: candidate.record_id,
-                        status: "embedded".to_string(),
-                        embedding_dim: Some(2),
-                        token_usage_recorded: true,
-                        embedding_written: true,
-                        error: None,
-                        warnings: vec![],
-                    })
-                    .collect(),
-                runtime_owner:
-                    "rust repository-neutral embedding side-effect service; Python production owner remains"
-                        .to_string(),
-                stop_line: "stubbed table-fill embedding; production owner remains Python"
-                    .to_string(),
-            })
-        }
-
-        async fn start_memory_rebuild_runtime(
-            &self,
-            request: &CandidateMemoryRebuildRuntimeStartRequest,
-        ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
-            Ok(CandidateMemoryRebuildRuntimeStartResponse {
-                job_id: "00000000-0000-0000-0000-000000000010".to_string(),
-                status: "pending".to_string(),
-                mode: request.mode.clone(),
-            })
-        }
-
-        async fn cancel_memory_rebuild_runtime(
-            &self,
-            request: &CandidateMemoryRebuildRuntimeCancelRequest,
-        ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
-            Ok(CandidateMemoryRebuildRuntimeCancelResponse {
-                ok: true,
-                discard: request.discard,
-            })
-        }
-
-        async fn enqueue_backup_restore_vector_rebuilds(
-            &self,
-            request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
-        ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>
-        {
-            let mut seen = std::collections::HashSet::new();
-            Ok(CandidateBackupRestoreVectorRebuildEnqueueResponse {
-                queued_jobs: request
-                    .character_ids
-                    .iter()
-                    .filter(|character_id| seen.insert(**character_id))
-                    .map(
-                        |character_id| CandidateBackupRestoreVectorRebuildQueuedJob {
-                            character_id: character_id.to_string(),
-                            job_id: "00000000-0000-0000-0000-000000000010".to_string(),
-                        },
-                    )
-                    .collect(),
-                warnings: vec![],
             })
         }
 
@@ -4711,7 +3272,6 @@ mod tests {
                 job_id: "00000000-0000-0000-0000-000000000324".to_string(),
                 status: "ok".to_string(),
                 message: Some("Import (replace) completed".to_string()),
-                queued_rebuild_jobs: vec![],
                 warnings: vec![],
                 error: None,
             })
@@ -4785,122 +3345,6 @@ mod tests {
                 quarantine_report,
                 restore_report,
             ))
-        }
-    }
-
-    #[async_trait]
-    impl MemoryRebuildLookupPort for StubMemoryRebuildLookupPort {
-        async fn ensure_character_owned(
-            &self,
-            _user_id: Uuid,
-            character_id: Uuid,
-        ) -> Result<(), MemoryRebuildLookupError> {
-            if character_id == Uuid::nil() {
-                Err(MemoryRebuildLookupError::CharacterNotFound)
-            } else {
-                Ok(())
-            }
-        }
-
-        async fn load_active_memory_rebuild_job(
-            &self,
-            request: &MemoryRebuildActiveLookupRequest,
-        ) -> Result<Option<MemoryRebuildControlPlaneJobContract>, MemoryRebuildLookupError>
-        {
-            if request.character_id == Uuid::nil() {
-                return Ok(None);
-            }
-            if request.character_id
-                == Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                    .expect("uuid should parse")
-            {
-                return Ok(None);
-            }
-            Ok(Some(MemoryRebuildControlPlaneJobContract {
-                job_id: "00000000-0000-0000-0000-000000000099".to_string(),
-                status: "running".to_string(),
-                mode: "vectors".to_string(),
-                result: serde_json::json!({
-                    "stage": "vectorizing",
-                    "processed": 3,
-                    "total": 10
-                }),
-                error_message: None,
-                created_at: "2026-01-01T00:00:00Z".to_string(),
-                updated_at: "2026-01-01T00:00:00Z".to_string(),
-            }))
-        }
-
-        async fn load_memory_rebuild_job_status(
-            &self,
-            request: &MemoryRebuildStatusLookupRequest,
-        ) -> Result<MemoryRebuildControlPlaneJobContract, MemoryRebuildLookupError> {
-            if request.job_id == Uuid::nil() {
-                return Err(MemoryRebuildLookupError::NotFound);
-            }
-            Ok(MemoryRebuildControlPlaneJobContract {
-                job_id: request.job_id.to_string(),
-                status: "completed".to_string(),
-                mode: "table_fill".to_string(),
-                result: serde_json::json!({
-                    "status": "completed",
-                    "processed": 10,
-                    "total": 10
-                }),
-                error_message: None,
-                created_at: "2026-01-01T00:00:00Z".to_string(),
-                updated_at: "2026-01-01T00:00:00Z".to_string(),
-            })
-        }
-
-        async fn load_memory_rebuild_estimate(
-            &self,
-            request: &MemoryRebuildEstimateLookupRequest,
-        ) -> Result<MemoryRebuildEstimateContract, MemoryRebuildLookupError> {
-            Ok(MemoryRebuildEstimateContract {
-                conversation_count: 10,
-                message_count: if request.character_id
-                    == Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                        .expect("uuid should parse")
-                {
-                    0
-                } else {
-                    100
-                },
-                context_depth: 5,
-                update_frequency: 2,
-                table_fill_batches: if request.character_id
-                    == Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                        .expect("uuid should parse")
-                {
-                    0
-                } else {
-                    25
-                },
-            })
-        }
-
-        async fn load_memory_rebuild_cancel_payload(
-            &self,
-            request: &MemoryRebuildCancelLookupRequest,
-        ) -> Result<Map<String, Value>, MemoryRebuildLookupError> {
-            if request.job_id == Uuid::nil() {
-                return Err(MemoryRebuildLookupError::CancelNotFound);
-            }
-            if request.character_id
-                == Uuid::parse_str("00000000-0000-0000-0000-000000000999")
-                    .expect("uuid should parse")
-            {
-                return Err(MemoryRebuildLookupError::CancelNotFound);
-            }
-            Ok(Map::from_iter([
-                (
-                    "character_id".to_string(),
-                    Value::String(request.character_id.to_string()),
-                ),
-                ("mode".to_string(), Value::String("all".to_string())),
-                ("start_from".to_string(), Value::from(0_u64)),
-            ]))
         }
     }
 
@@ -5005,49 +3449,6 @@ mod tests {
         }
     }
 
-    fn sample_plan() -> ChatStreamWritePlan {
-        ChatStreamWritePlan {
-            assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
-                .expect("uuid should parse"),
-            token_usage: TokenUsageLedgerWrite {
-                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                    .expect("uuid should parse"),
-                conversation_id: Some(
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                        .expect("uuid should parse"),
-                ),
-                model_preset_id: None,
-                provider: "fake".to_string(),
-                model: "fake-model".to_string(),
-                task_type: "main_chat".to_string(),
-                prompt_tokens: 12,
-                cache_write_prompt_tokens: 0,
-                cache_read_prompt_tokens: 0,
-                completion_tokens: 6,
-                total_tokens: 18,
-                estimated_cost: 0.0,
-            },
-            memory_writeback: Some(MemoryWritebackCommand {
-                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                    .expect("uuid should parse"),
-                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                    .expect("uuid should parse"),
-                conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                    .expect("uuid should parse"),
-                user_profile_id: Some(
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000666")
-                        .expect("uuid should parse"),
-                ),
-                message_ids: vec![
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000777")
-                        .expect("uuid should parse"),
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000888")
-                        .expect("uuid should parse"),
-                ],
-            }),
-        }
-    }
-
     #[tokio::test]
     async fn health_payload_matches_python_contract() {
         let payload = health_payload();
@@ -5094,32 +3495,20 @@ mod tests {
         );
         assert!(payload.python_fallback_usage_routes.is_empty());
         assert_eq!(payload.candidate_domains, candidate_write_domain_names());
-        assert_eq!(payload.ownership_surfaces.len(), 9);
+        assert_eq!(payload.ownership_surfaces.len(), 5);
         let backup_shadow = payload
             .ownership_surfaces
             .iter()
             .find(|surface| surface.domain == "backup_public_read_shadow_control_plane")
             .expect("backup_public_read_shadow_control_plane ownership should exist");
-        let backup_restore_followup = payload
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
-            .expect("backup_restore_vector_rebuild_followup ownership should exist");
         let backup_trigger = payload
             .route_family_readiness
             .iter()
             .find(|route| route.route_family == "/api/v1/data backup trigger")
             .expect("backup trigger readiness should exist");
-        let memory_rebuild_runtime = payload
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "memory_rebuild_runtime")
-            .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(payload.ownership_surfaces[0].owner, "python");
         assert_eq!(backup_shadow.owner, "python");
-        assert_eq!(backup_restore_followup.owner, "python");
         assert_eq!(backup_trigger.storage_owner, "Python");
-        assert_eq!(memory_rebuild_runtime.owner, "python");
     }
 
     #[tokio::test]
@@ -5161,29 +3550,17 @@ mod tests {
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
         assert!(payload.python_fallback_usage_routes.is_empty());
-        let backup_restore_followup = payload
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
-            .expect("backup_restore_vector_rebuild_followup ownership should exist");
         let export_trigger = payload
             .route_family_readiness
             .iter()
             .find(|route| route.route_family == "/api/v1/data export trigger + download")
             .expect("export trigger/download readiness should exist");
-        let memory_rebuild_runtime = payload
-            .ownership_surfaces
-            .iter()
-            .find(|surface| surface.domain == "memory_rebuild_runtime")
-            .expect("memory_rebuild_runtime ownership should exist");
         let chat_write = payload
             .ownership_surfaces
             .iter()
             .find(|surface| surface.domain == "chat_message_stream")
             .expect("chat_message_stream ownership should exist");
-        assert_eq!(backup_restore_followup.owner, "rust");
         assert_eq!(export_trigger.storage_owner, "Python");
-        assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(chat_write.owner, "rust");
     }
 
@@ -5229,14 +3606,6 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "maintenance_error_log_cleanup")
             .expect("maintenance_error_log_cleanup queue contract should exist");
-        let table_fill = contracts
-            .iter()
-            .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
-            .expect("memory_rebuild_table_fill_all queue contract should exist");
-        let table_fill_handoff = contracts
-            .iter()
-            .find(|contract| contract.domain == "memory_rebuild_table_fill_handoff_evidence")
-            .expect("memory_rebuild_table_fill_handoff_evidence queue contract should exist");
 
         assert_eq!(
             restore_trigger.queue,
@@ -5587,55 +3956,6 @@ mod tests {
             restore_artifact.queue,
             default_job_queue_names.restore_queue_name
         );
-        assert!(
-            table_fill
-                .consumer_owner
-                .contains("rust memory-rebuild-worker table_fill/all runtime")
-        );
-        assert!(
-            table_fill
-                .consumer_owner
-                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false")
-        );
-        assert_eq!(
-            table_fill.idempotency_key,
-            "active-job/advisory-lock guard before enqueue; queue payload carries job_id"
-        );
-        assert_eq!(
-            table_fill.visibility_timeout,
-            "none; Redis BRPOP removes the item when consumed"
-        );
-        assert_eq!(
-            table_fill.dead_letter,
-            "none; AsyncJob failed status is the current failure surface"
-        );
-        assert!(
-            table_fill
-                .rollback_target
-                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true")
-        );
-        assert!(
-            table_fill
-                .stop_line
-                .contains("Rust memory-rebuild-worker owns table_fill/all default")
-        );
-        assert!(
-            table_fill
-                .stop_line
-                .contains("not full scheduler/runtime handoff")
-        );
-        assert_eq!(
-            table_fill_handoff.task_name,
-            "rust.memory_rebuild.table_fill_handoff.evaluate"
-        );
-        assert!(
-            table_fill_handoff
-                .rollback_target
-                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true")
-        );
-        assert!(table_fill_handoff.stop_line.contains(
-            "source-bound owner-flip evidence for already Rust-owned table_fill/all runtime"
-        ));
     }
 
     #[test]
@@ -5643,7 +3963,7 @@ mod tests {
         let payload = parity_contracts_payload();
         let contracts = &payload.public_route_family_migration_contracts.contracts;
 
-        assert_eq!(contracts.len(), 21);
+        assert_eq!(contracts.len(), 20);
         let auth = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/auth")
@@ -5656,16 +3976,9 @@ mod tests {
             .iter()
             .find(|contract| contract.route_family == "/api/v1/user-profiles")
             .expect("user-profiles route-family contract should exist");
-        let character_memory_toggle = contracts
-            .iter()
-            .find(|contract| contract.route_family == "/api/v1/characters memory-toggle writes")
-            .expect("character memory-toggle route-family contract should exist");
         let character_crud = contracts
             .iter()
-            .find(|contract| {
-                contract.route_family
-                    == "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
-            })
+            .find(|contract| contract.route_family == "/api/v1/characters CRUD")
             .expect("character CRUD route-family contract should exist");
         let calendar_month_reads = contracts
             .iter()
@@ -5733,20 +4046,6 @@ mod tests {
                 .contains("not non-user-profile Python router retirement")
         );
         assert!(
-            character_memory_toggle
-                .traffic_owner
-                .starts_with("Rust-owned route-family")
-        );
-        assert_eq!(character_memory_toggle.storage_artifact_owner, "n/a");
-        assert!(
-            character_memory_toggle
-                .gateway_surface
-                .contains("RUST_API_UPSTREAM")
-        );
-        assert!(character_memory_toggle.stop_line.contains(
-            "character CRUD is Rust-owned in the paired row with no mounted Python rollback target"
-        ));
-        assert!(
             character_crud
                 .traffic_owner
                 .starts_with("Rust-owned route-family")
@@ -5763,12 +4062,12 @@ mod tests {
         );
         assert_eq!(character_crud.storage_artifact_owner, "n/a");
         assert!(character_crud.gateway_surface.contains("RUST_API_UPSTREAM"));
-        assert!(character_crud.gateway_surface.contains(
-            "character create/update/exact DELETE are Rust-owned among character writes"
-        ));
-        assert!(character_crud.stop_line.contains(
-            "memory-write side-effect ownership beyond character row/default auto-fill config setup"
-        ));
+        assert!(
+            character_crud
+                .rust_public_surface
+                .contains("memory_enabled")
+        );
+        assert!(character_crud.stop_line.contains("character detail PATCH"));
         assert!(
             calendar_month_reads
                 .traffic_owner
@@ -5814,11 +4113,9 @@ mod tests {
         );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
-        assert_eq!(
-            memory.traffic_owner,
-            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
-        );
-        assert!(memory.stop_line.contains("table_fill/all"));
+        assert_eq!(memory.traffic_owner, "rust");
+        assert!(memory.stop_line.contains("No legacy memory route"));
+        assert!(memory.cutover_ready);
         assert!(media.traffic_owner.starts_with("Rust-owned route-family"));
         assert!(
             media
@@ -5947,53 +4244,6 @@ mod tests {
             provider
                 .stop_line
                 .contains("not admin model-preset/admin task-default widening")
-        );
-    }
-
-    #[test]
-    fn parity_contracts_payload_reports_memory_route_family_boundaries() {
-        let payload = parity_contracts_payload();
-        let contracts = &payload.memory_route_family_contracts.surfaces;
-
-        assert_eq!(contracts.len(), 1);
-        let memory = &contracts[0];
-        assert_eq!(memory.route_family, "/api/v1/memory");
-        assert!(
-            memory
-                .phase_f_batch
-                .contains("Python memory FastAPI mount retired")
-        );
-        assert_eq!(
-            memory.traffic_owner,
-            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
-        );
-        assert_eq!(
-            memory.db_write_owner,
-            "Rust public memory handlers own vector-clear DELETE, table-scheme create/update/delete/duplicate/default materialization, table-fill generate/apply prompt/context loading, parser/application response shaping, token ledger best effort, audit rows, best-effort structured-memory embedding side effects, table-fill scheme create/update/delete/duplicate plus block create/update/delete/reorder for custom schemes, auto-fill config GET/PUT row read/upsert, memory rebuild estimate/active/status lookup and vectors-mode AsyncJob enqueue/cancel through candidate write, health/audit/visibility support reads/upsert plus health rebuild_clear audit emission, memory record list/search/create/update/AI-update/delete with stale structured embeddings cleared to NULL and user/AI audit rows, writeback status polling Redis snapshot reads, and writeback-progress SSE Redis snapshot/PubSub streaming. Python memory code remains compatibility/service code for direct helpers such as clear_character_vectors, auto_fill_if_due orchestration, table_fill/all worker runtime execution/orchestration, and writeback finalize/result shaping; it is not a mounted public memory rollback target."
-        );
-        assert_eq!(memory.scheduler_owner, "Python");
-        assert!(!memory.cutover_ready);
-        assert!(
-            memory
-                .stop_line
-                .contains("Memory public route-family Python rollback dependency is retired")
-        );
-        assert!(
-            memory
-                .stop_line
-                .contains("table_fill/all worker runtime execution")
-        );
-        assert!(
-            memory
-                .stop_line
-                .contains("writeback finalize/result shaping follow-up")
-        );
-        assert!(
-            payload
-                .memory_route_family_contracts
-                .non_claims
-                .iter()
-                .any(|claim| claim == "not table_fill/all memory rebuild runtime migration")
         );
     }
 
@@ -6287,14 +4537,14 @@ mod tests {
                 .as_array()
                 .expect("ownership_surfaces array")
                 .len(),
-            9
+            5
         );
         assert_eq!(
             json["route_family_readiness"]
                 .as_array()
                 .expect("route_family_readiness array")
                 .len(),
-            21
+            20
         );
         assert_eq!(json["python_fallback_usage_route_count"], 0);
         assert_eq!(
@@ -6406,8 +4656,6 @@ mod tests {
             secret_key: Some("secret"),
             encryption_key: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
             task_queue_name: Some("taskiq-custom"),
-            memory_writeback_queue_name: Some("writeback-custom"),
-            memory_rebuild_queue_name: Some("rebuild-custom"),
             export_queue_name: Some("export-custom"),
             backup_queue_name: Some("backup-custom"),
             restore_queue_name: Some("restore-custom"),
@@ -6438,8 +4686,6 @@ mod tests {
         assert!(app_state.provider_validation_public_https_only);
         assert!(!app_state.openai_compat_litellm_enabled);
         assert_eq!(app_state.task_queue_name, "taskiq-custom");
-        assert_eq!(app_state.memory_writeback_queue_name, "writeback-custom");
-        assert_eq!(app_state.memory_rebuild_queue_name, "rebuild-custom");
         assert_eq!(app_state.export_queue_name, "export-custom");
         assert_eq!(app_state.backup_queue_name, "backup-custom");
         assert_eq!(app_state.restore_queue_name, "restore-custom");
@@ -6463,12 +4709,6 @@ mod tests {
             app_state.encryption_key_b64.as_deref(),
             Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
         );
-        let expected = crate::runtime_metrics_payload_with_runtime_gates(
-            app_state.ownership_mode,
-            super::runtime_job_queue_metrics_for_state(&app_state).await,
-            super::runtime_scheduler_metrics_for_state(&app_state).await,
-            crate::python_runtime_gates_from_env(),
-        );
         let app = build_router(app_state);
         let response = app
             .oneshot(
@@ -6487,11 +4727,6 @@ mod tests {
         let queues = json["job_queue_metrics"]["queues"]
             .as_array()
             .expect("job queues array");
-        let writeback_queue = queues
-            .iter()
-            .find(|queue| queue["domain"] == "memory_writeback_execute")
-            .expect("memory_writeback_execute queue should exist");
-        assert_eq!(writeback_queue["queue_name"], "writeback-custom");
         let restore_trigger_queue = queues
             .iter()
             .find(|queue| queue["domain"] == "restore_trigger_to_python_taskiq")
@@ -6632,15 +4867,11 @@ mod tests {
         );
         assert_eq!(json["route_family_counts"]["disabled"], 1);
         assert_eq!(json["route_family_counts"]["shadow"], 1);
-        assert_eq!(json["route_family_counts"]["candidate_write"], 19);
-        assert_eq!(json["route_family_counts"]["rust_owner"], 0);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 17);
+        assert_eq!(json["route_family_counts"]["rust_owner"], 1);
         assert_eq!(json["ownership_surface_counts"]["python"], 0);
-        assert_eq!(json["ownership_surface_counts"]["rust"], 9);
+        assert_eq!(json["ownership_surface_counts"]["rust"], 5);
         assert_eq!(json["ownership_surface_counts"]["hybrid"], 0);
-        assert_eq!(
-            json,
-            serde_json::to_value(expected).expect("expected metrics payload should serialize")
-        );
     }
 
     async fn assert_public_backup_read_route_is_registered(path: &str) {
@@ -7137,74 +5368,19 @@ mod tests {
     #[tokio::test]
     async fn router_registers_public_memory_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000901";
-        let vector_id = "00000000-0000-0000-0000-000000000902";
-        let scheme_id = "00000000-0000-0000-0000-000000000903";
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            &format!("/api/v1/memory/vectors/{character_id}?limit=20&offset=0"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            &format!(
-                "/api/v1/memory/vectors/{character_id}/page?limit=20&offset=0&source_type=chat&q=hello&order=desc"
-            ),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            &format!("/api/v1/memory/vectors/{character_id}/{vector_id}"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            "/api/v1/memory/table-schemes",
-            Body::empty(),
-        )
-        .await;
+        for path in [
+            format!("/api/v1/memory/{character_id}/overview"),
+            format!("/api/v1/memory/{character_id}/memories"),
+            format!("/api/v1/memory/{character_id}/documents"),
+            format!("/api/v1/memory/{character_id}/mental-models"),
+            format!("/api/v1/memory/{character_id}/operations"),
+        ] {
+            assert_public_sidecar_route_requires_db(Method::GET, &path, Body::empty()).await;
+        }
         assert_public_sidecar_route_requires_db(
             Method::POST,
-            "/api/v1/memory/table-schemes",
-            Body::from(r#"{"name":"Custom","tables":{}}"#),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::PATCH,
-            &format!("/api/v1/memory/table-schemes/{scheme_id}"),
-            Body::from(r#"{"name":"Updated"}"#),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::DELETE,
-            &format!("/api/v1/memory/table-schemes/{scheme_id}"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::POST,
-            &format!("/api/v1/memory/table-schemes/{scheme_id}/duplicate"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            "/api/v1/memory/table-fill/schemes",
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            &format!("/api/v1/memory/table-fill/auto-config/{character_id}"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::PUT,
-            &format!("/api/v1/memory/table-fill/auto-config/{character_id}"),
-            Body::from(r#"{"enabled":true,"context_depth":3,"update_frequency":1}"#),
+            &format!("/api/v1/memory/{character_id}/query"),
+            Body::from(r#"{"mode":"recall","query":"shared memory"}"#),
         )
         .await;
     }
@@ -7404,19 +5580,13 @@ mod tests {
         assert_public_sidecar_route_requires_db(
             Method::PATCH,
             &format!("/api/v1/characters/{character_id}"),
-            Body::from(r#"{"name":"Rust Character v2"}"#),
+            Body::from(r#"{"name":"Rust Character v2","memory_enabled":false}"#),
         )
         .await;
         assert_public_sidecar_route_requires_db(
             Method::DELETE,
             &format!("/api/v1/characters/{character_id}"),
             Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::PATCH,
-            &format!("/api/v1/characters/{character_id}/memory-toggles"),
-            Body::from(r#"{"memory_recall_enabled":false}"#),
         )
         .await;
     }
@@ -7683,18 +5853,6 @@ mod tests {
             ChatSseEventName::ALL.map(ChatSseEventName::as_str).to_vec()
         );
         assert_eq!(
-            payload.memory_recall_steps,
-            MemoryRecallStep::ALL.map(MemoryRecallStep::as_str).to_vec()
-        );
-        assert_eq!(
-            payload.memory_retrieve_required_filters,
-            MEMORY_RETRIEVE_CONTRACT.required_filters.to_vec()
-        );
-        assert_eq!(
-            payload.memory_retrieve_format_prefix,
-            MEMORY_RETRIEVE_CONTRACT.format_prefix
-        );
-        assert_eq!(
             payload.auth_token_kinds,
             TokenKind::ALL.map(TokenKind::as_str).to_vec()
         );
@@ -7747,14 +5905,6 @@ mod tests {
         assert_eq!(payload.restore_error_contracts, restore_error_contracts());
         assert_eq!(payload.restore_start_contracts, restore_start_contracts());
         assert_eq!(
-            payload.memory_rebuild_contract_catalog,
-            memory_rebuild_contract_catalog()
-        );
-        assert_eq!(
-            payload.memory_route_family_contracts,
-            memory_route_family_contracts()
-        );
-        assert_eq!(
             payload.provider_validation_contracts,
             provider_validation_contracts()
         );
@@ -7788,10 +5938,6 @@ mod tests {
             provider_credential_http_error_contracts()
         );
         assert_eq!(
-            payload.memory_table_fill_http_error_contracts,
-            memory_table_fill_http_error_contracts()
-        );
-        assert_eq!(
             payload.character_http_error_contracts,
             character_http_error_contracts()
         );
@@ -7799,11 +5945,6 @@ mod tests {
         assert_eq!(payload.sticker_contracts, sticker_contracts());
         assert_eq!(payload.error_report_contracts, error_report_contracts());
         assert_eq!(payload.user_profile_contracts, user_profile_contracts());
-        assert_eq!(payload.character_read_contracts, character_read_contracts());
-        assert_eq!(
-            payload.character_write_contracts,
-            character_write_contracts()
-        );
         assert_eq!(
             payload.provider_credential_read_contracts,
             provider_credential_read_contracts()
@@ -7864,10 +6005,6 @@ mod tests {
         assert_eq!(json["runtime_modes"][0], "disabled");
         assert_eq!(json["auth_token_kinds"][1], "refresh");
         assert_eq!(
-            json["memory_retrieve_required_filters"],
-            serde_json::json!(["user_id", "character_id"])
-        );
-        assert_eq!(
             json["candidate_write_domains"],
             serde_json::json!(candidate_write_domain_names())
         );
@@ -7887,37 +6024,14 @@ mod tests {
             json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][1]["rollback_target"],
             "n/a"
         );
-        assert_eq!(
-            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][2]["domain"],
-            "memory_writeback"
-        );
-        assert_eq!(
-            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][2]["job_emitter_owner"],
-            "rust"
-        );
         let runtime_ownership = json["runtime_domain_ownership"]["ownership_surfaces"]
             .as_array()
             .expect("runtime ownership surfaces should be an array");
-        let memory_rebuild_control_plane = runtime_ownership
-            .iter()
-            .find(|surface| surface["domain"] == "memory_rebuild_control_plane")
-            .expect("memory_rebuild_control_plane ownership should exist");
         let backup_shadow = runtime_ownership
             .iter()
             .find(|surface| surface["domain"] == "backup_public_read_shadow_control_plane")
             .expect("backup_public_read_shadow_control_plane ownership should exist");
-        let backup_restore_followup = runtime_ownership
-            .iter()
-            .find(|surface| surface["domain"] == "backup_restore_vector_rebuild_followup")
-            .expect("backup_restore_vector_rebuild_followup ownership should exist");
-        let memory_rebuild_runtime = runtime_ownership
-            .iter()
-            .find(|surface| surface["domain"] == "memory_rebuild_runtime")
-            .expect("memory_rebuild_runtime ownership should exist");
-        assert_eq!(memory_rebuild_control_plane["owner"], "rust");
         assert_eq!(backup_shadow["owner"], "rust");
-        assert_eq!(backup_restore_followup["owner"], "rust");
-        assert_eq!(memory_rebuild_runtime["owner"], "rust");
         let runtime_queue_contracts = json["runtime_job_queue_contracts"]["contracts"]
             .as_array()
             .expect("runtime queue contracts should be an array");
@@ -7941,10 +6055,6 @@ mod tests {
             .iter()
             .find(|contract| contract["domain"] == "scheduler_handoff_evidence")
             .expect("scheduler_handoff_evidence queue contract should exist");
-        let table_fill_handoff_queue = runtime_queue_contracts
-            .iter()
-            .find(|contract| contract["domain"] == "memory_rebuild_table_fill_handoff_evidence")
-            .expect("memory_rebuild_table_fill_handoff_evidence queue contract should exist");
         assert_eq!(
             restore_trigger_queue["task_name"],
             "app.services.backup:restore_user_task"
@@ -7972,10 +6082,6 @@ mod tests {
             scheduler_handoff_queue["task_name"],
             "rust.scheduler_handoff.evaluate"
         );
-        assert_eq!(
-            table_fill_handoff_queue["task_name"],
-            "rust.memory_rebuild.table_fill_handoff.evaluate"
-        );
         let route_family_contracts = json["public_route_family_migration_contracts"]["contracts"]
             .as_array()
             .expect("public route-family contracts should be an array");
@@ -7992,10 +6098,8 @@ mod tests {
             "Rust-owned route-family (AUTH_API_UPSTREAM defaults to Rust; no mounted Python auth rollback target)"
         );
         assert_eq!(route_family_auth["cutover_ready"], false);
-        assert_eq!(
-            route_family_memory["traffic_owner"],
-            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
-        );
+        assert_eq!(route_family_memory["traffic_owner"], "rust");
+        assert_eq!(route_family_memory["cutover_ready"], true);
         let storage_artifact_contracts = json["storage_artifact_handoff_contracts"]["contracts"]
             .as_array()
             .expect("storage/artifact handoff contracts should be an array");
@@ -8113,14 +6217,6 @@ mod tests {
             serde_json::Value::Null
         );
         assert_eq!(
-            json["memory_rebuild_contract_catalog"]["http_errors"]["start_conflict"]["detail"],
-            "A rebuild job is already active for this character"
-        );
-        assert_eq!(
-            json["memory_rebuild_contract_catalog"]["estimate"]["table_fill_batches"],
-            25
-        );
-        assert_eq!(
             json["provider_validation_contracts"]["cases"][0]["name"],
             "block_private_host"
         );
@@ -8187,14 +6283,6 @@ mod tests {
             "Prompt Scheme not found"
         );
         assert_eq!(
-            json["character_read_contracts"]["detail_response"]["name"],
-            "Test Character"
-        );
-        assert_eq!(
-            json["character_read_contracts"]["legacy_detail_response"]["memory_recall_config"]["chat_recall_k"],
-            6
-        );
-        assert_eq!(
             json["provider_credential_read_contracts"]["list_response"][0]["provider"],
             "openai"
         );
@@ -8224,11 +6312,11 @@ mod tests {
         );
         assert_eq!(
             json["prompt_read_contracts"]["settings_models_list_response"][1]["task_type"],
-            "table_fill"
+            "vision"
         );
         assert_eq!(
             json["prompt_read_contracts"]["settings_model_detail_response"]["warning"],
-            "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+            serde_json::Value::Null
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["route_family"],
@@ -8279,15 +6367,7 @@ mod tests {
         );
         assert_eq!(json["message_history_read_contracts"]["has_more"], false);
         assert_eq!(
-            json["memory_table_fill_http_error_contracts"]["scheme_not_found"]["detail"],
-            "Scheme not found"
-        );
-        assert_eq!(
-            json["memory_table_fill_http_error_contracts"]["block_not_found"]["detail"],
-            "Block not found"
-        );
-        assert_eq!(
-            json["settings_model_preset_validation_contracts"]["cases"][2]["expected"]["error"],
+            json["settings_model_preset_validation_contracts"]["cases"][1]["expected"]["error"],
             "Task image_generation requires a image_generation preset, got text"
         );
     }
@@ -8642,101 +6722,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_materializes_internal_memory_table_fill_scheme_not_found_detail() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory/table-fill/error/scheme-not-found/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
+    async fn router_does_not_mount_legacy_memory_runtime_routes() {
+        for route in [
+            "/_internal/memory/route-family/contracts",
+            "/_internal/memory-rebuild/control-plane/materialize",
+            "/_internal/candidate-write/memory-writeback",
+            "/_internal/memory/vector/clear/preflight",
+        ] {
+            let response = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity))
+                .oneshot(
+                    authenticated_request_builder()
+                        .uri(route)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
                 .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 404,
-                "detail": "Scheme not found"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_memory_table_fill_block_not_found_detail() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory/table-fill/error/block-not-found/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 404,
-                "detail": "Block not found"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_serves_internal_memory_route_family_contracts() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/_internal/memory/route-family/contracts")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/memory");
-        assert_eq!(
-            json["surfaces"][0]["traffic_owner"],
-            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
-        );
-        assert_eq!(json["surfaces"][0]["scheduler_owner"], "Python");
-        assert!(
-            json["surfaces"][0]["stop_line"]
-                .as_str()
-                .unwrap()
-                .contains("table_fill/all worker runtime execution")
-        );
-        assert!(
-            json["non_claims"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|claim| claim == "not broad public /api cutover")
-        );
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{route}");
+        }
     }
 
     #[tokio::test]
@@ -8914,7 +6917,7 @@ mod tests {
         assert_eq!(json["scheme_detail_response"]["scope"], "chat");
         assert_eq!(
             json["settings_model_detail_response"]["warning"],
-            "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+            serde_json::Value::Null
         );
     }
 
@@ -9058,50 +7061,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_serves_internal_character_write_contracts() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/_internal/characters/write-contracts")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json["operations"][0]["operation"],
-            "POST /api/v1/characters create"
-        );
-        assert_eq!(
-            json["operations"][0]["traffic_owner"],
-            "Rust-owned route-family (POST/OPTIONS /api/v1/characters -> Rust; no mounted Python characters rollback target)"
-        );
-        assert_eq!(
-            json["operations"][1]["operation"],
-            "PATCH /api/v1/characters/{character_id} update"
-        );
-        assert_eq!(
-            json["operations"][1]["rust_public_router"],
-            "PATCH /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
-        );
-        assert!(
-            json["non_claims"]
-                .as_array()
-                .expect("nonclaims")
-                .iter()
-                .any(|claim| claim == "not Python retirement")
-        );
-    }
-
-    #[tokio::test]
     async fn router_builds_internal_character_write_create_defaults_payload() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
@@ -9153,7 +7112,7 @@ mod tests {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
-            "create_fields": ["name", "memory_recall_config"]
+            "create_fields": ["name", "memory_enabled"]
         });
         let response = app
             .oneshot(
@@ -9181,146 +7140,6 @@ mod tests {
         assert!(stop_line.contains("before Rust public create"));
         assert!(stop_line.contains("does not cut over broad /api"));
         assert!(stop_line.contains("does not retire Python"));
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_vector_clear_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_fill_auto_config_upsert_preflight_without_db_pool()
-     {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "enabled": true,
-            "scheme_id": "00000000-0000-0000-0000-000000000333",
-            "table_scheme_id": null,
-            "context_depth": 3,
-            "update_frequency": 1,
-            "table_configs": {"chat_summaries": {"enabled": true, "context_depth": 5}}
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[test]
-    fn auto_fill_config_preflight_not_found_errors_map_to_http_not_found() {
-        for (error, expected_message) in [
-            (
-                crate::MemoryTableFillAutoConfigPreflightError::CharacterNotFound,
-                "Ai Character not found",
-            ),
-            (
-                crate::MemoryTableFillAutoConfigPreflightError::SchemeNotFound,
-                "Scheme not found",
-            ),
-            (
-                crate::MemoryTableFillAutoConfigPreflightError::TableSchemeNotFound,
-                "Table scheme not found",
-            ),
-        ] {
-            let (status, payload) = super::map_memory_table_fill_auto_config_preflight_error(error);
-            assert_eq!(status, StatusCode::NOT_FOUND);
-            assert_eq!(payload.0.error, expected_message);
-        }
-    }
-
-    #[tokio::test]
-    async fn router_serves_internal_memory_table_fill_scheme_create_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "name": "Daily memory",
-            "prompt_text": "prompt",
-            "temperature": 0.7,
-            "block_count": 1,
-            "blocks": [{
-                "role": "system",
-                "title": "Main Prompt",
-                "content": "prompt",
-                "enabled": true,
-                "order_no": 0
-            }]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["create_allowed"], serde_json::json!(true));
-        assert_eq!(json["non_mutating"], serde_json::json!(true));
-        assert_eq!(json["block_count"], serde_json::json!(1));
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop_line string")
-                .contains("does not itself own gateway routing")
-        );
     }
 
     #[tokio::test]
@@ -9392,7 +7211,7 @@ mod tests {
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
             "character_id": "00000000-0000-0000-0000-000000000222",
-            "update_fields": ["name", "memory_recall_config"]
+            "update_fields": ["name", "memory_enabled"]
         });
         let response = app
             .oneshot(
@@ -9416,352 +7235,6 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_serves_internal_memory_table_scheme_create_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "name": "Custom scheme",
-            "description": "description",
-            "tables": {
-                "tasks": {
-                    "display_name": "Tasks",
-                    "columns": [{"key": "title", "name": "Title", "ui_type": "text"}],
-                    "rules": {"init": "", "insert": "", "update": "", "delete": ""}
-                }
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["create_allowed"], serde_json::json!(true));
-        assert_eq!(json["non_mutating"], serde_json::json!(true));
-        assert_eq!(json["table_count"], serde_json::json!(1));
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop_line string")
-                .contains("does not insert, update, or delete table_schemes")
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_scheme_update_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "scheme_id": "00000000-0000-0000-0000-000000000222",
-            "update_fields": ["name", "tables"],
-            "name": "Updated scheme",
-            "tables": {
-                "tasks": {"display_name": "Tasks", "columns": []}
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_SCHEME_UPDATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_scheme_delete_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "scheme_id": "00000000-0000-0000-0000-000000000222"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_SCHEME_DELETE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_scheme_duplicate_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "scheme_id": "00000000-0000-0000-0000-000000000222"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_SCHEME_DUPLICATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_fill_scheme_update_preflight_without_db_pool() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "scheme_id": "00000000-0000-0000-0000-000000000222",
-            "update_fields": ["name", "temperature"]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_SCHEME_UPDATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_fill_scheme_block_create_preflight_without_db_pool()
-     {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "scheme_id": "00000000-0000-0000-0000-000000000222",
-            "role": "system",
-            "title": "Main Prompt",
-            "content": "prompt",
-            "enabled": true,
-            "order_no": 0
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_CREATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_fill_scheme_block_update_preflight_without_db_pool()
-     {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "block_id": "00000000-0000-0000-0000-000000000333",
-            "update_fields": ["title"],
-            "title": "Updated"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_UPDATE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_fill_scheme_block_delete_preflight_without_db_pool()
-     {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "block_id": "00000000-0000-0000-0000-000000000333"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_DELETE_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_internal_memory_table_fill_scheme_block_reorder_preflight_without_db_pool()
-     {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "scheme_id": "00000000-0000-0000-0000-000000000222",
-            "block_ids": ["00000000-0000-0000-0000-000000000333"]
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri(MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE)
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({"error": "database pool is not configured"})
-        );
-    }
-
-    #[tokio::test]
-    async fn router_serves_internal_character_read_contracts() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/_internal/characters/read-contracts")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["detail_response"]["name"], "Test Character");
-        assert_eq!(json["list_response"].as_array().expect("list").len(), 2);
-        assert_eq!(
-            json["legacy_detail_response"]["memory_recall_config"]["chat_recall_k"],
-            6
         );
     }
 
@@ -9816,184 +7289,6 @@ mod tests {
         assert_eq!(json["head_id"], "00000000-0000-0000-0000-000000000061");
         assert_eq!(json["next_cursor"], Value::Null);
         assert_eq!(json["has_more"], false);
-    }
-
-    #[tokio::test]
-    async fn router_builds_internal_character_memory_recall_create_payload() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "memory_recall_config": {
-                "vector_top_k": 6,
-                "structured_top_k": 11,
-                "summary_skip_turns": 8,
-                "summary_load_turns": 14
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/character-memory/recall/create-payload")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "vector_max_distance": 0.85,
-                "characters_recall_k": 11,
-                "events_recall_k": 11,
-                "tasks_recall_k": 11,
-                "characters_keep_k": 4,
-                "events_keep_k": 7,
-                "tasks_keep_k": 4,
-                "chat_recall_k": 6,
-                "chat_keep_k": 5,
-                "chunk_context_enabled": true,
-                "chunk_context_keep_k": 4,
-                "recent_summary_skip_turns": 8,
-                "recent_summary_load_turns": 14,
-                "recent_summary_keep_k": 6
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_builds_internal_character_memory_recall_update_payload() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "memory_recall_config": {
-                "chat_recall_k": 7,
-                "recent_summary_load_turns": 14
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/character-memory/recall/update-payload")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "chat_recall_k": 7,
-                "recent_summary_load_turns": 14
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_builds_internal_character_memory_recall_response_payload() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "stored_memory_recall_config": {
-                "chat_recall_k": 7,
-                "recent_summary_load_turns": 14
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/character-memory/recall/response-payload")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "vector_max_distance": 0.85,
-                "characters_recall_k": 8,
-                "events_recall_k": 12,
-                "tasks_recall_k": 8,
-                "characters_keep_k": 4,
-                "events_keep_k": 7,
-                "tasks_keep_k": 4,
-                "chat_recall_k": 7,
-                "chat_keep_k": 5,
-                "chunk_context_enabled": true,
-                "chunk_context_keep_k": 4,
-                "recent_summary_skip_turns": 10,
-                "recent_summary_load_turns": 14,
-                "recent_summary_keep_k": 6
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_applies_internal_character_memory_toggle_patch() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "current_state": {
-                "memory_recall_enabled": true,
-                "memory_write_enabled": true,
-                "memory_recall_visible_in_chat": true,
-                "memory_write_visible_in_chat": true
-            },
-            "patch": {
-                "memory_recall_visible_in_chat": false,
-                "memory_write_visible_in_chat": false
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/character-memory/toggles/apply")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "memory_recall_enabled": true,
-                "memory_write_enabled": true,
-                "memory_recall_visible_in_chat": false,
-                "memory_write_visible_in_chat": false
-            })
-        );
     }
 
     #[tokio::test]
@@ -13929,975 +11224,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_materializes_internal_memory_rebuild_control_plane_response() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let body = serde_json::json!({
-            "job": {
-                "job_id": "00000000-0000-0000-0000-000000000099",
-                "status": "running",
-                "mode": "vectors",
-                "result": {
-                    "stage": "vectorizing",
-                    "processed": 3,
-                    "total": 10
-                },
-                "error_message": null,
-                "created_at": "2026-01-01T00:00:00Z",
-                "updated_at": "2026-01-01T00:00:00Z"
-            }
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/materialize")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "job_id": "00000000-0000-0000-0000-000000000099",
-                "status": "running",
-                "mode": "vectors",
-                "progress": {
-                    "stage": "vectorizing",
-                    "processed": 3,
-                    "total": 10
-                },
-                "result": null,
-                "error": null,
-                "created_at": "2026-01-01T00:00:00Z",
-                "updated_at": "2026-01-01T00:00:00Z"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_loads_internal_memory_rebuild_active_status() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/active")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["status"], "running");
-        assert_eq!(json["progress"]["stage"], "vectorizing");
-    }
-
-    #[tokio::test]
-    async fn router_active_lookup_returns_null_when_character_has_no_job() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000444"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/active")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json, Value::Null);
-    }
-
-    #[tokio::test]
-    async fn router_active_lookup_rejects_unknown_character() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000000"
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/active")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({ "error": "Ai Character not found" })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_loads_internal_memory_rebuild_status_or_404() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let ok_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "job_id": "00000000-0000-0000-0000-000000000333"
-        });
-        let ok_response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/status")
-                    .header("content-type", "application/json")
-                    .body(Body::from(ok_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(ok_response.status(), StatusCode::OK);
-        let ok_json: Value = serde_json::from_slice(
-            &to_bytes(ok_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(ok_json["status"], "completed");
-        assert_eq!(ok_json["result"]["processed"], 10);
-
-        let missing_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "job_id": "00000000-0000-0000-0000-000000000000"
-        });
-        let missing_response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/status")
-                    .header("content-type", "application/json")
-                    .body(Body::from(missing_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
-        let missing_json: Value = serde_json::from_slice(
-            &to_bytes(missing_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            missing_json,
-            serde_json::json!({ "error": "Job not found" })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_requires_character_scope_for_internal_memory_rebuild_status() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "job_id": "00000000-0000-0000-0000-000000000333"
-        });
-
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/status")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    }
-
-    #[tokio::test]
-    async fn router_loads_internal_memory_rebuild_estimate_or_character_404() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let ok_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222"
-        });
-        let ok_response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/estimate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(ok_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(ok_response.status(), StatusCode::OK);
-        let ok_json: Value = serde_json::from_slice(
-            &to_bytes(ok_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            ok_json,
-            serde_json::json!({
-                "conversation_count": 10,
-                "message_count": 100,
-                "context_depth": 5,
-                "update_frequency": 2,
-                "table_fill_batches": 25
-            })
-        );
-
-        let empty_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000555"
-        });
-        let empty_response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/estimate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(empty_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(empty_response.status(), StatusCode::OK);
-        let empty_json: Value = serde_json::from_slice(
-            &to_bytes(empty_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            empty_json,
-            serde_json::json!({
-                "conversation_count": 10,
-                "message_count": 0,
-                "context_depth": 5,
-                "update_frequency": 2,
-                "table_fill_batches": 0
-            })
-        );
-
-        let missing_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000000"
-        });
-        let missing_response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/estimate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(missing_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
-        let missing_json: Value = serde_json::from_slice(
-            &to_bytes(missing_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            missing_json,
-            serde_json::json!({ "error": "Ai Character not found" })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_builds_internal_memory_rebuild_start_payload() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "character_id": "00000000-0000-0000-0000-000000000002",
-            "mode": "vectors",
-            "start_from": null
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/start-payload")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "character_id": "00000000-0000-0000-0000-000000000002",
-                "mode": "vectors",
-                "start_from": 0
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_rejects_invalid_memory_rebuild_start_mode() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "character_id": "00000000-0000-0000-0000-000000000002",
-            "mode": "archive",
-            "start_from": 0
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/start-payload")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "error": "String should match pattern"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_orchestrates_internal_memory_rebuild_start_payload_or_404() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let ok_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "mode": "vectors",
-            "start_from": null
-        });
-        let ok_response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/start-orchestration")
-                    .header("content-type", "application/json")
-                    .body(Body::from(ok_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(ok_response.status(), StatusCode::OK);
-        let ok_json: Value = serde_json::from_slice(
-            &to_bytes(ok_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            ok_json,
-            serde_json::json!({
-                "character_id": "00000000-0000-0000-0000-000000000222",
-                "mode": "vectors",
-                "start_from": 0
-            })
-        );
-
-        let missing_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000000",
-            "mode": "vectors",
-            "start_from": null
-        });
-        let missing_response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/start-orchestration")
-                    .header("content-type", "application/json")
-                    .body(Body::from(missing_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
-        let missing_json: Value = serde_json::from_slice(
-            &to_bytes(missing_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            missing_json,
-            serde_json::json!({ "error": "Ai Character not found" })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_applies_internal_memory_rebuild_cancel_payload() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let body = serde_json::json!({
-            "payload": {
-                "character_id": "00000000-0000-0000-0000-000000000002",
-                "mode": "all",
-                "start_from": 0
-            },
-            "discard": true
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/cancel-payload")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "character_id": "00000000-0000-0000-0000-000000000002",
-                "mode": "all",
-                "start_from": 0,
-                "cancel_discard": true
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_loads_internal_memory_rebuild_cancel_payload_or_404() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let ok_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "job_id": "00000000-0000-0000-0000-000000000333"
-        });
-        let ok_response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/cancel-lookup")
-                    .header("content-type", "application/json")
-                    .body(Body::from(ok_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(ok_response.status(), StatusCode::OK);
-        let ok_json: Value = serde_json::from_slice(
-            &to_bytes(ok_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            ok_json,
-            serde_json::json!({
-                "character_id": "00000000-0000-0000-0000-000000000222",
-                "mode": "all",
-                "start_from": 0
-            })
-        );
-
-        let missing_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000999",
-            "job_id": "00000000-0000-0000-0000-000000000333"
-        });
-        let missing_response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/cancel-lookup")
-                    .header("content-type", "application/json")
-                    .body(Body::from(missing_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
-        let missing_json: Value = serde_json::from_slice(
-            &to_bytes(missing_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            missing_json,
-            serde_json::json!({ "error": "Job not found or not cancellable" })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_orchestrates_internal_memory_rebuild_cancel_payload_or_404() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
-            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
-            s
-        });
-        let ok_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "job_id": "00000000-0000-0000-0000-000000000333",
-            "discard": true
-        });
-        let ok_response = app
-            .clone()
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/cancel-orchestration")
-                    .header("content-type", "application/json")
-                    .body(Body::from(ok_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(ok_response.status(), StatusCode::OK);
-        let ok_json: Value = serde_json::from_slice(
-            &to_bytes(ok_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            ok_json,
-            serde_json::json!({
-                "character_id": "00000000-0000-0000-0000-000000000222",
-                "mode": "all",
-                "start_from": 0,
-                "cancel_discard": true
-            })
-        );
-
-        let missing_body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000999",
-            "job_id": "00000000-0000-0000-0000-000000000333",
-            "discard": true
-        });
-        let missing_response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/cancel-orchestration")
-                    .header("content-type", "application/json")
-                    .body(Body::from(missing_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
-        let missing_json: Value = serde_json::from_slice(
-            &to_bytes(missing_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            missing_json,
-            serde_json::json!({ "error": "Job not found or not cancellable" })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_memory_rebuild_http_start_conflict() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/error/start-conflict/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 409,
-                "detail": "A rebuild job is already active for this character"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_memory_rebuild_http_status_not_found() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/error/status-not-found/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 404,
-                "detail": "Job not found"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_memory_rebuild_http_cancel_not_found() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 404,
-                "detail": "Job not found or not cancellable"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_internal_memory_rebuild_http_start_enqueue_failure() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "status_code": 500,
-                "detail": "Failed to start rebuild job"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_starts_candidate_memory_rebuild_runtime() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
-            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "mode": "vectors",
-            "start_from": null
-        });
-        let response = app
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-rebuild-runtime/start")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "job_id": "00000000-0000-0000-0000-000000000010",
-                "status": "pending",
-                "mode": "vectors"
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_cancels_candidate_memory_rebuild_runtime() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
-            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_id": "00000000-0000-0000-0000-000000000222",
-            "job_id": "00000000-0000-0000-0000-000000000333",
-            "discard": true
-        });
-        let response = app
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-rebuild-runtime/cancel")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "ok": true,
-                "discard": true
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn router_materializes_candidate_memory_rebuild_runtime_start_gate() {
-        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
-        let body = serde_json::json!({
-            "mode": "table_fill"
-        });
-        let response = app
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-rebuild-runtime/start-gate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["mode"], "table_fill");
-        assert_eq!(json["rust_runtime_start_allowed"], true);
-        assert_eq!(json["python_control_plane_required"], false);
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("now allows")
-        );
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("table_fill")
-        );
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("rollback compatibility")
-        );
-    }
-
-    #[tokio::test]
-    async fn router_enqueues_backup_restore_vector_rebuilds() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
-            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
-            s
-        });
-        let body = serde_json::json!({
-            "user_id": "00000000-0000-0000-0000-000000000111",
-            "character_ids": [
-                "00000000-0000-0000-0000-000000000222",
-                "00000000-0000-0000-0000-000000000222",
-                "00000000-0000-0000-0000-000000000333"
-            ]
-        });
-        let response = app
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "queued_jobs": [
-                    {
-                        "character_id": "00000000-0000-0000-0000-000000000222",
-                        "job_id": "00000000-0000-0000-0000-000000000010"
-                    },
-                    {
-                        "character_id": "00000000-0000-0000-0000-000000000333",
-                        "job_id": "00000000-0000-0000-0000-000000000010"
-                    }
-                ],
-                "warnings": []
-            })
-        );
-    }
-
-    #[tokio::test]
     async fn candidate_write_route_rejects_missing_internal_service_token() {
         let app = build_router({
             let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
@@ -14973,866 +11299,6 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    }
-
-    #[tokio::test]
-    async fn candidate_write_routes_serialize_stubbed_service_payloads() {
-        let app = build_router({
-            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
-            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
-            s
-        });
-
-        let start_body = serde_json::json!({
-            "conversation_id": "00000000-0000-0000-0000-000000000010",
-            "parent_id": "00000000-0000-0000-0000-000000000011"
-        });
-        let start_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/message-start")
-                    .header("content-type", "application/json")
-                    .body(Body::from(start_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(start_response.status(), StatusCode::OK);
-        let start_json: Value = serde_json::from_slice(
-            &to_bytes(start_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(start_json["role"], "assistant");
-        assert!(start_json.get("regen_group_id").is_none());
-
-        let finalize_body = serde_json::to_string(&CandidateChatFinalizeRequest {
-            assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
-                .expect("uuid should parse"),
-            final_content: "hello".to_string(),
-            thinking: Some("step 1".to_string()),
-            metadata: None,
-            plan: sample_plan(),
-        })
-        .expect("finalize body should serialize");
-        let finalize_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/chat-finalize")
-                    .header("content-type", "application/json")
-                    .body(Body::from(finalize_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(finalize_response.status(), StatusCode::OK);
-        let finalize_json: Value = serde_json::from_slice(
-            &to_bytes(finalize_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(finalize_json["token_usage_event"]["provider"], "fake");
-        assert_eq!(finalize_json["memory_update_event"]["status"], "enqueued");
-
-        let content_body = serde_json::to_string(&CandidateMessageContentRequest {
-            assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
-                .expect("uuid should parse"),
-            final_content: "cleaned".to_string(),
-            thinking: Some("step 1".to_string()),
-            metadata: None,
-            finalize: true,
-        })
-        .expect("content body should serialize");
-        let content_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/message-content")
-                    .header("content-type", "application/json")
-                    .body(Body::from(content_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(content_response.status(), StatusCode::OK);
-        let content_json: Value = serde_json::from_slice(
-            &to_bytes(content_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            content_json["assistant_message_id"],
-            "00000000-0000-0000-0000-000000000222"
-        );
-
-        let cancel_body = serde_json::to_string(&CandidateMessageCancelRequest {
-            assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
-                .expect("uuid should parse"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000010")
-                .expect("uuid should parse"),
-            parent_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000011")
-                .expect("uuid should parse"),
-            partial_content: String::new(),
-            thinking: None,
-            restore_message_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000333").expect("uuid should parse"),
-            ),
-        })
-        .expect("cancel body should serialize");
-        let cancel_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/message-cancel")
-                    .header("content-type", "application/json")
-                    .body(Body::from(cancel_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(cancel_response.status(), StatusCode::OK);
-        let cancel_json: Value = serde_json::from_slice(
-            &to_bytes(cancel_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(cancel_json["outcome"], "soft_deleted");
-        assert_eq!(
-            cancel_json["restored_message_id"],
-            "00000000-0000-0000-0000-000000000333"
-        );
-
-        let prepare_body = serde_json::to_string(&CandidateMemoryWritebackPrepareRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                .expect("uuid should parse"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                .expect("uuid should parse"),
-            message_ids: vec![
-                Uuid::parse_str("00000000-0000-0000-0000-000000000777").expect("uuid should parse"),
-                Uuid::parse_str("00000000-0000-0000-0000-000000000888").expect("uuid should parse"),
-            ],
-            user_profile_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000666").expect("uuid should parse"),
-            ),
-            max_chunk_chars: 2000,
-        })
-        .expect("prepare body should serialize");
-        let prepare_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback-prepare")
-                    .header("content-type", "application/json")
-                    .body(Body::from(prepare_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(prepare_response.status(), StatusCode::OK);
-        let prepare_json: Value = serde_json::from_slice(
-            &to_bytes(prepare_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(prepare_json["message_count"], 2);
-
-        let embed_body = serde_json::to_string(&CandidateMemoryWritebackEmbedRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                .expect("uuid should parse"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                .expect("uuid should parse"),
-            texts: vec!["hello".to_string(), "world".to_string()],
-        })
-        .expect("embed body should serialize");
-        let embed_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback-embed")
-                    .header("content-type", "application/json")
-                    .body(Body::from(embed_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(embed_response.status(), StatusCode::OK);
-        let embed_json: Value = serde_json::from_slice(
-            &to_bytes(embed_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(embed_json["provider"], "openai");
-        assert_eq!(embed_json["vectors"][0], serde_json::json!([0.1, 0.2]));
-
-        let text_body = serde_json::to_string(&CandidateTextGenerateRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            conversation_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000444").expect("uuid should parse"),
-            ),
-            task_type: "main_chat".to_string(),
-            prompt: "compress me".to_string(),
-            max_tokens: 120,
-            temperature: 0.3,
-            reasoning_effort: None,
-            enable_thinking: false,
-        })
-        .expect("text body should serialize");
-        let text_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/text-generate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(text_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(text_response.status(), StatusCode::OK);
-        let text_json: Value = serde_json::from_slice(
-            &to_bytes(text_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(text_json["provider"], "openai");
-        assert_eq!(text_json["content"], "generated: main_chat");
-
-        let store_body = serde_json::to_string(&CandidateMemoryVectorStoreRequest {
-            records: vec![CandidateMemoryVectorRecordRequest {
-                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                    .expect("uuid should parse"),
-                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                    .expect("uuid should parse"),
-                user_profile_id: Some(
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000666")
-                        .expect("uuid should parse"),
-                ),
-                content: "小林: hello".to_string(),
-                embedding: vec![0.1, 0.2, 0.3],
-                source_type: "chat".to_string(),
-                chunk_metadata_json: Some("{\"turn_count\":1}".to_string()),
-                source_message_ids: Some(vec!["00000000-0000-0000-0000-000000000777".to_string()]),
-            }],
-        })
-        .expect("store body should serialize");
-        let store_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback-store")
-                    .header("content-type", "application/json")
-                    .body(Body::from(store_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(store_response.status(), StatusCode::OK);
-        let store_json: Value = serde_json::from_slice(
-            &to_bytes(store_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(store_json["stored_count"], 1);
-
-        let progress_body = serde_json::to_string(&CandidateMemoryWritebackProgressRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000888")
-                .expect("uuid should parse"),
-            step: "embedding".to_string(),
-            status: "running".to_string(),
-            detail: Some(serde_json::json!({"vector_count": 1})),
-        })
-        .expect("progress body should serialize");
-        let progress_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback-progress")
-                    .header("content-type", "application/json")
-                    .body(Body::from(progress_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(progress_response.status(), StatusCode::OK);
-        let progress_json: Value = serde_json::from_slice(
-            &to_bytes(progress_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(progress_json["step"], "embedding");
-        assert_eq!(progress_json["status"], "running");
-
-        let compression_body = serde_json::to_string(&CandidateMemoryCompressionRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                .expect("uuid should parse"),
-        })
-        .expect("compression body should serialize");
-        let compression_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback-compress")
-                    .header("content-type", "application/json")
-                    .body(Body::from(compression_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(compression_response.status(), StatusCode::OK);
-        let compression_json: Value = serde_json::from_slice(
-            &to_bytes(compression_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(compression_json["world_anchor_compressed"], true);
-        assert_eq!(compression_json["character_dynamics_compressed"], 1);
-
-        let execute_body = serde_json::to_string(&CandidateMemoryWritebackExecuteRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                .expect("uuid should parse"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                .expect("uuid should parse"),
-            message_ids: vec![
-                Uuid::parse_str("00000000-0000-0000-0000-000000000777").expect("uuid should parse"),
-                Uuid::parse_str("00000000-0000-0000-0000-000000000888").expect("uuid should parse"),
-            ],
-            user_profile_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000666").expect("uuid should parse"),
-            ),
-            max_chunk_chars: 2000,
-        })
-        .expect("execute body should serialize");
-        let execute_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback-execute")
-                    .header("content-type", "application/json")
-                    .body(Body::from(execute_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(execute_response.status(), StatusCode::OK);
-        let execute_json: Value = serde_json::from_slice(
-            &to_bytes(execute_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(execute_json["status"], "ok");
-        assert_eq!(execute_json["chunks_stored"], 1);
-
-        let due_auto_fill_body =
-            serde_json::to_string(&CandidateMemoryWritebackDueAutoFillFoundationRequest {
-                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                    .expect("uuid should parse"),
-                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                    .expect("uuid should parse"),
-                conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                    .expect("uuid should parse"),
-                message_ids: vec![
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000777")
-                        .expect("uuid should parse"),
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000888")
-                        .expect("uuid should parse"),
-                ],
-                progress_message_id: Some(
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000888")
-                        .expect("uuid should parse"),
-                ),
-                execute_status: "ok".to_string(),
-                chunks_stored: 1,
-                error: None,
-                prompt: "fill table from due writeback".to_string(),
-                max_tokens: 1024,
-                temperature: 0.4,
-                parser_context: MemoryTableFillResponseParserContext::default(),
-                chat_summary_metadata: Map::new(),
-            })
-            .expect("due auto-fill foundation body should serialize");
-        let due_auto_fill_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-writeback/due-auto-fill-foundation")
-                    .header("content-type", "application/json")
-                    .body(Body::from(due_auto_fill_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(due_auto_fill_response.status(), StatusCode::OK);
-        let due_auto_fill_json: Value = serde_json::from_slice(
-            &to_bytes(due_auto_fill_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(due_auto_fill_json["finalize_plan"]["result_status"], "ok");
-        assert_eq!(due_auto_fill_json["embedding_error_count"], 0);
-        assert_eq!(due_auto_fill_json["embedding_warning_count"], 0);
-        assert_eq!(due_auto_fill_json["embedding_results"], json!([]));
-        assert!(
-            due_auto_fill_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains(
-                    "Python memory_writeback_finalize_task is opt-in rollback compatibility only"
-                )
-        );
-
-        let mut table_index_map = std::collections::BTreeMap::new();
-        table_index_map.insert(0, "tasks".to_string());
-        let mut row_id_map = std::collections::BTreeMap::new();
-        row_id_map.insert(
-            "tasks".to_string(),
-            vec![
-                Uuid::parse_str("00000000-0000-0000-0000-000000000999").expect("uuid should parse"),
-            ],
-        );
-        let mut column_maps = std::collections::BTreeMap::new();
-        column_maps.insert(
-            "tasks".to_string(),
-            vec![
-                MemoryTableFillColumnDescriptor {
-                    key: "task_code".to_string(),
-                    typed_field: Some("title".to_string()),
-                },
-                MemoryTableFillColumnDescriptor {
-                    key: "status".to_string(),
-                    typed_field: Some("status".to_string()),
-                },
-            ],
-        );
-        let table_fill_parse_body = serde_json::to_string(&MemoryTableFillParseRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                .expect("uuid should parse"),
-            content:
-                "<tableEdit>insertRow(0, {\"0\":\"Call Alice\",\"1\":\"pending\"})</tableEdit>"
-                    .to_string(),
-            context: MemoryTableFillResponseParserContext {
-                valid_tables: vec!["tasks".to_string()],
-                builtin_tables: vec!["tasks".to_string()],
-                table_index_map,
-                row_id_map,
-                column_maps,
-            },
-            source_message_ids: vec![
-                Uuid::parse_str("00000000-0000-0000-0000-000000000777").expect("uuid should parse"),
-            ],
-            chat_summary_metadata: Map::new(),
-        })
-        .expect("table-fill parse body should serialize");
-        let table_fill_parse_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-table-fill-parse")
-                    .header("content-type", "application/json")
-                    .body(Body::from(table_fill_parse_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(table_fill_parse_response.status(), StatusCode::OK);
-        let table_fill_parse_json: Value = serde_json::from_slice(
-            &to_bytes(table_fill_parse_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(table_fill_parse_json["parsed"]["response_format"], "coat");
-        assert_eq!(
-            table_fill_parse_json["apply_request"]["instructions"][0]["data"]["title"],
-            "Call Alice"
-        );
-        assert!(
-            table_fill_parse_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("Rust-owned internal parser/assembler primitive")
-        );
-
-        let table_fill_body = serde_json::to_string(&MemoryTableFillApplyRuntimeRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                .expect("uuid should parse"),
-            instructions: vec![MemoryTableFillInstructionPlan {
-                op: "insert".to_string(),
-                table: "tasks".to_string(),
-                record_id: None,
-                data: json!({"content": {"task_code": "Call Alice"}})
-                    .as_object()
-                    .expect("object")
-                    .clone(),
-            }],
-            source_message_ids: vec![
-                Uuid::parse_str("00000000-0000-0000-0000-000000000777").expect("uuid should parse"),
-            ],
-            chat_summary_metadata: Map::new(),
-        })
-        .expect("table-fill apply body should serialize");
-        let table_fill_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-table-fill-apply")
-                    .header("content-type", "application/json")
-                    .body(Body::from(table_fill_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(table_fill_response.status(), StatusCode::OK);
-        let table_fill_json: Value = serde_json::from_slice(
-            &to_bytes(table_fill_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(table_fill_json["results"][0]["success"], true);
-        assert!(
-            table_fill_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("production owner remains Python")
-        );
-
-        let table_fill_embedding_body =
-            serde_json::to_string(&MemoryTableFillEmbeddingRuntimeRequest {
-                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                    .expect("uuid should parse"),
-                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
-                    .expect("uuid should parse"),
-                conversation_id: Some(
-                    Uuid::parse_str("00000000-0000-0000-0000-000000000444")
-                        .expect("uuid should parse"),
-                ),
-                candidates: vec![crate::MemoryTableFillEmbeddingCandidate {
-                    index: 0,
-                    op: "insert".to_string(),
-                    table: "tasks".to_string(),
-                    record_id: Some(
-                        Uuid::parse_str("00000000-0000-0000-0000-000000000999")
-                            .expect("uuid should parse"),
-                    ),
-                    typed_fields: json!({"title": "Call Alice", "status": "pending"})
-                        .as_object()
-                        .expect("object")
-                        .clone(),
-                }],
-            })
-            .expect("table-fill embedding body should serialize");
-        let table_fill_embedding_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-table-fill-embedding")
-                    .header("content-type", "application/json")
-                    .body(Body::from(table_fill_embedding_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(table_fill_embedding_response.status(), StatusCode::OK);
-        let table_fill_embedding_json: Value = serde_json::from_slice(
-            &to_bytes(table_fill_embedding_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            table_fill_embedding_json["results"][0]["status"],
-            "embedded"
-        );
-        assert!(
-            table_fill_embedding_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("production owner remains Python")
-        );
-
-        let table_fill_batch_plan_body = serde_json::json!({
-            "total_messages": 16,
-            "window": 6,
-            "step": 2
-        });
-        let table_fill_batch_plan_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-table-fill-batch-plan")
-                    .header("content-type", "application/json")
-                    .body(Body::from(table_fill_batch_plan_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(table_fill_batch_plan_response.status(), StatusCode::OK);
-        let table_fill_batch_plan_json: Value = serde_json::from_slice(
-            &to_bytes(table_fill_batch_plan_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(table_fill_batch_plan_json["total_batches"], 8);
-        assert_eq!(table_fill_batch_plan_json["batches"][0]["start"], 0);
-        assert_eq!(table_fill_batch_plan_json["batches"][0]["end"], 2);
-        assert_eq!(table_fill_batch_plan_json["batches"][7]["start"], 10);
-        assert_eq!(table_fill_batch_plan_json["batches"][7]["end"], 16);
-        assert!(
-            table_fill_batch_plan_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("does not change public /api/v1/memory routing")
-        );
-
-        let table_fill_finalize_plan_body = serde_json::to_string(&MemoryTableFillFinalizeInput {
-            execute_status: "partial_error".to_string(),
-            chunks_stored: 2,
-            error: None,
-            auto_fill_updated: true,
-            auto_fill_error: false,
-            progress_message_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000998").expect("uuid should parse"),
-            ),
-        })
-        .expect("table-fill finalize plan body should serialize");
-        let table_fill_finalize_plan_response = app
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-table-fill-finalize-plan")
-                    .header("content-type", "application/json")
-                    .body(Body::from(table_fill_finalize_plan_body))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(table_fill_finalize_plan_response.status(), StatusCode::OK);
-        let table_fill_finalize_plan_json: Value = serde_json::from_slice(
-            &to_bytes(table_fill_finalize_plan_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            table_fill_finalize_plan_json["auto_fill_step_status"],
-            "completed"
-        );
-        assert_eq!(table_fill_finalize_plan_json["done_status"], "error");
-        assert!(
-            table_fill_finalize_plan_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("does not enqueue table_fill/all rebuild jobs")
-        );
-    }
-
-    #[tokio::test]
-    async fn router_evaluates_candidate_write_handoff_evidence_packets_with_stop_lines() {
-        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
-
-        let memory_table_fill_body = serde_json::json!({
-            "mode": "table_fill",
-            "rust_table_fill_runtime_evidence": "",
-            "rust_finalize_followup_evidence": "",
-            "python_old_emitter_shutdown_evidence": "",
-            "queue_partition_observation": {
-                "mode": "table_fill",
-                "rust_queue_name": "",
-                "rust_ready_queue_depth": 1,
-                "rust_processing_queue_name": "",
-                "rust_processing_queue_depth": 1,
-                "old_owner_queue_name": "",
-                "old_owner_domain_depth": 1,
-                "same_async_job_checked": false,
-                "evidence_ref": ""
-            },
-            "no_dual_consumer_observation": {
-                "rust_consumer_identity": "",
-                "python_consumer_identity": "",
-                "python_consumer_stopped": false,
-                "rust_consumer_single_owner": false,
-                "same_async_job_checked": false,
-                "evidence_ref": ""
-            },
-            "in_flight_rollback_policy_evidence": "",
-            "rollback_target_evidence": ""
-        });
-        let memory_table_fill_response = app
-            .clone()
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/memory-rebuild/table-fill-handoff/evaluate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(memory_table_fill_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(memory_table_fill_response.status(), StatusCode::OK);
-        let memory_table_fill_json: Value = serde_json::from_slice(
-            &to_bytes(memory_table_fill_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(
-            memory_table_fill_json["table_fill_handoff_evidence_ready"],
-            false
-        );
-        assert!(
-            memory_table_fill_json["owner_flip_decision"]["missing_evidence"]
-                .as_array()
-                .expect("missing evidence array")
-                .iter()
-                .any(|value| value.as_str() == Some("Rust table-fill runtime parity is not proven"))
-        );
-        assert!(
-            memory_table_fill_json["owner_flip_decision"]["missing_evidence"]
-                .as_array()
-                .expect("missing evidence array")
-                .iter()
-                .any(|value| {
-                    value.as_str() == Some("Python old-emitter shutdown proof is missing")
-                })
-        );
-        assert!(
-            memory_table_fill_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("already Rust-owned table_fill/all runtime")
-        );
-        assert!(
-            memory_table_fill_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("does not enqueue table_fill/all Rust jobs")
-        );
-
-        let scheduler_body = serde_json::json!({
-            "domain": "backup_cron",
-            "job_semantics_approval_evidence": "",
-            "rust_scheduler_runtime_evidence": "",
-            "live_scheduler_uniqueness_observation": {
-                "lock_key": "",
-                "domain": "",
-                "schedule_key": "",
-                "run_at_epoch_ms": -1,
-                "rust_scheduler_owner_id": "",
-                "redis_set_px_nx_acquired": false,
-                "duplicate_suppressed": false,
-                "duplicate_probe_current_owner_id": "",
-                "duplicate_probe_remaining_ttl_ms": 0,
-                "observed_single_owner": false,
-                "evidence_ref": ""
-            },
-            "owner_checked_release_evidence": "",
-            "python_old_emitter_shutdown_evidence": "",
-            "no_dual_scheduler_observation": {
-                "lock_key": "",
-                "schedule_key": "",
-                "rust_scheduler_identity": "",
-                "python_scheduler_identity": "",
-                "python_emitter_stopped": false,
-                "rust_scheduler_single_owner": false,
-                "same_schedule_key_checked": false,
-                "evidence_ref": ""
-            },
-            "rollback_behavior_evidence": "",
-            "in_flight_duplicate_policy_evidence": "",
-            "rollback_target_evidence": ""
-        });
-        let scheduler_response = app
-            .oneshot(
-                authenticated_request_builder()
-                    .method(Method::POST)
-                    .uri("/_internal/candidate-write/scheduler/handoff/evaluate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(scheduler_body.to_string()))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(scheduler_response.status(), StatusCode::OK);
-        let scheduler_json: Value = serde_json::from_slice(
-            &to_bytes(scheduler_response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(scheduler_json["scheduler_handoff_evidence_ready"], false);
-        assert!(
-            scheduler_json["owner_flip_decision"]["missing_evidence"]
-                .as_array()
-                .expect("missing evidence array")
-                .iter()
-                .any(|value| value.as_str() == Some("job semantics ADR approval is missing"))
-        );
-        assert!(
-            scheduler_json["owner_flip_decision"]["missing_evidence"]
-                .as_array()
-                .expect("missing evidence array")
-                .iter()
-                .any(|value| value.as_str() == Some("Python old-emitter shutdown proof is missing"))
-        );
-        assert!(
-            scheduler_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("Phase 2 decision evidence only")
-        );
-        assert!(
-            scheduler_json["stop_line"]
-                .as_str()
-                .expect("stop line")
-                .contains("does not acquire production cron locks")
-        );
     }
 
     #[tokio::test]
