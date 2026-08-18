@@ -50,7 +50,7 @@ services:
     logging: *default-logging
 
   hindsight:
-    image: ghcr.io/vectorize-io/hindsight:0.9.1
+    image: ghcr.io/vectorize-io/hindsight:0.9.1-slim
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
