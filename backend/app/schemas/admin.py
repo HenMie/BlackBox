@@ -91,9 +91,11 @@ class AdminStatsResponse(BaseModel):
 
 class AdminSystemSettingsUpdate(BaseModel):
     allow_public_registration: bool | None = None
+    model_catalog_sync_interval_hours: int | None = Field(None, ge=0)
 
 
 class AdminSystemSettingsResponse(OrmBase):
     allow_public_registration: bool
+    model_catalog_sync_interval_hours: int
     created_at: datetime
     updated_at: datetime

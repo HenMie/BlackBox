@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -30,9 +31,18 @@ class CredentialValidateResponse(BaseModel):
 
 # --- Model Profiles ---
 
+class GenerationConfig(BaseModel):
+    temperature: float | None = Field(None, ge=0, le=2)
+    top_p: float | None = Field(None, ge=0, le=1)
+    max_tokens: int = Field(65535, ge=1)
+    reasoning_effort: str | None = Field(None, min_length=1, max_length=32)
+    thinking_mode: Literal["auto", "enabled", "disabled"] = "auto"
+
+
 class ModelProfileAssignmentUpdate(BaseModel):
     assignment_mode: AssignmentMode
     model_preset_id: uuid.UUID | None = None
+    generation_config: GenerationConfig = Field(default_factory=GenerationConfig)
 
     @model_validator(mode="after")
     def validate_assignment(self) -> "ModelProfileAssignmentUpdate":
@@ -57,3 +67,4 @@ class ModelProfileResponse(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     warning: str | None = None
+    generation_config: GenerationConfig = Field(default_factory=GenerationConfig)

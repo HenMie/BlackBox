@@ -185,7 +185,7 @@ function PromptPreview({
   const emptyPreviewTitle = t("previewEmptyTitleFor", { name: templateName });
   const previewBlocksLabel = t("previewBlocksFor", { name: templateName });
   const formattedTotalChars = previewResult?.total_chars.toLocaleString() ?? "0";
-  const formattedTokenEstimate = previewResult?.total_token_estimate.toLocaleString() ?? "0";
+  const formattedTokenEstimate = previewResult?.total_token_estimate?.toLocaleString() ?? "-";
   const formattedRenderedBlockCount = previewResult?.rendered_blocks.length.toLocaleString() ?? "0";
   const resolvedVariableCount = countPreviewVariables(previewResult, "resolved_variable");
   const unresolvedVariableCount = countPreviewVariables(previewResult, "unresolved_variable");

@@ -32,12 +32,15 @@ export interface PromptInspectMessage {
 
 export interface PromptInspectData {
   model_info: {
+    model_preset_id?: string | null;
     provider: string;
     model: string;
     base_url?: string | null;
-    temperature: number;
+    temperature: number | null;
     max_tokens: number;
-    top_p: number;
+    top_p: number | null;
+    reasoning_effort?: string | null;
+    thinking_mode?: "auto" | "enabled" | "disabled";
     token_estimate_mode?: string;
     token_estimate_source?: string;
     token_estimate_reason?: string | null;

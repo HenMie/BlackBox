@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,15 +24,4 @@ class PromptScheme(IDMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
-    model_preset_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("model_presets.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    temperature: Mapped[float] = mapped_column(Float, default=0.7)
-    top_p: Mapped[float] = mapped_column(Float, default=1.0)
-    max_tokens: Mapped[int] = mapped_column(Integer, default=65535)
-    reasoning_effort: Mapped[str | None] = mapped_column(String(20))
-    enable_thinking: Mapped[bool] = mapped_column(Boolean, default=False)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

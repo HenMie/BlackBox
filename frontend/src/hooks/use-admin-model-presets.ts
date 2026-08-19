@@ -16,6 +16,11 @@ export interface AdminModelPresetCreate {
   base_url?: string;
   api_key: string;
   model_name: string;
+  catalog_provider_id?: string;
+  catalog_model_id?: string;
+  max_output_tokens?: number;
+  capabilities?: Record<string, unknown>;
+  is_enabled?: boolean;
   preset_type?: string;
   input_price_per_million?: number;
   cache_write_input_price_per_million?: number;
@@ -29,6 +34,9 @@ export interface AdminModelPresetUpdate {
   base_url?: string;
   api_key?: string;
   model_name?: string;
+  max_output_tokens?: number;
+  capabilities?: Record<string, unknown>;
+  is_enabled?: boolean;
   preset_type?: string;
   input_price_per_million?: number;
   cache_write_input_price_per_million?: number;

@@ -1,6 +1,7 @@
 import uuid
+from datetime import datetime, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +10,8 @@ from app.constants import UserRole, UserStatus
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.conversation import Conversation, ChatMessage
-from app.models.provider import ModelPreset
+from app.models.model_catalog import ModelCatalogModel, ModelCatalogProvider
+from app.models.provider import ModelPreset, UserModelProfile
 from app.models.user import User
 from app.schemas.model_preset import ModelPresetCreate, ModelPresetUpdate
 from app.services.crypto import encrypt_api_key, make_key_hint
@@ -251,6 +253,57 @@ async def delete_user(
 # ── Model Preset Management ───────────────────────────────────
 
 
+async def _catalog_preset_values(
+    db: AsyncSession,
+    *,
+    provider_id: str,
+    model_id: str,
+) -> dict[str, object]:
+    result = await db.execute(
+        select(ModelCatalogModel, ModelCatalogProvider)
+        .join(
+            ModelCatalogProvider,
+            ModelCatalogProvider.provider_id == ModelCatalogModel.provider_id,
+        )
+        .where(
+            ModelCatalogModel.provider_id == provider_id,
+            ModelCatalogModel.model_id == model_id,
+            ModelCatalogModel.available.is_(True),
+            ModelCatalogProvider.available.is_(True),
+        )
+    )
+    row = result.one_or_none()
+    if row is None:
+        raise NotFoundError("Model catalog entry not found or unavailable")
+    model, provider = row
+    npm = str(provider.metadata_.get("npm") or "")
+    if provider_id == "openai" or "openai" in npm:
+        runtime_provider = "openai"
+    elif provider_id == "anthropic" or "anthropic" in npm:
+        runtime_provider = "claude"
+    elif provider_id in {"google", "google-vertex"} or "google" in npm:
+        runtime_provider = "gemini"
+    elif provider_id == "novelai":
+        runtime_provider = "novelai"
+    else:
+        raise ValidationError(
+            f"Catalog provider {provider_id} has no supported runtime adapter"
+        )
+    if model.max_output_tokens is None:
+        raise ValidationError("Catalog model has no maximum output limit")
+    pricing = model.pricing or {}
+    return {
+        "provider": runtime_provider,
+        "base_url": provider.api_url,
+        "model_name": model.model_id,
+        "max_output_tokens": model.max_output_tokens,
+        "capabilities": model.capabilities,
+        "input_price_per_million": float(pricing.get("input") or 0),
+        "cache_read_input_price_per_million": float(pricing.get("cache_read") or 0),
+        "output_price_per_million": float(pricing.get("output") or 0),
+    }
+
+
 async def list_model_presets(
     db: AsyncSession,
     *,
@@ -299,19 +352,40 @@ async def create_model_preset(
     admin_id: uuid.UUID,
     ip_address: str | None = None,
 ) -> ModelPreset:
+    catalog_values: dict[str, object] = {}
+    if body.catalog_provider_id is not None and body.catalog_model_id is not None:
+        catalog_values = await _catalog_preset_values(
+            db,
+            provider_id=body.catalog_provider_id,
+            model_id=body.catalog_model_id,
+        )
     preset = ModelPreset(
         user_id=None,
         name=body.name,
-        provider=body.provider,
-        base_url=body.base_url,
+        provider=str(catalog_values.get("provider", body.provider)),
+        base_url=catalog_values.get("base_url", body.base_url),
         encrypted_key=encrypt_api_key(body.api_key),
         key_hint=make_key_hint(body.api_key),
-        model_name=body.model_name,
+        model_name=str(catalog_values.get("model_name", body.model_name)),
+        catalog_provider_id=body.catalog_provider_id,
+        catalog_model_id=body.catalog_model_id,
+        max_output_tokens=int(catalog_values.get("max_output_tokens", body.max_output_tokens)),
+        capabilities=dict(catalog_values.get("capabilities", body.capabilities)),
+        is_enabled=body.is_enabled,
         preset_type=await resolve_request_preset_type(body.preset_type),
-        input_price_per_million=body.input_price_per_million,
+        input_price_per_million=float(
+            catalog_values.get("input_price_per_million", body.input_price_per_million)
+        ),
         cache_write_input_price_per_million=body.cache_write_input_price_per_million,
-        cache_read_input_price_per_million=body.cache_read_input_price_per_million,
-        output_price_per_million=body.output_price_per_million,
+        cache_read_input_price_per_million=float(
+            catalog_values.get(
+                "cache_read_input_price_per_million",
+                body.cache_read_input_price_per_million,
+            )
+        ),
+        output_price_per_million=float(
+            catalog_values.get("output_price_per_million", body.output_price_per_million)
+        ),
     )
     db.add(preset)
     await db.flush()
@@ -350,7 +424,7 @@ async def update_model_preset(
     ip_address: str | None = None,
 ) -> ModelPreset:
     preset = await get_model_preset(db, preset_id)
-    changes: dict[str, dict[str, str | None] | dict[str, bool]] = {}
+    changes: dict[str, dict[str, object]] = {}
 
     if body.name is not None and body.name != preset.name:
         changes["name"] = {"from": preset.name, "to": body.name}
@@ -372,6 +446,28 @@ async def update_model_preset(
     if body.model_name is not None and body.model_name != preset.model_name:
         changes["model_name"] = {"from": preset.model_name, "to": body.model_name}
         preset.model_name = body.model_name
+
+    if (
+        body.max_output_tokens is not None
+        and body.max_output_tokens != preset.max_output_tokens
+    ):
+        changes["max_output_tokens"] = {
+            "from": preset.max_output_tokens,
+            "to": body.max_output_tokens,
+        }
+        preset.max_output_tokens = body.max_output_tokens
+    if body.capabilities is not None and body.capabilities != preset.capabilities:
+        changes["capabilities"] = {
+            "from": preset.capabilities,
+            "to": body.capabilities,
+        }
+        preset.capabilities = dict(body.capabilities)
+    if body.is_enabled is not None and body.is_enabled != preset.is_enabled:
+        changes["is_enabled"] = {
+            "from": preset.is_enabled,
+            "to": body.is_enabled,
+        }
+        preset.is_enabled = body.is_enabled
 
     if body.preset_type is not None:
         canonical_type = await resolve_request_preset_type(body.preset_type)
@@ -457,6 +553,18 @@ async def delete_model_preset(
             "model_name": preset.model_name,
         },
         ip_address=ip_address,
+    )
+
+    invalidated_at = datetime.now(timezone.utc)
+    await db.execute(
+        update(Conversation)
+        .where(Conversation.model_preset_id == preset_id)
+        .values(model_configuration_invalidated_at=invalidated_at)
+    )
+    await db.execute(
+        update(UserModelProfile)
+        .where(UserModelProfile.model_preset_id == preset_id)
+        .values(selection_invalidated_at=invalidated_at)
     )
 
     await db.delete(preset)

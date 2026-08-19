@@ -35,6 +35,7 @@ async def patch_system_settings(
     return await update_system_settings(
         db,
         allow_public_registration=body.allow_public_registration,
+        model_catalog_sync_interval_hours=body.model_catalog_sync_interval_hours,
         admin_id=user.id,
         ip_address=_client_ip(request),
     )

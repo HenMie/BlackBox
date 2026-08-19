@@ -782,7 +782,8 @@ pub async fn auto_tag(
         &auto_tag_prompt(&body.locale),
         &[image],
         200,
-        0.3,
+        Some(0.3),
+        None,
         None,
         false,
     )

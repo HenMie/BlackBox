@@ -3200,8 +3200,12 @@ mod tests {
             request: &CandidateTextGenerateRequest,
         ) -> Result<CandidateTextGenerateResponse, CandidateWriteError> {
             Ok(CandidateTextGenerateResponse {
+                model_preset_id: request
+                    .model_preset_id
+                    .expect("text generation test request must select a preset"),
                 provider: "openai".to_string(),
                 model: "gpt-4o-mini".to_string(),
+                base_url: None,
                 content: format!("generated: {}", request.task_type),
                 prompt_tokens: 12,
                 cache_write_prompt_tokens: 0,
@@ -5042,6 +5046,22 @@ mod tests {
         );
     }
 
+    async fn assert_public_route_status(method: Method, path: &str, expected: StatusCode) {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), expected);
+    }
+
     async fn assert_public_media_upload_route_reaches_db_after_rust_prepare() {
         let boundary = "media-boundary";
         let mut png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
@@ -5127,36 +5147,24 @@ mod tests {
     #[tokio::test]
     async fn router_registers_public_provider_credential_sidecar_routes() {
         let credential_id = "00000000-0000-0000-0000-000000000501";
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            "/api/v1/providers/credentials",
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::POST,
-            "/api/v1/providers/credentials",
-            Body::from(r#"{"provider":"openai","api_key":"sk-test-123456"}"#),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::GET,
-            &format!("/api/v1/providers/credentials/{credential_id}"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::DELETE,
-            &format!("/api/v1/providers/credentials/{credential_id}"),
-            Body::empty(),
-        )
-        .await;
-        assert_public_sidecar_route_requires_db(
-            Method::POST,
-            &format!("/api/v1/providers/credentials/{credential_id}/validate"),
-            Body::empty(),
-        )
-        .await;
+        for (method, path) in [
+            (Method::GET, "/api/v1/providers/credentials".to_string()),
+            (Method::POST, "/api/v1/providers/credentials".to_string()),
+            (
+                Method::GET,
+                format!("/api/v1/providers/credentials/{credential_id}"),
+            ),
+            (
+                Method::DELETE,
+                format!("/api/v1/providers/credentials/{credential_id}"),
+            ),
+            (
+                Method::POST,
+                format!("/api/v1/providers/credentials/{credential_id}/validate"),
+            ),
+        ] {
+            assert_public_route_status(method, &path, StatusCode::NOT_FOUND).await;
+        }
     }
 
     #[tokio::test]
@@ -5307,30 +5315,28 @@ mod tests {
             Body::empty(),
         )
         .await;
-        assert_public_sidecar_route_requires_db(
+        assert_public_route_status(
             Method::POST,
             "/api/v1/model-presets",
-            Body::from(
-                r#"{"name":"User Chat","provider":"openai","api_key":"sk-test","model_name":"gpt-4o-mini","preset_type":"text"}"#,
-            ),
+            StatusCode::METHOD_NOT_ALLOWED,
         )
         .await;
-        assert_public_sidecar_route_requires_db(
+        assert_public_route_status(
             Method::PATCH,
             &format!("/api/v1/model-presets/{preset_id}"),
-            Body::from(r#"{"name":"Updated User Chat"}"#),
+            StatusCode::METHOD_NOT_ALLOWED,
         )
         .await;
-        assert_public_sidecar_route_requires_db(
+        assert_public_route_status(
             Method::DELETE,
             &format!("/api/v1/model-presets/{preset_id}"),
-            Body::empty(),
+            StatusCode::METHOD_NOT_ALLOWED,
         )
         .await;
-        assert_public_sidecar_route_requires_db(
+        assert_public_route_status(
             Method::POST,
             &format!("/api/v1/model-presets/{preset_id}/validate"),
-            Body::empty(),
+            StatusCode::NOT_FOUND,
         )
         .await;
         assert_public_sidecar_route_requires_db(
@@ -5348,7 +5354,7 @@ mod tests {
         assert_public_sidecar_route_requires_db(
             Method::PATCH,
             "/api/v1/settings/models/main_chat",
-            Body::from(r#"{"assignment_mode":"follow_admin","model_preset_id":null}"#),
+            Body::from(r#"{"assignment_mode":"follow_admin","model_preset_id":null,"generation_config":{"temperature":null,"top_p":null,"max_tokens":65535,"reasoning_effort":null,"thinking_mode":"auto"}}"#),
         )
         .await;
     }
@@ -6284,7 +6290,7 @@ mod tests {
         );
         assert_eq!(
             json["model_preset_read_contracts"]["detail_response"]["is_global"],
-            false
+            true
         );
         assert_eq!(
             json["prompt_read_contracts"]["template_detail_response"]["blocks"][0]["title"],
@@ -6296,7 +6302,7 @@ mod tests {
         );
         assert_eq!(
             json["prompt_read_contracts"]["settings_models_list_response"][1]["task_type"],
-            "vision"
+            "diary"
         );
         assert_eq!(
             json["prompt_read_contracts"]["settings_model_detail_response"]["warning"],

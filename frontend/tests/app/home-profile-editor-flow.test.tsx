@@ -159,10 +159,6 @@ vi.mock("@/components/token-display", () => ({
   TokenDisplay: () => <div data-testid="token-display" />,
 }));
 
-vi.mock("@/components/chat/scheme-model-warning", () => ({
-  SchemeModelWarning: () => null,
-}));
-
 vi.mock("@/components/avatar-uploader", () => ({
   AvatarUploader: () => <div data-testid="avatar-uploader" />,
 }));

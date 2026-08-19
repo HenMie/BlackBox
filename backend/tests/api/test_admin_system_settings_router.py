@@ -20,6 +20,7 @@ def _make_settings(**overrides) -> SystemSetting:
     defaults = dict(
         scope=GLOBAL_SYSTEM_SETTINGS_SCOPE,
         allow_public_registration=True,
+        model_catalog_sync_interval_hours=24,
         created_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
     )

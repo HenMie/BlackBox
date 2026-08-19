@@ -48,6 +48,7 @@ pub mod media_storage_path;
 pub mod media_upload;
 pub mod message_history_read_contracts;
 pub mod message_media;
+pub mod model_catalog;
 pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
 pub mod model_preset_read_contracts;
@@ -322,6 +323,7 @@ pub use cleanup_missing_primitives_readiness::{
     current_cleanup_missing_primitive_rows, current_cleanup_missing_primitives_audit_packet,
     materialize_cleanup_missing_primitives_readiness_summary,
 };
+pub use model_catalog::{initialize_model_catalog, spawn_model_catalog_periodic_sync};
 
 pub use cleanup_partial_artifact_matrix::{
     CleanupPartialArtifactEvidenceMatrixMaterializeRequest,

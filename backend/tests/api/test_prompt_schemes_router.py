@@ -23,12 +23,6 @@ def _make_scheme(**overrides) -> PromptScheme:
         name="Chat Scheme",
         scope="chat",
         template_id=None,
-        model_preset_id=None,
-        temperature=0.7,
-        top_p=1.0,
-        max_tokens=4096,
-        reasoning_effort=None,
-        enable_thinking=False,
         is_default=False,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -48,12 +42,7 @@ async def test_create_prompt_scheme(client, mock_db):
         obj.scope = "chat"
         obj.name = "Main Chat"
         obj.template_id = None
-        obj.model_preset_id = None
-        obj.temperature = 0.8
-        obj.top_p = 0.9
-        obj.max_tokens = 2048
-        obj.reasoning_effort = "medium"
-        obj.enable_thinking = True
+        obj.is_default = False
         obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -68,11 +57,6 @@ async def test_create_prompt_scheme(client, mock_db):
         json={
             "name": "Main Chat",
             "scope": "chat",
-            "temperature": 0.8,
-            "top_p": 0.9,
-            "max_tokens": 2048,
-            "reasoning_effort": "medium",
-            "enable_thinking": True,
         },
     )
 
@@ -80,106 +64,54 @@ async def test_create_prompt_scheme(client, mock_db):
     data = resp.json()
     assert data["name"] == "Main Chat"
     assert data["scope"] == "chat"
-    assert data["temperature"] == 0.8
+    assert "temperature" not in data
 
 
 @pytest.mark.asyncio
-async def test_create_prompt_scheme_rejects_inaccessible_model_preset_before_write(
+async def test_create_prompt_scheme_rejects_removed_model_binding(
     client,
     mock_db,
 ):
-    validate_preset = AsyncMock(
-        side_effect=NotFoundError("Model Preset not found")
+    resp = await client.post(
+        "/api/v1/prompt-schemes",
+        json={
+            "name": "Old client payload",
+            "scope": "chat",
+            "model_preset_id": str(PRESET_ID),
+        },
     )
 
-    with patch(
-        "app.routers.prompt_schemes.get_accessible_model_preset",
-        new=validate_preset,
-    ):
-        resp = await client.post(
-            "/api/v1/prompt-schemes",
-            json={
-                "name": "Foreign preset",
-                "scope": "chat",
-                "model_preset_id": str(PRESET_ID),
-            },
-        )
-
-    assert resp.status_code == 404
-    validate_preset.assert_awaited_once_with(
-        mock_db,
-        user_id=USER_ID,
-        preset_id=PRESET_ID,
-    )
+    assert resp.status_code == 422
     mock_db.add.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_update_prompt_scheme_rejects_inaccessible_final_model_preset_before_mutation(
+async def test_update_prompt_scheme_rejects_removed_model_binding(
     client,
     mock_db,
 ):
-    scheme = _make_scheme(model_preset_id=PRESET_ID)
-    validate_preset = AsyncMock(
-        side_effect=NotFoundError("Model Preset not found")
+    resp = await client.patch(
+        f"/api/v1/prompt-schemes/{SCHEME_ID}",
+        json={"model_preset_id": str(PRESET_ID)},
     )
 
-    with (
-        patch(
-            "app.routers.prompt_schemes._get_owned_prompt_scheme_or_404",
-            new=AsyncMock(return_value=scheme),
-        ),
-        patch(
-            "app.routers.prompt_schemes.get_accessible_model_preset",
-            new=validate_preset,
-        ),
-    ):
-        resp = await client.patch(
-            f"/api/v1/prompt-schemes/{SCHEME_ID}",
-            json={"name": "Renamed"},
-        )
-
-    assert resp.status_code == 404
-    validate_preset.assert_awaited_once_with(
-        mock_db,
-        user_id=USER_ID,
-        preset_id=PRESET_ID,
-    )
-    assert scheme.name == "Chat Scheme"
+    assert resp.status_code == 422
     mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_update_prompt_scheme_allows_clearing_inaccessible_model_preset(
+async def test_update_prompt_scheme_rejects_clearing_removed_model_binding(
     client,
     mock_db,
 ):
-    scheme = _make_scheme(model_preset_id=PRESET_ID)
-    validate_preset = AsyncMock()
-    count_result = MagicMock()
-    count_result.scalar = MagicMock(return_value=0)
-    mock_db.execute = AsyncMock(return_value=count_result)
+    resp = await client.patch(
+        f"/api/v1/prompt-schemes/{SCHEME_ID}",
+        json={"model_preset_id": None},
+    )
 
-    with (
-        patch(
-            "app.routers.prompt_schemes._get_owned_prompt_scheme_or_404",
-            new=AsyncMock(return_value=scheme),
-        ),
-        patch(
-            "app.routers.prompt_schemes.get_accessible_model_preset",
-            new=validate_preset,
-        ),
-    ):
-        resp = await client.patch(
-            f"/api/v1/prompt-schemes/{SCHEME_ID}",
-            json={"model_preset_id": None},
-        )
-
-    assert resp.status_code == 200
-    assert scheme.model_preset_id is None
-    validate_preset.assert_not_awaited()
-    mock_db.commit.assert_awaited_once_with()
+    assert resp.status_code == 422
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

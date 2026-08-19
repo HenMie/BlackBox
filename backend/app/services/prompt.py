@@ -408,29 +408,11 @@ async def load_template_config(
     character_id: uuid.UUID | None,
     scope: str = "chat",
 ) -> dict:
-    """Load model parameters from the template bound to a character for a given scope.
-
-    Returns a dict with: model_preset_id, temperature, top_p, max_tokens,
-    reasoning_effort, enable_thinking. Empty dict if no template is bound.
-    """
+    """Load the prompt composition binding for a character and scope."""
     scheme = await _load_bound_scheme(db, user_id, character_id, scope)
     if scheme:
-        template = None
-        if scheme.template_id:
-            template = await _load_owned_template(
-                db, user_id, scheme.template_id, scope
-            )
-        preset_id = scheme.model_preset_id
-        if not preset_id and template:
-            preset_id = template.model_preset_id
-
+        await _load_owned_template(db, user_id, scheme.template_id, scope)
         return {
-            "model_preset_id": preset_id,
-            "temperature": scheme.temperature,
-            "top_p": scheme.top_p,
-            "max_tokens": scheme.max_tokens,
-            "reasoning_effort": scheme.reasoning_effort,
-            "enable_thinking": scheme.enable_thinking,
             "template_id": scheme.template_id,
             "scheme_id": scheme.id,
         }
@@ -449,13 +431,5 @@ async def load_template_config(
     if not bound_template_id:
         return {}
 
-    tmpl = await _load_owned_template(db, user_id, bound_template_id, scope)
-
-    return {
-        "model_preset_id": tmpl.model_preset_id,
-        "temperature": tmpl.temperature,
-        "top_p": tmpl.top_p,
-        "max_tokens": tmpl.max_tokens,
-        "reasoning_effort": tmpl.reasoning_effort,
-        "enable_thinking": tmpl.enable_thinking,
-    }
+    await _load_owned_template(db, user_id, bound_template_id, scope)
+    return {"template_id": bound_template_id, "scheme_id": None}

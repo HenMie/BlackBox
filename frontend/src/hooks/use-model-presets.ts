@@ -13,6 +13,17 @@ export interface ModelPreset {
   base_url: string | null;
   key_hint: string | null;
   model_name: string;
+  max_output_tokens?: number;
+  capabilities?: {
+    temperature: boolean;
+    top_p: boolean;
+    reasoning: boolean;
+    thinking: boolean;
+    reasoning_efforts?: string[];
+  };
+  reasoning_efforts?: string[];
+  is_enabled?: boolean;
+  catalog_available?: boolean;
   preset_type: string;
   input_price_per_million: number;
   cache_write_input_price_per_million: number;

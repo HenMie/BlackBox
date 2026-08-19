@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
@@ -37,6 +37,21 @@ def _text_from_parts(parts: list[dict[str, Any]] | None, part_type: str) -> str 
 
 class Conversation(IDMixin, TimestampMixin, Base):
     __tablename__ = "conversations"
+    __table_args__ = (
+        CheckConstraint(
+            "temperature IS NULL OR (temperature >= 0 AND temperature <= 2)",
+            name="ck_conversations_generation_temperature",
+        ),
+        CheckConstraint(
+            "top_p IS NULL OR (top_p >= 0 AND top_p <= 1)",
+            name="ck_conversations_generation_top_p",
+        ),
+        CheckConstraint("max_tokens > 0", name="ck_conversations_generation_max_tokens"),
+        CheckConstraint(
+            "thinking_mode IN ('auto', 'enabled', 'disabled')",
+            name="ck_conversations_thinking_mode",
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
@@ -58,6 +73,18 @@ class Conversation(IDMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    model_preset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("model_presets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    temperature: Mapped[float | None] = mapped_column(Float)
+    top_p: Mapped[float | None] = mapped_column(Float)
+    max_tokens: Mapped[int] = mapped_column(Integer, default=65535)
+    reasoning_effort: Mapped[str | None] = mapped_column(String(32))
+    thinking_mode: Mapped[str] = mapped_column(String(16), default="auto")
+    model_configuration_invalidated_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
 class ChatMessage(IDMixin, TimestampMixin, Base):

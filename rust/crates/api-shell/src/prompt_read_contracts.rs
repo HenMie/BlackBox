@@ -24,12 +24,6 @@ pub struct PromptTemplateReadResponseContract {
     pub scope: String,
     pub is_default: bool,
     pub bound_character_count: i32,
-    pub model_preset_id: Option<String>,
-    pub temperature: f64,
-    pub top_p: f64,
-    pub max_tokens: i32,
-    pub reasoning_effort: Option<String>,
-    pub enable_thinking: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,12 +42,6 @@ pub struct PromptSchemeReadResponseContract {
     pub name: String,
     pub scope: String,
     pub template_id: Option<String>,
-    pub model_preset_id: Option<String>,
-    pub temperature: f64,
-    pub top_p: f64,
-    pub max_tokens: i32,
-    pub reasoning_effort: Option<String>,
-    pub enable_thinking: bool,
     pub is_default: bool,
     pub bound_character_count: i32,
 }
@@ -73,6 +61,16 @@ pub struct SettingsModelReadResponseContract {
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
     pub warning: Option<String>,
+    pub generation_config: GenerationConfigReadContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GenerationConfigReadContract {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub max_tokens: i32,
+    pub reasoning_effort: Option<String>,
+    pub thinking_mode: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,12 +94,6 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
         scope: "chat".to_string(),
         is_default: false,
         bound_character_count: 2,
-        model_preset_id: Some("00000000-0000-0000-0000-000000000081".to_string()),
-        temperature: 0.7,
-        top_p: 1.0,
-        max_tokens: 4096,
-        reasoning_effort: Some("medium".to_string()),
-        enable_thinking: false,
     };
     let block = PromptBlockReadResponseContract {
         id: "00000000-0000-0000-0000-000000000021".to_string(),
@@ -122,12 +114,6 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
         name: "Chat Scheme".to_string(),
         scope: "chat".to_string(),
         template_id: Some("00000000-0000-0000-0000-000000000020".to_string()),
-        model_preset_id: Some("00000000-0000-0000-0000-000000000081".to_string()),
-        temperature: 0.8,
-        top_p: 0.9,
-        max_tokens: 2048,
-        reasoning_effort: Some("medium".to_string()),
-        enable_thinking: true,
         is_default: false,
         bound_character_count: 1,
     };
@@ -145,10 +131,17 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
         created_at: Some("2026-01-01T00:00:00Z".to_string()),
         updated_at: Some("2026-01-01T00:00:00Z".to_string()),
         warning: None,
+        generation_config: GenerationConfigReadContract {
+            temperature: None,
+            top_p: None,
+            max_tokens: 65_535,
+            reasoning_effort: None,
+            thinking_mode: "auto".to_string(),
+        },
     };
     let follow_admin_settings = SettingsModelReadResponseContract {
         id: None,
-        task_type: "vision".to_string(),
+        task_type: "diary".to_string(),
         assignment_mode: "follow_admin".to_string(),
         provider: Some("openai".to_string()),
         model: Some("gpt-4o-mini".to_string()),
@@ -160,6 +153,13 @@ pub fn prompt_read_contracts() -> PromptReadContracts {
         created_at: None,
         updated_at: None,
         warning: None,
+        generation_config: GenerationConfigReadContract {
+            temperature: None,
+            top_p: None,
+            max_tokens: 65_535,
+            reasoning_effort: None,
+            thinking_mode: "auto".to_string(),
+        },
     };
     let detailed_settings = custom_settings.clone();
 

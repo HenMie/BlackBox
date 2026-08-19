@@ -3,9 +3,6 @@
     {
       "scope": "chat",
       "name": "默认对话模板",
-      "temperature": "0.85",
-      "top_p": "0.95",
-      "max_tokens": 65535,
       "block_count": 5,
       "block_titles": [
         "核心人格与关系定位",
@@ -19,9 +16,6 @@
     {
       "scope": "diary",
       "name": "默认日记模板",
-      "temperature": "0.9",
-      "top_p": "0.95",
-      "max_tokens": 65535,
       "block_count": 4,
       "block_titles": [
         "日记写作人格",
@@ -34,9 +28,6 @@
     {
       "scope": "moment",
       "name": "默认动态模板",
-      "temperature": "0.9",
-      "top_p": "0.95",
-      "max_tokens": 65535,
       "block_count": 4,
       "block_titles": [
         "动态发布人格",

@@ -28,10 +28,6 @@ vi.mock("@/components/token-display", () => ({
   ),
 }));
 
-vi.mock("@/components/chat/scheme-model-warning", () => ({
-  SchemeModelWarning: () => <div data-testid="scheme-model-warning" />,
-}));
-
 vi.mock("@/components/chat/assistant-chat-surface", () => ({
   AssistantChatSurface: (props: { conversationId: string; onMemoryOpen: () => void }) => {
     mockAssistantChatSurface(props);

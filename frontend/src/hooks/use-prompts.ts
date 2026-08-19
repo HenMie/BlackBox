@@ -44,12 +44,6 @@ export interface PromptTemplate {
   name: string;
   scope: string;
   is_default: boolean;
-  model_preset_id: string | null;
-  temperature: number;
-  top_p: number;
-  max_tokens: number;
-  reasoning_effort: string | null;
-  enable_thinking: boolean;
   bound_character_count: number;
   created_at: string;
   updated_at: string;
@@ -88,7 +82,8 @@ export interface RenderedSegment {
 export interface RenderPreviewResult {
   rendered_blocks: RenderedBlock[];
   total_chars: number;
-  total_token_estimate: number;
+  total_token_estimate: number | null;
+  token_estimate_available: boolean;
 }
 
 function resolvePromptErrorMessage(error: unknown, fallback: string) {
@@ -262,12 +257,6 @@ export function useTemplate(templateId: string | null) {
 export async function createTemplate(body: {
   name: string;
   scope: string;
-  model_preset_id?: string | null;
-  temperature?: number;
-  top_p?: number;
-  max_tokens?: number;
-  reasoning_effort?: string | null;
-  enable_thinking?: boolean;
 }) {
   invalidateTemplateCache();
   return api<PromptTemplate>("/v1/prompts/templates", {
@@ -281,12 +270,6 @@ export async function updateTemplate(
   body: Partial<{
     name: string;
     scope: string;
-    model_preset_id: string | null;
-    temperature: number;
-    top_p: number;
-    max_tokens: number;
-    reasoning_effort: string | null;
-    enable_thinking: boolean;
   }>
 ) {
   invalidateTemplateCache();

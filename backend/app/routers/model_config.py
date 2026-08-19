@@ -9,12 +9,12 @@ from app.exceptions import NotFoundError, ValidationError
 from app.models.user import User
 from app.schemas.provider import ModelProfileAssignmentUpdate, ModelProfileResponse
 from app.services.model_config import (
-    clear_custom_model_profile,
     get_accessible_model_preset,
     get_admin_model_task_default_record,
     get_effective_model_profile,
     list_effective_model_profiles,
     set_custom_model_profile,
+    validate_generation_config,
     validate_preset_matches_task,
 )
 from app.services.rust_candidate_write import (
@@ -25,7 +25,7 @@ from app.services.rust_candidate_write import (
 
 router = APIRouter(prefix="/api/v1/settings/models", tags=["model-config"])
 
-VALID_TASK_TYPES = {str(task_type) for task_type in TaskType}
+VALID_TASK_TYPES = {TaskType.MAIN_CHAT, TaskType.DIARY, TaskType.MOMENT}
 
 
 def _raise_model_config_control_plane_error(err: CandidateWriteClientError) -> None:
@@ -109,11 +109,16 @@ async def upsert_model_profile(
                     _raise_model_config_control_plane_error(control_plane_err)
                 raise HTTPException(status_code=status_code, detail=detail) from err
             await validate_preset_matches_task(task_type, preset)
+            validate_generation_config(
+                preset=preset,
+                generation_config=body.generation_config,
+            )
             profile = await set_custom_model_profile(
                 db,
                 user_id=user.id,
                 task_type=task_type,
                 preset=preset,
+                generation_config=body.generation_config,
             )
             await db.commit()
             await db.refresh(profile)
@@ -126,11 +131,23 @@ async def upsert_model_profile(
         )
         if admin_default is None:
             raise ValidationError("Admin default is not configured for this task")
-        await clear_custom_model_profile(
+        preset = await get_accessible_model_preset(
+            db,
+            user_id=user.id,
+            preset_id=admin_default.model_preset_id,
+        )
+        validate_generation_config(
+            preset=preset,
+            generation_config=body.generation_config,
+        )
+        profile = await set_custom_model_profile(
             db,
             user_id=user.id,
             task_type=task_type,
+            preset=None,
+            generation_config=body.generation_config,
         )
         await db.commit()
+        await db.refresh(profile)
 
     return await get_effective_model_profile(db, user_id=user.id, task_type=task_type)

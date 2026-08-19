@@ -5,7 +5,7 @@ use axum::{
 };
 use blackbox_provider_gateway::{
     ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    execute_text_runtime, resolve_text_runtime_request,
+    execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Utc};
@@ -16,7 +16,7 @@ use sqlx::{PgPool, Row};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{error::ApiError, middleware::AuthUser, model_config::resolve_task_generation_config};
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
@@ -24,10 +24,6 @@ use crate::{
 
 const DEFAULT_MOMENTS_LIMIT: i64 = 20;
 const MAX_MOMENTS_LIMIT: i64 = 50;
-const MOMENT_GENERATION_MAX_TOKENS: u32 = 512;
-const MOMENT_GENERATION_TEMPERATURE: f64 = 0.9;
-const MOMENT_AI_REPLY_MAX_TOKENS: u32 = 256;
-const MOMENT_AI_REPLY_TEMPERATURE: f64 = 0.8;
 const DEFAULT_MOMENT_PROMPT: &str = "你是一位AI角色，正在发一条朋友圈动态。\
 根据以下记忆上下文，用第一人称写一条自然的朋友圈内容。\
 内容应简短有趣（50-200字），可以包含情感、日常生活或想法。\
@@ -397,7 +393,7 @@ fn token_usage_from_text_execution(
         model_preset_id: Some(pricing.model_preset_id),
         provider: execution.response.provider.to_string(),
         model: execution.response.model.clone(),
-        task_type: "main_chat".to_string(),
+        task_type: "moment".to_string(),
         prompt_tokens: execution.response.prompt_tokens,
         cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
         cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
@@ -603,50 +599,33 @@ async fn execute_main_chat_text_runtime(
     user_id: Uuid,
     prompt: &str,
 ) -> Result<ExecutedTextRuntime, ApiError> {
-    execute_main_chat_text_runtime_with_options(
-        state,
-        pool,
-        user_id,
-        prompt,
-        MOMENT_GENERATION_MAX_TOKENS,
-        MOMENT_GENERATION_TEMPERATURE,
-    )
-    .await
-}
-
-async fn execute_main_chat_text_runtime_with_options(
-    state: &AppState,
-    pool: &PgPool,
-    user_id: Uuid,
-    prompt: &str,
-    max_tokens: u32,
-    temperature: f64,
-) -> Result<ExecutedTextRuntime, ApiError> {
     let encryption_key = state
         .encryption_key_b64
         .as_deref()
         .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))?;
+    let generation = resolve_task_generation_config(pool, user_id, "moment").await?;
     let runtime_request = SqlxTextRuntimeResolver::new(pool.clone())
-        .resolve_for_user_task(user_id, "main_chat")
+        .resolve_for_preset(user_id, "moment", generation.model_preset_id)
         .await
-        .map_err(|_| ApiError::internal("Moment generation failed"))?;
+        .map_err(|error| ApiError::conflict(format!("Moment model resolution failed: {error}")))?;
     let resolved = resolve_text_runtime_request(
         runtime_request,
         encryption_key,
         state.openai_compat_litellm_enabled,
     )
-    .map_err(|_| ApiError::internal("Moment generation failed"))?;
-    execute_text_runtime(
+    .map_err(|error| ApiError::conflict(format!("Moment model configuration failed: {error}")))?;
+    execute_text_runtime_with_thinking_mode(
         &Client::new(),
         resolved,
         prompt,
-        max_tokens,
-        temperature,
-        None,
-        false,
+        generation.max_tokens,
+        generation.temperature,
+        generation.top_p,
+        generation.reasoning_effort.as_deref(),
+        &generation.thinking_mode,
     )
     .await
-    .map_err(|_| ApiError::internal("Moment generation failed"))
+    .map_err(|error| ApiError::internal(format!("Moment generation failed: {error}")))
 }
 
 fn enrich_moment_rows(
@@ -724,7 +703,7 @@ pub async fn generate_moment_closeout(
     let prompt = build_moment_generation_prompt(&memory_text);
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
-    let _ = insert_token_usage(pool, &usage).await;
+    insert_token_usage(pool, &usage).await?;
 
     let row = sqlx::query(insert_moment_query())
         .bind(Uuid::new_v4())
@@ -821,17 +800,9 @@ pub async fn generate_moment_ai_reply_closeout(
     get_source_user_comment_exists(pool, body.interaction_id, body.moment_id, user.id).await?;
 
     let prompt = build_moment_ai_reply_prompt(&body.moment_content, &body.user_comment);
-    let execution = execute_main_chat_text_runtime_with_options(
-        state,
-        pool,
-        user.id,
-        &prompt,
-        MOMENT_AI_REPLY_MAX_TOKENS,
-        MOMENT_AI_REPLY_TEMPERATURE,
-    )
-    .await?;
+    let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
-    let _ = insert_token_usage(pool, &usage).await;
+    insert_token_usage(pool, &usage).await?;
 
     let row = sqlx::query(insert_ai_reply_query())
         .bind(deterministic_ai_reply_id(body.interaction_id))
@@ -1055,17 +1026,16 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        DEFAULT_MOMENT_PROMPT, DEFAULT_REPLY_PROMPT, MOMENT_AI_REPLY_MAX_TOKENS,
-        MOMENT_AI_REPLY_TEMPERATURE, MomentFeedCursor, MomentGenerateRequest, MomentInteractionRow,
-        MomentMediaRow, MomentRow, MomentsFeedQuery, build_moment_ai_reply_prompt,
-        build_moment_generation_prompt, character_moments_feed_after_cursor_query,
-        character_moments_feed_query, comment_on_moment, delete_like_query,
-        deterministic_ai_reply_id, enrich_moment_rows, ensure_character_owned_query,
-        generate_moment, get_moments_feed, insert_ai_reply_query, insert_comment_query,
-        insert_like_query, insert_moment_query, like_moment, list_interactions,
-        moment_interactions_query, moments_feed_after_cursor_query, moments_feed_query,
-        owned_character_moment_query, owned_moment_query, parse_cursor, serialize_cursor,
-        source_user_comment_query, user_like_query, validate_comment_content,
+        DEFAULT_MOMENT_PROMPT, DEFAULT_REPLY_PROMPT, MomentFeedCursor, MomentGenerateRequest,
+        MomentInteractionRow, MomentMediaRow, MomentRow, MomentsFeedQuery,
+        build_moment_ai_reply_prompt, build_moment_generation_prompt,
+        character_moments_feed_after_cursor_query, character_moments_feed_query, comment_on_moment,
+        delete_like_query, deterministic_ai_reply_id, enrich_moment_rows,
+        ensure_character_owned_query, generate_moment, get_moments_feed, insert_ai_reply_query,
+        insert_comment_query, insert_like_query, insert_moment_query, like_moment,
+        list_interactions, moment_interactions_query, moments_feed_after_cursor_query,
+        moments_feed_query, owned_character_moment_query, owned_moment_query, parse_cursor,
+        serialize_cursor, source_user_comment_query, user_like_query, validate_comment_content,
         validate_moment_trigger_type, validate_moments_limit,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
@@ -1293,8 +1263,6 @@ mod tests {
         assert!(prompt.contains(DEFAULT_REPLY_PROMPT));
         assert!(prompt.contains("用户：你的朋友圈内容：今天在海边散步。"));
         assert!(prompt.contains("用户的评论：听起来很开心！"));
-        assert_eq!(MOMENT_AI_REPLY_MAX_TOKENS, 256);
-        assert_eq!(MOMENT_AI_REPLY_TEMPERATURE, 0.8);
     }
 
     #[test]

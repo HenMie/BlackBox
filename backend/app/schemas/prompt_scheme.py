@@ -1,35 +1,26 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.base import TimestampedResponse
 
 
 class PromptSchemeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(..., min_length=1, max_length=100)
     scope: str = Field("chat", pattern="^(chat|diary|moment)$")
     template_id: uuid.UUID | None = None
-    model_preset_id: uuid.UUID | None = None
-    temperature: float = Field(0.7, ge=0, le=2)
-    top_p: float = Field(1.0, ge=0, le=1)
-    max_tokens: int = Field(65535, ge=1, le=65536)
-    reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
-    enable_thinking: bool = False
 
 
 class PromptSchemeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(None, min_length=1, max_length=100)
     scope: str | None = Field(None, pattern="^(chat|diary|moment)$")
     template_id: uuid.UUID | None = None
-    model_preset_id: uuid.UUID | None = None
-    temperature: float | None = Field(None, ge=0, le=2)
-    top_p: float | None = Field(None, ge=0, le=1)
-    max_tokens: int | None = Field(None, ge=1, le=65536)
-    reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
-    enable_thinking: bool | None = None
 
 
 class PromptSchemeResponse(TimestampedResponse):
@@ -37,11 +28,5 @@ class PromptSchemeResponse(TimestampedResponse):
     name: str
     scope: str
     template_id: uuid.UUID | None
-    model_preset_id: uuid.UUID | None
-    temperature: float
-    top_p: float
-    max_tokens: int
-    reasoning_effort: str | None
-    enable_thinking: bool
     is_default: bool
     bound_character_count: int = 0

@@ -35,6 +35,8 @@ const TASK_TYPES: Array<{
   presetType: CanonicalPresetType;
 }> = [
   { key: "main_chat", translationKey: "main_chat", presetType: "text" },
+  { key: "diary", translationKey: "diary", presetType: "text" },
+  { key: "moment", translationKey: "moment", presetType: "text" },
   {
     key: "image_generation",
     translationKey: "image_generation",

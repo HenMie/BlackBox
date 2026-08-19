@@ -1,471 +1,190 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   profiles: [] as Array<Record<string, unknown>>,
-  profilesError: "",
   presets: [] as Array<Record<string, unknown>>,
-  presetsError: "",
   refreshProfiles: vi.fn(),
   refreshPresets: vi.fn(),
   api: vi.fn(),
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
+
 vi.mock("@/hooks/use-providers", () => ({
-  PROVIDERS: [
-    { key: "openai", label: "OpenAI" },
-    { key: "gemini", label: "Gemini" },
-  ],
   useModelProfiles: () => ({
     profiles: mocks.profiles,
     loading: false,
-    error: mocks.profilesError,
+    error: null,
     refresh: mocks.refreshProfiles,
   }),
 }));
 
 vi.mock("@/hooks/use-model-presets", () => ({
-  filterPresetsByType: (presets: Array<Record<string, unknown>>, type: string) =>
-    presets.filter((preset) => preset.preset_type === type),
   useModelPresets: () => ({
     presets: mocks.presets,
     loading: false,
-    error: mocks.presetsError,
+    error: null,
     refresh: mocks.refreshPresets,
   }),
 }));
 
 vi.mock("@/lib/api", () => ({
-  ApiError: class ApiError extends Error {
-    constructor(message: string) {
-      super(message);
-      this.name = "ApiError";
-    }
-  },
+  ApiError: class ApiError extends Error {},
   api: (...args: unknown[]) => mocks.api(...args),
 }));
 
 import { ModelTaskAssignmentSectionV2 } from "@/components/settings/model-task-assignment-section-v2";
 
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+const automaticConfig = {
+  temperature: null,
+  top_p: null,
+  max_tokens: 8192,
+  reasoning_effort: null,
+  thinking_mode: "auto",
+};
 
 describe("ModelTaskAssignmentSectionV2", () => {
   beforeEach(() => {
-    mocks.profiles = [
-      {
-        task_type: "main_chat",
-        assignment_mode: "follow_admin",
-        provider: "openai",
-        model: "gpt-4o-mini",
-      },
-      {
-        task_type: "vision",
-        assignment_mode: "custom",
-        provider: "openai",
-        model: "gpt-4o-mini",
-      },
-    ];
+    mocks.profiles = ["main_chat", "diary", "moment"].map((taskType) => ({
+      task_type: taskType,
+      assignment_mode: "follow_admin",
+      effective_preset_id: "preset-default",
+      admin_preset_id: "preset-default",
+      generation_config: automaticConfig,
+    }));
     mocks.presets = [
       {
-        id: "preset-text",
-        name: "Chat Default",
+        id: "preset-default",
+        name: "Default Model",
         provider: "openai",
-        model_name: "gpt-4o-mini",
+        model_name: "gpt-default",
         preset_type: "text",
+        max_output_tokens: 8192,
+        capabilities: { temperature: true, top_p: true },
       },
       {
-        id: "preset-vision",
-        name: "Vision Default",
+        id: "preset-reasoning",
+        name: "Reasoning Model",
         provider: "openai",
-        model_name: "gpt-4o-mini",
+        model_name: "gpt-reasoning",
         preset_type: "text",
+        max_output_tokens: 32768,
+        capabilities: {
+          temperature: false,
+          top_p: false,
+          reasoning: true,
+          thinking: true,
+          reasoning_efforts: ["low", "medium", "high"],
+        },
       },
     ];
-    mocks.profilesError = "";
-    mocks.presetsError = "";
-    mocks.refreshProfiles.mockReset();
-    mocks.refreshPresets.mockReset();
     mocks.api.mockReset().mockResolvedValue(undefined);
+    mocks.refreshProfiles.mockReset().mockResolvedValue(undefined);
+    mocks.refreshPresets.mockReset();
   });
 
-  it("renders workspace copy and task descriptions", () => {
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+  it("renders independent chat, diary, and moment task settings", () => {
+    render(<ModelTaskAssignmentSectionV2 />);
 
-    expect(screen.getByText("modelAssignmentWorkspaceTitle")).toBeInTheDocument();
-    expect(screen.getByText("modelAssignmentWorkspaceHint")).toBeInTheDocument();
-    expect(screen.getByText("bulkReviewTitle")).toBeInTheDocument();
-    expect(screen.getByText("bulkReviewDesc")).toBeInTheDocument();
-    expect(screen.getAllByText("taskTypeDescriptions.main_chat").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("currentSelectionLabel").length).toBeGreaterThan(0);
+    expect(screen.getByText("taskTypes.main_chat")).toBeInTheDocument();
+    expect(screen.getByText("taskTypes.diary")).toBeInTheDocument();
+    expect(screen.getByText("taskTypes.moment")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "applyModelSettings" })).toHaveLength(3);
   });
 
-  it("renders grouped mobile summaries with task counts", () => {
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+  it("uses unique labels for every task generation control", () => {
+    render(<ModelTaskAssignmentSectionV2 />);
 
-    expect(screen.getByRole("region", { name: "modelAssignmentGroupsLabel" })).toBeInTheDocument();
-    expect(screen.getByText("groupDescriptions.coreChat")).toBeInTheDocument();
-    expect(screen.getByText("groupDescriptions.multimodal")).toBeInTheDocument();
+    const temperatureInputs = screen.getAllByRole("spinbutton", { name: "modelTemperature" });
+    expect(temperatureInputs).toHaveLength(3);
+    expect(new Set(temperatureInputs.map((input) => input.id)).size).toBe(3);
   });
 
-  it("names task preset selectors with task context", () => {
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
-    expect(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    ).toBeInTheDocument();
-    expect(within(desktopRegion).getByRole("combobox", {
-      name: "taskTypes.vision - selectPreset",
-    })).toBeInTheDocument();
-    expect(within(desktopRegion).getAllByRole("combobox")).toHaveLength(3);
-  });
-
-  it("keeps cached assignment views available when refreshes fail", async () => {
+  it("applies a model switch and all five generation settings atomically", async () => {
     const user = userEvent.setup();
-    mocks.profilesError = "profile refresh failed";
-    mocks.presetsError = "preset refresh failed";
+    render(<ModelTaskAssignmentSectionV2 />);
 
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+    await user.click(screen.getByRole("combobox", { name: "taskTypes.main_chat" }));
+    await user.click(await screen.findByRole("option", { name: /Reasoning Model/ }));
+    await user.click(screen.getAllByRole("button", { name: "applyModelSettings" })[0]);
 
-    expect(screen.getByRole("region", { name: "bulkReviewTitle" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "modelAssignmentGroupsLabel" })).toBeInTheDocument();
-
-    const profilesAlert = screen.getByRole("alert", {
-      name: "modelAssignmentPartialLoadErrorTitle: modelAssignmentProfilesLoadErrorLabel",
-    });
-    expect(profilesAlert).toHaveAccessibleDescription(
-      "modelAssignmentPartialLoadErrorDesc profile refresh failed",
-    );
-    const presetsAlert = screen.getByRole("alert", {
-      name: "modelAssignmentPartialLoadErrorTitle: modelAssignmentPresetsLoadErrorLabel",
-    });
-    expect(presetsAlert).toHaveAccessibleDescription(
-      "modelAssignmentPartialLoadErrorDesc preset refresh failed",
-    );
-
-    const retryButtons = screen.getAllByRole("button", { name: "retryLoad" });
-    await user.click(retryButtons[0]);
-    await user.click(retryButtons[1]);
-
-    expect(mocks.refreshProfiles).toHaveBeenCalledTimes(1);
-    expect(mocks.refreshPresets).toHaveBeenCalledTimes(1);
-  });
-
-  it("names the bulk save pending state", async () => {
-    const user = userEvent.setup();
-    const saveRequest = createDeferred<unknown>();
-    mocks.api.mockReturnValueOnce(saveRequest.promise);
-
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
-    await user.click(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
-    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
-
-    const savingButton = await within(desktopRegion).findByRole("button", { name: "saving" });
-    expect(savingButton).toBeDisabled();
-    expect(savingButton).toHaveAttribute("aria-busy", "true");
-    expect(savingButton).toHaveAttribute("aria-live", "polite");
-    expect(savingButton).toHaveAttribute("aria-atomic", "true");
-    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
-
-    saveRequest.resolve(undefined);
-
-    await waitFor(() => {
-      expect(mocks.api).toHaveBeenCalledWith("/v1/settings/models/main_chat", {
-        method: "PATCH",
-        body: JSON.stringify({ assignment_mode: "custom", model_preset_id: "preset-text" }),
-      });
-    });
-  });
-
-  it("preserves bulk edits made while an earlier save is in flight", async () => {
-    const user = userEvent.setup();
-    const saveRequest = createDeferred<unknown>();
-    mocks.api.mockReturnValueOnce(saveRequest.promise);
-
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
-    await user.click(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
-    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
-
-    expect(await within(desktopRegion).findByRole("button", { name: "saving" })).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
-
-    await user.click(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.vision - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: /Vision Default/ }));
-
-    await act(async () => {
-      saveRequest.resolve(undefined);
-      await saveRequest.promise;
-      await Promise.resolve();
-    });
-
-    await waitFor(() => {
-      expect(within(desktopRegion).getByRole("button", { name: "save (1)" })).toBeEnabled();
-    });
-    expect(mocks.api).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledTimes(1));
     expect(mocks.api).toHaveBeenCalledWith("/v1/settings/models/main_chat", {
       method: "PATCH",
-      body: JSON.stringify({ assignment_mode: "custom", model_preset_id: "preset-text" }),
+      body: JSON.stringify({
+        assignment_mode: "custom",
+        model_preset_id: "preset-reasoning",
+        generation_config: {
+          temperature: null,
+          top_p: null,
+          max_tokens: 32768,
+          reasoning_effort: null,
+          thinking_mode: "auto",
+        },
+      }),
     });
   });
 
-  it("shows the concrete bulk save failure", async () => {
+  it("keeps diary configuration isolated from the other tasks", async () => {
     const user = userEvent.setup();
-    mocks.api.mockRejectedValueOnce(new Error("assignment route denied"));
+    render(<ModelTaskAssignmentSectionV2 />);
 
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+    const temperatureInputs = screen.getAllByRole("spinbutton", { name: "modelTemperature" });
+    await user.type(temperatureInputs[1], "0.4");
+    await user.click(screen.getAllByRole("button", { name: "applyModelSettings" })[1]);
 
-    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
-    await user.click(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
-    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
-
-    const alert = await within(desktopRegion).findByRole("alert", {
-      name: "modelAssignmentSaveErrorTitle",
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledTimes(1));
+    expect(mocks.api.mock.calls[0][0]).toBe("/v1/settings/models/diary");
+    expect(JSON.parse(mocks.api.mock.calls[0][1].body)).toMatchObject({
+      assignment_mode: "follow_admin",
+      model_preset_id: null,
+      generation_config: { temperature: 0.4 },
     });
-    expect(alert).toHaveAccessibleDescription(
-      "modelAssignmentSaveErrorDesc assignment route denied",
-    );
   });
 
-  it("keeps only failed assignments dirty after a partial bulk save", async () => {
+  it("clears legacy task overrides that the effective model does not support", async () => {
     const user = userEvent.setup();
-    const mainChatRequest = createDeferred<unknown>();
-    let visionAttempts = 0;
-    mocks.api.mockImplementation((url: string) => {
-      if (url.endsWith("/main_chat")) {
-        return mainChatRequest.promise;
-      }
-      if (url.endsWith("/vision")) {
-        visionAttempts += 1;
-        return visionAttempts === 1
-          ? Promise.reject(new Error("vision route denied"))
-          : Promise.resolve(undefined);
-      }
-      throw new Error(`Unexpected assignment URL: ${url}`);
-    });
-
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
-    await user.click(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
-    await user.click(
-      within(desktopRegion).getByRole("combobox", {
-        name: "taskTypes.vision - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: /Vision Default/ }));
-    await user.click(within(desktopRegion).getByRole("button", { name: "save (2)" }));
-
-    await waitFor(() => expect(visionAttempts).toBe(1));
-    expect(within(desktopRegion).getByRole("button", { name: "saving" })).toBeDisabled();
-
-    await act(async () => {
-      mainChatRequest.resolve(undefined);
-      await mainChatRequest.promise;
-    });
-
-    const alert = await within(desktopRegion).findByRole("alert", {
-      name: "modelAssignmentSaveErrorTitle",
-    });
-    expect(alert).toHaveAccessibleDescription(
-      "modelAssignmentPartialSaveErrorDesc taskTypes.vision: vision route denied",
-    );
-    expect(within(desktopRegion).getByRole("button", { name: "save (1)" })).toBeEnabled();
-    expect(mocks.refreshProfiles).toHaveBeenCalledTimes(1);
-
-    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
-
-    await waitFor(() => {
-      expect(visionAttempts).toBe(2);
-      expect(mocks.refreshProfiles).toHaveBeenCalledTimes(2);
-    });
-    expect(
-      mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/main_chat")),
-    ).toHaveLength(1);
-    expect(
-      mocks.api.mock.calls.filter(([url]) => String(url).endsWith("/vision")),
-    ).toHaveLength(2);
-    expect(within(desktopRegion).getByRole("button", { name: "save" })).toBeDisabled();
-    expect(within(desktopRegion).queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("preserves a mobile row edit made while an earlier save refreshes", async () => {
-    const user = userEvent.setup();
-    const saveRequest = createDeferred<unknown>();
-    mocks.api.mockReturnValueOnce(saveRequest.promise);
-    mocks.presets = [
-      ...mocks.presets,
-      {
-        id: "preset-text-alt",
-        name: "Narration Backup",
-        provider: "gemini",
-        model_name: "gemini-3-flash-preview",
-        preset_type: "text",
+    mocks.profiles[0] = {
+      ...mocks.profiles[0],
+      generation_config: {
+        temperature: 0.85,
+        top_p: 0.95,
+        max_tokens: 8192,
+        reasoning_effort: "high",
+        thinking_mode: "enabled",
       },
-    ];
+    };
+    mocks.presets[0] = {
+      ...mocks.presets[0],
+      capabilities: {
+        temperature: false,
+        top_p: false,
+        reasoning: false,
+        thinking: false,
+      },
+    };
 
-    const { rerender } = render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+    render(<ModelTaskAssignmentSectionV2 />);
 
-    const mobileRegion = screen.getByRole("region", { name: "modelAssignmentGroupsLabel" });
-    await user.click(
-      within(mobileRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: "Chat Default" }));
-    const saveButton = within(mobileRegion)
-      .getAllByRole("button", { name: "save" })
-      .find((button) => !button.hasAttribute("disabled"));
-    expect(saveButton).toBeDefined();
-    await user.click(saveButton!);
+    const temperature = screen.getAllByRole("spinbutton", { name: "modelTemperature" })[0];
+    expect(temperature).toBeDisabled();
+    expect(temperature).toHaveValue(null);
 
-    const savingButton = await within(mobileRegion).findByRole("button", { name: "saving" });
-    expect(savingButton).toBeDisabled();
-    expect(savingButton).toHaveAttribute("aria-busy", "true");
-    expect(savingButton).toHaveAttribute("aria-live", "polite");
-    expect(savingButton).toHaveAttribute("aria-atomic", "true");
-    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
+    await user.click(screen.getAllByRole("button", { name: "applyModelSettings" })[0]);
 
-    await user.click(
-      within(mobileRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: "Narration Backup" }));
-
-    await act(async () => {
-      saveRequest.resolve(undefined);
-      await saveRequest.promise;
-      await Promise.resolve();
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(mocks.api.mock.calls[0][1].body)).toMatchObject({
+      generation_config: {
+        temperature: null,
+        top_p: null,
+        max_tokens: 8192,
+        reasoning_effort: null,
+        thinking_mode: "auto",
+      },
     });
-
-    mocks.profiles = mocks.profiles.map((profile) =>
-      profile.task_type === "main_chat"
-        ? {
-          ...profile,
-          assignment_mode: "custom",
-          provider: "openai",
-          model: "gpt-4o-mini",
-          effective_preset_id: "preset-text",
-        }
-        : profile,
-    );
-
-    rerender(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const refreshedMobileRegion = screen.getByRole("region", {
-      name: "modelAssignmentGroupsLabel",
-    });
-    expect(
-      within(refreshedMobileRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    ).toHaveTextContent("Narration Backup");
-    expect(
-      within(refreshedMobileRegion)
-        .getAllByRole("button", { name: "save" })
-        .some((button) => !button.hasAttribute("disabled")),
-    ).toBe(true);
-  });
-
-  it("announces concrete mobile row save failures", async () => {
-    const user = userEvent.setup();
-    mocks.api.mockRejectedValueOnce(new Error("mobile assignment rejected"));
-
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const mobileRegion = screen.getByRole("region", { name: "modelAssignmentGroupsLabel" });
-    await user.click(
-      within(mobileRegion).getByRole("combobox", {
-        name: "taskTypes.main_chat - selectPreset",
-      }),
-    );
-    await user.click(await screen.findByRole("option", { name: "Chat Default" }));
-    const saveButton = within(mobileRegion)
-      .getAllByRole("button", { name: "save" })
-      .find((button) => !button.hasAttribute("disabled"));
-    expect(saveButton).toBeDefined();
-    await user.click(saveButton!);
-
-    const alert = await within(mobileRegion).findByRole("alert", {
-      name: "modelAssignmentMobileSaveErrorTitle",
-    });
-    expect(alert).toHaveAccessibleDescription(
-      "modelAssignmentSaveErrorDesc mobile assignment rejected",
-    );
-  });
-
-  it("blocks the assignment table when model profile loading fails with no cached profiles", async () => {
-    const user = userEvent.setup();
-    mocks.profiles = [];
-    mocks.profilesError = "model routes unavailable";
-
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const alert = screen.getByRole("alert", { name: "modelAssignmentLoadErrorTitle" });
-    expect(alert).toHaveAccessibleDescription(
-      "modelAssignmentLoadErrorDesc model routes unavailable",
-    );
-    expect(screen.queryByText("bulkReviewTitle")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
-    expect(mocks.refreshProfiles).toHaveBeenCalledTimes(1);
-  });
-
-  it("blocks the assignment table when preset loading fails with no cached presets", async () => {
-    const user = userEvent.setup();
-    mocks.presets = [];
-    mocks.presetsError = "preset registry unavailable";
-
-    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
-
-    const alert = screen.getByRole("alert", { name: "modelAssignmentLoadErrorTitle" });
-    expect(alert).toHaveAccessibleDescription(
-      "modelAssignmentLoadErrorDesc preset registry unavailable",
-    );
-    expect(screen.queryByText("addPresetFirst")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
-    expect(mocks.refreshPresets).toHaveBeenCalledTimes(1);
   });
 });

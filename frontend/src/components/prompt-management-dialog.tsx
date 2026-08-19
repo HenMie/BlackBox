@@ -49,7 +49,6 @@ import {
   usePromptSchemes,
   createPromptScheme,
   deletePromptScheme,
-  type PromptSchemeCreate,
 } from "@/hooks/use-prompt-schemes";
 import { createTemplate } from "@/hooks/use-prompts";
 import { ApiError } from "@/lib/api";
@@ -647,13 +646,6 @@ function ScopeTabContent({
               name: duplicatedTemplate.name,
               scope,
               template_id: duplicatedTemplate.id,
-              model_preset_id: duplicatedTemplate.model_preset_id,
-              temperature: duplicatedTemplate.temperature,
-              top_p: duplicatedTemplate.top_p,
-              max_tokens: duplicatedTemplate.max_tokens,
-              reasoning_effort:
-                duplicatedTemplate.reasoning_effort as PromptSchemeCreate["reasoning_effort"],
-              enable_thinking: duplicatedTemplate.enable_thinking,
             });
             await refreshSchemes();
             handleSchemeChange(scheme.id);
@@ -871,23 +863,6 @@ function TemplateEditor({
     }
   };
 
-  const handleTemplateUpdate = async (fields: Record<string, unknown>) => {
-    if (!templateId) return;
-    const finishTemplateWrite = beginTemplateWrite();
-    setActionError(null);
-    try {
-      await updateTemplate(templateId, fields as Parameters<typeof updateTemplate>[1]);
-      await refreshTemplate({ silent: true });
-    } catch (error) {
-      setActionError({
-        title: t("templateUpdateFailed"),
-        detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
-      });
-    } finally {
-      finishTemplateWrite();
-    }
-  };
-
   if (loading && !template) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -974,7 +949,6 @@ function TemplateEditor({
           onScopeChange={handleScopeChange}
           onDuplicate={handleDuplicate}
           duplicateBusy={duplicating}
-          onTemplateUpdate={handleTemplateUpdate}
         />
         <PromptCanvas
           ref={canvasRef}

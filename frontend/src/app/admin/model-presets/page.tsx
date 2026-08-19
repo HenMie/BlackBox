@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
 import { HindsightEnvironmentSection } from "@/components/admin/hindsight-environment-section";
+import { ModelCatalogSection } from "@/components/admin/model-catalog-section";
 import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
 import { deleteAdminModelPreset, useAdminModelPresets, validateAdminPreset } from "@/hooks/use-admin-model-presets";
 import { type ModelPreset } from "@/hooks/use-model-presets";
@@ -174,6 +175,8 @@ export default function AdminModelPresetsPage() {
           </p>
         </div>
       </section>
+
+      <ModelCatalogSection onPresetCreated={refreshPresets} />
 
       {loading && presets.length === 0 ? (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, index) => <Card key={index} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none"><CardContent className="px-4 py-4"><Skeleton className="mb-2 h-5 w-56" /><Skeleton className="mb-3 h-4 w-72" /><Skeleton className="h-20 w-full" /></CardContent></Card>)}</div>

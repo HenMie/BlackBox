@@ -19,6 +19,7 @@ async def _create_default_settings(db: AsyncSession) -> SystemSetting:
     settings = SystemSetting(
         scope=GLOBAL_SYSTEM_SETTINGS_SCOPE,
         allow_public_registration=True,
+        model_catalog_sync_interval_hours=24,
     )
     db.add(settings)
 
@@ -46,24 +47,44 @@ async def update_system_settings(
     db: AsyncSession,
     *,
     allow_public_registration: bool | None,
+    model_catalog_sync_interval_hours: int | None,
     admin_id: uuid.UUID,
     ip_address: str | None = None,
 ) -> SystemSetting:
     settings = await get_system_settings(db)
 
-    if allow_public_registration is None:
+    if allow_public_registration is None and model_catalog_sync_interval_hours is None:
         return settings
 
-    if allow_public_registration == settings.allow_public_registration:
+    next_registration = (
+        settings.allow_public_registration
+        if allow_public_registration is None
+        else allow_public_registration
+    )
+    next_interval = (
+        settings.model_catalog_sync_interval_hours
+        if model_catalog_sync_interval_hours is None
+        else model_catalog_sync_interval_hours
+    )
+    if (
+        next_registration == settings.allow_public_registration
+        and next_interval == settings.model_catalog_sync_interval_hours
+    ):
         return settings
 
-    change = {
-        "allow_public_registration": {
+    change: dict[str, dict[str, object]] = {}
+    if next_registration != settings.allow_public_registration:
+        change["allow_public_registration"] = {
             "from": settings.allow_public_registration,
-            "to": allow_public_registration,
+            "to": next_registration,
         }
-    }
-    settings.allow_public_registration = allow_public_registration
+    if next_interval != settings.model_catalog_sync_interval_hours:
+        change["model_catalog_sync_interval_hours"] = {
+            "from": settings.model_catalog_sync_interval_hours,
+            "to": next_interval,
+        }
+    settings.allow_public_registration = next_registration
+    settings.model_catalog_sync_interval_hours = next_interval
     db.add(
         AdminAuditLog(
             admin_id=admin_id,

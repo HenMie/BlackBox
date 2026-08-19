@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model_preset_contracts::resolve_model_preset_request_filter;
 
-pub const MODEL_ASSIGNMENT_TASK_TYPES: [&str; 3] = ["main_chat", "image_generation", "vision"];
+pub const MODEL_ASSIGNMENT_TASK_TYPES: [&str; 5] =
+    ["main_chat", "diary", "moment", "image_generation", "vision"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsModelPresetValidationCase {
@@ -91,7 +92,7 @@ pub fn settings_model_preset_validation_contracts() -> SettingsModelPresetValida
 
 pub fn expected_preset_type_for_task(task_type: &str) -> Result<&'static str, String> {
     match task_type {
-        "main_chat" => Ok("text"),
+        "main_chat" | "diary" | "moment" => Ok("text"),
         "image_generation" => Ok("image_generation"),
         "vision" => Ok("text"),
         _ => Err(format!("Unsupported task_type: {task_type}")),

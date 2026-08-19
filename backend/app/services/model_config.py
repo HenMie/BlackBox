@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import AssignmentMode, PresetType, TaskType
 from app.exceptions import NotFoundError, ValidationError
 from app.models.model_task_default import AdminModelTaskDefault
 from app.models.provider import ModelPreset, UserModelProfile
-from app.schemas.provider import ModelProfileResponse
+from app.schemas.provider import GenerationConfig, ModelProfileResponse
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_model_preset_not_found_detail,
@@ -19,10 +19,12 @@ from app.services.rust_candidate_write import (
 
 TASK_PRESET_TYPE_MAP: dict[str, str] = {
     TaskType.MAIN_CHAT: PresetType.TEXT,
+    TaskType.DIARY: PresetType.TEXT,
+    TaskType.MOMENT: PresetType.TEXT,
     TaskType.IMAGE_GENERATION: PresetType.IMAGE_GENERATION,
     TaskType.VISION: PresetType.TEXT,
 }
-TASK_TYPE_ORDER = tuple(str(task_type) for task_type in TaskType)
+TASK_TYPE_ORDER = (TaskType.MAIN_CHAT, TaskType.DIARY, TaskType.MOMENT)
 
 
 def expected_preset_type(task_type: str) -> str:
@@ -97,10 +99,9 @@ async def get_accessible_model_preset(
     result = await db.execute(
         select(ModelPreset).where(
             ModelPreset.id == preset_id,
-            or_(
-                ModelPreset.user_id.is_(None),
-                ModelPreset.user_id == user_id,
-            ),
+            ModelPreset.user_id.is_(None),
+            ModelPreset.is_enabled.is_(True),
+            ModelPreset.is_valid.is_(True),
         )
     )
     preset = result.scalar_one_or_none()
@@ -162,7 +163,8 @@ async def _load_context(
         default.model_preset_id for default in admin_defaults
     }
     for profile in profiles:
-        preset_ids.add(profile.model_preset_id)
+        if profile.model_preset_id is not None:
+            preset_ids.add(profile.model_preset_id)
 
     presets_by_id: dict[uuid.UUID, ModelPreset] = {}
     if preset_ids:
@@ -186,10 +188,16 @@ def _build_response(
     admin_default: AdminModelTaskDefault | None,
     presets_by_id: dict[uuid.UUID, ModelPreset],
 ) -> ModelProfileResponse:
-    admin_preset = None
-    if admin_default is not None:
-        admin_preset = presets_by_id.get(admin_default.model_preset_id)
-
+    admin_preset = (
+        presets_by_id.get(admin_default.model_preset_id)
+        if admin_default is not None
+        else None
+    )
+    default_config = GenerationConfig(
+        max_tokens=min(admin_preset.max_output_tokens or 65535, 65535)
+        if admin_preset
+        else 65535,
+    )
     if profile is None:
         return ModelProfileResponse(
             task_type=task_type,
@@ -201,26 +209,54 @@ def _build_response(
             admin_preset_id=admin_preset.id if admin_preset else None,
             admin_preset_name=admin_preset.name if admin_preset else None,
             is_admin_default_configured=admin_preset is not None,
+            generation_config=default_config,
         )
 
-    profile_preset = presets_by_id.get(profile.model_preset_id)
-    if profile_preset is None:
-        raise ValidationError(
-            f"Model profile for task_type={task_type} does not reference a valid preset",
+    profile_config = GenerationConfig(
+        temperature=profile.temperature,
+        top_p=profile.top_p,
+        max_tokens=profile.max_tokens,
+        reasoning_effort=profile.reasoning_effort,
+        thinking_mode=profile.thinking_mode,
+    )
+    if profile.selection_invalidated_at is not None:
+        return ModelProfileResponse(
+            id=profile.id,
+            task_type=task_type,
+            assignment_mode=AssignmentMode.CUSTOM,
+            admin_preset_id=admin_preset.id if admin_preset else None,
+            admin_preset_name=admin_preset.name if admin_preset else None,
+            is_admin_default_configured=admin_preset is not None,
+            created_at=profile.created_at,
+            updated_at=profile.updated_at,
+            warning="Previously selected model is no longer available",
+            generation_config=profile_config,
         )
+
+    profile_preset = (
+        presets_by_id.get(profile.model_preset_id)
+        if profile.model_preset_id is not None
+        else admin_preset
+    )
+    assignment_mode = (
+        AssignmentMode.CUSTOM
+        if profile.model_preset_id is not None
+        else AssignmentMode.FOLLOW_ADMIN
+    )
     return ModelProfileResponse(
         id=profile.id,
         task_type=task_type,
-        assignment_mode=AssignmentMode.CUSTOM,
-        provider=profile_preset.provider,
-        model=profile_preset.model_name,
-        effective_preset_id=profile_preset.id,
-        effective_preset_name=profile_preset.name,
+        assignment_mode=assignment_mode,
+        provider=profile_preset.provider if profile_preset else None,
+        model=profile_preset.model_name if profile_preset else None,
+        effective_preset_id=profile_preset.id if profile_preset else None,
+        effective_preset_name=profile_preset.name if profile_preset else None,
         admin_preset_id=admin_preset.id if admin_preset else None,
         admin_preset_name=admin_preset.name if admin_preset else None,
         is_admin_default_configured=admin_preset is not None,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
+        generation_config=profile_config,
     )
 
 
@@ -277,8 +313,15 @@ async def set_custom_model_profile(
     *,
     user_id: uuid.UUID,
     task_type: str,
-    preset: ModelPreset,
+    preset: ModelPreset | None,
+    generation_config: GenerationConfig | None = None,
 ) -> UserModelProfile:
+    if generation_config is None:
+        generation_config = GenerationConfig(
+            max_tokens=min(preset.max_output_tokens or 65535, 65535)
+            if preset is not None
+            else 65535,
+        )
     profile = await get_user_model_profile_record(
         db,
         user_id=user_id,
@@ -288,13 +331,53 @@ async def set_custom_model_profile(
         profile = UserModelProfile(
             user_id=user_id,
             task_type=task_type,
-            model_preset_id=preset.id,
+            model_preset_id=preset.id if preset else None,
+            temperature=generation_config.temperature,
+            top_p=generation_config.top_p,
+            max_tokens=generation_config.max_tokens,
+            reasoning_effort=generation_config.reasoning_effort,
+            thinking_mode=generation_config.thinking_mode,
         )
         db.add(profile)
         return profile
 
-    profile.model_preset_id = preset.id
+    profile.model_preset_id = preset.id if preset else None
+    profile.temperature = generation_config.temperature
+    profile.top_p = generation_config.top_p
+    profile.max_tokens = generation_config.max_tokens
+    profile.reasoning_effort = generation_config.reasoning_effort
+    profile.thinking_mode = generation_config.thinking_mode
+    profile.selection_invalidated_at = None
     return profile
+
+
+def validate_generation_config(
+    *,
+    preset: ModelPreset,
+    generation_config: GenerationConfig,
+) -> None:
+    if generation_config.max_tokens > preset.max_output_tokens:
+        raise ValidationError(
+            f"max_tokens exceeds model output limit of {preset.max_output_tokens}"
+        )
+    capabilities = preset.capabilities or {}
+    if generation_config.temperature is not None and not capabilities.get("temperature", False):
+        raise ValidationError("Selected model does not support temperature overrides")
+    if generation_config.top_p is not None and not capabilities.get("top_p", False):
+        raise ValidationError("Selected model does not support top_p overrides")
+    if generation_config.reasoning_effort is not None:
+        if not capabilities.get("reasoning", False):
+            raise ValidationError("Selected model does not support reasoning effort")
+        efforts = capabilities.get("reasoning_efforts") or []
+        if efforts and generation_config.reasoning_effort not in efforts:
+            raise ValidationError(
+                "reasoning_effort is not supported by the selected model"
+            )
+    if (
+        generation_config.thinking_mode != "auto"
+        and not capabilities.get("thinking", False)
+    ):
+        raise ValidationError("Selected model does not support thinking mode overrides")
 
 
 async def clear_custom_model_profile(

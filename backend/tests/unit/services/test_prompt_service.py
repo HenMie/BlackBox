@@ -386,15 +386,9 @@ class TestBoundTemplateOwnership:
     @pytest.mark.asyncio
     async def test_config_loads_owned_template_linked_by_owned_scheme(self):
         template_id = uuid.uuid4()
-        preset_id = uuid.uuid4()
         scheme = _scheme_with_template(template_id)
         scheme.id = uuid.uuid4()
-        scheme.temperature = 0.7
-        scheme.top_p = 0.9
-        scheme.max_tokens = 2048
-        scheme.reasoning_effort = "medium"
-        scheme.enable_thinking = True
-        template = _template_record(template_id, model_preset_id=preset_id)
+        template = _template_record(template_id)
         db = MagicMock()
         db.execute = AsyncMock(
             side_effect=[
@@ -411,12 +405,6 @@ class TestBoundTemplateOwnership:
         )
 
         assert result == {
-            "model_preset_id": preset_id,
-            "temperature": 0.7,
-            "top_p": 0.9,
-            "max_tokens": 2048,
-            "reasoning_effort": "medium",
-            "enable_thinking": True,
             "template_id": template_id,
             "scheme_id": scheme.id,
         }

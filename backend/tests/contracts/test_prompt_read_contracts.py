@@ -27,14 +27,6 @@ def _make_template(payload: dict) -> PromptTemplate:
     template.name = payload["name"]
     template.scope = payload["scope"]
     template.is_default = payload["is_default"]
-    template.model_preset_id = (
-        uuid.UUID(payload["model_preset_id"]) if payload["model_preset_id"] else None
-    )
-    template.temperature = payload["temperature"]
-    template.top_p = payload["top_p"]
-    template.max_tokens = payload["max_tokens"]
-    template.reasoning_effort = payload["reasoning_effort"]
-    template.enable_thinking = payload["enable_thinking"]
     template.created_at = _dt(payload["created_at"])
     template.updated_at = _dt(payload["updated_at"])
     return template
@@ -61,14 +53,6 @@ def _make_scheme(payload: dict) -> PromptScheme:
     scheme.name = payload["name"]
     scheme.scope = payload["scope"]
     scheme.template_id = uuid.UUID(payload["template_id"]) if payload["template_id"] else None
-    scheme.model_preset_id = (
-        uuid.UUID(payload["model_preset_id"]) if payload["model_preset_id"] else None
-    )
-    scheme.temperature = payload["temperature"]
-    scheme.top_p = payload["top_p"]
-    scheme.max_tokens = payload["max_tokens"]
-    scheme.reasoning_effort = payload["reasoning_effort"]
-    scheme.enable_thinking = payload["enable_thinking"]
     scheme.is_default = payload["is_default"]
     scheme.created_at = _dt(payload["created_at"])
     scheme.updated_at = _dt(payload["updated_at"])

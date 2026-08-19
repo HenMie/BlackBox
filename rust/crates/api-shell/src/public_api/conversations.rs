@@ -49,6 +49,19 @@ pub struct ConversationUpdateRequest {
     pub status: NullablePatchField<String>,
     #[serde(default)]
     pub user_profile_id: NullablePatchField<Uuid>,
+    #[serde(default)]
+    pub model_preset_id: NullablePatchField<Uuid>,
+    #[serde(default)]
+    pub generation_config: Option<GenerationConfigRequest>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct GenerationConfigRequest {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub max_tokens: i32,
+    pub reasoning_effort: Option<String>,
+    pub thinking_mode: String,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -160,6 +173,17 @@ struct ConversationRow {
     user_profile_name: Option<String>,
     last_message_content: Option<String>,
     message_count: i64,
+    model_preset_id: Option<Uuid>,
+    preset_name: Option<String>,
+    provider: Option<String>,
+    model: Option<String>,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+    max_tokens: i32,
+    reasoning_effort: Option<String>,
+    thinking_mode: String,
+    model_configuration_invalidated_at: Option<DateTime<Utc>>,
+    model_available: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -181,10 +205,12 @@ struct ConversationStreamContext {
     user_profile_id: Uuid,
     user_profile_name: String,
     memory_enabled: bool,
-    generation_temperature: f64,
+    model_preset_id: Option<Uuid>,
+    generation_temperature: Option<f64>,
+    generation_top_p: Option<f64>,
     generation_max_tokens: i32,
     reasoning_effort: Option<String>,
-    enable_thinking: bool,
+    thinking_mode: String,
 }
 
 #[derive(Debug, Clone)]
@@ -193,7 +219,7 @@ struct MessagePromptRow {
     content: String,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq)]
 pub struct ConversationResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -205,6 +231,13 @@ pub struct ConversationResponse {
     pub user_profile_name: String,
     pub last_message_content: Option<String>,
     pub message_count: i64,
+    pub model_preset_id: Option<Uuid>,
+    pub preset_name: Option<String>,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub generation_config: GenerationConfigRequest,
+    pub model_configuration_invalidated_at: Option<DateTime<Utc>>,
+    pub model_available: bool,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -240,9 +273,16 @@ fn list_conversations_base_query() -> String {
         "SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
      c.user_profile_id, up.username AS user_profile_name, \
      LEFT(active_stats.last_message_content, 100) AS last_message_content, \
-     COALESCE(active_stats.message_count, 0)::BIGINT AS message_count \
+     COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
+     c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
+     c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
+     c.model_configuration_invalidated_at, \
+     COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+       SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
+         AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM conversations c \
      JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
+     LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
      {EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL} \
      WHERE c.user_id = "
     )
@@ -252,9 +292,16 @@ fn conversation_detail_query() -> String {
     format!(
         "SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
      c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
-     COALESCE(active_stats.message_count, 0)::BIGINT AS message_count \
+     COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
+     c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
+     c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
+     c.model_configuration_invalidated_at, \
+     COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+       SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
+         AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM conversations c \
      LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
+     LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
      {EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL} \
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
     )
@@ -262,28 +309,71 @@ fn conversation_detail_query() -> String {
 
 fn create_conversation_query() -> &'static str {
     "WITH inserted AS ( \
-       INSERT INTO conversations (id, user_id, character_id, title, status, user_profile_id) \
-       SELECT $1, $2, character.id, $4, 'active', $5 \
+       INSERT INTO conversations (id, user_id, character_id, title, status, user_profile_id, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
+         model_configuration_invalidated_at) \
+       SELECT $1, $2, character.id, $4, 'active', $5, \
+         mp.id, \
+         ump.temperature, ump.top_p, \
+         COALESCE(ump.max_tokens, LEAST(mp.max_output_tokens, 65535), 65535), \
+         ump.reasoning_effort, COALESCE(ump.thinking_mode, 'auto'), \
+         CASE WHEN mp.id IS NULL THEN NOW() ELSE NULL END \
        FROM ai_characters character \
+       LEFT JOIN user_model_profiles ump ON ump.user_id = $2 AND ump.task_type = 'main_chat' \
+       LEFT JOIN model_presets user_mp ON user_mp.id = ump.model_preset_id \
+         AND user_mp.user_id IS NULL AND user_mp.is_enabled = TRUE AND user_mp.is_valid = TRUE \
+         AND (user_mp.catalog_provider_id IS NULL OR EXISTS ( \
+           SELECT 1 FROM model_catalog_models catalog \
+           WHERE catalog.provider_id = user_mp.catalog_provider_id \
+             AND catalog.model_id = user_mp.catalog_model_id AND catalog.available = TRUE)) \
+       LEFT JOIN admin_model_task_defaults amd ON amd.task_type = 'main_chat' \
+       LEFT JOIN model_presets admin_mp ON admin_mp.id = amd.model_preset_id \
+         AND admin_mp.user_id IS NULL AND admin_mp.is_enabled = TRUE AND admin_mp.is_valid = TRUE \
+         AND (admin_mp.catalog_provider_id IS NULL OR EXISTS ( \
+           SELECT 1 FROM model_catalog_models catalog \
+           WHERE catalog.provider_id = admin_mp.catalog_provider_id \
+             AND catalog.model_id = admin_mp.catalog_model_id AND catalog.available = TRUE)) \
+       LEFT JOIN model_presets mp ON mp.id = CASE \
+         WHEN ump.selection_invalidated_at IS NOT NULL THEN NULL \
+         WHEN user_mp.id IS NOT NULL THEN user_mp.id \
+         WHEN ump.id IS NOT NULL AND ump.model_preset_id IS NOT NULL THEN NULL \
+         ELSE admin_mp.id END \
        WHERE character.id = $3 AND character.user_id = $2 \
-       RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
+       RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
+         model_configuration_invalidated_at \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
-       0::BIGINT AS message_count \
+       0::BIGINT AS message_count, c.model_preset_id, mp.name AS preset_name, \
+       mp.provider, mp.model_name AS model, c.temperature, c.top_p, c.max_tokens, \
+       c.reasoning_effort, c.thinking_mode, c.model_configuration_invalidated_at, \
+       COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+         SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
+           AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM inserted c \
-     JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id"
+     JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
+     LEFT JOIN model_presets mp ON mp.id = c.model_preset_id"
 }
 
 fn update_conversation_returning_select_suffix() -> String {
     format!(
-        " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
+        " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
+         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
+         model_configuration_invalidated_at \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
-       COALESCE(active_stats.message_count, 0)::BIGINT AS message_count \
+       COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
+       c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
+       c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
+       c.model_configuration_invalidated_at, \
+       COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+         SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
+           AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM updated c \
      JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
+     LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
      {EFFECTIVE_ACTIVE_MESSAGE_STATS_LATERAL}"
     )
 }
@@ -303,15 +393,18 @@ fn conversation_stream_context_query() -> &'static str {
     "SELECT c.id, c.character_id, c.user_profile_id, \
        ch.name AS character_name, COALESCE(up.username, 'Unknown profile') AS user_profile_name, \
        COALESCE(ch.memory_enabled, FALSE) AS memory_enabled, \
-       COALESCE(ps.temperature, 0.7::DOUBLE PRECISION) AS generation_temperature, \
-       COALESCE(ps.max_tokens, 4096) AS generation_max_tokens, \
-       ps.reasoning_effort AS reasoning_effort, \
-       COALESCE(ps.enable_thinking, FALSE) AS enable_thinking \
+       mp.id AS model_preset_id, c.temperature AS generation_temperature, \
+       c.top_p AS generation_top_p, c.max_tokens AS generation_max_tokens, \
+       c.reasoning_effort AS reasoning_effort, c.thinking_mode \
      FROM conversations c \
      LEFT JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id \
      LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
-     LEFT JOIN prompt_schemes ps ON ps.id = ch.chat_scheme_id \
-       AND ps.user_id = c.user_id AND ps.scope = 'chat' \
+     LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
+       AND mp.user_id IS NULL AND mp.is_enabled = TRUE AND mp.is_valid = TRUE \
+       AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+         SELECT 1 FROM model_catalog_models catalog \
+         WHERE catalog.provider_id = mp.catalog_provider_id \
+           AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)) \
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
 }
 
@@ -1009,6 +1102,17 @@ fn conversation_row_from_pg(row: sqlx::postgres::PgRow) -> ConversationRow {
         user_profile_name: row.get("user_profile_name"),
         last_message_content: row.get("last_message_content"),
         message_count: row.get("message_count"),
+        model_preset_id: row.get("model_preset_id"),
+        preset_name: row.get("preset_name"),
+        provider: row.get("provider"),
+        model: row.get("model"),
+        temperature: row.get("temperature"),
+        top_p: row.get("top_p"),
+        max_tokens: row.get("max_tokens"),
+        reasoning_effort: row.get("reasoning_effort"),
+        thinking_mode: row.get("thinking_mode"),
+        model_configuration_invalidated_at: row.get("model_configuration_invalidated_at"),
+        model_available: row.get("model_available"),
     }
 }
 
@@ -1029,6 +1133,19 @@ fn response_from_conversation_row(row: ConversationRow) -> Result<ConversationRe
         user_profile_name,
         last_message_content: row.last_message_content,
         message_count: row.message_count,
+        model_preset_id: row.model_preset_id,
+        preset_name: row.preset_name,
+        provider: row.provider,
+        model: row.model,
+        generation_config: GenerationConfigRequest {
+            temperature: row.temperature,
+            top_p: row.top_p,
+            max_tokens: row.max_tokens,
+            reasoning_effort: row.reasoning_effort,
+            thinking_mode: row.thinking_mode,
+        },
+        model_configuration_invalidated_at: row.model_configuration_invalidated_at,
+        model_available: row.model_available,
     })
 }
 
@@ -1040,6 +1157,102 @@ fn validate_title(title: &str) -> Result<(), ApiError> {
     if title.chars().count() > 200 {
         return Err(ApiError::unprocessable(
             "String should have at most 200 characters",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_generation_config(config: &GenerationConfigRequest) -> Result<(), ApiError> {
+    if config
+        .temperature
+        .is_some_and(|value| !(0.0..=2.0).contains(&value))
+    {
+        return Err(ApiError::bad_request("temperature must be between 0 and 2"));
+    }
+    if config
+        .top_p
+        .is_some_and(|value| !(0.0..=1.0).contains(&value))
+    {
+        return Err(ApiError::bad_request("top_p must be between 0 and 1"));
+    }
+    if config.max_tokens <= 0 {
+        return Err(ApiError::bad_request("max_tokens must be positive"));
+    }
+    if !matches!(
+        config.thinking_mode.as_str(),
+        "auto" | "enabled" | "disabled"
+    ) {
+        return Err(ApiError::bad_request(
+            "thinking_mode must be auto, enabled, or disabled",
+        ));
+    }
+    Ok(())
+}
+
+async fn validate_generation_config_for_preset(
+    pool: &PgPool,
+    preset_id: Uuid,
+    config: &GenerationConfigRequest,
+) -> Result<(), ApiError> {
+    let row = sqlx::query(
+        "SELECT max_output_tokens, capabilities FROM model_presets \
+         WHERE id = $1 AND user_id IS NULL AND preset_type = 'text' \
+           AND is_enabled = TRUE AND is_valid = TRUE \
+           AND (catalog_provider_id IS NULL OR EXISTS ( \
+             SELECT 1 FROM model_catalog_models catalog \
+             WHERE catalog.provider_id = model_presets.catalog_provider_id \
+               AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+           )) LIMIT 1",
+    )
+    .bind(preset_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to validate conversation model"))?
+    .ok_or_else(|| ApiError::bad_request("Selected model is unavailable"))?;
+    let max_output_tokens: i32 = row.get("max_output_tokens");
+    if config.max_tokens > max_output_tokens {
+        return Err(ApiError::bad_request(format!(
+            "max_tokens exceeds model output limit of {max_output_tokens}"
+        )));
+    }
+    let capabilities: Value = row.get("capabilities");
+    let capability = |key: &str| {
+        capabilities
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    if config.temperature.is_some() && !capability("temperature") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support temperature overrides",
+        ));
+    }
+    if config.top_p.is_some() && !capability("top_p") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support top_p overrides",
+        ));
+    }
+    if let Some(effort) = config.reasoning_effort.as_deref() {
+        if !capability("reasoning") {
+            return Err(ApiError::bad_request(
+                "Selected model does not support reasoning effort",
+            ));
+        }
+        if capabilities
+            .get("reasoning_efforts")
+            .and_then(Value::as_array)
+            .is_some_and(|values| {
+                !values.is_empty() && !values.iter().any(|value| value.as_str() == Some(effort))
+            })
+        {
+            return Err(ApiError::bad_request(
+                "reasoning_effort is not supported by the selected model",
+            ));
+        }
+    }
+    if config.thinking_mode != "auto" && !capability("thinking") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support thinking mode overrides",
         ));
     }
     Ok(())
@@ -1194,16 +1407,37 @@ pub async fn create_conversation(
         nullable_uuid_value(&body.user_profile_id),
     )
     .await?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create conversation"))?;
     let row = sqlx::query(create_conversation_query())
         .bind(Uuid::new_v4())
         .bind(user.id)
         .bind(body.character_id)
         .bind(nullable_string_value(&body.title))
         .bind(profile.id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to create conversation"))?
         .ok_or_else(|| ApiError::not_found("Character not found"))?;
+    if let Some(preset_id) = row.get::<Option<Uuid>, _>("model_preset_id") {
+        validate_generation_config_for_preset(
+            pool,
+            preset_id,
+            &GenerationConfigRequest {
+                temperature: row.get("temperature"),
+                top_p: row.get("top_p"),
+                max_tokens: row.get("max_tokens"),
+                reasoning_effort: row.get("reasoning_effort"),
+                thinking_mode: row.get("thinking_mode"),
+            },
+        )
+        .await?;
+    }
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create conversation"))?;
 
     response_from_conversation_row(conversation_row_from_pg(row))
         .map(|response| (StatusCode::CREATED, Json(response)))
@@ -1223,6 +1457,19 @@ pub async fn update_conversation(
     }
     if matches!(body.user_profile_id, NullablePatchField::Null) {
         return Err(ApiError::bad_request("user_profile_id cannot be null"));
+    }
+    if matches!(body.model_preset_id, NullablePatchField::Null) {
+        return Err(ApiError::bad_request("model_preset_id cannot be null"));
+    }
+    if matches!(body.model_preset_id, NullablePatchField::Value(_))
+        && body.generation_config.is_none()
+    {
+        return Err(ApiError::bad_request(
+            "generation_config is required when changing the conversation model",
+        ));
+    }
+    if let Some(config) = &body.generation_config {
+        validate_generation_config(config)?;
     }
 
     let pool = db_pool(&state)?;
@@ -1255,13 +1502,41 @@ pub async fn update_conversation(
         NullablePatchField::Missing => None,
         NullablePatchField::Null => unreachable!("null user_profile_id rejected before DB"),
     };
+    let next_model_preset_id = match body.model_preset_id {
+        NullablePatchField::Value(preset_id) => Some(preset_id),
+        NullablePatchField::Missing => None,
+        NullablePatchField::Null => unreachable!("null model_preset_id rejected before DB"),
+    };
+    if let Some(config) = &body.generation_config {
+        let validation_preset_id = match next_model_preset_id {
+            Some(preset_id) => preset_id,
+            None => sqlx::query_scalar::<_, Option<Uuid>>(
+                "SELECT model_preset_id FROM conversations WHERE id = $1 AND user_id = $2",
+            )
+            .bind(conversation_id)
+            .bind(user.id)
+            .fetch_one(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load conversation model"))?
+            .ok_or_else(|| ApiError::conflict("Conversation model is not configured"))?,
+        };
+        validate_generation_config_for_preset(pool, validation_preset_id, config).await?;
+    }
 
     if matches!(
-        (&body.title, &body.status, next_profile_id),
+        (
+            &body.title,
+            &body.status,
+            next_profile_id,
+            next_model_preset_id,
+            &body.generation_config
+        ),
         (
             NullablePatchField::Missing,
             NullablePatchField::Missing,
-            None
+            None,
+            None,
+            None,
         )
     ) {
         let detail_query = conversation_detail_query();
@@ -1300,6 +1575,29 @@ pub async fn update_conversation(
         separated
             .push("user_profile_id = ")
             .push_bind_unseparated(profile_id);
+    }
+    if let Some(preset_id) = next_model_preset_id {
+        separated
+            .push("model_preset_id = ")
+            .push_bind_unseparated(preset_id);
+        separated.push("model_configuration_invalidated_at = NULL");
+    }
+    if let Some(config) = &body.generation_config {
+        separated
+            .push("temperature = ")
+            .push_bind_unseparated(config.temperature);
+        separated
+            .push("top_p = ")
+            .push_bind_unseparated(config.top_p);
+        separated
+            .push("max_tokens = ")
+            .push_bind_unseparated(config.max_tokens);
+        separated
+            .push("reasoning_effort = ")
+            .push_bind_unseparated(&config.reasoning_effort);
+        separated
+            .push("thinking_mode = ")
+            .push_bind_unseparated(&config.thinking_mode);
     }
     separated.push("updated_at = NOW()");
     builder
@@ -1390,10 +1688,12 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         user_profile_id: row.get("user_profile_id"),
         user_profile_name: row.get("user_profile_name"),
         memory_enabled: row.get("memory_enabled"),
+        model_preset_id: row.get("model_preset_id"),
         generation_temperature: row.get("generation_temperature"),
+        generation_top_p: row.get("generation_top_p"),
         generation_max_tokens: row.get("generation_max_tokens"),
         reasoning_effort: row.get("reasoning_effort"),
-        enable_thinking: row.get("enable_thinking"),
+        thinking_mode: row.get("thinking_mode"),
     }
 }
 
@@ -1751,10 +2051,12 @@ async fn replace_hindsight_conversation_document_with_operation_id(
         user_profile_id: row.get("user_profile_id"),
         user_profile_name: row.get("user_profile_name"),
         memory_enabled: true,
-        generation_temperature: 0.0,
+        model_preset_id: None,
+        generation_temperature: None,
+        generation_top_p: None,
         generation_max_tokens: 1,
         reasoning_effort: None,
-        enable_thinking: false,
+        thinking_mode: "auto".to_string(),
     };
     let messages = sqlx::query(
         "WITH RECURSIVE active_chain AS (
@@ -1943,13 +2245,15 @@ fn prompt_inspect_event(
     json!({
         "message_id": assistant_message_id.to_string(),
         "model_info": {
+            "model_preset_id": generation.model_preset_id,
             "provider": generation.provider,
             "model": generation.model,
-            "base_url": null,
+            "base_url": generation.base_url,
             "temperature": request.temperature,
+            "top_p": request.top_p,
             "max_tokens": request.max_tokens,
             "reasoning_effort": request.reasoning_effort,
-            "enable_thinking": request.enable_thinking,
+            "thinking_mode": request.thinking_mode,
             "token_estimate_mode": "rust_prompt_whitespace_estimate",
             "token_estimate_source": "blackbox-api-shell",
             "token_estimate_reason": "Rust public conversation SSE cutover uses candidate text generation with a conservative prompt estimate"
@@ -2082,17 +2386,22 @@ async fn materialize_chat_sse_response(
     } else {
         prompt
     };
+    let model_preset_id = context.model_preset_id.ok_or_else(|| {
+        ApiError::conflict("Conversation model is not configured; select an available model")
+    })?;
     let max_tokens = u32::try_from(context.generation_max_tokens)
-        .map_err(|_| ApiError::internal("Chat scheme max_tokens is invalid"))?;
+        .map_err(|_| ApiError::internal("Conversation max_tokens is invalid"))?;
     let generation_request = CandidateTextGenerateRequest {
         user_id,
         conversation_id: Some(context.id),
+        model_preset_id: Some(model_preset_id),
         task_type: "main_chat".to_string(),
         prompt: prompt.clone(),
         max_tokens,
         temperature: context.generation_temperature,
+        top_p: context.generation_top_p,
         reasoning_effort: context.reasoning_effort.clone(),
-        enable_thinking: context.enable_thinking,
+        thinking_mode: context.thinking_mode.clone(),
     };
 
     match service.generate_text(&generation_request).await {
@@ -2112,13 +2421,16 @@ async fn materialize_chat_sse_response(
                         "prompt_inspect": {
                             "total_token_estimate": prompt.split_whitespace().count(),
                             "model_info": {
+                                "model_preset_id": generation.model_preset_id,
                                 "provider": generation.provider,
                                 "model": generation.model,
-                                "base_url": null,
+                                "base_url": generation.base_url,
                                 "temperature": generation_request.temperature,
+                                "top_p": generation_request.top_p,
                                 "max_tokens": generation_request.max_tokens,
                                 "reasoning_effort": generation_request.reasoning_effort,
-                                "enable_thinking": generation_request.enable_thinking,
+                                "thinking_mode": generation_request.thinking_mode,
+                                "task_type": generation_request.task_type,
                             },
                         },
                     })),
@@ -2458,10 +2770,12 @@ mod tests {
             user_profile_id: profile_id,
             user_profile_name: "Alice".to_string(),
             memory_enabled: true,
-            generation_temperature: 0.0,
+            model_preset_id: Some(Uuid::new_v4()),
+            generation_temperature: Some(0.0),
+            generation_top_p: None,
             generation_max_tokens: 128,
             reasoning_effort: None,
-            enable_thinking: false,
+            thinking_mode: "auto".to_string(),
         });
 
         assert_eq!(request["id"], format!("relationship-{profile_id}"));
@@ -2489,6 +2803,17 @@ mod tests {
             user_profile_name: Some("Default Profile".to_string()),
             last_message_content: Some("Hello from last message".to_string()),
             message_count: 3,
+            model_preset_id: Some(Uuid::new_v4()),
+            preset_name: Some("Default Chat".to_string()),
+            provider: Some("openai".to_string()),
+            model: Some("gpt-4o-mini".to_string()),
+            temperature: None,
+            top_p: None,
+            max_tokens: 4096,
+            reasoning_effort: None,
+            thinking_mode: "auto".to_string(),
+            model_configuration_invalidated_at: None,
+            model_available: true,
         }
     }
 
@@ -2990,6 +3315,8 @@ mod tests {
                 title: NullablePatchField::Value("Renamed".to_string()),
                 status: NullablePatchField::Missing,
                 user_profile_id: NullablePatchField::Missing,
+                model_preset_id: NullablePatchField::Missing,
+                generation_config: None,
             }),
         )
         .await
@@ -3011,6 +3338,8 @@ mod tests {
                 title: NullablePatchField::Missing,
                 status: NullablePatchField::Value("deleted".to_string()),
                 user_profile_id: NullablePatchField::Missing,
+                model_preset_id: NullablePatchField::Missing,
+                generation_config: None,
             }),
         )
         .await
@@ -3035,6 +3364,8 @@ mod tests {
                 title: NullablePatchField::Missing,
                 status: NullablePatchField::Missing,
                 user_profile_id: NullablePatchField::Null,
+                model_preset_id: NullablePatchField::Missing,
+                generation_config: None,
             }),
         )
         .await

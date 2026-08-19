@@ -28,6 +28,17 @@ def _make_preset(**overrides) -> ModelPreset:
         encrypted_key="encrypted-value",
         key_hint="sk-a...7890",
         model_name="gpt-4o-mini",
+        catalog_provider_id=None,
+        catalog_model_id=None,
+        max_output_tokens=65535,
+        capabilities={
+            "temperature": True,
+            "top_p": True,
+            "reasoning": False,
+            "thinking": False,
+            "reasoning_efforts": [],
+        },
+        is_enabled=True,
         preset_type="text",
         input_price_per_million=1.25,
         cache_write_input_price_per_million=0.15,
@@ -125,6 +136,14 @@ async def test_admin_create_model_preset_writes_create_audit_log(admin_client, m
                 "api_key": "sk-created",
                 "model_name": "dall-e-3",
                 "base_url": "https://api.openai.com/v1",
+                "max_output_tokens": 4096,
+                "capabilities": {
+                    "temperature": False,
+                    "top_p": False,
+                    "reasoning": False,
+                    "thinking": False,
+                    "reasoning_efforts": [],
+                },
                 "preset_type": "image_generation",
                 "input_price_per_million": 0.8,
                 "cache_write_input_price_per_million": 0.2,
@@ -401,6 +420,8 @@ async def test_admin_delete_model_preset_writes_delete_audit_log(admin_client, m
             _make_scalar_result(preset),
             _make_scalar_result(None),
             _make_scalar_result(preset),
+            MagicMock(),
+            MagicMock(),
         ]
     )
 
@@ -548,13 +569,15 @@ async def test_admin_delete_model_preset_skips_prompt_template_conflict_checks(a
             _make_scalar_result(preset),
             _make_scalar_result(None),
             _make_scalar_result(preset),
+            MagicMock(),
+            MagicMock(),
         ]
     )
 
     resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
 
     assert resp.status_code == 204
-    assert mock_db.execute.await_count == 3
+    assert mock_db.execute.await_count == 5
     mock_db.delete.assert_awaited_once_with(preset)
 
 
@@ -567,13 +590,15 @@ async def test_admin_delete_model_preset_skips_prompt_scheme_conflict_checks(adm
             _make_scalar_result(preset),
             _make_scalar_result(None),
             _make_scalar_result(preset),
+            MagicMock(),
+            MagicMock(),
         ]
     )
 
     resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
 
     assert resp.status_code == 204
-    assert mock_db.execute.await_count == 3
+    assert mock_db.execute.await_count == 5
     mock_db.delete.assert_awaited_once_with(preset)
 
 

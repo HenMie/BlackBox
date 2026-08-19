@@ -28,6 +28,13 @@ const preset = {
   cache_write_input_price_per_million: 0.15,
   cache_read_input_price_per_million: 0.05,
   output_price_per_million: 4.5,
+  max_output_tokens: 8192,
+  capabilities: {
+    temperature: true,
+    top_p: true,
+    reasoning: false,
+    thinking: false,
+  },
   is_valid: true,
   created_at: "2026-02-01T00:00:00Z",
   updated_at: "2026-02-01T00:00:00Z",
@@ -95,6 +102,14 @@ describe("ModelPresetDialog", () => {
         cache_write_input_price_per_million: 0.15,
         cache_read_input_price_per_million: 0.05,
         output_price_per_million: 4.5,
+        max_output_tokens: 8192,
+        capabilities: {
+          temperature: true,
+          top_p: true,
+          reasoning: false,
+          thinking: false,
+          reasoning_efforts: [],
+        },
         base_url: "https://api.openai.com/v1",
       });
     });

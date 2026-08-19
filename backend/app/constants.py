@@ -38,6 +38,8 @@ class PromptScope(StrEnum):
 
 class TaskType(StrEnum):
     MAIN_CHAT = "main_chat"
+    DIARY = "diary"
+    MOMENT = "moment"
     IMAGE_GENERATION = "image_generation"
     VISION = "vision"
 

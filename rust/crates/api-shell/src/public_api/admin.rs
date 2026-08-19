@@ -26,11 +26,12 @@ use crate::{
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
 const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
-const ADMIN_MODEL_TASK_TYPES: [&str; 3] = MODEL_ASSIGNMENT_TASK_TYPES;
+const ADMIN_MODEL_TASK_TYPES: [&str; 5] = MODEL_ASSIGNMENT_TASK_TYPES;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
     pub allow_public_registration: bool,
+    pub model_catalog_sync_interval_hours: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -38,6 +39,7 @@ pub struct AdminSystemSettingsResponse {
 #[derive(Debug, Deserialize)]
 pub struct AdminSystemSettingsUpdateRequest {
     pub allow_public_registration: Option<bool>,
+    pub model_catalog_sync_interval_hours: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -88,6 +90,11 @@ pub struct AdminModelPresetResponse {
     pub base_url: Option<String>,
     pub key_hint: Option<String>,
     pub model_name: String,
+    pub catalog_provider_id: Option<String>,
+    pub catalog_model_id: Option<String>,
+    pub max_output_tokens: i32,
+    pub capabilities: Value,
+    pub is_enabled: bool,
     pub preset_type: String,
     pub input_price_per_million: f64,
     pub cache_write_input_price_per_million: f64,
@@ -242,6 +249,10 @@ fn default_model_preset_type() -> String {
     "text".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AdminModelPresetCreateRequest {
     pub name: String,
@@ -250,6 +261,14 @@ pub struct AdminModelPresetCreateRequest {
     pub base_url: Option<String>,
     pub api_key: String,
     pub model_name: String,
+    #[serde(default)]
+    pub catalog_provider_id: Option<String>,
+    #[serde(default)]
+    pub catalog_model_id: Option<String>,
+    pub max_output_tokens: Option<i32>,
+    pub capabilities: Option<Value>,
+    #[serde(default = "default_true")]
+    pub is_enabled: bool,
     #[serde(default = "default_model_preset_type")]
     pub preset_type: String,
     #[serde(default)]
@@ -274,6 +293,9 @@ pub struct AdminModelPresetUpdateRequest {
     pub api_key: Option<String>,
     #[serde(default)]
     pub model_name: Option<String>,
+    pub max_output_tokens: Option<i32>,
+    pub capabilities: Option<Value>,
+    pub is_enabled: Option<bool>,
     #[serde(default)]
     pub preset_type: Option<String>,
     #[serde(default)]
@@ -313,6 +335,7 @@ pub struct ErrorLogListQuery {
 #[derive(Debug, Clone)]
 struct SystemSettingsRow {
     allow_public_registration: bool,
+    model_catalog_sync_interval_hours: i32,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -351,6 +374,11 @@ struct AdminModelPresetRow {
     base_url: Option<String>,
     key_hint: Option<String>,
     model_name: String,
+    catalog_provider_id: Option<String>,
+    catalog_model_id: Option<String>,
+    max_output_tokens: i32,
+    capabilities: Value,
+    is_enabled: bool,
     preset_type: String,
     input_price_per_million: f64,
     cache_write_input_price_per_million: f64,
@@ -367,6 +395,9 @@ struct AdminModelPresetMutationRow {
     encrypted_key: String,
     key_hint: Option<String>,
     model_name: String,
+    max_output_tokens: i32,
+    capabilities: Value,
+    is_enabled: bool,
     preset_type: String,
     input_price_per_million: f64,
     cache_write_input_price_per_million: f64,
@@ -404,6 +435,9 @@ struct AdminModelPresetUpdatePlan {
     encrypted_key: String,
     key_hint: Option<String>,
     model_name: String,
+    max_output_tokens: i32,
+    capabilities: Value,
+    is_enabled: bool,
     preset_type: String,
     input_price_per_million: f64,
     cache_write_input_price_per_million: f64,
@@ -431,6 +465,18 @@ struct AdminModelPresetValidationRow {
     provider: String,
     base_url: Option<String>,
     encrypted_key: String,
+}
+
+#[derive(Debug, Clone)]
+struct CatalogPresetSeed {
+    provider: String,
+    base_url: Option<String>,
+    model_name: String,
+    max_output_tokens: i32,
+    capabilities: Value,
+    input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -500,22 +546,24 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
 }
 
 fn system_settings_query() -> &'static str {
-    "SELECT allow_public_registration, created_at, updated_at \
+    "SELECT allow_public_registration, model_catalog_sync_interval_hours, created_at, updated_at \
      FROM system_settings WHERE scope = $1 LIMIT 1"
 }
 
 fn system_settings_insert_default_query() -> &'static str {
-    "INSERT INTO system_settings (scope, allow_public_registration) \
-     VALUES ($1, TRUE) \
+    "INSERT INTO system_settings (scope, allow_public_registration, model_catalog_sync_interval_hours) \
+     VALUES ($1, TRUE, 24) \
      ON CONFLICT (scope) DO NOTHING \
-     RETURNING allow_public_registration, created_at, updated_at"
+     RETURNING allow_public_registration, model_catalog_sync_interval_hours, created_at, updated_at"
 }
 
 fn system_settings_update_registration_query() -> &'static str {
     "UPDATE system_settings \
-     SET allow_public_registration = $1, updated_at = NOW() \
-     WHERE scope = $2 AND allow_public_registration IS DISTINCT FROM $1 \
-     RETURNING allow_public_registration, created_at, updated_at"
+     SET allow_public_registration = $1, model_catalog_sync_interval_hours = $2, updated_at = NOW() \
+     WHERE scope = $3 \
+       AND (allow_public_registration IS DISTINCT FROM $1 \
+            OR model_catalog_sync_interval_hours IS DISTINCT FROM $2) \
+     RETURNING allow_public_registration, model_catalog_sync_interval_hours, created_at, updated_at"
 }
 
 fn system_settings_audit_insert_query() -> &'static str {
@@ -589,28 +637,50 @@ fn admin_user_audit_insert_query() -> &'static str {
 
 fn admin_model_preset_list_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-            model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+            model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+            preset_type, input_price_per_million, cache_write_input_price_per_million, \
             cache_read_input_price_per_million, output_price_per_million, is_valid \
      FROM model_presets WHERE user_id IS NULL ORDER BY created_at"
 }
 
 fn admin_model_preset_detail_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-            model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+            model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+            preset_type, input_price_per_million, cache_write_input_price_per_million, \
             cache_read_input_price_per_million, output_price_per_million, is_valid \
      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
 }
 
 fn admin_model_preset_mutation_detail_query() -> &'static str {
-    "SELECT name, provider, base_url, encrypted_key, key_hint,             model_name, preset_type, input_price_per_million, cache_write_input_price_per_million,             cache_read_input_price_per_million, output_price_per_million      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+    "SELECT name, provider, base_url, encrypted_key, key_hint, model_name, max_output_tokens, \
+            capabilities, is_enabled, preset_type, input_price_per_million, \
+            cache_write_input_price_per_million, cache_read_input_price_per_million, \
+            output_price_per_million FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
 }
 
 fn admin_model_preset_create_query() -> &'static str {
-    "INSERT INTO model_presets      (id, user_id, name, provider, base_url, encrypted_key, key_hint, model_name, preset_type,       input_price_per_million, cache_write_input_price_per_million,       cache_read_input_price_per_million, output_price_per_million, is_valid)      VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE)      RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint,                model_name, preset_type, input_price_per_million, cache_write_input_price_per_million,                cache_read_input_price_per_million, output_price_per_million, is_valid"
+    "INSERT INTO model_presets \
+     (id, user_id, name, provider, base_url, encrypted_key, key_hint, model_name, \
+      catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, preset_type, \
+      input_price_per_million, cache_write_input_price_per_million, \
+      cache_read_input_price_per_million, output_price_per_million, is_valid) \
+     VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, FALSE) \
+     RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+      model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+      preset_type, input_price_per_million, cache_write_input_price_per_million, \
+      cache_read_input_price_per_million, output_price_per_million, is_valid"
 }
 
 fn admin_model_preset_update_query() -> &'static str {
-    "UPDATE model_presets      SET name = $1, provider = $2, base_url = $3, encrypted_key = $4, key_hint = $5,          model_name = $6, preset_type = $7, input_price_per_million = $8,          cache_write_input_price_per_million = $9, cache_read_input_price_per_million = $10,          output_price_per_million = $11, updated_at = NOW()      WHERE id = $12 AND user_id IS NULL      RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint,                model_name, preset_type, input_price_per_million, cache_write_input_price_per_million,                cache_read_input_price_per_million, output_price_per_million, is_valid"
+    "UPDATE model_presets SET name = $1, provider = $2, base_url = $3, encrypted_key = $4, \
+     key_hint = $5, model_name = $6, max_output_tokens = $7, capabilities = $8, is_enabled = $9, \
+     preset_type = $10, input_price_per_million = $11, cache_write_input_price_per_million = $12, \
+     cache_read_input_price_per_million = $13, output_price_per_million = $14, updated_at = NOW() \
+     WHERE id = $15 AND user_id IS NULL \
+     RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+      model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+      preset_type, input_price_per_million, cache_write_input_price_per_million, \
+      cache_read_input_price_per_million, output_price_per_million, is_valid"
 }
 
 fn admin_model_preset_delete_query() -> &'static str {
@@ -663,9 +733,16 @@ fn admin_model_task_default_list_query() -> &'static str {
 
 fn global_model_preset_for_task_default_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-            model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+            model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+            preset_type, input_price_per_million, cache_write_input_price_per_million, \
             cache_read_input_price_per_million, output_price_per_million, is_valid \
-     FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+     FROM model_presets WHERE id = $1 AND user_id IS NULL \
+       AND is_enabled = TRUE AND is_valid = TRUE \
+       AND (catalog_provider_id IS NULL OR EXISTS ( \
+         SELECT 1 FROM model_catalog_models catalog \
+         WHERE catalog.provider_id = model_presets.catalog_provider_id \
+           AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+       )) LIMIT 1"
 }
 
 fn admin_model_task_default_update_query() -> &'static str {
@@ -741,6 +818,7 @@ fn error_log_cleanup_task_payload(retention_days: i32) -> Result<Value, ApiError
 fn row_from_pg(row: sqlx::postgres::PgRow) -> SystemSettingsRow {
     SystemSettingsRow {
         allow_public_registration: row.get("allow_public_registration"),
+        model_catalog_sync_interval_hours: row.get("model_catalog_sync_interval_hours"),
         created_at: row.get("created_at"),
         updated_at: row.get("updated_at"),
     }
@@ -782,6 +860,11 @@ fn admin_model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> AdminModelPrese
         base_url: row.get("base_url"),
         key_hint: row.get("key_hint"),
         model_name: row.get("model_name"),
+        catalog_provider_id: row.get("catalog_provider_id"),
+        catalog_model_id: row.get("catalog_model_id"),
+        max_output_tokens: row.get("max_output_tokens"),
+        capabilities: row.get("capabilities"),
+        is_enabled: row.get("is_enabled"),
         preset_type: row.get("preset_type"),
         input_price_per_million: row.get("input_price_per_million"),
         cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
@@ -801,6 +884,9 @@ fn admin_model_preset_mutation_row_from_pg(
         encrypted_key: row.get("encrypted_key"),
         key_hint: row.get("key_hint"),
         model_name: row.get("model_name"),
+        max_output_tokens: row.get("max_output_tokens"),
+        capabilities: row.get("capabilities"),
+        is_enabled: row.get("is_enabled"),
         preset_type: row.get("preset_type"),
         input_price_per_million: row.get("input_price_per_million"),
         cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
@@ -929,6 +1015,7 @@ fn error_log_row_from_pg(row: sqlx::postgres::PgRow) -> ErrorLogRow {
 fn response_from_row(row: SystemSettingsRow) -> AdminSystemSettingsResponse {
     AdminSystemSettingsResponse {
         allow_public_registration: row.allow_public_registration,
+        model_catalog_sync_interval_hours: row.model_catalog_sync_interval_hours,
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
@@ -969,6 +1056,11 @@ fn admin_model_preset_response_from_row(row: AdminModelPresetRow) -> AdminModelP
         base_url: row.base_url,
         key_hint: row.key_hint,
         model_name: row.model_name,
+        catalog_provider_id: row.catalog_provider_id,
+        catalog_model_id: row.catalog_model_id,
+        max_output_tokens: row.max_output_tokens,
+        capabilities: row.capabilities,
+        is_enabled: row.is_enabled,
         preset_type: row.preset_type,
         input_price_per_million: row.input_price_per_million,
         cache_write_input_price_per_million: row.cache_write_input_price_per_million,
@@ -1177,6 +1269,36 @@ fn validate_admin_model_preset_create(
     validate_len(&body.provider, "provider", 1, Some(50))?;
     validate_len(&body.api_key, "api_key", 1, None)?;
     validate_len(&body.model_name, "model_name", 1, Some(100))?;
+    match (&body.catalog_provider_id, &body.catalog_model_id) {
+        (Some(provider_id), Some(model_id)) => {
+            validate_len(provider_id, "catalog_provider_id", 1, Some(100))?;
+            validate_len(model_id, "catalog_model_id", 1, Some(200))?;
+        }
+        (None, None) => {
+            if body.max_output_tokens.is_none() || body.capabilities.is_none() {
+                return Err(ApiError::unprocessable(
+                    "custom models require max_output_tokens and capabilities",
+                ));
+            }
+        }
+        _ => {
+            return Err(ApiError::unprocessable(
+                "catalog_provider_id and catalog_model_id must be provided together",
+            ));
+        }
+    }
+    if body.max_output_tokens.is_some_and(|value| value <= 0) {
+        return Err(ApiError::unprocessable(
+            "max_output_tokens must be positive",
+        ));
+    }
+    if body
+        .capabilities
+        .as_ref()
+        .is_some_and(|value| !value.is_object())
+    {
+        return Err(ApiError::unprocessable("capabilities must be an object"));
+    }
     validate_len(&body.preset_type, "preset_type", 0, Some(30))?;
     validate_nonnegative_price(body.input_price_per_million, "input_price_per_million")?;
     validate_nonnegative_price(
@@ -1205,6 +1327,18 @@ fn validate_admin_model_preset_update(
     }
     if let Some(value) = body.model_name.as_deref() {
         validate_len(value, "model_name", 1, Some(100))?;
+    }
+    if body.max_output_tokens.is_some_and(|value| value <= 0) {
+        return Err(ApiError::unprocessable(
+            "max_output_tokens must be positive",
+        ));
+    }
+    if body
+        .capabilities
+        .as_ref()
+        .is_some_and(|value| !value.is_object())
+    {
+        return Err(ApiError::unprocessable("capabilities must be an object"));
     }
     if let Some(value) = body.preset_type.as_deref() {
         validate_len(value, "preset_type", 0, Some(30))?;
@@ -1327,6 +1461,40 @@ fn build_admin_model_preset_update_plan(
         model_name = value.clone();
     }
 
+    let mut max_output_tokens = current.max_output_tokens;
+    if let Some(value) = body.max_output_tokens
+        && value != current.max_output_tokens
+    {
+        push_change(
+            &mut changes,
+            "max_output_tokens",
+            current.max_output_tokens,
+            value,
+        );
+        max_output_tokens = value;
+    }
+
+    let mut capabilities = current.capabilities.clone();
+    if let Some(value) = body.capabilities.as_ref()
+        && value != &current.capabilities
+    {
+        push_change(
+            &mut changes,
+            "capabilities",
+            current.capabilities.clone(),
+            value.clone(),
+        );
+        capabilities = value.clone();
+    }
+
+    let mut is_enabled = current.is_enabled;
+    if let Some(value) = body.is_enabled
+        && value != current.is_enabled
+    {
+        push_change(&mut changes, "is_enabled", current.is_enabled, value);
+        is_enabled = value;
+    }
+
     let mut preset_type = current.preset_type.clone();
     if let Some(value) = body.preset_type.as_ref() {
         let canonical =
@@ -1401,6 +1569,9 @@ fn build_admin_model_preset_update_plan(
         encrypted_key,
         key_hint: hint,
         model_name,
+        max_output_tokens,
+        capabilities,
+        is_enabled,
         preset_type,
         input_price_per_million: input_price,
         cache_write_input_price_per_million: cache_write_price,
@@ -1611,6 +1782,61 @@ async fn load_admin_model_preset_mutation_row(
         .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
         .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
     Ok(admin_model_preset_mutation_row_from_pg(row))
+}
+
+async fn load_catalog_preset_seed(
+    pool: &PgPool,
+    provider_id: &str,
+    model_id: &str,
+) -> Result<CatalogPresetSeed, ApiError> {
+    let row = sqlx::query(
+        "SELECT m.model_id, m.max_output_tokens, m.capabilities, m.pricing, \
+         p.api_url, p.metadata FROM model_catalog_models m \
+         JOIN model_catalog_providers p ON p.provider_id = m.provider_id \
+         WHERE m.provider_id = $1 AND m.model_id = $2 \
+           AND m.available = TRUE AND p.available = TRUE LIMIT 1",
+    )
+    .bind(provider_id)
+    .bind(model_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load model catalog entry"))?
+    .ok_or_else(|| ApiError::not_found("Model catalog entry not found or unavailable"))?;
+    let metadata: Value = row.get("metadata");
+    let npm = metadata
+        .get("npm")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let provider = match provider_id {
+        "openai" => "openai",
+        "anthropic" => "claude",
+        "google" | "google-vertex" => "gemini",
+        "novelai" => "novelai",
+        _ if npm.contains("openai") => "openai",
+        _ if npm.contains("anthropic") => "claude",
+        _ if npm.contains("google") => "gemini",
+        _ => {
+            return Err(ApiError::unprocessable(format!(
+                "Catalog provider {provider_id} has no supported runtime adapter"
+            )));
+        }
+    }
+    .to_string();
+    let max_output_tokens = row
+        .get::<Option<i32>, _>("max_output_tokens")
+        .ok_or_else(|| ApiError::unprocessable("Catalog model has no maximum output limit"))?;
+    let pricing: Value = row.get("pricing");
+    let price = |key: &str| pricing.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    Ok(CatalogPresetSeed {
+        provider,
+        base_url: row.get("api_url"),
+        model_name: row.get("model_id"),
+        max_output_tokens,
+        capabilities: row.get("capabilities"),
+        input_price_per_million: price("input"),
+        cache_read_input_price_per_million: price("cache_read"),
+        output_price_per_million: price("output"),
+    })
 }
 
 async fn ensure_admin_model_preset_update_compatible(
@@ -1937,20 +2163,50 @@ pub async fn update_system_settings(
 ) -> Result<Json<AdminSystemSettingsResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let current = load_or_create_system_settings(pool).await?;
-    let Some(next_allow_public_registration) = body.allow_public_registration else {
+    if body
+        .model_catalog_sync_interval_hours
+        .is_some_and(|value| value < 0)
+    {
+        return Err(ApiError::unprocessable(
+            "model_catalog_sync_interval_hours must be greater than or equal to 0",
+        ));
+    }
+    if body.allow_public_registration.is_none() && body.model_catalog_sync_interval_hours.is_none()
+    {
         return Ok(Json(response_from_row(current)));
-    };
+    }
+    let next_allow_public_registration = body
+        .allow_public_registration
+        .unwrap_or(current.allow_public_registration);
+    let next_model_catalog_sync_interval_hours = body
+        .model_catalog_sync_interval_hours
+        .unwrap_or(current.model_catalog_sync_interval_hours);
 
-    if current.allow_public_registration == next_allow_public_registration {
+    if current.allow_public_registration == next_allow_public_registration
+        && current.model_catalog_sync_interval_hours == next_model_catalog_sync_interval_hours
+    {
         return Ok(Json(response_from_row(current)));
     }
 
-    let detail = serde_json::json!({
-        "allow_public_registration": {
-            "from": current.allow_public_registration,
-            "to": next_allow_public_registration,
-        }
-    });
+    let mut detail = serde_json::Map::new();
+    if current.allow_public_registration != next_allow_public_registration {
+        detail.insert(
+            "allow_public_registration".to_string(),
+            serde_json::json!({
+                "from": current.allow_public_registration,
+                "to": next_allow_public_registration,
+            }),
+        );
+    }
+    if current.model_catalog_sync_interval_hours != next_model_catalog_sync_interval_hours {
+        detail.insert(
+            "model_catalog_sync_interval_hours".to_string(),
+            serde_json::json!({
+                "from": current.model_catalog_sync_interval_hours,
+                "to": next_model_catalog_sync_interval_hours,
+            }),
+        );
+    }
     let ip_address = ip_address_from_headers(&headers);
     let mut tx = pool
         .begin()
@@ -1959,6 +2215,7 @@ pub async fn update_system_settings(
 
     let updated_row = sqlx::query(system_settings_update_registration_query())
         .bind(next_allow_public_registration)
+        .bind(next_model_catalog_sync_interval_hours)
         .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
         .fetch_optional(&mut *tx)
         .await
@@ -1976,7 +2233,7 @@ pub async fn update_system_settings(
         .bind(Uuid::new_v4())
         .bind(admin.0.id)
         .bind(GLOBAL_SYSTEM_SETTINGS_SCOPE)
-        .bind(&detail)
+        .bind(Value::Object(detail))
         .bind(&ip_address)
         .execute(&mut *tx)
         .await
@@ -2301,6 +2558,48 @@ pub async fn create_admin_model_preset(
         .map_err(|_| ApiError::internal("Failed to encrypt model preset credential"))?;
     let hint = Some(key_hint(&body.api_key));
     let pool = db_pool(&state)?;
+    let catalog_seed = match (&body.catalog_provider_id, &body.catalog_model_id) {
+        (Some(provider_id), Some(model_id)) => {
+            Some(load_catalog_preset_seed(pool, provider_id, model_id).await?)
+        }
+        (None, None) => None,
+        _ => unreachable!("catalog identity pair was validated"),
+    };
+    let provider = catalog_seed
+        .as_ref()
+        .map(|seed| seed.provider.as_str())
+        .unwrap_or(&body.provider);
+    let base_url = catalog_seed
+        .as_ref()
+        .and_then(|seed| seed.base_url.as_ref())
+        .or(body.base_url.as_ref());
+    let model_name = catalog_seed
+        .as_ref()
+        .map(|seed| seed.model_name.as_str())
+        .unwrap_or(&body.model_name);
+    validate_len(model_name, "model_name", 1, Some(100))?;
+    let max_output_tokens = catalog_seed
+        .as_ref()
+        .map(|seed| seed.max_output_tokens)
+        .or(body.max_output_tokens)
+        .expect("custom max output was validated");
+    let capabilities = catalog_seed
+        .as_ref()
+        .map(|seed| seed.capabilities.clone())
+        .or_else(|| body.capabilities.clone())
+        .expect("custom capabilities were validated");
+    let input_price = catalog_seed
+        .as_ref()
+        .map(|seed| seed.input_price_per_million)
+        .unwrap_or(body.input_price_per_million);
+    let cache_read_price = catalog_seed
+        .as_ref()
+        .map(|seed| seed.cache_read_input_price_per_million)
+        .unwrap_or(body.cache_read_input_price_per_million);
+    let output_price = catalog_seed
+        .as_ref()
+        .map(|seed| seed.output_price_per_million)
+        .unwrap_or(body.output_price_per_million);
 
     let mut tx = pool
         .begin()
@@ -2309,16 +2608,21 @@ pub async fn create_admin_model_preset(
     let row = sqlx::query(admin_model_preset_create_query())
         .bind(Uuid::new_v4())
         .bind(&body.name)
-        .bind(&body.provider)
-        .bind(&body.base_url)
+        .bind(provider)
+        .bind(base_url)
         .bind(&encrypted_key)
         .bind(&hint)
-        .bind(&body.model_name)
+        .bind(model_name)
+        .bind(&body.catalog_provider_id)
+        .bind(&body.catalog_model_id)
+        .bind(max_output_tokens)
+        .bind(&capabilities)
+        .bind(body.is_enabled)
         .bind(&preset_type)
-        .bind(body.input_price_per_million)
+        .bind(input_price)
         .bind(body.cache_write_input_price_per_million)
-        .bind(body.cache_read_input_price_per_million)
-        .bind(body.output_price_per_million)
+        .bind(cache_read_price)
+        .bind(output_price)
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to create admin model preset"))?;
@@ -2366,6 +2670,9 @@ pub async fn update_admin_model_preset(
         .bind(&plan.encrypted_key)
         .bind(&plan.key_hint)
         .bind(&plan.model_name)
+        .bind(plan.max_output_tokens)
+        .bind(&plan.capabilities)
+        .bind(plan.is_enabled)
         .bind(&plan.preset_type)
         .bind(plan.input_price_per_million)
         .bind(plan.cache_write_input_price_per_million)
@@ -2426,6 +2733,22 @@ pub async fn delete_admin_model_preset(
         &admin_model_preset_delete_audit_detail(&current),
     )
     .await?;
+    sqlx::query(
+        "UPDATE conversations SET model_configuration_invalidated_at = NOW(), updated_at = NOW() \
+         WHERE model_preset_id = $1",
+    )
+    .bind(preset_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to invalidate conversation model selections"))?;
+    sqlx::query(
+        "UPDATE user_model_profiles SET selection_invalidated_at = NOW(), updated_at = NOW() \
+         WHERE model_preset_id = $1",
+    )
+    .bind(preset_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to invalidate user model selections"))?;
     sqlx::query(admin_model_preset_delete_query())
         .bind(preset_id)
         .execute(&mut *tx)
@@ -3016,6 +3339,11 @@ mod tests {
             base_url: Some("https://api.openai.com/v1".to_string()),
             key_hint: Some("sk-...abcd".to_string()),
             model_name: "gpt-4o-mini".to_string(),
+            catalog_provider_id: None,
+            catalog_model_id: None,
+            max_output_tokens: 65_535,
+            capabilities: json!({"temperature": true}),
+            is_enabled: true,
             preset_type: preset_type.to_string(),
             input_price_per_million: 0.15,
             cache_write_input_price_per_million: 0.075,
@@ -3038,6 +3366,11 @@ mod tests {
             base_url: Some("https://api.openai.com/v1".to_string()),
             key_hint: Some("sk-...abcd".to_string()),
             model_name: "gpt-4o-mini".to_string(),
+            catalog_provider_id: None,
+            catalog_model_id: None,
+            max_output_tokens: 65_535,
+            capabilities: json!({"temperature": true}),
+            is_enabled: true,
             preset_type: preset_type.to_string(),
             input_price_per_million: 0.15,
             cache_write_input_price_per_million: 0.075,
@@ -3119,6 +3452,7 @@ mod tests {
     fn admin_system_settings_public_handler_prep_matches_python_response_shape() {
         let response = response_from_row(SystemSettingsRow {
             allow_public_registration: true,
+            model_catalog_sync_interval_hours: 24,
             created_at: ts("2026-01-01T00:00:00Z"),
             updated_at: ts("2026-01-02T00:00:00Z"),
         });
@@ -3127,6 +3461,7 @@ mod tests {
             response,
             AdminSystemSettingsResponse {
                 allow_public_registration: true,
+                model_catalog_sync_interval_hours: 24,
                 created_at: ts("2026-01-01T00:00:00Z"),
                 updated_at: ts("2026-01-02T00:00:00Z"),
             }
@@ -3166,7 +3501,7 @@ mod tests {
         assert!(update_query.contains("UPDATE system_settings"));
         assert!(update_query.contains("SET allow_public_registration = $1"));
         assert!(update_query.contains("updated_at = NOW()"));
-        assert!(update_query.contains("WHERE scope = $2"));
+        assert!(update_query.contains("WHERE scope = $3"));
         assert!(update_query.contains("IS DISTINCT FROM $1"));
 
         let audit_query = system_settings_audit_insert_query();
@@ -3573,7 +3908,7 @@ mod tests {
         assert!(update_query.contains("encrypted_key = $4"));
         assert!(update_query.contains("key_hint = $5"));
         assert!(update_query.contains("updated_at = NOW()"));
-        assert!(update_query.contains("WHERE id = $12 AND user_id IS NULL"));
+        assert!(update_query.contains("WHERE id = $15 AND user_id IS NULL"));
         assert!(update_query.contains("RETURNING id, created_at, updated_at"));
 
         let delete_query = admin_model_preset_delete_query();
@@ -3604,6 +3939,11 @@ mod tests {
             base_url: None,
             api_key: "sk-test".to_string(),
             model_name: "gpt-4o-mini".to_string(),
+            catalog_provider_id: None,
+            catalog_model_id: None,
+            max_output_tokens: Some(65_535),
+            capabilities: Some(json!({"temperature": true})),
+            is_enabled: true,
             preset_type: "text".to_string(),
             input_price_per_million: 0.0,
             cache_write_input_price_per_million: 0.0,
@@ -3635,6 +3975,9 @@ mod tests {
             encrypted_key: "old-encrypted-key".to_string(),
             key_hint: Some("sk-o...lddd".to_string()),
             model_name: "gpt-4o-mini".to_string(),
+            max_output_tokens: 65_535,
+            capabilities: json!({"temperature": true}),
+            is_enabled: true,
             preset_type: "text".to_string(),
             input_price_per_million: 0.15,
             cache_write_input_price_per_million: 0.075,
@@ -3694,6 +4037,9 @@ mod tests {
             encrypted_key: "encrypted".to_string(),
             key_hint: Some("sk-...test".to_string()),
             model_name: "gpt-4o-mini".to_string(),
+            max_output_tokens: 65_535,
+            capabilities: json!({"temperature": true}),
+            is_enabled: true,
             preset_type: "text".to_string(),
             input_price_per_million: 0.15,
             cache_write_input_price_per_million: 0.075,
@@ -3836,7 +4182,7 @@ mod tests {
         assert!(query.contains("defaults.task_type"));
         assert!(query.contains("presets.preset_type"));
         assert!(ADMIN_MODEL_TASK_TYPES.contains(&"main_chat"));
-        assert_eq!(ADMIN_MODEL_TASK_TYPES.len(), 3);
+        assert_eq!(ADMIN_MODEL_TASK_TYPES.len(), 5);
         assert!(!query.contains("encrypted_key"));
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));
@@ -4124,6 +4470,7 @@ mod tests {
             HeaderMap::new(),
             Json(AdminSystemSettingsUpdateRequest {
                 allow_public_registration: Some(false),
+                model_catalog_sync_interval_hours: None,
             }),
         )
         .await
@@ -4414,6 +4761,11 @@ mod tests {
                 base_url: Some("https://api.openai.com/v1".to_string()),
                 api_key: "sk-test-secret".to_string(),
                 model_name: "gpt-4o-mini".to_string(),
+                catalog_provider_id: None,
+                catalog_model_id: None,
+                max_output_tokens: Some(65_535),
+                capabilities: Some(json!({"temperature": true})),
+                is_enabled: true,
                 preset_type: "text".to_string(),
                 input_price_per_million: 0.15,
                 cache_write_input_price_per_million: 0.075,
@@ -4442,6 +4794,11 @@ mod tests {
                 base_url: None,
                 api_key: "sk-test-secret".to_string(),
                 model_name: "gpt-4o-mini".to_string(),
+                catalog_provider_id: None,
+                catalog_model_id: None,
+                max_output_tokens: Some(65_535),
+                capabilities: Some(json!({"temperature": true})),
+                is_enabled: true,
                 preset_type: "text".to_string(),
                 input_price_per_million: 0.0,
                 cache_write_input_price_per_million: 0.0,

@@ -5,15 +5,6 @@ import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collectio
 
 // --- Types ---
 
-export interface Credential {
-  id: string;
-  provider: string;
-  key_hint: string | null;
-  is_valid: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface ModelProfile {
   id: string | null;
   task_type: string;
@@ -26,33 +17,17 @@ export interface ModelProfile {
   admin_preset_name?: string | null;
   is_admin_default_configured?: boolean;
   warning?: string | null;
+  generation_config?: GenerationConfig;
   created_at: string | null;
   updated_at: string | null;
 }
 
-export interface ValidateResult {
-  provider: string;
-  is_valid: boolean;
-  message: string;
-}
-
-// --- Provider Credentials ---
-
-function loadCredentials() {
-  return api<Credential[]>("/v1/providers/credentials");
-}
-
-function copyCredentials(credentials: readonly Credential[]) {
-  return credentials.map((credential) => ({ ...credential }));
-}
-
-export function useCredentials() {
-  const { items, loading, error, refresh } = useSessionScopedCollection(
-    loadCredentials,
-    copyCredentials,
-  );
-
-  return { credentials: items, loading, error, refresh };
+export interface GenerationConfig {
+  temperature: number | null;
+  top_p: number | null;
+  max_tokens: number;
+  reasoning_effort: string | null;
+  thinking_mode: "auto" | "enabled" | "disabled";
 }
 
 // --- Model Profiles ---

@@ -28,8 +28,14 @@ def _make_profile(**overrides) -> UserModelProfile:
     profile = UserModelProfile()
     profile.id = overrides.get("id")
     profile.user_id = USER_ID
-    profile.task_type = overrides.get("task_type", "vision")
+    profile.task_type = overrides.get("task_type", "diary")
     profile.model_preset_id = overrides.get("model_preset_id")
+    profile.temperature = overrides.get("temperature")
+    profile.top_p = overrides.get("top_p")
+    profile.max_tokens = overrides.get("max_tokens", 65535)
+    profile.reasoning_effort = overrides.get("reasoning_effort")
+    profile.thinking_mode = overrides.get("thinking_mode", "auto")
+    profile.selection_invalidated_at = overrides.get("selection_invalidated_at")
     profile.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     profile.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     return profile
@@ -61,6 +67,12 @@ def _make_preset(preset_id, **overrides) -> ModelPreset:
     preset.cache_read_input_price_per_million = 0.0
     preset.output_price_per_million = 0.0
     preset.is_valid = True
+    preset.is_enabled = True
+    preset.max_output_tokens = overrides.get("max_output_tokens", 65535)
+    preset.capabilities = overrides.get(
+        "capabilities",
+        {"temperature": True, "top_p": True, "reasoning": True, "thinking": True},
+    )
     return preset
 
 
@@ -83,11 +95,11 @@ async def test_list_effective_model_profiles_follows_admin_default(mock_db):
     responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
 
     main_chat = next(item for item in responses if item.task_type == "main_chat")
-    vision = next(item for item in responses if item.task_type == "vision")
+    diary = next(item for item in responses if item.task_type == "diary")
     assert main_chat.assignment_mode == "follow_admin"
     assert main_chat.provider == "openai"
     assert main_chat.model == "gpt-4o-mini"
-    assert vision.is_admin_default_configured is False
+    assert diary.is_admin_default_configured is False
 
 
 @pytest.mark.asyncio

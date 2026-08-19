@@ -10,6 +10,8 @@ pub mod error_reports;
 pub mod media;
 pub mod memory;
 pub mod middleware;
+pub mod model_catalog;
+pub mod model_config;
 pub mod moments;
 pub mod prompts;
 pub mod providers;
@@ -108,18 +110,6 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/conversations/{conversation_id}/import",
             post(conversations::import_chat_history),
         )
-        .route(
-            "/api/v1/providers/credentials",
-            get(providers::list_credentials).post(providers::create_credential),
-        )
-        .route(
-            "/api/v1/providers/credentials/{credential_id}",
-            get(providers::get_credential).delete(providers::delete_credential),
-        )
-        .route(
-            "/api/v1/providers/credentials/{credential_id}/validate",
-            post(providers::validate_credential),
-        )
         .route("/api/v1/prompts/variables", get(prompts::list_variables))
         .route(
             "/api/v1/prompts/render-preview",
@@ -169,19 +159,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/prompt-schemes/{scheme_id}/bound-characters",
             get(prompts::get_scheme_bound_characters),
         )
-        .route(
-            "/api/v1/model-presets",
-            get(prompts::list_model_presets).post(prompts::create_model_preset),
-        )
+        .route("/api/v1/model-presets", get(prompts::list_model_presets))
         .route(
             "/api/v1/model-presets/{preset_id}",
-            get(prompts::get_model_preset)
-                .patch(prompts::update_model_preset)
-                .delete(prompts::delete_model_preset),
-        )
-        .route(
-            "/api/v1/model-presets/{preset_id}/validate",
-            post(prompts::validate_model_preset),
+            get(prompts::get_model_preset),
         )
         .route(
             "/api/v1/settings/models",
@@ -335,6 +316,22 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/admin/model-task-defaults/{task_type}",
             get(admin::read_admin_model_task_default).patch(admin::update_admin_model_task_default),
+        )
+        .route(
+            "/api/v1/admin/model-catalog/status",
+            get(model_catalog::read_status),
+        )
+        .route(
+            "/api/v1/admin/model-catalog/sync",
+            post(model_catalog::sync_now),
+        )
+        .route(
+            "/api/v1/admin/model-catalog/providers",
+            get(model_catalog::list_providers),
+        )
+        .route(
+            "/api/v1/admin/model-catalog/models",
+            get(model_catalog::list_models),
         )
         .route(
             "/api/v1/admin/audit-logs",

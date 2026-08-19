@@ -10,6 +10,11 @@ pub struct ModelPresetReadResponseContract {
     pub base_url: Option<String>,
     pub key_hint: Option<String>,
     pub model_name: String,
+    pub catalog_provider_id: Option<String>,
+    pub catalog_model_id: Option<String>,
+    pub max_output_tokens: i32,
+    pub capabilities: serde_json::Value,
+    pub is_enabled: bool,
     pub preset_type: String,
     pub input_price_per_million: f64,
     pub cache_write_input_price_per_million: f64,
@@ -35,6 +40,17 @@ pub fn model_preset_read_contracts() -> ModelPresetReadContracts {
         base_url: Some("https://example.com/v1".to_string()),
         key_hint: Some("sk-a...7890".to_string()),
         model_name: "gpt-4o-mini".to_string(),
+        catalog_provider_id: None,
+        catalog_model_id: None,
+        max_output_tokens: 65_535,
+        capabilities: serde_json::json!({
+            "temperature": true,
+            "top_p": true,
+            "reasoning": false,
+            "thinking": false,
+            "reasoning_efforts": [],
+        }),
+        is_enabled: true,
         preset_type: "text".to_string(),
         input_price_per_million: 1.25,
         cache_write_input_price_per_million: 0.15,
@@ -43,27 +59,38 @@ pub fn model_preset_read_contracts() -> ModelPresetReadContracts {
         is_valid: false,
         is_global: true,
     };
-    let owned = ModelPresetReadResponseContract {
+    let admin_image = ModelPresetReadResponseContract {
         id: "00000000-0000-0000-0000-000000000081".to_string(),
         created_at: "2026-02-02T00:00:00Z".to_string(),
         updated_at: "2026-02-02T00:00:00Z".to_string(),
-        name: "My Preset".to_string(),
+        name: "Admin Image Preset".to_string(),
         provider: "novelai".to_string(),
         base_url: None,
         key_hint: Some("nk-a...4567".to_string()),
         model_name: "nai-diffusion-4-5-full".to_string(),
+        catalog_provider_id: None,
+        catalog_model_id: None,
+        max_output_tokens: 4_096,
+        capabilities: serde_json::json!({
+            "temperature": false,
+            "top_p": false,
+            "reasoning": false,
+            "thinking": false,
+            "reasoning_efforts": [],
+        }),
+        is_enabled: true,
         preset_type: "image_generation".to_string(),
         input_price_per_million: 0.0,
         cache_write_input_price_per_million: 0.0,
         cache_read_input_price_per_million: 0.0,
         output_price_per_million: 0.0,
         is_valid: true,
-        is_global: false,
+        is_global: true,
     };
 
     ModelPresetReadContracts {
-        list_response: vec![global, owned.clone()],
-        detail_response: owned,
+        list_response: vec![global, admin_image.clone()],
+        detail_response: admin_image,
     }
 }
 

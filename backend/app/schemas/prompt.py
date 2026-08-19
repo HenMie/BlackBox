@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.base import TimestampedResponse
 
@@ -11,27 +10,19 @@ from app.schemas.base import TimestampedResponse
 # --- Prompt Templates ---
 
 class TemplateCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(..., min_length=1, max_length=100)
     scope: str = Field("chat", pattern="^(chat|diary|moment)$")
     character_id: uuid.UUID | None = None
-    model_preset_id: uuid.UUID | None = None
-    temperature: float = Field(0.7, ge=0, le=2)
-    top_p: float = Field(1.0, ge=0, le=1)
-    max_tokens: int = Field(65535, ge=1, le=65536)
-    reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
-    enable_thinking: bool = False
 
 
 class TemplateUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(None, min_length=1, max_length=100)
     scope: str | None = Field(None, pattern="^(chat|diary|moment)$")
     character_id: uuid.UUID | None = None
-    model_preset_id: uuid.UUID | None = None
-    temperature: float | None = Field(None, ge=0, le=2)
-    top_p: float | None = Field(None, ge=0, le=1)
-    max_tokens: int | None = Field(None, ge=1, le=65536)
-    reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
-    enable_thinking: bool | None = None
 
 
 class TemplateResponse(TimestampedResponse):
@@ -41,12 +32,6 @@ class TemplateResponse(TimestampedResponse):
     scope: str
     is_default: bool = False
     bound_character_count: int = 0
-    model_preset_id: uuid.UUID | None
-    temperature: float
-    top_p: float
-    max_tokens: int
-    reasoning_effort: str | None
-    enable_thinking: bool
 
 
 class TemplateWithBlocksResponse(TemplateResponse):
@@ -90,12 +75,14 @@ class RenderPreviewRequest(BaseModel):
     template_id: uuid.UUID
     character_id: uuid.UUID | None = None
     variables: dict[str, str] = Field(default_factory=dict)
+    model_preset_id: uuid.UUID | None = None
 
 
 class RenderPreviewResponse(BaseModel):
     rendered_blocks: list[RenderedBlock]
     total_chars: int
-    total_token_estimate: int
+    total_token_estimate: int | None
+    token_estimate_available: bool
 
 
 class RenderedSegment(BaseModel):

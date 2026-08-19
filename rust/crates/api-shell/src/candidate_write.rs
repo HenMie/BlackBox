@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use blackbox_provider_gateway::{
     ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    TextRuntimeServiceError, execute_text_runtime, resolve_text_runtime_request,
+    TextRuntimeServiceError, execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::{
     ChatStreamWritePlan, ConfigError, OwnershipGate, RuntimeMode, TokenUsageLedgerWrite,
@@ -455,20 +455,27 @@ pub struct CandidateCleanupQuarantineRollbackDrillResponse {
 pub struct CandidateTextGenerateRequest {
     pub user_id: Uuid,
     pub conversation_id: Option<Uuid>,
+    #[serde(default)]
+    pub model_preset_id: Option<Uuid>,
     pub task_type: String,
     pub prompt: String,
     pub max_tokens: u32,
-    pub temperature: f64,
+    #[serde(default)]
+    pub temperature: Option<f64>,
+    #[serde(default)]
+    pub top_p: Option<f64>,
     #[serde(default)]
     pub reasoning_effort: Option<String>,
     #[serde(default)]
-    pub enable_thinking: bool,
+    pub thinking_mode: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateTextGenerateResponse {
+    pub model_preset_id: Uuid,
     pub provider: String,
     pub model: String,
+    pub base_url: Option<String>,
     pub content: String,
     pub prompt_tokens: u32,
     pub cache_write_prompt_tokens: u32,
@@ -1467,11 +1474,19 @@ impl CandidateTextGateway for LiveCandidateTextGateway {
         &self,
         request: &CandidateTextGenerateRequest,
     ) -> Result<CandidateTextGenerateExecution, CandidateWriteError> {
-        let runtime_request = self
-            .resolver
-            .resolve_for_user_task(request.user_id, &request.task_type)
-            .await
-            .map_err(CandidateWriteError::TextRuntime)?;
+        let runtime_request = match request.model_preset_id {
+            Some(preset_id) => {
+                self.resolver
+                    .resolve_for_preset(request.user_id, &request.task_type, preset_id)
+                    .await
+            }
+            None => {
+                self.resolver
+                    .resolve_for_user_task(request.user_id, &request.task_type)
+                    .await
+            }
+        }
+        .map_err(CandidateWriteError::TextRuntime)?;
 
         let resolved = resolve_text_runtime_request(
             runtime_request,
@@ -1482,15 +1497,17 @@ impl CandidateTextGateway for LiveCandidateTextGateway {
 
         let provider = resolved.provider.clone();
         let model = resolved.model.clone();
+        let base_url = resolved.base_url.clone();
         let pricing = resolved.pricing.clone();
-        let ExecutedTextRuntime { response, .. } = execute_text_runtime(
+        let ExecutedTextRuntime { response, .. } = execute_text_runtime_with_thinking_mode(
             &self.client,
             resolved,
             &request.prompt,
             request.max_tokens,
             request.temperature,
+            request.top_p,
             request.reasoning_effort.as_deref(),
-            request.enable_thinking,
+            &request.thinking_mode,
         )
         .await
         .map_err(CandidateWriteError::TextRuntime)?;
@@ -1520,8 +1537,10 @@ impl CandidateTextGateway for LiveCandidateTextGateway {
 
         Ok(CandidateTextGenerateExecution {
             response: CandidateTextGenerateResponse {
+                model_preset_id: pricing.model_preset_id,
                 provider,
                 model,
+                base_url,
                 content: response.content,
                 prompt_tokens: token_usage.prompt_tokens,
                 cache_write_prompt_tokens: token_usage.cache_write_prompt_tokens,

@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { api } from "@/lib/api";
 import { registerSessionReset } from "@/lib/session-reset";
+import type { GenerationConfig } from "@/hooks/use-providers";
 
 export interface Conversation {
   id: string;
@@ -14,6 +15,13 @@ export interface Conversation {
   message_count: number;
   user_profile_id: string;
   user_profile_name: string;
+  model_preset_id: string | null;
+  preset_name: string | null;
+  provider: string | null;
+  model: string | null;
+  generation_config: GenerationConfig;
+  model_configuration_invalidated_at: string | null;
+  model_available: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -44,7 +52,13 @@ interface ChatShellState {
   deleteConversation: (id: string) => Promise<void>;
   updateConversation: (
     id: string,
-    data: { title?: string; status?: string; user_profile_id?: string },
+    data: {
+      title?: string;
+      status?: string;
+      user_profile_id?: string;
+      model_preset_id?: string | null;
+      generation_config?: GenerationConfig;
+    },
   ) => Promise<Conversation>;
   loadConversationsByCharacter: (characterId: string) => Promise<Conversation[]>;
 }

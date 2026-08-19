@@ -90,6 +90,7 @@ export type ThreadComponents = {
     | ComponentType<PropsWithChildren<{ group: ThreadGroupPart }>>
     | undefined;
   ComposerTools?: ComponentType | undefined;
+  composerBlockedReason?: string | undefined;
 };
 
 export type ThreadProps = {
@@ -239,6 +240,7 @@ const ThreadSuggestionItem: FC = () => {
 
 const Composer: FC = () => {
   const t = useTranslations("chat");
+  const { composerBlockedReason } = useContext(ThreadComponentsContext);
   return (
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
       <ComposerPrimitive.AttachmentDropzone asChild>
@@ -247,13 +249,19 @@ const Composer: FC = () => {
           className="border-border/60 data-[dragging=true]:border-ring focus-within:border-border dark:border-muted-foreground/15 dark:focus-within:border-muted-foreground/30 flex w-full flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) shadow-[0_4px_16px_-8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow] focus-within:shadow-[0_6px_24px_-8px_rgba(0,0,0,0.12),0_1px_2px_rgba(0,0,0,0.05)] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-background))] dark:shadow-none"
         >
           <ComposerAttachments />
+          {composerBlockedReason ? (
+            <p role="alert" className="px-2.5 pt-1 text-xs leading-5 text-destructive">
+              {composerBlockedReason}
+            </p>
+          ) : null}
           <ComposerPrimitive.Input
-            placeholder={t("inputPlaceholder")}
+            placeholder={composerBlockedReason ?? t("inputPlaceholder")}
             className="aui-composer-input caret-primary placeholder:text-muted-foreground/80 max-h-32 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base outline-none"
             rows={1}
             autoFocus
             enterKeyHint="send"
             aria-label={t("messageInputLabel")}
+            disabled={Boolean(composerBlockedReason)}
           />
           <ComposerAction />
         </div>
@@ -264,7 +272,7 @@ const Composer: FC = () => {
 
 const ComposerAction: FC = () => {
   const t = useTranslations("chat");
-  const { ComposerTools } = useContext(ThreadComponentsContext);
+  const { ComposerTools, composerBlockedReason } = useContext(ThreadComponentsContext);
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
       <div className="flex items-center gap-0.5">
@@ -315,6 +323,7 @@ const ComposerAction: FC = () => {
               size="icon"
               className="aui-composer-send size-7 rounded-full"
               aria-label={t("send")}
+              disabled={Boolean(composerBlockedReason)}
             >
               <ArrowUpIcon className="aui-composer-send-icon size-4.5" />
             </TooltipIconButton>

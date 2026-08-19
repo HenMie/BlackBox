@@ -248,15 +248,15 @@ def _merge_preview_variables(
 async def _resolve_preview_token_context(
     db: AsyncSession,
     user_id: uuid.UUID,
-    template: PromptTemplate,
+    model_preset_id: uuid.UUID | None,
 ) -> dict[str, str | None]:
-    if template.model_preset_id is None:
+    if model_preset_id is None:
         return {}
 
     preset = await get_accessible_model_preset(
         db,
         user_id=user_id,
-        preset_id=template.model_preset_id,
+        preset_id=model_preset_id,
     )
     return {
         "provider": preset.provider,
@@ -282,24 +282,11 @@ async def create_template(
             id=body.character_id,
             user_id=user.id,
         )
-    if body.model_preset_id is not None:
-        await get_accessible_model_preset(
-            db,
-            user_id=user.id,
-            preset_id=body.model_preset_id,
-        )
-
     tpl = PromptTemplate(
         user_id=user.id,
         character_id=body.character_id,
         name=body.name,
         scope=body.scope,
-        model_preset_id=body.model_preset_id,
-        temperature=body.temperature,
-        top_p=body.top_p,
-        max_tokens=body.max_tokens,
-        reasoning_effort=body.reasoning_effort,
-        enable_thinking=body.enable_thinking,
     )
     db.add(tpl)
     await db.commit()
@@ -369,10 +356,7 @@ async def get_template(
     return resp
 
 
-_DEFAULT_TEMPLATE_ALLOWED_FIELDS = {
-    "model_preset_id", "temperature", "top_p", "max_tokens",
-    "reasoning_effort", "enable_thinking",
-}
+_DEFAULT_TEMPLATE_ALLOWED_FIELDS: set[str] = set()
 
 
 @router.patch("/templates/{template_id}", response_model=TemplateResponse)
@@ -403,17 +387,6 @@ async def update_template(
             AICharacter,
             id=next_character_id,
             user_id=user.id,
-        )
-
-    next_model_preset_id = update_data.get(
-        "model_preset_id",
-        tpl.model_preset_id,
-    )
-    if next_model_preset_id is not None:
-        await get_accessible_model_preset(
-            db,
-            user_id=user.id,
-            preset_id=next_model_preset_id,
         )
 
     for key, value in update_data.items():
@@ -451,12 +424,6 @@ async def duplicate_template(
 ):
     """Deep-copy a template and all its blocks."""
     src = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
-    if src.model_preset_id is not None:
-        await get_accessible_model_preset(
-            db,
-            user_id=user.id,
-            preset_id=src.model_preset_id,
-        )
     src_blocks = await _load_blocks(db, src.id)
 
     new_tpl = PromptTemplate(
@@ -464,12 +431,6 @@ async def duplicate_template(
         character_id=None,
         name=f"{src.name} (副本)",
         scope=src.scope,
-        model_preset_id=src.model_preset_id,
-        temperature=src.temperature,
-        top_p=src.top_p,
-        max_tokens=src.max_tokens,
-        reasoning_effort=src.reasoning_effort,
-        enable_thinking=src.enable_thinking,
     )
     db.add(new_tpl)
     await db.flush()
@@ -681,7 +642,11 @@ async def render_preview(
     db: AsyncSession = Depends(get_db),
 ):
     tpl = await _get_owned_template_or_404(db, template_id=body.template_id, user_id=user.id)
-    token_context = await _resolve_preview_token_context(db, user.id, tpl)
+    token_context = await _resolve_preview_token_context(
+        db,
+        user.id,
+        body.model_preset_id,
+    )
     blocks = await _load_blocks(db, tpl.id)
     context = await _build_preview_context(
         db=db,
@@ -692,12 +657,14 @@ async def render_preview(
     _merge_preview_variables(context, body.variables)
 
     rendered = assemble_prompt_with_segments(blocks, context=context)
-    metrics = summarize_text_metrics(
-        (b.content for b in rendered),
-        provider=token_context.get("provider"),
-        model=token_context.get("model"),
-        base_url=token_context.get("base_url"),
-    )
+    metrics = None
+    if token_context:
+        metrics = summarize_text_metrics(
+            (b.content for b in rendered),
+            provider=token_context.get("provider"),
+            model=token_context.get("model"),
+            base_url=token_context.get("base_url"),
+        )
 
     return RenderPreviewResponse(
         rendered_blocks=[
@@ -717,8 +684,9 @@ async def render_preview(
             )
             for b in rendered
         ],
-        total_chars=metrics.char_count,
-        total_token_estimate=metrics.token_estimate,
+        total_chars=sum(len(block.content) for block in rendered),
+        total_token_estimate=metrics.token_estimate if metrics else None,
+        token_estimate_available=metrics is not None,
     )
 
 

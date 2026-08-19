@@ -3,13 +3,13 @@ use std::net::SocketAddr;
 use axum::serve;
 use blackbox_api_shell::{
     ApiShellConfig, CandidateWriteConfig, build_app_state_from_config, build_router,
-    run_backup_cron_scheduler, run_backup_cron_scheduler_once, run_backup_worker,
-    run_export_worker, run_maintenance_error_log_cleanup_worker_claim_once,
+    initialize_model_catalog, run_backup_cron_scheduler, run_backup_cron_scheduler_once,
+    run_backup_worker, run_export_worker, run_maintenance_error_log_cleanup_worker_claim_once,
     run_maintenance_error_log_cleanup_worker_dispose_once, run_maintenance_worker,
     run_moments_diary_cron_scheduler, run_moments_diary_cron_scheduler_duplicate_probe,
     run_moments_diary_cron_scheduler_enqueue_once, run_moments_diary_cron_scheduler_preview,
     run_moments_diary_worker, run_moments_diary_worker_claim_once,
-    run_moments_diary_worker_dispose_once, run_restore_worker,
+    run_moments_diary_worker_dispose_once, run_restore_worker, spawn_model_catalog_periodic_sync,
 };
 
 #[tokio::main]
@@ -179,6 +179,14 @@ async fn main() {
     }
     let app_state = build_app_state_from_config(&candidate_config)
         .expect("candidate write service should build");
+    let db_pool = app_state
+        .db_pool
+        .clone()
+        .expect("API model catalog requires a database pool");
+    initialize_model_catalog(&db_pool)
+        .await
+        .expect("model catalog startup sync should succeed or have a usable snapshot");
+    spawn_model_catalog_periodic_sync(db_pool);
     let app = build_router(app_state);
     let addr: SocketAddr = config.bind_addr.parse().expect("valid socket addr");
     let listener = tokio::net::TcpListener::bind(addr)

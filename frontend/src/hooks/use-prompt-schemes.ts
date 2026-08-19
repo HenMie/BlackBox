@@ -32,12 +32,6 @@ export interface PromptScheme {
   name: string;
   scope: "chat" | "diary" | "moment";
   template_id: string | null;
-  model_preset_id: string | null;
-  temperature: number;
-  top_p: number;
-  max_tokens: number;
-  reasoning_effort: "low" | "medium" | "high" | null;
-  enable_thinking: boolean;
   is_default: boolean;
   bound_character_count: number;
   created_at: string;
@@ -48,24 +42,12 @@ export interface PromptSchemeCreate {
   name: string;
   scope: "chat" | "diary" | "moment";
   template_id?: string | null;
-  model_preset_id?: string | null;
-  temperature?: number;
-  top_p?: number;
-  max_tokens?: number;
-  reasoning_effort?: "low" | "medium" | "high" | null;
-  enable_thinking?: boolean;
 }
 
 export interface PromptSchemeUpdate {
   name?: string;
   scope?: "chat" | "diary" | "moment";
   template_id?: string | null;
-  model_preset_id?: string | null;
-  temperature?: number;
-  top_p?: number;
-  max_tokens?: number;
-  reasoning_effort?: "low" | "medium" | "high" | null;
-  enable_thinking?: boolean;
 }
 
 function resolvePromptSchemeErrorMessage(error: unknown, fallback: string) {

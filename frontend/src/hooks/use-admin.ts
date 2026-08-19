@@ -55,6 +55,7 @@ export interface AdminStats {
 
 export interface AdminSystemSettings {
   allow_public_registration: boolean;
+  model_catalog_sync_interval_hours: number;
   created_at: string;
   updated_at: string;
 }
@@ -327,7 +328,8 @@ export async function adminDeleteUser(userId: string): Promise<void> {
 }
 
 export async function updateAdminSystemSettings(body: {
-  allow_public_registration: boolean;
+  allow_public_registration?: boolean;
+  model_catalog_sync_interval_hours?: number;
 }): Promise<AdminSystemSettings> {
   return (await api<AdminSystemSettings>("/v1/admin/system-settings", {
     method: "PATCH",

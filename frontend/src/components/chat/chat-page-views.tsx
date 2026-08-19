@@ -5,7 +5,6 @@ import type { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { TokenDisplay } from "@/components/token-display";
-import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { AssistantChatSurface } from "@/components/chat/assistant-chat-surface";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
@@ -142,9 +141,9 @@ export function DesktopChatView({
           )}
         </div>
       </header>
-      {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       <AssistantChatSurface
         conversationId={conversationId}
+        conversation={conv}
         assistantName={character?.name}
         memoryEnabled={character?.memory_enabled ?? false}
         onMemoryOpen={onMemoryOpen}
@@ -158,8 +157,8 @@ export function MobileChatView({
   character,
   lastTokenUsage,
   onMemoryOpen,
-  onOpenSettings,
 }: ChatViewProps) {
+  const conversation = useChatStore((state) => state.currentConversation);
   return (
     <>
       <div
@@ -173,9 +172,9 @@ export function MobileChatView({
           className="theme-archive-accent-surface rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
         />
       </div>
-      {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       <AssistantChatSurface
         conversationId={conversationId}
+        conversation={conversation}
         assistantName={character?.name}
         memoryEnabled={character?.memory_enabled ?? false}
         onMemoryOpen={onMemoryOpen}

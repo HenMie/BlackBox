@@ -42,7 +42,7 @@ async def test_list_model_profiles(client):
         _make_response(task_type="main_chat"),
         _make_response(
             id=None,
-            task_type="vision",
+            task_type="diary",
             assignment_mode=AssignmentMode.FOLLOW_ADMIN,
             provider="openai",
             model="gpt-4o-mini",
@@ -118,6 +118,8 @@ async def test_upsert_model_profile_custom(client, mock_db):
         "provider": "openai",
         "model_name": "gpt-4o-mini",
         "preset_type": "text",
+        "max_output_tokens": 65535,
+        "capabilities": {"temperature": True},
     })()
     response = _make_response()
     profile = type("Profile", (), {"id": PROFILE_ID})()
@@ -156,7 +158,7 @@ async def test_upsert_model_profile_custom(client, mock_db):
 async def test_upsert_model_profile_follow_admin(client, mock_db):
     response = _make_response(
         id=None,
-        task_type="vision",
+        task_type="diary",
         assignment_mode=AssignmentMode.FOLLOW_ADMIN,
         provider="openai",
         model="gpt-4o-mini",
@@ -169,23 +171,36 @@ async def test_upsert_model_profile_follow_admin(client, mock_db):
         updated_at=None,
     )
 
+    admin_default = type("AdminDefault", (), {"model_preset_id": PRESET_ID})()
+    preset = type("Preset", (), {
+        "id": PRESET_ID,
+        "max_output_tokens": 65535,
+        "capabilities": {"temperature": True},
+    })()
+    profile = type("Profile", (), {"id": PROFILE_ID})()
+
     with patch(
         "app.routers.model_config.get_admin_model_task_default_record",
-        new=AsyncMock(return_value=object()),
+        new=AsyncMock(return_value=admin_default),
     ), patch(
-        "app.routers.model_config.clear_custom_model_profile",
-        new=AsyncMock(),
-    ) as mock_clear, patch(
+        "app.routers.model_config.get_accessible_model_preset",
+        new=AsyncMock(return_value=preset),
+    ), patch(
+        "app.routers.model_config.set_custom_model_profile",
+        new=AsyncMock(return_value=profile),
+    ) as mock_set, patch(
         "app.routers.model_config.get_effective_model_profile",
         new=AsyncMock(return_value=response),
     ):
-        resp = await client.patch("/api/v1/settings/models/vision", json={
+        mock_db.refresh = AsyncMock()
+        resp = await client.patch("/api/v1/settings/models/diary", json={
             "assignment_mode": "follow_admin",
+            "generation_config": {"max_tokens": 65535},
         })
 
     assert resp.status_code == 200
     assert resp.json()["assignment_mode"] == "follow_admin"
-    mock_clear.assert_awaited_once()
+    mock_set.assert_awaited_once()
     mock_db.commit.assert_awaited_once()
 
 
@@ -194,17 +209,14 @@ async def test_upsert_model_profile_follow_admin_requires_admin_default(client, 
     with patch(
         "app.routers.model_config.get_admin_model_task_default_record",
         new=AsyncMock(return_value=None),
-    ), patch(
-        "app.routers.model_config.clear_custom_model_profile",
-        new=AsyncMock(),
-    ) as mock_clear:
-        resp = await client.patch("/api/v1/settings/models/vision", json={
+    ):
+        resp = await client.patch("/api/v1/settings/models/diary", json={
             "assignment_mode": "follow_admin",
+            "generation_config": {"max_tokens": 65535},
         })
 
     assert resp.status_code == 400
     assert resp.json()["detail"] == "Admin default is not configured for this task"
-    mock_clear.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 
 
@@ -224,6 +236,8 @@ async def test_upsert_model_profile_maps_rust_control_plane_error(client, mock_d
         "provider": "openai",
         "model_name": "gpt-4o-mini",
         "preset_type": "text",
+        "max_output_tokens": 65535,
+        "capabilities": {"temperature": True},
     })()
 
     with patch(

@@ -14,9 +14,9 @@ use uuid::Uuid;
 
 use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser};
 use crate::{
-    MODEL_ASSIGNMENT_TASK_TYPES, PromptVariableCatalogContracts, app::AppState,
-    expected_preset_type_for_task, prompt_default_scaffolding_contracts,
-    prompt_variable_catalog_contracts, resolve_model_preset_request_filter,
+    PromptVariableCatalogContracts, app::AppState, expected_preset_type_for_task,
+    prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
+    resolve_model_preset_request_filter,
 };
 
 #[derive(Debug, Deserialize, Default)]
@@ -49,6 +49,28 @@ pub struct SettingsModelsPath {
 pub struct SettingsModelUpdateRequest {
     pub assignment_mode: String,
     pub model_preset_id: Option<Uuid>,
+    pub generation_config: SettingsGenerationConfig,
+}
+
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq)]
+pub struct SettingsGenerationConfig {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub max_tokens: i32,
+    pub reasoning_effort: Option<String>,
+    pub thinking_mode: String,
+}
+
+impl Default for SettingsGenerationConfig {
+    fn default() -> Self {
+        Self {
+            temperature: None,
+            top_p: None,
+            max_tokens: 65_535,
+            reasoning_effort: None,
+            thinking_mode: "auto".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -61,12 +83,6 @@ struct PromptTemplateRow {
     name: String,
     scope: String,
     is_default: bool,
-    model_preset_id: Option<Uuid>,
-    temperature: f64,
-    top_p: f64,
-    max_tokens: i32,
-    reasoning_effort: Option<String>,
-    enable_thinking: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -78,12 +94,6 @@ struct PromptSchemeRow {
     name: String,
     scope: String,
     template_id: Option<Uuid>,
-    model_preset_id: Option<Uuid>,
-    temperature: f64,
-    top_p: f64,
-    max_tokens: i32,
-    reasoning_effort: Option<String>,
-    enable_thinking: bool,
     is_default: bool,
 }
 
@@ -98,6 +108,12 @@ struct ModelPresetRow {
     base_url: Option<String>,
     key_hint: Option<String>,
     model_name: String,
+    catalog_provider_id: Option<String>,
+    catalog_model_id: Option<String>,
+    max_output_tokens: i32,
+    capabilities: Value,
+    is_enabled: bool,
+    catalog_available: bool,
     preset_type: String,
     input_price_per_million: f64,
     cache_write_input_price_per_million: f64,
@@ -193,24 +209,7 @@ struct DefaultPromptBlockDefinition {
 struct DefaultPromptTemplateDefinition {
     scope: String,
     name: String,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    max_tokens: Option<i32>,
     blocks: Vec<DefaultPromptBlockDefinition>,
-}
-
-impl DefaultPromptTemplateDefinition {
-    fn temperature(&self) -> f64 {
-        self.temperature.unwrap_or(0.7)
-    }
-
-    fn top_p(&self) -> f64 {
-        self.top_p.unwrap_or(1.0)
-    }
-
-    fn max_tokens(&self) -> i32 {
-        self.max_tokens.unwrap_or(65_535)
-    }
 }
 
 const DEFAULT_PROMPT_TEMPLATE_CONFIG_JSON: &str =
@@ -222,7 +221,13 @@ struct SettingsModelProfileRow {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     task_type: String,
-    model_preset_id: Uuid,
+    model_preset_id: Option<Uuid>,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+    max_tokens: i32,
+    reasoning_effort: Option<String>,
+    thinking_mode: String,
+    selection_invalidated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -286,12 +291,6 @@ pub struct PromptTemplateResponse {
     pub scope: String,
     pub is_default: bool,
     pub bound_character_count: i32,
-    pub model_preset_id: Option<Uuid>,
-    pub temperature: f64,
-    pub top_p: f64,
-    pub max_tokens: i32,
-    pub reasoning_effort: Option<String>,
-    pub enable_thinking: bool,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq)]
@@ -303,12 +302,6 @@ pub struct PromptSchemeResponse {
     pub name: String,
     pub scope: String,
     pub template_id: Option<Uuid>,
-    pub model_preset_id: Option<Uuid>,
-    pub temperature: f64,
-    pub top_p: f64,
-    pub max_tokens: i32,
-    pub reasoning_effort: Option<String>,
-    pub enable_thinking: bool,
     pub is_default: bool,
     pub bound_character_count: i32,
 }
@@ -323,6 +316,11 @@ pub struct ModelPresetResponse {
     pub base_url: Option<String>,
     pub key_hint: Option<String>,
     pub model_name: String,
+    pub catalog_provider_id: Option<String>,
+    pub catalog_model_id: Option<String>,
+    pub max_output_tokens: i32,
+    pub capabilities: Value,
+    pub is_enabled: bool,
     pub preset_type: String,
     pub input_price_per_million: f64,
     pub cache_write_input_price_per_million: f64,
@@ -387,6 +385,7 @@ pub struct SettingsModelResponse {
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
     pub warning: Option<String>,
+    pub generation_config: SettingsGenerationConfig,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
@@ -410,37 +409,21 @@ pub struct PromptTemplateDetailResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PromptTemplateCreateRequest {
     pub name: String,
     #[serde(default = "default_prompt_scope")]
     pub scope: String,
     pub character_id: Option<Uuid>,
-    pub model_preset_id: Option<Uuid>,
-    #[serde(default = "default_prompt_temperature")]
-    pub temperature: f64,
-    #[serde(default = "default_prompt_top_p")]
-    pub top_p: f64,
-    #[serde(default = "default_prompt_max_tokens")]
-    pub max_tokens: i32,
-    pub reasoning_effort: Option<String>,
-    #[serde(default)]
-    pub enable_thinking: bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct PromptTemplateUpdateRequest {
     pub name: Option<String>,
     pub scope: Option<String>,
     #[serde(default)]
     character_id: NullablePatchField<Uuid>,
-    #[serde(default)]
-    model_preset_id: NullablePatchField<Uuid>,
-    pub temperature: Option<f64>,
-    pub top_p: Option<f64>,
-    pub max_tokens: Option<i32>,
-    #[serde(default)]
-    reasoning_effort: NullablePatchField<String>,
-    pub enable_thinking: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -470,37 +453,21 @@ pub struct PromptBlockReorderRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PromptSchemeCreateRequest {
     pub name: String,
     #[serde(default = "default_prompt_scope")]
     pub scope: String,
     pub template_id: Option<Uuid>,
-    pub model_preset_id: Option<Uuid>,
-    #[serde(default = "default_prompt_temperature")]
-    pub temperature: f64,
-    #[serde(default = "default_prompt_top_p")]
-    pub top_p: f64,
-    #[serde(default = "default_prompt_max_tokens")]
-    pub max_tokens: i32,
-    pub reasoning_effort: Option<String>,
-    #[serde(default)]
-    pub enable_thinking: bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct PromptSchemeUpdateRequest {
     pub name: Option<String>,
     pub scope: Option<String>,
     #[serde(default)]
     template_id: NullablePatchField<Uuid>,
-    #[serde(default)]
-    model_preset_id: NullablePatchField<Uuid>,
-    pub temperature: Option<f64>,
-    pub top_p: Option<f64>,
-    pub max_tokens: Option<i32>,
-    #[serde(default)]
-    reasoning_effort: NullablePatchField<String>,
-    pub enable_thinking: Option<bool>,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
@@ -539,6 +506,7 @@ pub struct RenderPreviewPrepResponse {
 pub struct RenderPreviewRequest {
     pub template_id: Uuid,
     pub character_id: Option<Uuid>,
+    pub model_preset_id: Option<Uuid>,
     #[serde(default)]
     pub variables: HashMap<String, String>,
 }
@@ -547,7 +515,8 @@ pub struct RenderPreviewRequest {
 pub struct RenderPreviewResponse {
     pub rendered_blocks: Vec<RenderPreviewBlock>,
     pub total_chars: usize,
-    pub total_token_estimate: usize,
+    pub total_token_estimate: Option<usize>,
+    pub token_estimate_available: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -564,18 +533,6 @@ fn default_prompt_scope() -> String {
 
 fn default_model_preset_type() -> String {
     "text".to_string()
-}
-
-fn default_prompt_temperature() -> f64 {
-    0.7
-}
-
-fn default_prompt_top_p() -> f64 {
-    1.0
-}
-
-fn default_prompt_max_tokens() -> i32 {
-    65_535
 }
 
 fn default_prompt_block_role() -> String {
@@ -614,10 +571,6 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
         .db_pool
         .as_ref()
         .ok_or_else(|| ApiError::internal("database pool not configured"))
-}
-
-fn format_default_decimal(value: f64) -> String {
-    format!("{value}")
 }
 
 fn default_scheme_name(definition: &DefaultPromptTemplateDefinition) -> String {
@@ -661,9 +614,6 @@ fn validate_default_prompt_template_config(
             .map(|block| block.title.clone())
             .collect();
         if definition.name != contract.name
-            || format_default_decimal(definition.temperature()) != contract.temperature
-            || format_default_decimal(definition.top_p()) != contract.top_p
-            || definition.max_tokens() != contract.max_tokens
             || definition.blocks.len() as i32 != contract.block_count
             || block_titles != contract.block_titles
         {
@@ -721,12 +671,6 @@ fn template_row_from_pg(row: sqlx::postgres::PgRow) -> PromptTemplateRow {
         name: row.get("name"),
         scope: row.get("scope"),
         is_default: row.get("is_default"),
-        model_preset_id: row.get("model_preset_id"),
-        temperature: row.get("temperature"),
-        top_p: row.get("top_p"),
-        max_tokens: row.get("max_tokens"),
-        reasoning_effort: row.get("reasoning_effort"),
-        enable_thinking: row.get("enable_thinking"),
     }
 }
 
@@ -739,12 +683,6 @@ fn scheme_row_from_pg(row: sqlx::postgres::PgRow) -> PromptSchemeRow {
         name: row.get("name"),
         scope: row.get("scope"),
         template_id: row.get("template_id"),
-        model_preset_id: row.get("model_preset_id"),
-        temperature: row.get("temperature"),
-        top_p: row.get("top_p"),
-        max_tokens: row.get("max_tokens"),
-        reasoning_effort: row.get("reasoning_effort"),
-        enable_thinking: row.get("enable_thinking"),
         is_default: row.get("is_default"),
     }
 }
@@ -760,6 +698,12 @@ fn model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> ModelPresetRow {
         base_url: row.get("base_url"),
         key_hint: row.get("key_hint"),
         model_name: row.get("model_name"),
+        catalog_provider_id: row.get("catalog_provider_id"),
+        catalog_model_id: row.get("catalog_model_id"),
+        max_output_tokens: row.get("max_output_tokens"),
+        capabilities: row.get("capabilities"),
+        is_enabled: row.get("is_enabled"),
+        catalog_available: row.get("catalog_available"),
         preset_type: row.get("preset_type"),
         input_price_per_million: row.get("input_price_per_million"),
         cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
@@ -829,6 +773,12 @@ fn settings_model_profile_row_from_pg(row: sqlx::postgres::PgRow) -> SettingsMod
         updated_at: row.get("updated_at"),
         task_type: row.get("task_type"),
         model_preset_id: row.get("model_preset_id"),
+        temperature: row.get("temperature"),
+        top_p: row.get("top_p"),
+        max_tokens: row.get("max_tokens"),
+        reasoning_effort: row.get("reasoning_effort"),
+        thinking_mode: row.get("thinking_mode"),
+        selection_invalidated_at: row.get("selection_invalidated_at"),
     }
 }
 
@@ -901,12 +851,6 @@ fn response_from_template(
         scope: row.scope,
         is_default: row.is_default,
         bound_character_count: binding_counts.get(&row.id).copied().unwrap_or(0),
-        model_preset_id: row.model_preset_id,
-        temperature: row.temperature,
-        top_p: row.top_p,
-        max_tokens: row.max_tokens,
-        reasoning_effort: row.reasoning_effort,
-        enable_thinking: row.enable_thinking,
     }
 }
 
@@ -922,12 +866,6 @@ fn response_from_scheme(
         name: row.name,
         scope: row.scope,
         template_id: row.template_id,
-        model_preset_id: row.model_preset_id,
-        temperature: row.temperature,
-        top_p: row.top_p,
-        max_tokens: row.max_tokens,
-        reasoning_effort: row.reasoning_effort,
-        enable_thinking: row.enable_thinking,
         is_default: row.is_default,
         bound_character_count: binding_counts.get(&row.id).copied().unwrap_or(0),
     }
@@ -943,6 +881,11 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
         base_url: row.base_url,
         key_hint: row.key_hint,
         model_name: row.model_name,
+        catalog_provider_id: row.catalog_provider_id,
+        catalog_model_id: row.catalog_model_id,
+        max_output_tokens: row.max_output_tokens,
+        capabilities: row.capabilities,
+        is_enabled: row.is_enabled,
         preset_type: row.preset_type,
         input_price_per_million: row.input_price_per_million,
         cache_write_input_price_per_million: row.cache_write_input_price_per_million,
@@ -953,7 +896,7 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
     }
 }
 
-const SETTINGS_MODEL_TASK_TYPES: [&str; 3] = MODEL_ASSIGNMENT_TASK_TYPES;
+const SETTINGS_MODEL_TASK_TYPES: [&str; 3] = ["main_chat", "diary", "moment"];
 
 fn response_from_settings_model(
     task_type: &str,
@@ -963,26 +906,77 @@ fn response_from_settings_model(
 ) -> Result<SettingsModelResponse, ApiError> {
     let admin_preset =
         admin_default.and_then(|default| presets_by_id.get(&default.model_preset_id));
+    let usable_admin_preset = admin_preset
+        .filter(|preset| preset.is_valid && preset.is_enabled && preset.catalog_available);
+    let default_generation_config = SettingsGenerationConfig {
+        temperature: None,
+        top_p: None,
+        max_tokens: usable_admin_preset
+            .map(|preset| preset.max_output_tokens.min(65_535))
+            .unwrap_or(65_535),
+        reasoning_effort: None,
+        thinking_mode: "auto".to_string(),
+    };
     if let Some(profile) = profile {
-        let profile_preset = presets_by_id.get(&profile.model_preset_id).ok_or_else(|| {
-            ApiError::internal(format!(
-                "Model profile for task_type={task_type} references a missing preset"
-            ))
-        })?;
+        let generation_config = SettingsGenerationConfig {
+            temperature: profile.temperature,
+            top_p: profile.top_p,
+            max_tokens: profile.max_tokens,
+            reasoning_effort: profile.reasoning_effort.clone(),
+            thinking_mode: profile.thinking_mode.clone(),
+        };
+        if profile.selection_invalidated_at.is_some() {
+            return Ok(SettingsModelResponse {
+                id: Some(profile.id),
+                task_type: task_type.to_string(),
+                assignment_mode: "custom".to_string(),
+                provider: None,
+                model: None,
+                effective_preset_id: None,
+                effective_preset_name: None,
+                admin_preset_id: usable_admin_preset.map(|preset| preset.id),
+                admin_preset_name: usable_admin_preset.map(|preset| preset.name.clone()),
+                is_admin_default_configured: usable_admin_preset.is_some(),
+                created_at: Some(profile.created_at),
+                updated_at: Some(profile.updated_at),
+                warning: Some("Previously selected model is no longer available".to_string()),
+                generation_config,
+            });
+        }
+        let profile_preset = profile
+            .model_preset_id
+            .and_then(|preset_id| presets_by_id.get(&preset_id));
+        let usable_profile_preset = profile_preset
+            .filter(|preset| preset.is_valid && preset.is_enabled && preset.catalog_available);
+        let assignment_mode = if profile.model_preset_id.is_some() {
+            "custom"
+        } else {
+            "follow_admin"
+        };
+        let effective_preset = if assignment_mode == "custom" {
+            usable_profile_preset
+        } else {
+            usable_admin_preset
+        };
         return Ok(SettingsModelResponse {
             id: Some(profile.id),
             task_type: task_type.to_string(),
-            assignment_mode: "custom".to_string(),
-            provider: Some(profile_preset.provider.clone()),
-            model: Some(profile_preset.model_name.clone()),
-            effective_preset_id: Some(profile_preset.id),
-            effective_preset_name: Some(profile_preset.name.clone()),
-            admin_preset_id: admin_preset.map(|preset| preset.id),
-            admin_preset_name: admin_preset.map(|preset| preset.name.clone()),
-            is_admin_default_configured: admin_preset.is_some(),
+            assignment_mode: assignment_mode.to_string(),
+            provider: effective_preset.map(|preset| preset.provider.clone()),
+            model: effective_preset.map(|preset| preset.model_name.clone()),
+            effective_preset_id: effective_preset.map(|preset| preset.id),
+            effective_preset_name: effective_preset.map(|preset| preset.name.clone()),
+            admin_preset_id: usable_admin_preset.map(|preset| preset.id),
+            admin_preset_name: usable_admin_preset.map(|preset| preset.name.clone()),
+            is_admin_default_configured: usable_admin_preset.is_some(),
             created_at: Some(profile.created_at),
             updated_at: Some(profile.updated_at),
-            warning: None,
+            warning: if effective_preset.is_none() {
+                Some("Selected model is unavailable or not validated".to_string())
+            } else {
+                None
+            },
+            generation_config,
         });
     }
 
@@ -990,16 +984,21 @@ fn response_from_settings_model(
         id: None,
         task_type: task_type.to_string(),
         assignment_mode: "follow_admin".to_string(),
-        provider: admin_preset.map(|preset| preset.provider.clone()),
-        model: admin_preset.map(|preset| preset.model_name.clone()),
-        effective_preset_id: admin_preset.map(|preset| preset.id),
-        effective_preset_name: admin_preset.map(|preset| preset.name.clone()),
-        admin_preset_id: admin_preset.map(|preset| preset.id),
-        admin_preset_name: admin_preset.map(|preset| preset.name.clone()),
-        is_admin_default_configured: admin_preset.is_some(),
+        provider: usable_admin_preset.map(|preset| preset.provider.clone()),
+        model: usable_admin_preset.map(|preset| preset.model_name.clone()),
+        effective_preset_id: usable_admin_preset.map(|preset| preset.id),
+        effective_preset_name: usable_admin_preset.map(|preset| preset.name.clone()),
+        admin_preset_id: usable_admin_preset.map(|preset| preset.id),
+        admin_preset_name: usable_admin_preset.map(|preset| preset.name.clone()),
+        is_admin_default_configured: usable_admin_preset.is_some(),
         created_at: None,
         updated_at: None,
-        warning: None,
+        warning: if admin_preset.is_some() && usable_admin_preset.is_none() {
+            Some("Administrator default model is unavailable or not validated".to_string())
+        } else {
+            None
+        },
+        generation_config: default_generation_config,
     })
 }
 
@@ -1040,56 +1039,121 @@ fn validate_settings_model_preset_matches_task(
     Ok(())
 }
 
+fn validate_settings_generation_config(
+    preset: &ModelPresetRow,
+    config: &SettingsGenerationConfig,
+) -> Result<(), ApiError> {
+    if config
+        .temperature
+        .is_some_and(|value| !(0.0..=2.0).contains(&value))
+    {
+        return Err(ApiError::unprocessable(
+            "temperature must be between 0 and 2",
+        ));
+    }
+    if config
+        .top_p
+        .is_some_and(|value| !(0.0..=1.0).contains(&value))
+    {
+        return Err(ApiError::unprocessable("top_p must be between 0 and 1"));
+    }
+    if config.max_tokens <= 0 || config.max_tokens > preset.max_output_tokens {
+        return Err(ApiError::unprocessable(format!(
+            "max_tokens must be between 1 and {}",
+            preset.max_output_tokens
+        )));
+    }
+    let capability = |key: &str| {
+        preset
+            .capabilities
+            .get(key)
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    if config.temperature.is_some() && !capability("temperature") {
+        return Err(ApiError::unprocessable(
+            "Selected model does not support temperature overrides",
+        ));
+    }
+    if config.top_p.is_some() && !capability("top_p") {
+        return Err(ApiError::unprocessable(
+            "Selected model does not support top_p overrides",
+        ));
+    }
+    if let Some(effort) = config.reasoning_effort.as_deref() {
+        if !capability("reasoning") {
+            return Err(ApiError::unprocessable(
+                "Selected model does not support reasoning effort",
+            ));
+        }
+        let efforts = preset
+            .capabilities
+            .get("reasoning_efforts")
+            .and_then(Value::as_array);
+        if efforts.is_some_and(|values| {
+            !values.is_empty() && !values.iter().any(|value| value.as_str() == Some(effort))
+        }) {
+            return Err(ApiError::unprocessable(
+                "reasoning_effort is not supported by the selected model",
+            ));
+        }
+    }
+    if !matches!(
+        config.thinking_mode.as_str(),
+        "auto" | "enabled" | "disabled"
+    ) {
+        return Err(ApiError::unprocessable(
+            "thinking_mode must be auto, enabled, or disabled",
+        ));
+    }
+    if config.thinking_mode != "auto" && !capability("thinking") {
+        return Err(ApiError::unprocessable(
+            "Selected model does not support thinking mode overrides",
+        ));
+    }
+    Ok(())
+}
+
 const ACCESSIBLE_MODEL_PRESET_SQL: &str = "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-     model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+     model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+     TRUE AS catalog_available, preset_type, input_price_per_million, cache_write_input_price_per_million, \
      cache_read_input_price_per_million, output_price_per_million, is_valid \
-     FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1";
+     FROM model_presets WHERE id = $1 AND user_id IS NULL AND is_enabled = TRUE AND is_valid = TRUE \
+       AND (catalog_provider_id IS NULL OR EXISTS ( \
+         SELECT 1 FROM model_catalog_models catalog \
+         WHERE catalog.provider_id = model_presets.catalog_provider_id \
+           AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+       )) LIMIT 1";
 
 const CREATE_PROMPT_TEMPLATE_SQL: &str = "INSERT INTO prompt_templates \
-     (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE \
+     (id, user_id, character_id, name, scope, is_default) \
+     SELECT $1, $2, $3, $4, $5, FALSE \
      WHERE $3::UUID IS NULL OR EXISTS ( \
        SELECT 1 FROM ai_characters WHERE id = $3 AND user_id = $2 \
      ) \
-     RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-     model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking";
+     RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default";
 
 const UPDATE_PROMPT_TEMPLATE_SQL: &str = "UPDATE prompt_templates SET \
-     name = $1, scope = $2, character_id = $3, model_preset_id = $4, temperature = $5, \
-     top_p = $6, max_tokens = $7, reasoning_effort = $8, enable_thinking = $9, updated_at = NOW() \
-     WHERE id = $10 AND user_id = $11 \
+     name = $1, scope = $2, character_id = $3, updated_at = NOW() \
+     WHERE id = $4 AND user_id = $5 \
        AND ($3::UUID IS NULL OR EXISTS ( \
-         SELECT 1 FROM ai_characters WHERE id = $3 AND user_id = $11 \
+         SELECT 1 FROM ai_characters WHERE id = $3 AND user_id = $5 \
        )) \
-     RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-     model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking";
+     RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default";
 
 async fn load_accessible_model_preset(
     pool: &PgPool,
-    user_id: Uuid,
+    _user_id: Uuid,
     preset_id: Uuid,
 ) -> Result<ModelPresetRow, ApiError> {
     let row = sqlx::query(ACCESSIBLE_MODEL_PRESET_SQL)
         .bind(preset_id)
-        .bind(user_id)
         .fetch_optional(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to load model preset"))?
         .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
 
     Ok(model_preset_row_from_pg(row))
-}
-
-async fn ensure_accessible_model_preset_reference(
-    pool: &PgPool,
-    user_id: Uuid,
-    preset_id: Option<Uuid>,
-) -> Result<(), ApiError> {
-    let Some(preset_id) = preset_id else {
-        return Ok(());
-    };
-    load_accessible_model_preset(pool, user_id, preset_id).await?;
-    Ok(())
 }
 
 async fn load_accessible_model_preset_for_validation(
@@ -1532,10 +1596,6 @@ fn response_from_block(row: PromptBlockRow) -> PromptBlockResponse {
 fn validate_prompt_template_create(body: &PromptTemplateCreateRequest) -> Result<(), ApiError> {
     validate_template_name(&body.name)?;
     validate_template_scope(&body.scope)?;
-    validate_template_temperature(body.temperature)?;
-    validate_template_top_p(body.top_p)?;
-    validate_template_max_tokens(body.max_tokens)?;
-    validate_reasoning_effort(body.reasoning_effort.as_deref())?;
     Ok(())
 }
 
@@ -1546,28 +1606,12 @@ fn validate_prompt_template_update(body: &PromptTemplateUpdateRequest) -> Result
     if let Some(scope) = body.scope.as_deref() {
         validate_template_scope(scope)?;
     }
-    if let Some(temperature) = body.temperature {
-        validate_template_temperature(temperature)?;
-    }
-    if let Some(top_p) = body.top_p {
-        validate_template_top_p(top_p)?;
-    }
-    if let Some(max_tokens) = body.max_tokens {
-        validate_template_max_tokens(max_tokens)?;
-    }
-    if let NullablePatchField::Value(reasoning_effort) = &body.reasoning_effort {
-        validate_reasoning_effort(Some(reasoning_effort))?;
-    }
     Ok(())
 }
 
 fn validate_prompt_scheme_create(body: &PromptSchemeCreateRequest) -> Result<(), ApiError> {
     validate_template_name(&body.name)?;
     validate_template_scope(&body.scope)?;
-    validate_template_temperature(body.temperature)?;
-    validate_template_top_p(body.top_p)?;
-    validate_template_max_tokens(body.max_tokens)?;
-    validate_reasoning_effort(body.reasoning_effort.as_deref())?;
     Ok(())
 }
 
@@ -1577,18 +1621,6 @@ fn validate_prompt_scheme_update(body: &PromptSchemeUpdateRequest) -> Result<(),
     }
     if let Some(scope) = body.scope.as_deref() {
         validate_template_scope(scope)?;
-    }
-    if let Some(temperature) = body.temperature {
-        validate_template_temperature(temperature)?;
-    }
-    if let Some(top_p) = body.top_p {
-        validate_template_top_p(top_p)?;
-    }
-    if let Some(max_tokens) = body.max_tokens {
-        validate_template_max_tokens(max_tokens)?;
-    }
-    if let NullablePatchField::Value(reasoning_effort) = &body.reasoning_effort {
-        validate_reasoning_effort(Some(reasoning_effort))?;
     }
     Ok(())
 }
@@ -1637,40 +1669,6 @@ fn validate_template_scope(scope: &str) -> Result<(), ApiError> {
         "chat" | "diary" | "moment" => Ok(()),
         _ => Err(ApiError::unprocessable(
             "scope must match pattern ^(chat|diary|moment)$",
-        )),
-    }
-}
-
-fn validate_template_temperature(temperature: f64) -> Result<(), ApiError> {
-    if !(0.0..=2.0).contains(&temperature) {
-        return Err(ApiError::unprocessable(
-            "temperature must be between 0 and 2",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_template_top_p(top_p: f64) -> Result<(), ApiError> {
-    if !(0.0..=1.0).contains(&top_p) {
-        return Err(ApiError::unprocessable("top_p must be between 0 and 1"));
-    }
-    Ok(())
-}
-
-fn validate_template_max_tokens(max_tokens: i32) -> Result<(), ApiError> {
-    if !(1..=65_536).contains(&max_tokens) {
-        return Err(ApiError::unprocessable(
-            "max_tokens must be between 1 and 65536",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_reasoning_effort(reasoning_effort: Option<&str>) -> Result<(), ApiError> {
-    match reasoning_effort {
-        None | Some("low" | "medium" | "high") => Ok(()),
-        Some(_) => Err(ApiError::unprocessable(
-            "reasoning_effort must match pattern ^(low|medium|high)$",
         )),
     }
 }
@@ -1750,25 +1748,13 @@ fn next_optional_uuid(existing: Option<Uuid>, patch: NullablePatchField<Uuid>) -
     }
 }
 
-fn next_optional_string(
-    existing: Option<String>,
-    patch: NullablePatchField<String>,
-) -> Option<String> {
-    match patch {
-        NullablePatchField::Missing => existing,
-        NullablePatchField::Null => None,
-        NullablePatchField::Value(value) => Some(value),
-    }
-}
-
 async fn load_owned_template_row(
     pool: &PgPool,
     template_id: Uuid,
     user_id: Uuid,
 ) -> Result<PromptTemplateRow, ApiError> {
     let row = sqlx::query(
-        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
+        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default \
          FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(template_id)
@@ -1800,8 +1786,7 @@ async fn load_owned_scheme_row(
     user_id: Uuid,
 ) -> Result<PromptSchemeRow, ApiError> {
     let row = sqlx::query(
-        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
-         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default \
+        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, is_default \
          FROM prompt_schemes WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(scheme_id)
@@ -2188,8 +2173,7 @@ pub async fn render_preview(
 ) -> Result<Json<RenderPreviewResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let template_row = sqlx::query(
-        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
+        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default \
          FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(body.template_id)
@@ -2200,7 +2184,7 @@ pub async fn render_preview(
     .ok_or_else(|| ApiError::not_found("Template not found"))?;
     let template = template_row_from_pg(template_row);
     let (provider, model, base_url) =
-        load_preview_token_context(pool, user.id, template.model_preset_id).await?;
+        load_preview_token_context(pool, user.id, body.model_preset_id).await?;
 
     let block_rows = sqlx::query(
         "SELECT id, role, title, content, enabled, order_no \
@@ -2217,17 +2201,20 @@ pub async fn render_preview(
 
     let context = build_preview_context(pool, &user, &template, body.character_id).await?;
     let preview = render_preview_prep_response(blocks, context, &body.variables);
-    let total_token_estimate = estimate_preview_tokens(
-        &preview.rendered_blocks,
-        provider.as_deref(),
-        model.as_deref(),
-        base_url.as_deref(),
-    );
+    let total_token_estimate = provider.as_ref().map(|_| {
+        estimate_preview_tokens(
+            &preview.rendered_blocks,
+            provider.as_deref(),
+            model.as_deref(),
+            base_url.as_deref(),
+        )
+    });
 
     Ok(Json(RenderPreviewResponse {
         rendered_blocks: preview.rendered_blocks,
         total_chars: preview.total_chars,
         total_token_estimate,
+        token_estimate_available: provider.is_some(),
     }))
 }
 
@@ -2414,17 +2401,14 @@ pub(crate) async fn ensure_default_prompt_templates(
 
         let maybe_inserted = sqlx::query(
             "INSERT INTO prompt_templates \
-             (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
-             VALUES ($1, $2, NULL, $3, $4, NULL, $5, $6, $7, NULL, FALSE, TRUE) \
+             (id, user_id, character_id, name, scope, is_default) \
+             VALUES ($1, $2, NULL, $3, $4, TRUE) \
              ON CONFLICT DO NOTHING RETURNING id",
         )
         .bind(Uuid::new_v4())
         .bind(user_id)
         .bind(&template.name)
         .bind(&template.scope)
-        .bind(template.temperature())
-        .bind(template.top_p())
-        .bind(template.max_tokens())
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to ensure default prompt templates"))?;
@@ -2507,8 +2491,8 @@ pub(crate) async fn ensure_default_prompt_schemes(
 
         sqlx::query(
             "INSERT INTO prompt_schemes \
-             (id, user_id, name, scope, template_id, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
-             VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, NULL, FALSE, TRUE) \
+             (id, user_id, name, scope, template_id, is_default) \
+             VALUES ($1, $2, $3, $4, $5, TRUE) \
              ON CONFLICT DO NOTHING",
         )
         .bind(Uuid::new_v4())
@@ -2516,9 +2500,6 @@ pub(crate) async fn ensure_default_prompt_schemes(
         .bind(default_scheme_name(&template))
         .bind(&template.scope)
         .bind(default_template_ids.get(&template.scope).copied())
-        .bind(template.temperature())
-        .bind(template.top_p())
-        .bind(template.max_tokens())
         .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to ensure default prompt schemes"))?;
@@ -2635,7 +2616,8 @@ async fn load_settings_model_context(
     ApiError,
 > {
     let profile_rows = sqlx::query(
-        "SELECT id, created_at, updated_at, task_type, model_preset_id \
+        "SELECT id, created_at, updated_at, task_type, model_preset_id, temperature, top_p, \
+         max_tokens, reasoning_effort, thinking_mode, selection_invalidated_at \
          FROM user_model_profiles WHERE user_id = $1",
     )
     .bind(user_id)
@@ -2661,11 +2643,15 @@ async fn load_settings_model_context(
 
     let preset_rows = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+         model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+         (catalog_provider_id IS NULL OR EXISTS ( \
+           SELECT 1 FROM model_catalog_models catalog \
+           WHERE catalog.provider_id = model_presets.catalog_provider_id \
+             AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+         )) AS catalog_available, preset_type, input_price_per_million, cache_write_input_price_per_million, \
          cache_read_input_price_per_million, output_price_per_million, is_valid \
-         FROM model_presets WHERE user_id IS NULL OR user_id = $1",
+         FROM model_presets WHERE user_id IS NULL",
     )
-    .bind(user_id)
     .fetch_all(pool)
     .await
     .map_err(|_| ApiError::internal("Failed to load settings model presets"))?;
@@ -2696,19 +2682,12 @@ pub async fn create_template(
 ) -> Result<(axum::http::StatusCode, Json<PromptTemplateResponse>), ApiError> {
     validate_prompt_template_create(&body)?;
     let pool = db_pool(&state)?;
-    ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;
     let row = sqlx::query(CREATE_PROMPT_TEMPLATE_SQL)
         .bind(Uuid::new_v4())
         .bind(user.id)
         .bind(body.character_id)
         .bind(body.name)
         .bind(body.scope)
-        .bind(body.model_preset_id)
-        .bind(body.temperature)
-        .bind(body.top_p)
-        .bind(body.max_tokens)
-        .bind(body.reasoning_effort)
-        .bind(body.enable_thinking)
         .fetch_optional(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to create prompt template"))?
@@ -2732,8 +2711,7 @@ pub async fn list_templates(
     ensure_default_prompt_templates(pool, user.id).await?;
     let binding_counts = count_template_bindings(pool, user.id).await?;
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
+        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default \
          FROM prompt_templates WHERE user_id = ",
     );
     builder.push_bind(user.id);
@@ -2766,8 +2744,7 @@ pub async fn get_template(
     let pool = db_pool(&state)?;
     self_heal_default_prompt_template_blocks(pool, template_id, user.id).await?;
     let row = sqlx::query(
-        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking \
+        "SELECT id, created_at, updated_at, user_id, character_id, name, scope, is_default \
          FROM prompt_templates WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(template_id)
@@ -2810,25 +2787,11 @@ pub async fn update_template(
     let next_name = body.name.clone().unwrap_or_else(|| existing.name.clone());
     let next_scope = body.scope.clone().unwrap_or_else(|| existing.scope.clone());
     let next_character_id = next_optional_uuid(existing.character_id, body.character_id.clone());
-    let next_model_preset_id = next_optional_uuid(existing.model_preset_id, body.model_preset_id);
-    ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;
-    let next_temperature = body.temperature.unwrap_or(existing.temperature);
-    let next_top_p = body.top_p.unwrap_or(existing.top_p);
-    let next_max_tokens = body.max_tokens.unwrap_or(existing.max_tokens);
-    let next_reasoning_effort =
-        next_optional_string(existing.reasoning_effort, body.reasoning_effort);
-    let next_enable_thinking = body.enable_thinking.unwrap_or(existing.enable_thinking);
 
     let row = sqlx::query(UPDATE_PROMPT_TEMPLATE_SQL)
         .bind(next_name)
         .bind(next_scope)
         .bind(next_character_id)
-        .bind(next_model_preset_id)
-        .bind(next_temperature)
-        .bind(next_top_p)
-        .bind(next_max_tokens)
-        .bind(next_reasoning_effort)
-        .bind(next_enable_thinking)
         .bind(template_id)
         .bind(user.id)
         .fetch_optional(pool)
@@ -2866,7 +2829,6 @@ pub async fn duplicate_template(
 ) -> Result<(axum::http::StatusCode, Json<PromptTemplateDetailResponse>), ApiError> {
     let pool = db_pool(&state)?;
     let src = load_owned_template_row(pool, template_id, user.id).await?;
-    ensure_accessible_model_preset_reference(pool, user.id, src.model_preset_id).await?;
     let src_block_rows = sqlx::query(
         "SELECT id, created_at, updated_at, template_id, role, title, content, enabled, order_no \
          FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
@@ -2884,21 +2846,14 @@ pub async fn duplicate_template(
     let new_template_id = Uuid::new_v4();
     let new_template_row = sqlx::query(
         "INSERT INTO prompt_templates \
-         (id, user_id, character_id, name, scope, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
-         VALUES ($1, $2, NULL, $3, $4, $5, $6, $7, $8, $9, $10, FALSE) \
-         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking",
+         (id, user_id, character_id, name, scope, is_default) \
+         VALUES ($1, $2, NULL, $3, $4, FALSE) \
+         RETURNING id, created_at, updated_at, user_id, character_id, name, scope, is_default",
     )
     .bind(new_template_id)
     .bind(user.id)
     .bind(format!("{} (副本)", src.name))
     .bind(src.scope)
-    .bind(src.model_preset_id)
-    .bind(src.temperature)
-    .bind(src.top_p)
-    .bind(src.max_tokens)
-    .bind(src.reasoning_effort)
-    .bind(src.enable_thinking)
     .fetch_one(&mut *tx)
     .await
     .map_err(|_| ApiError::internal("Failed to duplicate prompt template"))?;
@@ -3163,25 +3118,17 @@ pub async fn create_scheme(
     validate_prompt_scheme_create(&body)?;
     let pool = db_pool(&state)?;
     validate_scheme_template_scope(pool, user.id, &body.scope, body.template_id).await?;
-    ensure_accessible_model_preset_reference(pool, user.id, body.model_preset_id).await?;
     let row = sqlx::query(
         "INSERT INTO prompt_schemes \
-         (id, user_id, name, scope, template_id, model_preset_id, temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE) \
-         RETURNING id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
-         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default",
+         (id, user_id, name, scope, template_id, is_default) \
+         VALUES ($1, $2, $3, $4, $5, FALSE) \
+         RETURNING id, created_at, updated_at, user_id, name, scope, template_id, is_default",
     )
     .bind(Uuid::new_v4())
     .bind(user.id)
     .bind(body.name)
     .bind(body.scope)
     .bind(body.template_id)
-    .bind(body.model_preset_id)
-    .bind(body.temperature)
-    .bind(body.top_p)
-    .bind(body.max_tokens)
-    .bind(body.reasoning_effort)
-    .bind(body.enable_thinking)
     .fetch_one(pool)
     .await
     .map_err(|_| ApiError::internal("Failed to create prompt scheme"))?;
@@ -3204,8 +3151,7 @@ pub async fn list_schemes(
     ensure_default_prompt_schemes(pool, user.id).await?;
     let binding_counts = count_scheme_bindings(pool, user.id).await?;
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(
-        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
-         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default \
+        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, is_default \
          FROM prompt_schemes WHERE user_id = ",
     );
     builder.push_bind(user.id);
@@ -3234,8 +3180,7 @@ pub async fn get_scheme(
 ) -> Result<Json<PromptSchemeResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let row = sqlx::query(
-        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
-         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default \
+        "SELECT id, created_at, updated_at, user_id, name, scope, template_id, is_default \
          FROM prompt_schemes WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(scheme_id)
@@ -3267,32 +3212,16 @@ pub async fn update_scheme(
     let next_scope = body.scope.clone().unwrap_or_else(|| existing.scope.clone());
     let next_template_id = next_optional_uuid(existing.template_id, body.template_id.clone());
     validate_scheme_template_scope(pool, user.id, &next_scope, next_template_id).await?;
-    let next_model_preset_id = next_optional_uuid(existing.model_preset_id, body.model_preset_id);
-    ensure_accessible_model_preset_reference(pool, user.id, next_model_preset_id).await?;
-    let next_temperature = body.temperature.unwrap_or(existing.temperature);
-    let next_top_p = body.top_p.unwrap_or(existing.top_p);
-    let next_max_tokens = body.max_tokens.unwrap_or(existing.max_tokens);
-    let next_reasoning_effort =
-        next_optional_string(existing.reasoning_effort, body.reasoning_effort);
-    let next_enable_thinking = body.enable_thinking.unwrap_or(existing.enable_thinking);
 
     let row = sqlx::query(
         "UPDATE prompt_schemes SET \
-         name = $1, scope = $2, template_id = $3, model_preset_id = $4, temperature = $5, \
-         top_p = $6, max_tokens = $7, reasoning_effort = $8, enable_thinking = $9, updated_at = NOW() \
-         WHERE id = $10 AND user_id = $11 \
-         RETURNING id, created_at, updated_at, user_id, name, scope, template_id, model_preset_id, \
-         temperature, top_p, max_tokens, reasoning_effort, enable_thinking, is_default",
+         name = $1, scope = $2, template_id = $3, updated_at = NOW() \
+         WHERE id = $4 AND user_id = $5 \
+         RETURNING id, created_at, updated_at, user_id, name, scope, template_id, is_default",
     )
     .bind(next_name)
     .bind(next_scope)
     .bind(next_template_id)
-    .bind(next_model_preset_id)
-    .bind(next_temperature)
-    .bind(next_top_p)
-    .bind(next_max_tokens)
-    .bind(next_reasoning_effort)
-    .bind(next_enable_thinking)
     .bind(scheme_id)
     .bind(user.id)
     .fetch_one(pool)
@@ -3369,7 +3298,7 @@ pub async fn get_scheme_bound_characters(
 
 pub async fn list_model_presets(
     State(state): State<AppState>,
-    user: AuthUser,
+    _user: AuthUser,
     Query(query): Query<ModelPresetsQuery>,
 ) -> Result<Json<Vec<ModelPresetResponse>>, ApiError> {
     let canonical_filter = query
@@ -3379,17 +3308,18 @@ pub async fn list_model_presets(
         .transpose()
         .map_err(ApiError::bad_request)?;
     let pool = db_pool(&state)?;
-    let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(
+    let rows = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+         model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+         TRUE AS catalog_available, preset_type, input_price_per_million, cache_write_input_price_per_million, \
          cache_read_input_price_per_million, output_price_per_million, is_valid \
-         FROM model_presets WHERE (user_id IS NULL OR user_id = ",
-    );
-    builder.push_bind(user.id);
-    builder.push(") ORDER BY created_at");
-
-    let rows = builder
-        .build()
+         FROM model_presets WHERE user_id IS NULL AND is_enabled = TRUE AND is_valid = TRUE \
+           AND (catalog_provider_id IS NULL OR EXISTS ( \
+             SELECT 1 FROM model_catalog_models catalog \
+             WHERE catalog.provider_id = model_presets.catalog_provider_id \
+               AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+           )) ORDER BY created_at",
+    )
         .fetch_all(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to list model presets"))?;
@@ -3409,17 +3339,22 @@ pub async fn list_model_presets(
 pub async fn get_model_preset(
     Path(preset_id): Path<Uuid>,
     State(state): State<AppState>,
-    user: AuthUser,
+    _user: AuthUser,
 ) -> Result<Json<ModelPresetResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let row = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
+         model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+         TRUE AS catalog_available, preset_type, input_price_per_million, cache_write_input_price_per_million, \
          cache_read_input_price_per_million, output_price_per_million, is_valid \
-         FROM model_presets WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1",
+         FROM model_presets WHERE id = $1 AND user_id IS NULL AND is_enabled = TRUE AND is_valid = TRUE \
+           AND (catalog_provider_id IS NULL OR EXISTS ( \
+             SELECT 1 FROM model_catalog_models catalog \
+             WHERE catalog.provider_id = model_presets.catalog_provider_id \
+               AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+           )) LIMIT 1",
     )
     .bind(preset_id)
-    .bind(user.id)
     .fetch_optional(pool)
     .await
     .map_err(|_| ApiError::internal("Failed to load model preset"))?
@@ -3667,60 +3602,53 @@ pub async fn update_settings_model(
     validate_settings_model_assignment(&body)?;
 
     let pool = db_pool(&state)?;
-    match body.assignment_mode.as_str() {
+    let (selected_preset_id, validation_preset_id) = match body.assignment_mode.as_str() {
         "custom" => {
             let preset_id = body
                 .model_preset_id
                 .expect("validated custom assignment includes preset id");
-            let preset = load_accessible_model_preset(pool, user.id, preset_id).await?;
-            validate_settings_model_preset_matches_task(&path.task_type, &preset)?;
-
-            let result = sqlx::query(
-                "UPDATE user_model_profiles SET model_preset_id = $1, updated_at = NOW() \
-                 WHERE user_id = $2 AND task_type = $3",
-            )
-            .bind(preset.id)
-            .bind(user.id)
-            .bind(&path.task_type)
-            .execute(pool)
-            .await
-            .map_err(|_| ApiError::internal("Failed to update settings model profile"))?;
-            if result.rows_affected() == 0 {
-                sqlx::query(
-                    "INSERT INTO user_model_profiles (id, user_id, task_type, model_preset_id) \
-                     VALUES ($1, $2, $3, $4)",
-                )
-                .bind(Uuid::new_v4())
-                .bind(user.id)
-                .bind(&path.task_type)
-                .bind(preset.id)
-                .execute(pool)
-                .await
-                .map_err(|_| ApiError::internal("Failed to create settings model profile"))?;
-            }
+            (Some(preset_id), preset_id)
         }
         "follow_admin" => {
-            let admin_default_exists: Option<Uuid> = sqlx::query_scalar(
+            let preset_id: Uuid = sqlx::query_scalar(
                 "SELECT model_preset_id FROM admin_model_task_defaults WHERE task_type = $1 LIMIT 1",
             )
             .bind(&path.task_type)
             .fetch_optional(pool)
             .await
-            .map_err(|_| ApiError::internal("Failed to load admin model default"))?;
-            if admin_default_exists.is_none() {
-                return Err(ApiError::bad_request(
-                    "Admin default is not configured for this task",
-                ));
-            }
-            sqlx::query("DELETE FROM user_model_profiles WHERE user_id = $1 AND task_type = $2")
-                .bind(user.id)
-                .bind(&path.task_type)
-                .execute(pool)
-                .await
-                .map_err(|_| ApiError::internal("Failed to clear settings model profile"))?;
+            .map_err(|_| ApiError::internal("Failed to load admin model default"))?
+            .ok_or_else(|| ApiError::bad_request("Admin default is not configured for this task"))?;
+            (None, preset_id)
         }
         _ => unreachable!("assignment_mode is validated before db access"),
-    }
+    };
+    let preset = load_accessible_model_preset(pool, user.id, validation_preset_id).await?;
+    validate_settings_model_preset_matches_task(&path.task_type, &preset)?;
+    validate_settings_generation_config(&preset, &body.generation_config)?;
+
+    sqlx::query(
+        "INSERT INTO user_model_profiles \
+         (id, user_id, task_type, model_preset_id, temperature, top_p, max_tokens, \
+          reasoning_effort, thinking_mode, selection_invalidated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL) \
+         ON CONFLICT (user_id, task_type) DO UPDATE SET \
+          model_preset_id = EXCLUDED.model_preset_id, temperature = EXCLUDED.temperature, \
+          top_p = EXCLUDED.top_p, max_tokens = EXCLUDED.max_tokens, \
+          reasoning_effort = EXCLUDED.reasoning_effort, thinking_mode = EXCLUDED.thinking_mode, \
+          selection_invalidated_at = NULL, updated_at = NOW()",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user.id)
+    .bind(&path.task_type)
+    .bind(selected_preset_id)
+    .bind(body.generation_config.temperature)
+    .bind(body.generation_config.top_p)
+    .bind(body.generation_config.max_tokens)
+    .bind(&body.generation_config.reasoning_effort)
+    .bind(&body.generation_config.thinking_mode)
+    .execute(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to apply settings model profile"))?;
 
     let (profiles_by_task, defaults_by_task, presets_by_id) =
         load_settings_model_context(pool, user.id).await?;
@@ -3749,22 +3677,22 @@ mod tests {
         PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
         PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
-        RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
-        SettingsModelUpdateRequest, SettingsModelsPath, UPDATE_PROMPT_TEMPLATE_SQL,
-        build_model_preset_update_plan, count_scheme_bindings_from_rows,
-        count_template_bindings_from_rows, create_block, create_model_preset, create_scheme,
-        create_template, default_prompt_template_definitions, default_scheme_name, delete_block,
-        delete_model_preset, delete_scheme, delete_template,
-        ensure_accessible_model_preset_reference, get_scheme_bound_characters,
-        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
-        list_template_blocks, list_templates, list_variables, render_preview,
-        render_preview_prep_response, response_from_block, response_from_bound_character,
-        response_from_model_preset, response_from_scheme, response_from_settings_model,
-        response_from_template, scheme_scope_field, select_bound_character_columns, update_block,
-        update_model_preset, update_scheme, update_settings_model, update_template,
-        validate_default_template_update, validate_model_preset, validate_model_preset_create,
-        validate_model_preset_key, validate_model_preset_update, validate_prompt_block_create,
-        validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
+        RenderPreviewInputBlock, RenderPreviewRequest, SettingsGenerationConfig,
+        SettingsModelProfileRow, SettingsModelUpdateRequest, SettingsModelsPath,
+        UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
+        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
+        create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
+        default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
+        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
+        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
+        render_preview, render_preview_prep_response, response_from_block,
+        response_from_bound_character, response_from_model_preset, response_from_scheme,
+        response_from_settings_model, response_from_template, scheme_scope_field,
+        select_bound_character_columns, update_block, update_model_preset, update_scheme,
+        update_settings_model, update_template, validate_default_template_update,
+        validate_model_preset, validate_model_preset_create, validate_model_preset_key,
+        validate_model_preset_update, validate_prompt_block_create, validate_prompt_block_update,
+        validate_prompt_scheme_create, validate_prompt_scheme_update,
         validate_prompt_template_create, validate_prompt_template_update,
         validate_settings_model_assignment, validate_settings_model_preset_matches_task,
     };
@@ -3810,14 +3738,6 @@ mod tests {
             name: "Test Template".to_string(),
             scope: "chat".to_string(),
             is_default: false,
-            model_preset_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
-            ),
-            temperature: 0.7,
-            top_p: 1.0,
-            max_tokens: 4096,
-            reasoning_effort: Some("medium".to_string()),
-            enable_thinking: false,
         }
     }
 
@@ -3848,14 +3768,6 @@ mod tests {
             template_id: Some(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),
-            model_preset_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
-            ),
-            temperature: 0.8,
-            top_p: 0.9,
-            max_tokens: 2048,
-            reasoning_effort: Some("medium".to_string()),
-            enable_thinking: true,
             is_default: false,
         }
     }
@@ -3875,15 +3787,6 @@ mod tests {
                 .find(|definition| definition.scope == contract.scope)
                 .expect("definition should exist for contract scope");
             assert_eq!(definition.name, contract.name);
-            assert_eq!(
-                super::format_default_decimal(definition.temperature()),
-                contract.temperature
-            );
-            assert_eq!(
-                super::format_default_decimal(definition.top_p()),
-                contract.top_p
-            );
-            assert_eq!(definition.max_tokens(), contract.max_tokens);
             assert_eq!(definition.blocks.len() as i32, contract.block_count);
             assert_eq!(
                 definition
@@ -3921,6 +3824,12 @@ mod tests {
             base_url: None,
             key_hint: Some("nk-a...4567".to_string()),
             model_name: model_name.to_string(),
+            catalog_provider_id: None,
+            catalog_model_id: None,
+            max_output_tokens: 65_535,
+            capabilities: serde_json::json!({"temperature": true, "top_p": true, "reasoning": true, "thinking": true, "reasoning_options": ["low", "medium", "high"]}),
+            is_enabled: true,
+            catalog_available: true,
             preset_type: preset_type.to_string(),
             input_price_per_million: 0.0,
             cache_write_input_price_per_million: 0.0,
@@ -3964,7 +3873,13 @@ mod tests {
             created_at: ts("2026-01-01T00:00:00Z"),
             updated_at: ts("2026-01-01T00:00:00Z"),
             task_type: "main_chat".to_string(),
-            model_preset_id: preset_id,
+            model_preset_id: Some(preset_id),
+            temperature: None,
+            top_p: None,
+            max_tokens: 65_535,
+            reasoning_effort: None,
+            thinking_mode: "auto".to_string(),
+            selection_invalidated_at: None,
         }
     }
 
@@ -4050,10 +3965,6 @@ mod tests {
 
         assert_eq!(template.name, "Test Template");
         assert_eq!(template.bound_character_count, 2);
-        assert_eq!(
-            template.model_preset_id.unwrap().to_string(),
-            "00000000-0000-0000-0000-000000000081"
-        );
         assert_eq!(block.role, "system");
         assert_eq!(block.order_no, 0);
     }
@@ -4112,8 +4023,6 @@ mod tests {
         assert_eq!(scheme.name, "Chat Scheme");
         assert_eq!(scheme.scope, "chat");
         assert_eq!(scheme.bound_character_count, 3);
-        assert_eq!(scheme.max_tokens, 2048);
-        assert!(scheme.enable_thinking);
         assert_eq!(
             scheme.template_id.unwrap().to_string(),
             "00000000-0000-0000-0000-000000000020"
@@ -4422,11 +4331,13 @@ mod tests {
             model_preset_id: Some(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
             ),
+            generation_config: SettingsGenerationConfig::default(),
         })
         .expect("custom assignment with preset id is valid");
         validate_settings_model_assignment(&SettingsModelUpdateRequest {
             assignment_mode: "follow_admin".to_string(),
             model_preset_id: None,
+            generation_config: SettingsGenerationConfig::default(),
         })
         .expect("follow-admin assignment without preset id is valid");
 
@@ -4434,6 +4345,7 @@ mod tests {
             validate_settings_model_assignment(&SettingsModelUpdateRequest {
                 assignment_mode: "custom".to_string(),
                 model_preset_id: None,
+                generation_config: SettingsGenerationConfig::default(),
             })
             .expect_err("custom assignment requires preset id")
             .detail,
@@ -4446,6 +4358,7 @@ mod tests {
                     Uuid::parse_str("00000000-0000-0000-0000-000000000081")
                         .expect("uuid should parse"),
                 ),
+                generation_config: SettingsGenerationConfig::default(),
             })
             .expect_err("follow-admin assignment rejects preset id")
             .detail,
@@ -4455,6 +4368,7 @@ mod tests {
             validate_settings_model_assignment(&SettingsModelUpdateRequest {
                 assignment_mode: "manual".to_string(),
                 model_preset_id: None,
+                generation_config: SettingsGenerationConfig::default(),
             })
             .expect_err("unknown assignment mode should fail")
             .detail,
@@ -4637,12 +4551,6 @@ mod tests {
             name: "Chat Template".to_string(),
             scope: "chat".to_string(),
             character_id: None,
-            model_preset_id: None,
-            temperature: 0.7,
-            top_p: 1.0,
-            max_tokens: 65_535,
-            reasoning_effort: Some("medium".to_string()),
-            enable_thinking: false,
         })
         .expect("valid template create request should pass");
 
@@ -4651,12 +4559,6 @@ mod tests {
                 name: "".to_string(),
                 scope: "chat".to_string(),
                 character_id: None,
-                model_preset_id: None,
-                temperature: 0.7,
-                top_p: 1.0,
-                max_tokens: 65_535,
-                reasoning_effort: None,
-                enable_thinking: false,
             })
             .expect_err("empty name should fail")
             .detail,
@@ -4671,15 +4573,6 @@ mod tests {
             .detail,
             "scope must match pattern ^(chat|diary|moment)$"
         );
-        assert_eq!(
-            validate_prompt_template_update(&PromptTemplateUpdateRequest {
-                reasoning_effort: NullablePatchField::Value("maximum".to_string()),
-                ..PromptTemplateUpdateRequest::default()
-            })
-            .expect_err("invalid reasoning effort should fail")
-            .detail,
-            "reasoning_effort must match pattern ^(low|medium|high)$"
-        );
     }
 
     #[test]
@@ -4691,17 +4584,9 @@ mod tests {
 
         validate_default_template_update(
             &default_template,
-            &PromptTemplateUpdateRequest {
-                model_preset_id: NullablePatchField::Null,
-                temperature: Some(0.9),
-                top_p: Some(0.8),
-                max_tokens: Some(2048),
-                reasoning_effort: NullablePatchField::Value("high".to_string()),
-                enable_thinking: Some(true),
-                ..PromptTemplateUpdateRequest::default()
-            },
+            &PromptTemplateUpdateRequest::default(),
         )
-        .expect("default templates may update model config fields like Python");
+        .expect("an empty default-template update remains valid");
 
         let err = validate_default_template_update(
             &default_template,
@@ -4789,12 +4674,6 @@ mod tests {
                 name: "Sidecar Template".to_string(),
                 scope: "chat".to_string(),
                 character_id: None,
-                model_preset_id: None,
-                temperature: 0.7,
-                top_p: 1.0,
-                max_tokens: 65_535,
-                reasoning_effort: None,
-                enable_thinking: false,
             }),
         )
         .await
@@ -4825,20 +4704,23 @@ mod tests {
     }
 
     #[test]
-    fn prompt_model_preset_reference_query_enforces_global_or_owner_scope() {
+    fn settings_model_preset_reference_query_enforces_published_global_scope() {
         let normalized = ACCESSIBLE_MODEL_PRESET_SQL
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
 
-        assert!(normalized.contains("WHERE id = $1 AND (user_id IS NULL OR user_id = $2) LIMIT 1"));
+        assert!(normalized.contains(
+            "WHERE id = $1 AND user_id IS NULL AND is_enabled = TRUE AND is_valid = TRUE"
+        ));
+        assert!(normalized.contains("catalog.available = TRUE"));
     }
 
     #[test]
     fn prompt_template_write_queries_scope_character_references_to_owner() {
         for (query, user_bind) in [
             (CREATE_PROMPT_TEMPLATE_SQL, "$2"),
-            (UPDATE_PROMPT_TEMPLATE_SQL, "$11"),
+            (UPDATE_PROMPT_TEMPLATE_SQL, "$5"),
         ] {
             let normalized = query.split_whitespace().collect::<Vec<_>>().join(" ");
 
@@ -4847,30 +4729,6 @@ mod tests {
             assert!(normalized.contains("id = $3"));
             assert!(normalized.contains(&format!("user_id = {user_bind}")));
         }
-    }
-
-    #[tokio::test]
-    async fn prompt_model_preset_reference_skips_null_and_queries_non_null() {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .acquire_timeout(std::time::Duration::from_millis(50))
-            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
-            .expect("lazy postgres pool should be constructible");
-        let user = sample_user();
-
-        ensure_accessible_model_preset_reference(&pool, user.id, None)
-            .await
-            .expect("an explicit null reference should not query the database");
-
-        let error = ensure_accessible_model_preset_reference(
-            &pool,
-            user.id,
-            Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
-            ),
-        )
-        .await
-        .expect_err("a non-null reference must execute the accessible-preset query");
-        assert_eq!(error.detail, "Failed to load model preset");
     }
 
     #[tokio::test]
@@ -4974,6 +4832,7 @@ mod tests {
                 template_id: Uuid::parse_str("00000000-0000-0000-0000-000000000020")
                     .expect("uuid should parse"),
                 character_id: None,
+                model_preset_id: None,
                 variables: HashMap::from([(
                     "user.username".to_string(),
                     "preview-user".to_string(),
@@ -4993,12 +4852,6 @@ mod tests {
             name: "Chat Scheme".to_string(),
             scope: "chat".to_string(),
             template_id: None,
-            model_preset_id: None,
-            temperature: 0.7,
-            top_p: 1.0,
-            max_tokens: 65_535,
-            reasoning_effort: Some("medium".to_string()),
-            enable_thinking: false,
         })
         .expect("valid prompt scheme create request should pass");
 
@@ -5007,12 +4860,6 @@ mod tests {
                 name: "".to_string(),
                 scope: "chat".to_string(),
                 template_id: None,
-                model_preset_id: None,
-                temperature: 0.7,
-                top_p: 1.0,
-                max_tokens: 65_535,
-                reasoning_effort: None,
-                enable_thinking: false,
             })
             .expect_err("empty scheme name should fail")
             .detail,
@@ -5026,15 +4873,6 @@ mod tests {
             .expect_err("invalid scheme scope should fail")
             .detail,
             "scope must match pattern ^(chat|diary|moment)$"
-        );
-        assert_eq!(
-            validate_prompt_scheme_update(&PromptSchemeUpdateRequest {
-                max_tokens: Some(65_537),
-                ..PromptSchemeUpdateRequest::default()
-            })
-            .expect_err("oversized max tokens should fail")
-            .detail,
-            "max_tokens must be between 1 and 65536"
         );
     }
 
@@ -5051,12 +4889,6 @@ mod tests {
                 name: "Chat Scheme".to_string(),
                 scope: "chat".to_string(),
                 template_id: None,
-                model_preset_id: None,
-                temperature: 0.7,
-                top_p: 1.0,
-                max_tokens: 65_535,
-                reasoning_effort: None,
-                enable_thinking: false,
             }),
         )
         .await
@@ -5154,6 +4986,7 @@ mod tests {
             Json(SettingsModelUpdateRequest {
                 assignment_mode: "follow_admin".to_string(),
                 model_preset_id: None,
+                generation_config: SettingsGenerationConfig::default(),
             }),
         )
         .await

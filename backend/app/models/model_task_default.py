@@ -11,7 +11,7 @@ class AdminModelTaskDefault(IDMixin, TimestampMixin, Base):
     __tablename__ = "admin_model_task_defaults"
     __table_args__ = (
         CheckConstraint(
-            "task_type IN ('main_chat', 'image_generation', 'vision')",
+            "task_type IN ('main_chat', 'diary', 'moment', 'image_generation', 'vision')",
             name="ck_admin_model_task_defaults_task_type_current",
         ),
     )

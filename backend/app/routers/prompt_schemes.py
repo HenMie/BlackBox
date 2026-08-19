@@ -18,7 +18,6 @@ from app.schemas.prompt_scheme import (
     PromptSchemeResponse,
     PromptSchemeUpdate,
 )
-from app.services.model_config import get_accessible_model_preset
 from app.services.prompt_defaults import (
     check_scheme_not_default,
     ensure_default_prompt_schemes,
@@ -136,23 +135,11 @@ async def create_prompt_scheme(
     db: AsyncSession = Depends(get_db),
 ):
     await _validate_template_scope(db, user.id, body.scope, body.template_id)
-    if body.model_preset_id is not None:
-        await get_accessible_model_preset(
-            db,
-            user_id=user.id,
-            preset_id=body.model_preset_id,
-        )
     scheme = PromptScheme(
         user_id=user.id,
         name=body.name,
         scope=body.scope,
         template_id=body.template_id,
-        model_preset_id=body.model_preset_id,
-        temperature=body.temperature,
-        top_p=body.top_p,
-        max_tokens=body.max_tokens,
-        reasoning_effort=body.reasoning_effort,
-        enable_thinking=body.enable_thinking,
         is_default=False,
     )
     db.add(scheme)
@@ -215,17 +202,6 @@ async def update_prompt_scheme(
 
     update_data = body.model_dump(exclude_unset=True)
     next_scope = update_data.get("scope", scheme.scope)
-    next_model_preset_id = update_data.get(
-        "model_preset_id",
-        scheme.model_preset_id,
-    )
-    if next_model_preset_id is not None:
-        await get_accessible_model_preset(
-            db,
-            user_id=user.id,
-            preset_id=next_model_preset_id,
-        )
-
     if "template_id" in update_data:
         await _validate_template_scope(db, user.id, next_scope, update_data["template_id"])
 

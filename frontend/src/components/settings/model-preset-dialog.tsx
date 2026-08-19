@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -73,6 +74,7 @@ const PROVIDER_DEFAULT_URLS: Record<string, string> = {
 };
 
 const CUSTOM_MODEL_VALUE = "__custom__";
+type CapabilityKey = "temperature" | "top_p" | "reasoning" | "thinking";
 
 interface ModelPresetDialogProps {
   open: boolean;
@@ -100,6 +102,14 @@ export function ModelPresetDialog({
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [modelName, setModelName] = useState("");
+  const [maxOutputTokens, setMaxOutputTokens] = useState("65535");
+  const [capabilities, setCapabilities] = useState<Record<CapabilityKey, boolean>>({
+    temperature: true,
+    top_p: false,
+    reasoning: false,
+    thinking: false,
+  });
+  const [reasoningOptions, setReasoningOptions] = useState("");
   const [isCustomModel, setIsCustomModel] = useState(false);
   const [presetType, setPresetType] = useState("text");
   const [inputPrice, setInputPrice] = useState("0");
@@ -133,6 +143,16 @@ export function ModelPresetDialog({
     setBaseUrl(preset?.base_url ?? "");
     setApiKey("");
     setModelName(currentModel);
+    setMaxOutputTokens(String(preset?.max_output_tokens ?? 65535));
+    setCapabilities({
+      temperature: preset?.capabilities?.temperature !== false,
+      top_p: preset?.capabilities?.top_p === true,
+      reasoning: preset?.capabilities?.reasoning === true,
+      thinking: preset?.capabilities?.thinking === true,
+    });
+    setReasoningOptions(
+      (preset?.reasoning_efforts ?? preset?.capabilities?.reasoning_efforts ?? []).join(", "),
+    );
     setIsCustomModel(isCustom);
     setPresetType(preset?.preset_type ?? "text");
     setInputPrice(normalizePriceInput(preset?.input_price_per_million));
@@ -261,6 +281,12 @@ export function ModelPresetDialog({
     const nextCacheWriteInputPrice = parsePriceInput(cacheWriteInputPrice);
     const nextCacheReadInputPrice = parsePriceInput(cacheReadInputPrice);
     const nextOutputPrice = parsePriceInput(outputPrice);
+    const nextCapabilities = {
+      ...capabilities,
+      reasoning_efforts: capabilities.reasoning
+        ? reasoningOptions.split(",").map((option) => option.trim()).filter(Boolean)
+        : [],
+    };
 
     if (
       !nextName
@@ -292,6 +318,8 @@ export function ModelPresetDialog({
           cache_write_input_price_per_million: nextCacheWriteInputPrice,
           cache_read_input_price_per_million: nextCacheReadInputPrice,
           output_price_per_million: nextOutputPrice,
+          max_output_tokens: Number(maxOutputTokens),
+          capabilities: nextCapabilities,
         };
 
         if (baseUrl.trim()) {
@@ -317,6 +345,8 @@ export function ModelPresetDialog({
           cache_write_input_price_per_million: nextCacheWriteInputPrice,
           cache_read_input_price_per_million: nextCacheReadInputPrice,
           output_price_per_million: nextOutputPrice,
+          max_output_tokens: Number(maxOutputTokens),
+          capabilities: nextCapabilities,
         };
 
         if (baseUrl.trim()) {
@@ -354,6 +384,8 @@ export function ModelPresetDialog({
     && parsePriceInput(cacheWriteInputPrice) !== null
     && parsePriceInput(cacheReadInputPrice) !== null
     && parsePriceInput(outputPrice) !== null
+    && Number.isInteger(Number(maxOutputTokens))
+    && Number(maxOutputTokens) > 0
     && (isEdit || apiKey.trim())
   );
   const providerModels = PROVIDER_MODELS[provider] ?? [];
@@ -381,6 +413,48 @@ export function ModelPresetDialog({
               aria-label={t("name")}
             />
           </div>
+
+          <div className="space-y-1">
+            <Label className="text-xs">{t("maxOutputTokens")}</Label>
+            <Input
+              type="number"
+              min={1}
+              max={65535}
+              value={maxOutputTokens}
+              onChange={(event) => setMaxOutputTokens(event.target.value)}
+              aria-label={t("maxOutputTokens")}
+            />
+          </div>
+
+          <fieldset className="space-y-2 rounded-md border border-border/60 p-3">
+            <legend className="px-1 text-xs font-medium">{t("capabilities")}</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(["temperature", "top_p", "reasoning", "thinking"] as const).map((capability) => {
+                const capabilityId = `model-capability-${capability.replace("_", "-")}`;
+                return (
+                  <div key={capability} className="flex items-center gap-2">
+                    <Checkbox
+                      id={capabilityId}
+                      checked={capabilities[capability]}
+                      onCheckedChange={(checked) => setCapabilities((current) => ({ ...current, [capability]: checked === true }))}
+                    />
+                    <Label htmlFor={capabilityId} className="text-xs font-normal">{t(`capability_${capability}`)}</Label>
+                  </div>
+                );
+              })}
+            </div>
+            {capabilities.reasoning ? (
+              <div className="space-y-1">
+                <Label htmlFor="model-reasoning-options" className="text-xs">{t("reasoningOptions")}</Label>
+                <Input
+                  id="model-reasoning-options"
+                  value={reasoningOptions}
+                  onChange={(event) => setReasoningOptions(event.target.value)}
+                  placeholder={t("reasoningOptionsPlaceholder")}
+                />
+              </div>
+            ) : null}
+          </fieldset>
 
           <div className="space-y-1">
             <Label className="text-xs">{t("provider")}</Label>

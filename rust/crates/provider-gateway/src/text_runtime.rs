@@ -75,8 +75,10 @@ pub enum TextRuntimeError {
     UnsupportedAdapter(&'static str),
     #[error("adapter {0} does not support reasoning")]
     UnsupportedReasoningAdapter(&'static str),
-    #[error("invalid reasoning_effort '{0}'; expected low, medium, or high")]
+    #[error("invalid reasoning_effort '{0}'; expected a non-empty provider-supported value")]
     InvalidReasoningEffort(String),
+    #[error("invalid thinking_mode '{0}'; expected auto, enabled, or disabled")]
+    InvalidThinkingMode(String),
     #[error("http request failed: {0}")]
     Http(#[from] reqwest::Error),
     #[error("text generation request failed with HTTP {status}: {body}")]
@@ -157,6 +159,16 @@ pub trait TextRuntimeResolver: Send + Sync {
         user_id: Uuid,
         task_type: &str,
     ) -> Result<TextRuntimeRequest, TextRuntimeServiceError>;
+
+    async fn resolve_for_preset(
+        &self,
+        user_id: Uuid,
+        task_type: &str,
+        preset_id: Uuid,
+    ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
+        let _ = (user_id, task_type);
+        Err(TextRuntimeServiceError::MissingPreset(preset_id))
+    }
 }
 
 pub struct SqlxTextRuntimeResolver {
@@ -170,7 +182,7 @@ impl SqlxTextRuntimeResolver {
 
     async fn load_preset_by_id(
         &self,
-        user_id: Uuid,
+        _user_id: Uuid,
         preset_id: Uuid,
     ) -> Result<ModelPresetRuntimeRow, TextRuntimeServiceError> {
         let row = sqlx::query(
@@ -179,11 +191,18 @@ impl SqlxTextRuntimeResolver {
                     cache_read_input_price_per_million, output_price_per_million
              FROM model_presets
              WHERE id = $1
-               AND (user_id IS NULL OR user_id = $2)
+               AND user_id IS NULL
+               AND is_enabled = TRUE
+               AND is_valid = TRUE
+               AND (catalog_provider_id IS NULL OR EXISTS (
+                 SELECT 1 FROM model_catalog_models catalog
+                 WHERE catalog.provider_id = model_presets.catalog_provider_id
+                   AND catalog.model_id = model_presets.catalog_model_id
+                   AND catalog.available = TRUE
+               ))
              LIMIT 1",
         )
         .bind(preset_id)
-        .bind(user_id)
         .fetch_optional(&self.pool)
         .await?
         .ok_or(TextRuntimeServiceError::MissingPreset(preset_id))?;
@@ -207,13 +226,27 @@ impl SqlxTextRuntimeResolver {
 
 #[async_trait]
 impl TextRuntimeResolver for SqlxTextRuntimeResolver {
+    async fn resolve_for_preset(
+        &self,
+        user_id: Uuid,
+        task_type: &str,
+        preset_id: Uuid,
+    ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
+        build_request_from_preset(
+            user_id,
+            task_type,
+            self.load_preset_by_id(user_id, preset_id).await?,
+        )
+    }
+
     async fn resolve_for_user_task(
         &self,
         user_id: Uuid,
         task_type: &str,
     ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
         let profile_row = sqlx::query(
-            "SELECT task_type, model_preset_id
+            "SELECT task_type, model_preset_id,
+                    selection_invalidated_at IS NOT NULL AS selection_invalidated
              FROM user_model_profiles
              WHERE user_id = $1
                AND task_type = $2
@@ -226,12 +259,19 @@ impl TextRuntimeResolver for SqlxTextRuntimeResolver {
 
         if let Some(profile_row) = profile_row {
             let task_type_value: String = profile_row.get("task_type");
-            let preset_id: Uuid = profile_row.get("model_preset_id");
-            return build_request_from_preset(
-                user_id,
-                &task_type_value,
-                self.load_preset_by_id(user_id, preset_id).await?,
-            );
+            let preset_id: Option<Uuid> = profile_row.get("model_preset_id");
+            let selection_invalidated: bool = profile_row.get("selection_invalidated");
+            if selection_invalidated {
+                return Err(TextRuntimeServiceError::MissingProfile(
+                    user_id,
+                    task_type_value,
+                ));
+            }
+            if let Some(preset_id) = preset_id {
+                return self
+                    .resolve_for_preset(user_id, &task_type_value, preset_id)
+                    .await;
+            }
         }
 
         let admin_default_row = sqlx::query(
@@ -436,12 +476,12 @@ fn resolve_openai_reasoning_effort(
     enable_thinking: bool,
 ) -> Result<Option<String>, TextRuntimeError> {
     if let Some(reasoning_effort) = reasoning_effort {
-        return match reasoning_effort {
-            "low" | "medium" | "high" => Ok(Some(reasoning_effort.to_string())),
-            invalid => Err(TextRuntimeError::InvalidReasoningEffort(
-                invalid.to_string(),
-            )),
-        };
+        if reasoning_effort.trim().is_empty() {
+            return Err(TextRuntimeError::InvalidReasoningEffort(
+                reasoning_effort.to_string(),
+            ));
+        }
+        return Ok(Some(reasoning_effort.to_string()));
     }
     if !enable_thinking {
         return Ok(None);
@@ -460,27 +500,46 @@ fn resolve_openai_reasoning_effort(
     Ok(None)
 }
 
+fn resolve_openai_reasoning_effort_with_mode(
+    model: &str,
+    reasoning_effort: Option<&str>,
+    thinking_mode: &str,
+) -> Result<Option<String>, TextRuntimeError> {
+    let thinking_enabled = match thinking_mode {
+        "auto" | "disabled" => false,
+        "enabled" => true,
+        other => return Err(TextRuntimeError::InvalidThinkingMode(other.to_string())),
+    };
+    resolve_openai_reasoning_effort(model, reasoning_effort, thinking_enabled)
+}
+
 fn openai_generate_payload(
     resolved: &ResolvedTextRuntime,
     prompt: &str,
     images: &[TextRuntimeImage],
     max_tokens: u32,
-    temperature: f64,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
     reasoning_effort: Option<&str>,
-    enable_thinking: bool,
+    thinking_mode: &str,
 ) -> Result<serde_json::Value, TextRuntimeError> {
     let mut payload = serde_json::json!({
         "model": resolved.model,
         "messages": openai_messages_payload(prompt, images),
-        "temperature": temperature,
     });
+    if let Some(temperature) = temperature {
+        payload["temperature"] = serde_json::json!(temperature);
+    }
+    if let Some(top_p) = top_p {
+        payload["top_p"] = serde_json::json!(top_p);
+    }
     if resolved.adapter_kind == AdapterKind::OfficialOpenAi {
         payload["max_completion_tokens"] = serde_json::json!(max_tokens);
     } else {
         payload["max_tokens"] = serde_json::json!(max_tokens);
     }
     if let Some(reasoning_effort) =
-        resolve_openai_reasoning_effort(&resolved.model, reasoning_effort, enable_thinking)?
+        resolve_openai_reasoning_effort_with_mode(&resolved.model, reasoning_effort, thinking_mode)?
     {
         payload["reasoning_effort"] = serde_json::json!(reasoning_effort);
     }
@@ -532,19 +591,21 @@ pub async fn execute_text_runtime(
     resolved: ResolvedTextRuntime,
     prompt: &str,
     max_tokens: u32,
-    temperature: f64,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
     reasoning_effort: Option<&str>,
     enable_thinking: bool,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    execute_text_runtime_with_images(
+    execute_text_runtime_with_images_and_thinking_mode(
         client,
         resolved,
         prompt,
         &[],
         max_tokens,
         temperature,
+        top_p,
         reasoning_effort,
-        enable_thinking,
+        if enable_thinking { "enabled" } else { "auto" },
     )
     .await
 }
@@ -555,21 +616,63 @@ pub async fn execute_text_runtime_with_images(
     prompt: &str,
     images: &[TextRuntimeImage],
     max_tokens: u32,
-    temperature: f64,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
     reasoning_effort: Option<&str>,
     enable_thinking: bool,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    if (reasoning_effort.is_some() || enable_thinking)
-        && !matches!(
-            resolved.adapter_kind,
-            AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat
-        )
-    {
-        return Err(
-            TextRuntimeError::UnsupportedReasoningAdapter(resolved.adapter_kind.as_str()).into(),
-        );
-    }
+    execute_text_runtime_with_images_and_thinking_mode(
+        client,
+        resolved,
+        prompt,
+        images,
+        max_tokens,
+        temperature,
+        top_p,
+        reasoning_effort,
+        if enable_thinking { "enabled" } else { "auto" },
+    )
+    .await
+}
 
+pub async fn execute_text_runtime_with_thinking_mode(
+    client: &Client,
+    resolved: ResolvedTextRuntime,
+    prompt: &str,
+    max_tokens: u32,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+    reasoning_effort: Option<&str>,
+    thinking_mode: &str,
+) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
+    execute_text_runtime_with_images_and_thinking_mode(
+        client,
+        resolved,
+        prompt,
+        &[],
+        max_tokens,
+        temperature,
+        top_p,
+        reasoning_effort,
+        thinking_mode,
+    )
+    .await
+}
+
+pub async fn execute_text_runtime_with_images_and_thinking_mode(
+    client: &Client,
+    resolved: ResolvedTextRuntime,
+    prompt: &str,
+    images: &[TextRuntimeImage],
+    max_tokens: u32,
+    temperature: Option<f64>,
+    top_p: Option<f64>,
+    reasoning_effort: Option<&str>,
+    thinking_mode: &str,
+) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
+    if !matches!(thinking_mode, "auto" | "enabled" | "disabled") {
+        return Err(TextRuntimeError::InvalidThinkingMode(thinking_mode.to_string()).into());
+    }
     let response = match resolved.adapter_kind {
         AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
             let payload = openai_generate_payload(
@@ -578,8 +681,9 @@ pub async fn execute_text_runtime_with_images(
                 images,
                 max_tokens,
                 temperature,
+                top_p,
                 reasoning_effort,
-                enable_thinking,
+                thinking_mode,
             )?;
             let response = client
                 .post(openai_generate_url(resolved.base_url.as_deref()))
@@ -617,6 +721,27 @@ pub async fn execute_text_runtime_with_images(
             );
         }
         AdapterKind::Gemini => {
+            let mut generation_config = serde_json::json!({
+                "maxOutputTokens": max_tokens,
+            });
+            if let Some(temperature) = temperature {
+                generation_config["temperature"] = serde_json::json!(temperature);
+            }
+            if let Some(top_p) = top_p {
+                generation_config["topP"] = serde_json::json!(top_p);
+            }
+            if reasoning_effort.is_some() || thinking_mode != "auto" {
+                let mut thinking_config = serde_json::json!({});
+                if let Some(reasoning_effort) = reasoning_effort {
+                    thinking_config["thinkingLevel"] = serde_json::json!(reasoning_effort);
+                }
+                if thinking_mode == "enabled" {
+                    thinking_config["thinkingBudget"] = serde_json::json!(-1);
+                } else if thinking_mode == "disabled" {
+                    thinking_config["thinkingBudget"] = serde_json::json!(0);
+                }
+                generation_config["thinkingConfig"] = thinking_config;
+            }
             let response = client
                 .post(gemini_generate_url(
                     resolved.base_url.as_deref(),
@@ -628,11 +753,7 @@ pub async fn execute_text_runtime_with_images(
                         "role": "user",
                         "parts": gemini_parts_payload(prompt, images)
                     }],
-                    "generationConfig": {
-                        "temperature": temperature,
-                        "maxOutputTokens": max_tokens,
-                        "topP": 1.0
-                    }
+                    "generationConfig": generation_config
                 }))
                 .send()
                 .await
@@ -669,17 +790,30 @@ pub async fn execute_text_runtime_with_images(
             }
         }
         AdapterKind::Claude => {
+            let mut payload = serde_json::json!({
+                "model": resolved.model,
+                "messages": claude_messages_payload(prompt, images),
+                "max_tokens": max_tokens,
+            });
+            if let Some(temperature) = temperature {
+                payload["temperature"] = serde_json::json!(temperature);
+            }
+            if let Some(top_p) = top_p {
+                payload["top_p"] = serde_json::json!(top_p);
+            }
+            if let Some(reasoning_effort) = reasoning_effort {
+                payload["output_config"] = serde_json::json!({"effort": reasoning_effort});
+            }
+            if thinking_mode == "enabled" {
+                payload["thinking"] = serde_json::json!({"type": "adaptive"});
+            } else if thinking_mode == "disabled" {
+                payload["thinking"] = serde_json::json!({"type": "disabled"});
+            }
             let response = client
                 .post(claude_generate_url(resolved.base_url.as_deref()))
                 .header("x-api-key", &resolved.api_key)
                 .header("anthropic-version", CLAUDE_API_VERSION)
-                .json(&serde_json::json!({
-                    "model": resolved.model,
-                    "messages": claude_messages_payload(prompt, images),
-                    "temperature": temperature,
-                    "top_p": 1.0,
-                    "max_tokens": max_tokens,
-                }))
+                .json(&payload)
                 .send()
                 .await
                 .map_err(TextRuntimeError::from)?;
@@ -858,14 +992,16 @@ mod tests {
             "Reply with OK",
             &[],
             128,
-            0.7,
+            Some(0.7),
+            Some(0.9),
             Some("high"),
-            true,
+            "auto",
         )
         .expect("payload should materialize");
 
         assert_eq!(payload["model"], "gpt-5.6-terra");
         assert_eq!(payload["max_tokens"], 128);
+        assert_eq!(payload["top_p"], 0.9);
         assert_eq!(payload["reasoning_effort"], "high");
     }
 
@@ -877,6 +1013,10 @@ mod tests {
                 .as_deref(),
             Some("medium")
         );
-        assert!(resolve_openai_reasoning_effort("gpt-5.6-terra", Some("maximum"), true).is_err());
+        assert_eq!(
+            resolve_openai_reasoning_effort("gpt-5.6-terra", Some("maximum"), true)
+                .expect("provider-defined effort should pass through"),
+            Some("maximum".to_string())
+        );
     }
 }

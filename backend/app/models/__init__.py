@@ -17,6 +17,11 @@ from app.models.prompt_scheme import PromptScheme
 from app.models.calendar import CalendarAnniversary, FestivalPreference
 from app.models.error_log import ErrorLog
 from app.models.system_settings import SystemSetting
+from app.models.model_catalog import (
+    ModelCatalogModel,
+    ModelCatalogProvider,
+    ModelCatalogSyncState,
+)
 
 __all__ = [
     "User",
@@ -47,4 +52,7 @@ __all__ = [
     "CalendarAnniversary",
     "ErrorLog",
     "SystemSetting",
+    "ModelCatalogModel",
+    "ModelCatalogProvider",
+    "ModelCatalogSyncState",
 ]

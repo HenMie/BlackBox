@@ -136,33 +136,20 @@ async def test_create_template_rejects_unowned_character_before_write(
 
 
 @pytest.mark.asyncio
-async def test_create_template_rejects_inaccessible_model_preset_before_write(
+async def test_create_template_rejects_removed_model_fields(
     client,
     mock_db,
 ):
-    validate_preset = AsyncMock(
-        side_effect=NotFoundError("Model Preset not found")
+    resp = await client.post(
+        "/api/v1/prompts/templates",
+        json={
+            "name": "Old client payload",
+            "scope": "chat",
+            "model_preset_id": str(PRESET_ID),
+        },
     )
 
-    with patch(
-        "app.routers.prompts.get_accessible_model_preset",
-        new=validate_preset,
-    ):
-        resp = await client.post(
-            "/api/v1/prompts/templates",
-            json={
-                "name": "Foreign preset",
-                "scope": "chat",
-                "model_preset_id": str(PRESET_ID),
-            },
-        )
-
-    assert resp.status_code == 404
-    validate_preset.assert_awaited_once_with(
-        mock_db,
-        user_id=USER_ID,
-        preset_id=PRESET_ID,
-    )
+    assert resp.status_code == 422
     mock_db.add.assert_not_called()
     mock_db.commit.assert_not_awaited()
 
@@ -399,31 +386,7 @@ async def test_update_default_template_name_returns_403(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_update_default_template_model_config_succeeds(client, mock_db):
-    """PATCH /api/v1/prompts/templates/{id} allows model config fields on default templates."""
-    tpl = _make_template(is_default=True)
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=tpl)
-    mock_db.execute = AsyncMock(return_value=result)
-
-    def _refresh_side_effect(obj):
-        obj.id = TPL_ID
-        obj.user_id = USER_ID
-        obj.character_id = None
-        obj.name = "Test Template"
-        obj.scope = "chat"
-        obj.model_preset_id = None
-        obj.temperature = 0.9
-        obj.top_p = 0.8
-        obj.max_tokens = 2048
-        obj.reasoning_effort = "high"
-        obj.enable_thinking = True
-        obj.is_default = True
-        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
-
-    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
-
+async def test_update_template_rejects_removed_generation_config(client, mock_db):
     resp = await client.patch(
         f"/api/v1/prompts/templates/{TPL_ID}",
         json={
@@ -435,48 +398,21 @@ async def test_update_default_template_model_config_succeeds(client, mock_db):
         },
     )
 
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["temperature"] == 0.9
-    assert data["top_p"] == 0.8
-    assert data["max_tokens"] == 2048
-    assert data["reasoning_effort"] == "high"
-    assert data["enable_thinking"] is True
-    assert data["is_default"] is True
+    assert resp.status_code == 422
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_update_template_rejects_inaccessible_final_model_preset_before_mutation(
+async def test_update_template_does_not_validate_removed_model_binding(
     client,
     mock_db,
 ):
-    tpl = _make_template(model_preset_id=PRESET_ID)
-    validate_preset = AsyncMock(
-        side_effect=NotFoundError("Model Preset not found")
+    resp = await client.patch(
+        f"/api/v1/prompts/templates/{TPL_ID}",
+        json={"model_preset_id": str(PRESET_ID)},
     )
 
-    with (
-        patch(
-            "app.routers.prompts._get_owned_template_or_404",
-            new=AsyncMock(return_value=tpl),
-        ),
-        patch(
-            "app.routers.prompts.get_accessible_model_preset",
-            new=validate_preset,
-        ),
-    ):
-        resp = await client.patch(
-            f"/api/v1/prompts/templates/{TPL_ID}",
-            json={"name": "Renamed"},
-        )
-
-    assert resp.status_code == 404
-    validate_preset.assert_awaited_once_with(
-        mock_db,
-        user_id=USER_ID,
-        preset_id=PRESET_ID,
-    )
-    assert tpl.name == "Test Template"
+    assert resp.status_code == 422
     mock_db.commit.assert_not_awaited()
 
 
@@ -516,32 +452,17 @@ async def test_update_template_rejects_unowned_character_before_mutation(
 
 
 @pytest.mark.asyncio
-async def test_update_template_allows_clearing_inaccessible_model_preset(
+async def test_update_template_rejects_clearing_removed_model_binding(
     client,
     mock_db,
 ):
-    tpl = _make_template(model_preset_id=PRESET_ID)
-    validate_preset = AsyncMock()
+    resp = await client.patch(
+        f"/api/v1/prompts/templates/{TPL_ID}",
+        json={"model_preset_id": None},
+    )
 
-    with (
-        patch(
-            "app.routers.prompts._get_owned_template_or_404",
-            new=AsyncMock(return_value=tpl),
-        ),
-        patch(
-            "app.routers.prompts.get_accessible_model_preset",
-            new=validate_preset,
-        ),
-    ):
-        resp = await client.patch(
-            f"/api/v1/prompts/templates/{TPL_ID}",
-            json={"model_preset_id": None},
-        )
-
-    assert resp.status_code == 200
-    assert tpl.model_preset_id is None
-    validate_preset.assert_not_awaited()
-    mock_db.commit.assert_awaited_once_with()
+    assert resp.status_code == 422
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -798,41 +719,6 @@ async def test_duplicate_default_template_succeeds(client, mock_db):
     assert len(data["blocks"]) == 1
 
 
-@pytest.mark.asyncio
-async def test_duplicate_template_rejects_inaccessible_model_preset_before_write(
-    client,
-    mock_db,
-):
-    src = _make_template(model_preset_id=PRESET_ID)
-    load_blocks = AsyncMock(return_value=[])
-    validate_preset = AsyncMock(
-        side_effect=NotFoundError("Model Preset not found")
-    )
-
-    with (
-        patch(
-            "app.routers.prompts._get_owned_template_or_404",
-            new=AsyncMock(return_value=src),
-        ),
-        patch("app.routers.prompts._load_blocks", new=load_blocks),
-        patch(
-            "app.routers.prompts.get_accessible_model_preset",
-            new=validate_preset,
-        ),
-    ):
-        resp = await client.post(f"/api/v1/prompts/templates/{TPL_ID}/duplicate")
-
-    assert resp.status_code == 404
-    validate_preset.assert_awaited_once_with(
-        mock_db,
-        user_id=USER_ID,
-        preset_id=PRESET_ID,
-    )
-    load_blocks.assert_not_awaited()
-    mock_db.add.assert_not_called()
-    mock_db.commit.assert_not_awaited()
-
-
 # ---------------------------------------------------------------------------
 # Preview API
 # ---------------------------------------------------------------------------
@@ -902,7 +788,8 @@ async def test_render_preview_resolves_available_variables(client, mock_db):
     assert "system.character_name" in resolved_keys
     assert "chat.current_input" in unresolved_keys
     assert resp.json()["total_chars"] == len(content)
-    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
+    assert resp.json()["total_token_estimate"] is None
+    assert resp.json()["token_estimate_available"] is False
 
 
 @pytest.mark.asyncio
@@ -938,7 +825,8 @@ async def test_render_preview_keeps_unavailable_variables_as_placeholders(client
     assert [seg["kind"] for seg in block["segments"]] == ["text", "unresolved_variable"]
     assert block["segments"][1]["full_key"] == "system.character_name"
     assert resp.json()["total_chars"] == len(content)
-    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
+    assert resp.json()["total_token_estimate"] is None
+    assert resp.json()["token_estimate_available"] is False
 
 
 @pytest.mark.asyncio
@@ -989,7 +877,8 @@ async def test_render_preview_manual_variables_override_auto_values(client, mock
     }
     assert "chat.current_input" in resolved_keys
     assert resp.json()["total_chars"] == len(content)
-    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
+    assert resp.json()["total_token_estimate"] is None
+    assert resp.json()["token_estimate_available"] is False
 
 
 @pytest.mark.asyncio
@@ -1023,7 +912,8 @@ async def test_render_preview_uses_user_timezone(client, mock_db, mock_user):
     content = resp.json()["rendered_blocks"][0]["content"]
     assert content == "TZ=Asia/Shanghai"
     assert resp.json()["total_chars"] == len(content)
-    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
+    assert resp.json()["total_token_estimate"] is None
+    assert resp.json()["token_estimate_available"] is False
 
 
 @pytest.mark.asyncio
@@ -1036,7 +926,7 @@ async def test_render_preview_uses_model_preset_context_for_token_estimate(clien
         )
     )
 
-    tpl = _make_template(model_preset_id=PRESET_ID)
+    tpl = _make_template()
     block = _make_block(content="abcdefgh")
 
     with (
@@ -1060,7 +950,7 @@ async def test_render_preview_uses_model_preset_context_for_token_estimate(clien
     ):
         resp = await client.post(
             "/api/v1/prompts/render-preview",
-            json={"template_id": str(TPL_ID)},
+            json={"template_id": str(TPL_ID), "model_preset_id": str(PRESET_ID)},
         )
 
     assert resp.status_code == 200
@@ -1082,7 +972,7 @@ async def test_render_preview_rejects_inaccessible_model_preset_before_rendering
     client,
     mock_db,
 ):
-    tpl = _make_template(model_preset_id=PRESET_ID)
+    tpl = _make_template()
     load_blocks = AsyncMock(return_value=[_make_block(content="secret")])
     validate_preset = AsyncMock(
         side_effect=NotFoundError("Model Preset not found")
@@ -1101,7 +991,7 @@ async def test_render_preview_rejects_inaccessible_model_preset_before_rendering
     ):
         resp = await client.post(
             "/api/v1/prompts/render-preview",
-            json={"template_id": str(TPL_ID)},
+            json={"template_id": str(TPL_ID), "model_preset_id": str(PRESET_ID)},
         )
 
     assert resp.status_code == 404
@@ -1123,7 +1013,7 @@ async def test_render_preview_uses_openai_compat_tiktoken_context_for_token_esti
         )
     )
 
-    tpl = _make_template(model_preset_id=PRESET_ID)
+    tpl = _make_template()
     block = _make_block(content="这是一段中文文本，用来测试 token 估算是否偏差很大。")
 
     with (
@@ -1147,7 +1037,7 @@ async def test_render_preview_uses_openai_compat_tiktoken_context_for_token_esti
     ):
         resp = await client.post(
             "/api/v1/prompts/render-preview",
-            json={"template_id": str(TPL_ID)},
+            json={"template_id": str(TPL_ID), "model_preset_id": str(PRESET_ID)},
         )
 
     assert resp.status_code == 200

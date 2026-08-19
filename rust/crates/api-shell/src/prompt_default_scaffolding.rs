@@ -4,9 +4,6 @@ use serde::{Deserialize, Serialize};
 pub struct PromptDefaultTemplateContract {
     pub scope: String,
     pub name: String,
-    pub temperature: String,
-    pub top_p: String,
-    pub max_tokens: i32,
     pub block_count: i32,
     pub block_titles: Vec<String>,
     pub blocks_hash: String,
@@ -33,9 +30,6 @@ pub fn prompt_default_scaffolding_contracts() -> PromptDefaultScaffoldingContrac
             PromptDefaultTemplateContract {
                 scope: "chat".to_string(),
                 name: "默认对话模板".to_string(),
-                temperature: "0.85".to_string(),
-                top_p: "0.95".to_string(),
-                max_tokens: 65535,
                 block_count: 5,
                 block_titles: vec![
                     "核心人格与关系定位".to_string(),
@@ -50,9 +44,6 @@ pub fn prompt_default_scaffolding_contracts() -> PromptDefaultScaffoldingContrac
             PromptDefaultTemplateContract {
                 scope: "diary".to_string(),
                 name: "默认日记模板".to_string(),
-                temperature: "0.9".to_string(),
-                top_p: "0.95".to_string(),
-                max_tokens: 65535,
                 block_count: 4,
                 block_titles: vec![
                     "日记写作人格".to_string(),
@@ -66,9 +57,6 @@ pub fn prompt_default_scaffolding_contracts() -> PromptDefaultScaffoldingContrac
             PromptDefaultTemplateContract {
                 scope: "moment".to_string(),
                 name: "默认动态模板".to_string(),
-                temperature: "0.9".to_string(),
-                top_p: "0.95".to_string(),
-                max_tokens: 65535,
                 block_count: 4,
                 block_titles: vec![
                     "动态发布人格".to_string(),

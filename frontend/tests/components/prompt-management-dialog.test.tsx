@@ -32,20 +32,15 @@ vi.mock("@/components/prompts/editor-header", () => ({
     boundCharacters,
     onDuplicate,
     duplicateBusy,
-    onTemplateUpdate,
   }: {
     boundCharacters: Array<{ id: string; name: string; avatar_url: string | null }>;
     onDuplicate: () => void;
     duplicateBusy?: boolean;
-    onTemplateUpdate: (fields: Record<string, unknown>) => void;
   }) => (
     <div data-testid="editor-header" data-bound-count={boundCharacters.length}>
       {boundCharacters.map((character) => (
         <span key={character.id}>{character.name}</span>
       ))}
-      <button type="button" onClick={() => onTemplateUpdate({ temperature: 0.4 })}>
-        update-template
-      </button>
       <button
         type="button"
         onClick={onDuplicate}
@@ -84,12 +79,6 @@ const mockSchemes = [
     name: "Default Chat",
     scope: "chat" as const,
     template_id: "tpl-1",
-    model_preset_id: null,
-    temperature: 0.7,
-    top_p: 1,
-    max_tokens: 4096,
-    reasoning_effort: null,
-    enable_thinking: false,
     is_default: true,
     bound_character_count: 2,
     created_at: "2026-01-01T00:00:00Z",
@@ -101,12 +90,6 @@ const mockSchemes = [
     name: "Custom Chat",
     scope: "chat" as const,
     template_id: "tpl-2",
-    model_preset_id: null,
-    temperature: 0.9,
-    top_p: 1,
-    max_tokens: 2048,
-    reasoning_effort: null,
-    enable_thinking: false,
     is_default: false,
     bound_character_count: 0,
     created_at: "2026-01-02T00:00:00Z",
@@ -140,12 +123,6 @@ const mockTemplate = {
   name: "Default Template",
   scope: "chat",
   is_default: true,
-  model_preset_id: null,
-  temperature: 0.7,
-  top_p: 1,
-  max_tokens: 4096,
-  reasoning_effort: null,
-  enable_thinking: false,
   bound_character_count: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -710,57 +687,6 @@ describe("PromptManagementDialog", () => {
     expect(screen.getByText("Mina")).toBeInTheDocument();
   });
 
-  it("names template update failures without refreshing stale data", async () => {
-    const user = userEvent.setup();
-    updateTemplateMock.mockRejectedValueOnce(new Error("template write offline"));
-
-    await renderDialog({
-      chatSchemeId: "scheme-1",
-      onChatSchemeChange,
-      characterId: "char-1",
-    });
-
-    await user.click(screen.getByRole("button", { name: "update-template" }));
-
-    const alert = await screen.findByRole("alert", {
-      name: "promptManagement.templateUpdateFailed",
-    });
-    expect(alert).toHaveAccessibleDescription("template write offline");
-    expect(alert).toHaveAttribute("aria-live", "assertive");
-    expect(updateTemplateMock).toHaveBeenCalledWith("tpl-1", { temperature: 0.4 });
-    expect(refreshTemplateMock).not.toHaveBeenCalled();
-  });
-
-  it("hides top-level close affordances while template updates are pending", async () => {
-    const user = userEvent.setup();
-    const updateRequest = createDeferred<unknown>();
-    updateTemplateMock.mockReturnValueOnce(updateRequest.promise);
-
-    await renderDialog({
-      chatSchemeId: "scheme-1",
-      onChatSchemeChange,
-      characterId: "char-1",
-    });
-
-    expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "update-template" }));
-
-    await waitFor(() => {
-      expect(updateTemplateMock).toHaveBeenCalledWith("tpl-1", { temperature: 0.4 });
-    });
-    expect(screen.queryByRole("button", { name: "common.close" })).not.toBeInTheDocument();
-
-    await act(async () => {
-      updateRequest.resolve(undefined);
-      await updateRequest.promise;
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
-    });
-  });
-
   it("names duplicate template failures", async () => {
     const user = userEvent.setup();
     duplicateTemplateMock.mockRejectedValueOnce(new Error("duplicate quota reached"));
@@ -820,12 +746,6 @@ describe("PromptManagementDialog", () => {
       name: "Default Template (副本)",
       scope: "chat",
       template_id: "tpl-copy",
-      model_preset_id: null,
-      temperature: 0.7,
-      top_p: 1,
-      max_tokens: 4096,
-      reasoning_effort: null,
-      enable_thinking: false,
     });
   });
 
@@ -836,11 +756,6 @@ describe("PromptManagementDialog", () => {
       id: "tpl-copy",
       name: "Default Template (副本)",
       is_default: false,
-      temperature: 0.8,
-      top_p: 0.95,
-      max_tokens: 2048,
-      reasoning_effort: "medium",
-      enable_thinking: true,
       blocks: [],
     });
     createPromptSchemeMock.mockResolvedValueOnce({
@@ -848,11 +763,6 @@ describe("PromptManagementDialog", () => {
       id: "scheme-copy",
       name: "Default Template (副本)",
       template_id: "tpl-copy",
-      temperature: 0.8,
-      top_p: 0.95,
-      max_tokens: 2048,
-      reasoning_effort: "medium",
-      enable_thinking: true,
     });
 
     await renderDialog({
@@ -868,12 +778,6 @@ describe("PromptManagementDialog", () => {
         name: "Default Template (副本)",
         scope: "chat",
         template_id: "tpl-copy",
-        model_preset_id: null,
-        temperature: 0.8,
-        top_p: 0.95,
-        max_tokens: 2048,
-        reasoning_effort: "medium",
-        enable_thinking: true,
       });
     });
     await waitFor(() => {

@@ -4,7 +4,7 @@ use axum::{
 };
 use blackbox_provider_gateway::{
     ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    execute_text_runtime, resolve_text_runtime_request,
+    execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -14,15 +14,13 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{error::ApiError, middleware::AuthUser, model_config::resolve_task_generation_config};
 use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
 };
 
-const DIARY_GENERATION_MAX_TOKENS: u32 = 2048;
-const DIARY_GENERATION_TEMPERATURE: f64 = 0.8;
 const DEFAULT_DIARY_PROMPT: &str = "你是一位AI角色，正在为你的用户写一篇私人日记。\
 根据以下记忆上下文，用第一人称视角写一篇关于今天的日记。\
 日记应该自然、温暖、包含情感细节，长度在200-500字之间。\
@@ -257,7 +255,7 @@ fn token_usage_from_text_execution(
         model_preset_id: Some(pricing.model_preset_id),
         provider: execution.response.provider.to_string(),
         model: execution.response.model.clone(),
-        task_type: "main_chat".to_string(),
+        task_type: "diary".to_string(),
         prompt_tokens: execution.response.prompt_tokens,
         cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
         cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
@@ -489,27 +487,29 @@ async fn execute_main_chat_text_runtime(
         .encryption_key_b64
         .as_deref()
         .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))?;
+    let generation = resolve_task_generation_config(pool, user_id, "diary").await?;
     let runtime_request = SqlxTextRuntimeResolver::new(pool.clone())
-        .resolve_for_user_task(user_id, "main_chat")
+        .resolve_for_preset(user_id, "diary", generation.model_preset_id)
         .await
-        .map_err(|_| ApiError::internal("Diary generation failed"))?;
+        .map_err(|error| ApiError::conflict(format!("Diary model resolution failed: {error}")))?;
     let resolved = resolve_text_runtime_request(
         runtime_request,
         encryption_key,
         state.openai_compat_litellm_enabled,
     )
-    .map_err(|_| ApiError::internal("Diary generation failed"))?;
-    execute_text_runtime(
+    .map_err(|error| ApiError::conflict(format!("Diary model configuration failed: {error}")))?;
+    execute_text_runtime_with_thinking_mode(
         &Client::new(),
         resolved,
         prompt,
-        DIARY_GENERATION_MAX_TOKENS,
-        DIARY_GENERATION_TEMPERATURE,
-        None,
-        false,
+        generation.max_tokens,
+        generation.temperature,
+        generation.top_p,
+        generation.reasoning_effort.as_deref(),
+        &generation.thinking_mode,
     )
     .await
-    .map_err(|_| ApiError::internal("Diary generation failed"))
+    .map_err(|error| ApiError::internal(format!("Diary generation failed: {error}")))
 }
 
 pub async fn get_diary_by_date(
@@ -618,7 +618,7 @@ pub async fn generate_diary_closeout(
     let prompt = build_diary_generation_prompt(body.target_date, &memory_text);
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
-    let _ = insert_token_usage(pool, &usage).await;
+    insert_token_usage(pool, &usage).await?;
 
     let row = sqlx::query(insert_diary_entry_query())
         .bind(Uuid::new_v4())
