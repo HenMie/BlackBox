@@ -30,7 +30,6 @@ build/
 .omc/
 .omx/
 .playwright-mcp/
-CLAUDE.md
 AGENTS.md
 
 # OS

@@ -34,9 +34,8 @@ configured.
 
 ## Frontend Design Direction
 
-For UI, UX, copy framing, or visual-system work, align with the latest local
-design context in the repo-root `CLAUDE.md` (local artifact, gitignored) and
-the current frontend truth sources in `frontend/src/app/globals.css`,
+For UI, UX, copy framing, or visual-system work, align with the current
+frontend truth sources in `frontend/src/app/globals.css`,
 `frontend/src/app/layout.tsx`, `frontend/src/components/app-layout.tsx`,
 `frontend/src/components/settings/settings-workspace.tsx`, and
 `frontend/src/app/social/page.tsx`.
