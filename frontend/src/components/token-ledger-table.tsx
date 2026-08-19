@@ -76,8 +76,9 @@ export function TokenLedgerTable({
   }
 
   return (
-    <div>
-      <Table aria-label={t("title")}>
+    <div className="min-w-0">
+      <div className="overflow-x-auto">
+      <Table aria-label={t("title")} className="min-w-[760px]">
         <TableCaption className="sr-only">{t("caption")}</TableCaption>
         <TableHeader>
           <TableRow>
@@ -147,6 +148,7 @@ export function TokenLedgerTable({
           })}
         </TableBody>
       </Table>
+      </div>
 
       <nav className="mt-4 flex items-center justify-between" aria-label={t("paginationLabel")}>
         <Button

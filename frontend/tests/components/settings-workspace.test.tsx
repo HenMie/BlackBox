@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   clearTokens: vi.fn(),
   profileMounted: vi.fn(),
   replace: vi.fn(),
-  role: "user",
   searchParams: new URLSearchParams(),
 }));
 
@@ -48,7 +47,29 @@ vi.mock("next/dynamic", () => ({
 }));
 
 vi.mock("@/components/app-layout", () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  AppLayout: ({
+    children,
+    leftPanel,
+    leftPanelVariant,
+    mobileShowChat,
+    mobileHideTitleBar,
+  }: {
+    children: React.ReactNode;
+    leftPanel?: React.ReactNode;
+    leftPanelVariant?: string;
+    mobileShowChat?: boolean;
+    mobileHideTitleBar?: boolean;
+  }) => (
+    <div
+      data-testid="app-layout"
+      data-left-panel-variant={leftPanelVariant}
+      data-mobile-show-chat={String(mobileShowChat)}
+      data-mobile-hide-title-bar={String(mobileHideTitleBar)}
+    >
+      {leftPanel}
+      {children}
+    </div>
+  ),
 }));
 
 vi.mock("@/hooks/use-auth-guard", () => ({
@@ -57,7 +78,6 @@ vi.mock("@/hooks/use-auth-guard", () => ({
 
 vi.mock("@/lib/auth", () => ({
   clearTokens: mocks.clearTokens,
-  getUserRole: () => mocks.role,
 }));
 
 vi.mock("@/components/settings/user-profiles-panel", () => ({
@@ -95,7 +115,6 @@ describe("SettingsWorkspace", () => {
     mocks.replace.mockReset();
     mocks.clearTokens.mockReset();
     mocks.profileMounted.mockReset();
-    mocks.role = "user";
   });
 
   it("renders the requested panel on first paint", async () => {
@@ -108,19 +127,33 @@ describe("SettingsWorkspace", () => {
     expect(mocks.profileMounted).not.toHaveBeenCalled();
   });
 
-  it("renders the overview by default without mounting a settings panel", async () => {
+  it("renders identity profiles by default in the settings master-detail shell", async () => {
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    expect(screen.getAllByText("settings.overviewHeroTitle").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("settings.overviewRhythmTitle").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("settings.overviewRhythmBody").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("settings.overviewRhythmFootnote").length).toBeGreaterThan(0);
+    expect(await screen.findByText("profile-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("app-layout")).toHaveAttribute(
+      "data-left-panel-variant",
+      "settings",
+    );
+    expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-show-chat", "true");
+    expect(screen.getByTestId("app-layout")).toHaveAttribute("data-mobile-hide-title-bar", "true");
+    const navigation = screen.getByRole("navigation", { name: "settings.title" });
     expect(
-      screen.getByRole("button", { name: /settings\.overviewTitle/i }),
+      within(navigation).getByRole("button", { name: "settings.userProfiles" }),
     ).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
-    expect(mocks.profileMounted).not.toHaveBeenCalled();
   });
+
+  it.each(["overview", "unknown"])(
+    "normalizes the legacy or invalid %s panel to identity profiles",
+    async (panel) => {
+      mocks.searchParams = new URLSearchParams(`panel=${panel}`);
+
+      render(<SettingsWorkspace appVersion="1.0.0" />);
+
+      expect(await screen.findByText("profile-panel")).toBeInTheDocument();
+      expect(screen.queryByText("tokens-panel")).not.toBeInTheDocument();
+    },
+  );
 
   it("renders the appearance panel when requested by query param", async () => {
     mocks.searchParams = new URLSearchParams("panel=appearance");
@@ -140,23 +173,29 @@ describe("SettingsWorkspace", () => {
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
   });
 
-  it("lets mobile users jump from overview to a panel without a second route", async () => {
+  it("switches panels with one route update", async () => {
     const user = userEvent.setup();
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    await user.click(screen.getAllByRole("button", { name: /settings\.modelAssignment/i })[0]);
+    const navigation = screen.getByRole("navigation", { name: "settings.title" });
+    await user.click(
+      within(navigation).getByRole("button", { name: "settings.modelAssignment" }),
+    );
 
-    expect((await screen.findAllByText("models-panel")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("models-panel")).toBeInTheDocument();
     expect(mocks.replace).toHaveBeenCalledWith("/settings?panel=models", { scroll: false });
   });
 
-  it("keeps every settings panel available in the mobile panel switcher", async () => {
+  it("keeps every settings panel available in the mobile navigation sheet", async () => {
+    const user = userEvent.setup();
     mocks.searchParams = new URLSearchParams("panel=models");
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    const switcher = screen.getByLabelText("settings.panelSwitcher");
+    await user.click(screen.getByRole("button", { name: "settings.title" }));
+    const switcher = await screen.findByRole("dialog");
+    expect(switcher).toHaveClass("motion-reduce:animate-none", "motion-reduce:transition-none");
 
     for (const label of [
       "settings.userProfiles",
@@ -176,36 +215,37 @@ describe("SettingsWorkspace", () => {
       within(switcher).getByRole("button", { name: "settings.userProfiles" }),
     ).not.toHaveAttribute("aria-current");
 
-    const modelNavigationButtons = screen.getAllByRole("button", {
-      name: /settings\.modelAssignment/i,
-    });
-    expect(modelNavigationButtons).toHaveLength(2);
-    for (const button of modelNavigationButtons) {
-      expect(button).toHaveAttribute("aria-current", "page");
-    }
+    await user.click(
+      within(switcher).getByRole("button", { name: "settings.preferencesPanel" }),
+    );
+    expect(await screen.findByText("preferences-panel")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.replace).toHaveBeenCalledWith("/settings?panel=preferences", { scroll: false });
   });
 
-  it("keeps logout actions in the overview controls", async () => {
+  it("keeps unrelated query parameters when selecting the canonical profile panel", async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = new URLSearchParams("panel=tokens&from=shortcut");
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    const navigation = screen.getByRole("navigation", { name: "settings.title" });
+    await user.click(
+      within(navigation).getByRole("button", { name: "settings.userProfiles" }),
+    );
+
+    expect(await screen.findByText("profile-panel")).toBeInTheDocument();
+    expect(mocks.replace).toHaveBeenCalledWith("/settings?from=shortcut", { scroll: false });
+  });
+
+  it("keeps logout in the settings subnavigation", async () => {
     const user = userEvent.setup();
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    const logoutButtons = await screen.findAllByRole("button", {
-      name: "settings.logout",
-    });
-
-    expect(logoutButtons.length).toBeGreaterThanOrEqual(2);
-    await user.click(logoutButtons[logoutButtons.length - 1]);
+    await user.click(screen.getByRole("button", { name: "settings.logout" }));
     expect(mocks.clearTokens).toHaveBeenCalledTimes(1);
     expect(mocks.replace).toHaveBeenCalledWith("/auth/login");
-  });
-
-  it("renders the localized admin description for admin users", () => {
-    mocks.role = "admin";
-
-    render(<SettingsWorkspace appVersion="1.0.0" />);
-
-    expect(screen.getAllByText("settings.overviewAdminDesc").length).toBeGreaterThan(0);
   });
 
   it("does not show prompt or sticker panels in settings nav", () => {
@@ -215,24 +255,21 @@ describe("SettingsWorkspace", () => {
     expect(screen.queryByText("settings.managementTitle")).not.toBeInTheDocument();
   });
 
-  it("keeps settings overview translation keys available in supported locales", () => {
+  it("keeps the redesigned settings navigation translation keys available", () => {
     const requiredKeys = [
+      "title",
+      "navigationDescription",
       "groupIdentity",
-      "groupIdentityDesc",
-      "overviewFeaturedIdentity",
-      "overviewFeaturedAppearance",
       "groupAIWork",
-      "groupAIWorkDesc",
-      "overviewFeaturedAI",
       "groupTrust",
-      "groupTrustDesc",
-      "panelSwitcher",
-      "overviewRhythmTitle",
-      "overviewRhythmBody",
-      "overviewRhythmFootnote",
-      "overviewSafetyTitle",
-      "overviewSafetyBody",
-      "overviewAdminDesc",
+      "userProfiles",
+      "preferencesPanel",
+      "appearancePanel",
+      "modelAssignment",
+      "tokenUsage",
+      "dataBackups",
+      "logout",
+      "version",
     ] as const;
 
     for (const messages of [enMessages, zhMessages]) {
@@ -240,6 +277,7 @@ describe("SettingsWorkspace", () => {
         expect(messages.settings[key], key).toEqual(expect.any(String));
         expect(messages.settings[key].trim().length, key).toBeGreaterThan(0);
       }
+      expect(messages.settings).not.toHaveProperty("overviewTitle");
     }
   });
 });

@@ -31,6 +31,11 @@ import {
 import { StickerComposerButton } from "@/components/chat/sticker-composer-button";
 import { MessageMoreMenu } from "@/components/chat/message-more-menu";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
   ActionBarPrimitive,
@@ -50,14 +55,15 @@ import {
 } from "@assistant-ui/react";
 import {
   ArrowDownIcon,
-  ArrowUpIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
   MicIcon,
   PencilIcon,
+  PlusIcon,
   RefreshCwIcon,
+  SendHorizontalIcon,
   SquareIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -127,10 +133,9 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
     <ThreadPrimitive.Root
       className="aui-root aui-thread-root bg-background @container flex h-full flex-col"
       style={{
-        ["--thread-max-width" as string]: "44rem",
-        ["--composer-bg" as string]:
-          "color-mix(in oklab, var(--color-muted) 30%, var(--color-background))",
-        ["--composer-radius" as string]: "1.5rem",
+        ["--thread-max-width" as string]: "42.5rem",
+        ["--composer-bg" as string]: "var(--chat-composer)",
+        ["--composer-radius" as string]: "1.75rem",
         ["--composer-padding" as string]: "8px",
       }}
     >
@@ -142,7 +147,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
       >
         <div
           className={cn(
-            "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4",
+            "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-7 sm:px-6 sm:pt-9",
             isEmpty && "justify-center",
           )}
         >
@@ -157,7 +162,7 @@ const ThreadRoot: FC<{ isEmpty: boolean }> = ({ isEmpty }) => {
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
+              "aui-thread-viewport-footer flex flex-col gap-4 overflow-visible pb-4 sm:pb-6",
               !isEmpty &&
                 "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
             )}
@@ -246,7 +251,7 @@ const Composer: FC = () => {
       <ComposerPrimitive.AttachmentDropzone asChild>
         <div
           data-slot="aui_composer-shell"
-          className="border-border/60 data-[dragging=true]:border-ring focus-within:border-border dark:border-muted-foreground/15 dark:focus-within:border-muted-foreground/30 flex w-full flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) shadow-[0_4px_16px_-8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)] transition-[border-color,box-shadow] focus-within:shadow-[0_6px_24px_-8px_rgba(0,0,0,0.12),0_1px_2px_rgba(0,0,0,0.05)] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-background))] dark:shadow-none"
+          className="data-[dragging=true]:border-ring focus-within:border-[color:var(--chat-accent)] flex w-full flex-col gap-1.5 rounded-(--composer-radius) border border-[color:var(--chat-border)] bg-(--composer-bg) p-(--composer-padding) shadow-[0_9px_28px_rgba(87,66,53,0.10)] transition-[border-color,box-shadow] duration-200 focus-within:shadow-[0_11px_34px_rgba(87,66,53,0.14)] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color:var(--chat-selected)] motion-reduce:transition-none"
         >
           <ComposerAttachments />
           {composerBlockedReason ? (
@@ -254,33 +259,61 @@ const Composer: FC = () => {
               {composerBlockedReason}
             </p>
           ) : null}
-          <ComposerPrimitive.Input
-            placeholder={composerBlockedReason ?? t("inputPlaceholder")}
-            className="aui-composer-input caret-primary placeholder:text-muted-foreground/80 max-h-32 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base outline-none"
-            rows={1}
-            autoFocus
-            enterKeyHint="send"
-            aria-label={t("messageInputLabel")}
-            disabled={Boolean(composerBlockedReason)}
-          />
-          <ComposerAction />
+          <div className="flex min-h-10 items-end gap-1">
+            <ComposerExtras />
+            <ComposerPrimitive.Input
+              placeholder={composerBlockedReason ?? t("inputPlaceholder")}
+              className="aui-composer-input caret-[color:var(--chat-accent)] placeholder:text-muted-foreground/80 max-h-32 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 text-[15px] leading-5 outline-none"
+              rows={1}
+              autoFocus
+              enterKeyHint="send"
+              aria-label={t("messageInputLabel")}
+              disabled={Boolean(composerBlockedReason)}
+            />
+            <ComposerAction />
+          </div>
         </div>
       </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 };
 
+const ComposerExtras: FC = () => {
+  const t = useTranslations("chat");
+  const { ComposerTools } = useContext(ThreadComponentsContext);
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <TooltipIconButton
+          tooltip={t("composerTools")}
+          side="bottom"
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-10 shrink-0 rounded-full text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
+          aria-label={t("composerTools")}
+        >
+          <PlusIcon className="size-5" />
+        </TooltipIconButton>
+      </PopoverTrigger>
+      <PopoverContent align="start" sideOffset={10} className="w-auto min-w-44 p-2">
+        <div className="flex items-center gap-1" data-testid="composer-tools-menu">
+          <ComposerAddAttachment />
+          <StickerComposerButton />
+          {ComposerTools ? <ComposerTools /> : null}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
 const ComposerAction: FC = () => {
   const t = useTranslations("chat");
-  const { ComposerTools, composerBlockedReason } = useContext(ThreadComponentsContext);
+  const { composerBlockedReason } = useContext(ThreadComponentsContext);
+
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center justify-between">
-      <div className="flex items-center gap-0.5">
-        <ComposerAddAttachment />
-        <StickerComposerButton />
-        {ComposerTools ? <ComposerTools /> : null}
-      </div>
-      <div className="flex items-center gap-1.5">
+    <div className="aui-composer-action-wrapper relative flex items-center gap-1">
         <AuiIf condition={(s) => s.thread.capabilities.dictation}>
           <AuiIf condition={(s) => s.composer.dictation == null}>
             <ComposerPrimitive.Dictate asChild>
@@ -290,10 +323,10 @@ const ComposerAction: FC = () => {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="aui-composer-dictate size-7 rounded-full"
+                className="aui-composer-dictate size-10 rounded-full text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
                 aria-label={t("voiceInput")}
               >
-                <MicIcon className="aui-composer-dictate-icon size-4" />
+                <MicIcon className="aui-composer-dictate-icon size-[18px]" />
               </TooltipIconButton>
             </ComposerPrimitive.Dictate>
           </AuiIf>
@@ -305,7 +338,7 @@ const ComposerAction: FC = () => {
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="aui-composer-stop-dictation text-destructive size-7 rounded-full"
+                className="aui-composer-stop-dictation text-destructive size-10 rounded-full"
                 aria-label={t("stopVoiceInput")}
               >
                 <SquareIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" />
@@ -321,11 +354,11 @@ const ComposerAction: FC = () => {
               type="button"
               variant="default"
               size="icon"
-              className="aui-composer-send size-7 rounded-full"
+              className="chat-send-button aui-composer-send size-10 rounded-full border-0 shadow-none"
               aria-label={t("send")}
               disabled={Boolean(composerBlockedReason)}
             >
-              <ArrowUpIcon className="aui-composer-send-icon size-4.5" />
+              <SendHorizontalIcon className="aui-composer-send-icon size-[18px]" />
             </TooltipIconButton>
           </ComposerPrimitive.Send>
         </AuiIf>
@@ -335,14 +368,13 @@ const ComposerAction: FC = () => {
               type="button"
               variant="default"
               size="icon"
-              className="aui-composer-cancel size-7 rounded-full"
+              className="aui-composer-cancel size-10 rounded-full bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] hover:bg-[color:var(--chat-accent-strong)]"
               aria-label={t("stopGenerating")}
             >
               <SquareIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
             </Button>
           </ComposerPrimitive.Cancel>
         </AuiIf>
-      </div>
     </div>
   );
 };
@@ -377,7 +409,7 @@ const AssistantMessage: FC = () => {
     >
       <div
         data-slot="aui_assistant-message-content"
-        className="text-foreground px-2 leading-relaxed wrap-break-word"
+        className="max-w-[92%] px-2 py-2 text-[15px] leading-[1.75] text-foreground wrap-break-word"
       >
         <MessagePrimitive.GroupedParts
           groupBy={groupPartByType({
@@ -512,13 +544,13 @@ const UserMessage: FC = () => {
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
-      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] [&:where(>*)]:col-start-2"
+      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(48px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] [&:where(>*)]:col-start-2"
       data-role="user"
     >
       <UserMessageAttachments />
 
       <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
-        <div className="aui-user-message-content peer bg-muted text-foreground rounded-xl px-4 py-2 wrap-break-word empty:hidden">
+        <div className="aui-user-message-content peer max-w-[34rem] rounded-[1.35rem] rounded-tr-md bg-[color:var(--chat-user-bubble)] px-5 py-3 text-[15px] leading-6 text-foreground shadow-[0_5px_18px_rgba(125,78,58,0.07)] wrap-break-word empty:hidden">
           <MessagePrimitive.Parts
             components={{
               File: UserFilePart,

@@ -10,6 +10,7 @@ import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/set
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 
 const FALLBACK_TIMEZONES = [
   "UTC",
@@ -118,17 +119,26 @@ export function PreferencesPanel() {
         title={t("preferencesPanel")}
         description={t("preferencesPanelDesc")}
       />
-      <div className="grid gap-4 xl:grid-cols-2">
-        <SettingsPanelCard title={t("language")} description={t("languageDesc")}>
-          <LocaleSwitcher />
-        </SettingsPanelCard>
+      <SettingsPanelCard contentClassName="p-0">
+        <section className="grid gap-4 px-5 py-5 md:grid-cols-[minmax(180px,0.45fr)_minmax(0,1fr)] md:items-center">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-foreground">{t("language")}</h3>
+            <p className="text-sm leading-6 text-muted-foreground">{t("languageDesc")}</p>
+          </div>
+          <div className="md:justify-self-end">
+            <LocaleSwitcher />
+          </div>
+        </section>
 
-        <SettingsPanelCard title={t("theme")} description={t("themeDesc")}>
-          <div className="space-y-4">
-            <p className="rounded-2xl border border-border/60 bg-muted/25 px-4 py-3 text-sm leading-6 text-muted-foreground">
-              {t("themeModeToneHint")}
-            </p>
-            <div className="grid grid-cols-3 gap-2">
+        <Separator />
+
+        <section className="grid gap-4 px-5 py-5 md:grid-cols-[minmax(180px,0.45fr)_minmax(0,1fr)] md:items-center">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-foreground">{t("theme")}</h3>
+            <p className="text-sm leading-6 text-muted-foreground">{t("themeDesc")}</p>
+            <p className="text-xs leading-5 text-muted-foreground">{t("themeModeToneHint")}</p>
+          </div>
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted/70 p-1 md:justify-self-end">
             {[
               { value: "light", label: t("themeLight") },
               { value: "dark", label: t("themeDark") },
@@ -136,24 +146,29 @@ export function PreferencesPanel() {
             ].map((option) => (
               <Button
                 key={option.value}
-                variant={theme === option.value ? "default" : "outline"}
+                type="button"
+                size="sm"
+                variant={theme === option.value ? "secondary" : "ghost"}
+                className="rounded-md px-3 shadow-none"
+                aria-pressed={theme === option.value}
                 onClick={() => setTheme(option.value)}
               >
                 {option.label}
               </Button>
             ))}
-            </div>
           </div>
-        </SettingsPanelCard>
+        </section>
 
-        <SettingsPanelCard
-          className="xl:col-span-2"
-          title={t("timezone")}
-          description={t("timezoneDesc")}
-        >
+        <Separator />
+
+        <section className="grid gap-4 px-5 py-5 md:grid-cols-[minmax(180px,0.45fr)_minmax(0,1fr)]">
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-foreground">{t("timezone")}</h3>
+            <p className="text-sm leading-6 text-muted-foreground">{t("timezoneDesc")}</p>
+          </div>
           <div className="space-y-3">
             <div className="space-y-2">
-              <Label htmlFor="timezone-input">{t("timezone")}</Label>
+              <Label htmlFor="timezone-input" className="sr-only">{t("timezone")}</Label>
               <Input
                 id="timezone-input"
                 list="timezone-options"
@@ -195,8 +210,8 @@ export function PreferencesPanel() {
               ) : null}
             </div>
           </div>
-        </SettingsPanelCard>
-      </div>
+        </section>
+      </SettingsPanelCard>
     </div>
   );
 }

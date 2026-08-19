@@ -1,46 +1,36 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
 import { ContactList } from "@/components/contact-list";
 import type { Character } from "@/hooks/use-characters";
 import type { Conversation } from "@/stores/chat-store";
 
-// Mock framer-motion
-vi.mock("@/components/motion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/components/motion")>();
-  return {
-    ...actual,
-    FadeIn: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    AnimatedCollapse: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-      open ? <div>{children}</div> : null,
-  };
-});
+const translate = (key: string) => key;
 
-// Mock CharacterDialog (complex dialog component)
-vi.mock("@/components/character-dialog", () => ({
-  CharacterDialog: ({ open, onSaved }: { open: boolean; onSaved: () => void }) =>
-    open ? (
-      <button type="button" onClick={onSaved}>
-        character-dialog-saved
-      </button>
-    ) : null,
+vi.mock("next-intl", () => ({
+  useTranslations: () => translate,
+  useLocale: () => "zh-CN",
 }));
 
-// Mock useUserProfiles
-let mockProfiles: Array<{ id: string; username: string; avatar_url: string | null; is_default?: boolean }> = [];
+vi.mock("@/components/character-dialog", () => ({
+  CharacterDialog: ({ open, onSaved }: { open: boolean; onSaved: () => void }) =>
+    open ? <button type="button" onClick={onSaved}>character-dialog-saved</button> : null,
+}));
+
+let mockProfiles: Array<{
+  id: string;
+  username: string;
+  avatar_url: string | null;
+  is_default?: boolean;
+}> = [];
 
 vi.mock("@/hooks/use-user-profiles", () => ({
   useUserProfiles: () => ({ profiles: mockProfiles, loading: false, refresh: vi.fn() }),
 }));
 
-// Mock next/navigation
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
-
-// Character mock data (passed as props now)
-const mockCharacters: Character[] = [
+const characters: Character[] = [
   {
     id: "char-1",
     name: "Alice",
@@ -72,7 +62,7 @@ const mockCharacters: Character[] = [
     name: "Bob",
     avatar_url: null,
     is_default: false,
-    memory_enabled: true,
+    memory_enabled: false,
     prompt_template_id: null,
     diary_template_id: null,
     moment_template_id: null,
@@ -95,40 +85,41 @@ const mockCharacters: Character[] = [
   },
 ];
 
-const mockRefreshCharacters = vi.fn();
+const olderConversation: Conversation = {
+  id: "conv-old",
+  character_id: "char-1",
+  title: "Morning notes",
+  status: "active",
+  last_message_content: "Tea after breakfast",
+  message_count: 2,
+  user_profile_id: "profile-1",
+  user_profile_name: "Work Mode",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-02-01T08:00:00Z",
+};
+
+const recentConversation: Conversation = {
+  id: "conv-recent",
+  character_id: "char-2",
+  title: "Evening ideas",
+  status: "active",
+  last_message_content: "A calm walk sounds good",
+  message_count: 4,
+  user_profile_id: "profile-2",
+  user_profile_name: "Weekend Self",
+  created_at: "2026-01-02T00:00:00Z",
+  updated_at: "2026-03-01T20:00:00Z",
+};
+
+let mockConversations: Conversation[] = [];
 let mockCurrentConversationId: string | null = null;
-
-const mockConversations: Conversation[] = [
-  {
-    id: "conv-1",
-    character_id: "char-1",
-    title: "Chat with Alice",
-    status: "active",
-    last_message_content: null,
-    message_count: 0,
-    user_profile_id: "profile-1",
-    user_profile_name: "AliceProfile",
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-02-01T12:00:00Z",
-  },
-];
-
+let mockLoadConversations = vi.fn<() => Promise<"applied" | "superseded">>();
 const mockSelectConversation = vi.fn();
 const mockCreateConversation = vi.fn();
-let mockLoadConversations = vi.fn().mockResolvedValue("applied");
-
-function createDeferred<T>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((promiseResolve, promiseReject) => {
-    resolve = promiseResolve;
-    reject = promiseReject;
-  });
-  return { promise, resolve, reject };
-}
+const mockRefreshCharacters = vi.fn();
 
 vi.mock("@/stores/chat-store", () => ({
-  useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
+  useChatStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({
       conversations: mockConversations,
       currentConversationId: mockCurrentConversationId,
@@ -138,540 +129,236 @@ vi.mock("@/stores/chat-store", () => ({
     }),
 }));
 
-describe("ContactList", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
   });
+  return { promise, resolve, reject };
+}
 
+async function renderList(props: Partial<ComponentProps<typeof ContactList>> = {}) {
+  const view = render(
+    <ContactList
+      characters={characters}
+      refreshCharacters={mockRefreshCharacters}
+      {...props}
+    />,
+  );
+  await waitFor(() => expect(mockLoadConversations).toHaveBeenCalledOnce());
+  return view;
+}
+
+describe("ContactList", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSelectConversation.mockReset();
-    mockSelectConversation.mockResolvedValue("applied");
-    mockCreateConversation.mockReset();
-    mockLoadConversations = vi.fn().mockResolvedValue("applied");
-    mockProfiles = [];
+    mockConversations = [olderConversation, recentConversation];
     mockCurrentConversationId = null;
-    mockConversations[0].updated_at = "2026-02-01T12:00:00Z";
-  });
-
-  async function renderContactList(props: Partial<ComponentProps<typeof ContactList>> = {}) {
-    render(
-      <ContactList
-        characters={mockCharacters}
-        refreshCharacters={mockRefreshCharacters}
-        {...props}
-      />
-    );
-    await waitFor(() => {
-      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
-    });
-  }
-
-  function getPreparedConversationButton() {
-    const profileSelector = screen.getByRole("combobox", { name: "selectProfile" });
-    const preparationRow = profileSelector.parentElement;
-    if (!preparationRow) throw new Error("Profile selector is missing its preparation row");
-    return within(preparationRow).getByRole("button", { name: "newChat" });
-  }
-
-  it("renders character list", async () => {
-    await renderContactList();
-
-    expect(screen.getByText("Alice")).toBeInTheDocument();
-    expect(screen.getByText("Bob")).toBeInTheDocument();
-  });
-
-  it("keeps contact controls mounted after the initial animation window", async () => {
-    vi.useFakeTimers();
-    render(
-      <ContactList
-        characters={mockCharacters}
-        refreshCharacters={mockRefreshCharacters}
-      />
-    );
-    await act(async () => {
-      await Promise.resolve(mockLoadConversations.mock.results[0]?.value);
-    });
-
-    const initialControl = screen.getByTestId("new-conversation-row-char-1");
-    act(() => vi.advanceTimersByTime(600));
-
-    expect(screen.getByTestId("new-conversation-row-char-1")).toBe(initialControl);
-  });
-
-  it("calls onSelectConversation when a conversation sub-item is clicked", async () => {
-    const user = userEvent.setup();
-    const onSelect = vi.fn();
+    mockProfiles = [];
+    mockLoadConversations = vi.fn().mockResolvedValue("applied");
     mockSelectConversation.mockResolvedValue("applied");
-
-    await renderContactList({ onSelectConversation: onSelect });
-
-    await user.click(screen.getByTestId("conversation-item-conv-1"));
-
-    await waitFor(() => {
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
-      expect(onSelect).toHaveBeenCalledWith("conv-1");
-    });
   });
 
-  it("does not announce a superseded conversation selection as opened", async () => {
-    const user = userEvent.setup();
-    const onSelect = vi.fn();
-    mockSelectConversation.mockResolvedValueOnce("superseded");
+  it("renders a flat recent list sorted by updated_at", async () => {
+    await renderList();
 
-    await renderContactList({ onSelectConversation: onSelect });
-    await user.click(screen.getByTestId("conversation-item-conv-1"));
-
-    await waitFor(() => {
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
-    });
-    expect(onSelect).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alert", { name: "selectConversationFailed" })).not.toBeInTheDocument();
-  });
-
-  it("does not complete a pending conversation selection after unmount", async () => {
-    const user = userEvent.setup();
-    const selectRequest = createDeferred<"applied" | "superseded">();
-    const onSelect = vi.fn();
-    mockSelectConversation.mockReturnValueOnce(selectRequest.promise);
-
-    const view = render(
-      <ContactList
-        characters={mockCharacters}
-        refreshCharacters={mockRefreshCharacters}
-        onSelectConversation={onSelect}
-      />,
-    );
-    await waitFor(() => {
-      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
-    });
-
-    await user.click(screen.getByTestId("conversation-item-conv-1"));
-    await waitFor(() => {
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
-    });
-    view.unmount();
-
-    await act(async () => {
-      selectRequest.resolve("applied");
-      await selectRequest.promise;
-    });
-
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
-  it("shows the concrete load failure when conversations cannot be loaded", async () => {
-    mockLoadConversations.mockRejectedValueOnce(new Error("Conversation index unavailable"));
-
-    await renderContactList();
-
-    await waitFor(() => {
-      const alert = screen.getByRole("alert", { name: "loadConversationsFailed" });
-      expect(alert).toHaveAccessibleDescription("Conversation index unavailable");
-      expect(alert).toHaveTextContent("Conversation index unavailable");
-    });
-  });
-
-  it("retries a failed conversation load once and clears the error after success", async () => {
-    const user = userEvent.setup();
-    const retryRequest = createDeferred<"applied" | "superseded">();
-    mockLoadConversations
-      .mockRejectedValueOnce(new Error("Conversation index unavailable"))
-      .mockReturnValueOnce(retryRequest.promise);
-
-    await renderContactList();
-
-    const retryButton = await screen.findByRole("button", {
-      name: "retryLoadConversations",
-    });
-    await user.click(retryButton);
-
-    expect(retryButton).toBeDisabled();
-    expect(retryButton).toHaveAttribute("aria-busy", "true");
-    expect(retryButton).toHaveAccessibleName("retryingLoadConversations");
-    await user.click(retryButton);
-    expect(mockLoadConversations).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      retryRequest.resolve("applied");
-      await retryRequest.promise;
-    });
-
-    await waitFor(() => {
-      expect(screen.queryByRole("alert", { name: "loadConversationsFailed" })).not.toBeInTheDocument();
-    });
-  });
-
-  it("ignores a stale load failure after the conversation loader changes", async () => {
-    const staleRequest = createDeferred<"applied" | "superseded">();
-    mockLoadConversations = vi.fn().mockReturnValueOnce(staleRequest.promise);
-    const view = render(
-      <ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />,
-    );
-    await waitFor(() => {
-      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
-    });
-
-    const latestLoader = vi.fn().mockResolvedValue("applied");
-    mockLoadConversations = latestLoader;
-    view.rerender(
-      <ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />,
-    );
-    await waitFor(() => {
-      expect(latestLoader).toHaveBeenCalledTimes(1);
-    });
-
-    await act(async () => {
-      staleRequest.reject(new Error("stale conversation load failure"));
-      await staleRequest.promise.catch(() => undefined);
-    });
-
-    expect(screen.queryByText("stale conversation load failure")).not.toBeInTheDocument();
-    expect(screen.queryByRole("alert", { name: "loadConversationsFailed" })).not.toBeInTheDocument();
+    const rows = screen.getAllByTestId(/^conversation-item-/);
+    expect(rows.map((row) => row.dataset.testid)).toEqual([
+      "conversation-item-conv-recent",
+      "conversation-item-conv-old",
+    ]);
+    expect(screen.queryByTestId("character-row-char-1")).not.toBeInTheDocument();
   });
 
   it.each([
-    ["without a previous error", false],
-    ["while retrying a previous error", true],
-  ])("keeps an explicit retry path when a load is superseded %s", async (_case, retry) => {
+    ["Evening", "conv-recent"],
+    ["breakfast", "conv-old"],
+    ["Alice", "conv-old"],
+    ["Weekend Self", "conv-recent"],
+  ])("searches title, message, character, and profile with %s", async (query, expectedId) => {
     const user = userEvent.setup();
-    if (retry) {
-      mockLoadConversations = vi.fn()
-        .mockRejectedValueOnce(new Error("Conversation index unavailable"))
-        .mockResolvedValueOnce("superseded");
-    } else {
-      mockLoadConversations = vi.fn().mockResolvedValueOnce("superseded");
-    }
+    await renderList();
 
-    await renderContactList();
-    if (retry) {
-      await user.click(await screen.findByRole("button", {
-        name: "retryLoadConversations",
-      }));
-    }
+    await user.type(screen.getByRole("textbox", { name: "searchConversationPlaceholder" }), query);
+
+    expect(screen.getByTestId(`conversation-item-${expectedId}`)).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^conversation-item-/)).toHaveLength(1);
+  });
+
+  it("shows a dedicated no-results state", async () => {
+    const user = userEvent.setup();
+    await renderList();
+
+    await user.type(screen.getByRole("textbox", { name: "searchConversationPlaceholder" }), "missing");
+
+    expect(screen.getByText("noSearchResults")).toBeInTheDocument();
+  });
+
+  it("selects a conversation with its snapshot and marks the active row", async () => {
+    const user = userEvent.setup();
+    const onSelectConversation = vi.fn();
+    mockCurrentConversationId = "conv-old";
+    await renderList({ onSelectConversation });
+
+    expect(screen.getByTestId("conversation-item-conv-old")).toHaveClass("chat-conversation-active");
+    await user.click(screen.getByTestId("conversation-item-conv-recent"));
+
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-recent", recentConversation);
+      expect(onSelectConversation).toHaveBeenCalledWith("conv-recent");
+    });
+  });
+
+  it("surfaces the concrete selection failure", async () => {
+    const user = userEvent.setup();
+    mockSelectConversation.mockRejectedValueOnce(new Error("Conversation disappeared"));
+    await renderList();
+
+    await user.click(screen.getByTestId("conversation-item-conv-old"));
+
+    expect(await screen.findByRole("alert", { name: "selectConversationFailed" }))
+      .toHaveAccessibleDescription("Conversation disappeared");
+  });
+
+  it("does not announce a superseded selection or finish after unmount", async () => {
+    const user = userEvent.setup();
+    const request = createDeferred<"applied" | "superseded">();
+    const onSelectConversation = vi.fn();
+    mockSelectConversation.mockReturnValueOnce(request.promise);
+    const view = await renderList({ onSelectConversation });
+
+    await user.click(screen.getByTestId("conversation-item-conv-old"));
+    view.unmount();
+    await act(async () => {
+      request.resolve("applied");
+      await request.promise;
+    });
+
+    expect(onSelectConversation).not.toHaveBeenCalled();
+  });
+
+  it("renders loading skeletons, then the empty state", async () => {
+    const request = createDeferred<"applied" | "superseded">();
+    mockConversations = [];
+    mockLoadConversations = vi.fn().mockReturnValue(request.promise);
+    const view = render(
+      <ContactList characters={characters} refreshCharacters={mockRefreshCharacters} />,
+    );
+
+    expect(view.container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(15);
+    await act(async () => {
+      request.resolve("applied");
+      await request.promise;
+    });
+    expect(await screen.findByText("noConversations")).toBeInTheDocument();
+  });
+
+  it("surfaces load errors and clears them after retry", async () => {
+    const user = userEvent.setup();
+    mockLoadConversations = vi.fn()
+      .mockRejectedValueOnce(new Error("Conversation index unavailable"))
+      .mockResolvedValueOnce("applied");
+    await renderList();
 
     const alert = await screen.findByRole("alert", { name: "loadConversationsFailed" });
-    expect(alert).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "retryLoadConversations" })).toBeEnabled();
+    expect(alert).toHaveAccessibleDescription("Conversation index unavailable");
+    await user.click(screen.getByRole("button", { name: "retryLoadConversations" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "loadConversationsFailed" })).not.toBeInTheDocument());
+    expect(mockLoadConversations).toHaveBeenCalledTimes(2);
   });
 
-  it("shows a character-save conversation refresh failure without an unhandled rejection", async () => {
-    const user = userEvent.setup();
+  it("ignores a stale load rejection after the loader changes", async () => {
+    const staleRequest = createDeferred<"applied" | "superseded">();
+    mockLoadConversations = vi.fn().mockReturnValue(staleRequest.promise);
+    const view = await renderList();
+    const currentLoader = vi.fn().mockResolvedValue("applied");
 
-    await renderContactList();
-    mockLoadConversations.mockRejectedValueOnce(new Error("Saved character refresh failed"));
-
-    await user.click(screen.getByRole("button", { name: "newChat" }));
-    await user.click(screen.getByRole("button", { name: "character-dialog-saved" }));
-
-    expect(mockRefreshCharacters).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      const alert = screen.getByRole("alert", { name: "loadConversationsFailed" });
-      expect(alert).toHaveAccessibleDescription("Saved character refresh failed");
+    mockLoadConversations = currentLoader;
+    view.rerender(<ContactList characters={characters} refreshCharacters={mockRefreshCharacters} />);
+    await waitFor(() => expect(currentLoader).toHaveBeenCalledOnce());
+    await act(async () => {
+      staleRequest.reject(new Error("stale failure"));
+      await staleRequest.promise.catch(() => undefined);
     });
+
+    expect(screen.queryByText("stale failure")).not.toBeInTheDocument();
   });
 
-  it("shows the concrete select failure when opening a conversation fails", async () => {
+  it("offers profile recovery when creating a conversation without profiles", async () => {
     const user = userEvent.setup();
-    const onSelect = vi.fn();
-    mockSelectConversation.mockRejectedValueOnce(new Error("Conversation disappeared"));
+    await renderList();
 
-    await renderContactList({ onSelectConversation: onSelect });
-    await user.click(screen.getByTestId("conversation-item-conv-1"));
+    await user.click(screen.getByTestId("new-conversation"));
 
-    await waitFor(() => {
-      const alert = screen.getByRole("alert", { name: "selectConversationFailed" });
-      expect(alert).toHaveAccessibleDescription("Conversation disappeared");
-      expect(alert).toHaveTextContent("Conversation disappeared");
-    });
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
-  it("keeps the character row focused on the AI name only", async () => {
-    await renderContactList();
-
-    const characterRow = screen.getByTestId("character-row-char-1");
-
-    expect(within(characterRow).getByText("Alice")).toBeInTheDocument();
-    expect(characterRow).not.toHaveTextContent("AliceProfile");
-    expect(characterRow).not.toHaveTextContent(/ago|yesterday|today/i);
-    expect(screen.getByTestId("conversation-item-conv-1")).toHaveTextContent("AliceProfile");
-  });
-
-  it("keeps character group and conversation action hierarchy distinct", async () => {
-    await renderContactList();
-
-    expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("conversation-item-conv-1")).toBeInTheDocument();
-    const newConversationRow = screen.getByTestId("new-conversation-row-char-1");
-
-    expect(newConversationRow).toBeInTheDocument();
-    expect(newConversationRow).toHaveClass("chat-contact-action", "h-9", "rounded-xl");
-    expect(newConversationRow.className).toContain("hover:bg-[color:var(--chat-selected)]");
-  });
-
-  it("shows the active conversation as a child row within its character group", async () => {
-    mockCurrentConversationId = "conv-1";
-
-    await renderContactList();
-
-    const conversationRow = screen.getByTestId("conversation-item-conv-1");
-    expect(conversationRow).toHaveClass("chat-conversation-active");
-    expect(conversationRow.style.boxShadow).toBe("");
-    expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
-  });
-
-  it("calls onEditCharacter when edit button is clicked", async () => {
-    const user = userEvent.setup();
-    const onEditCharacter = vi.fn();
-
-    await renderContactList({ onEditCharacter });
-
-    const editButton = screen.getAllByLabelText("editCharacter")[0];
-    await user.click(editButton);
-
-    expect(onEditCharacter).toHaveBeenCalledWith("char-1");
-  });
-
-  it("shows a profile recovery path when starting a conversation without available profiles", async () => {
-    const user = userEvent.setup();
-
-    await renderContactList();
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-
-    expect(screen.getByTestId("profile-required-row-char-1")).toBeInTheDocument();
+    expect(screen.getByText("profileRequired")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "createProfile" })).toHaveAttribute(
       "href",
       "/settings?panel=profile",
     );
   });
 
-  it("creates a grouped conversation after choosing a profile", async () => {
+  it("creates a conversation from the character and profile dialog", async () => {
     const user = userEvent.setup();
+    const onSelectConversation = vi.fn();
     mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
-      { id: "profile-2", username: "Archive", avatar_url: null },
+      { id: "profile-1", username: "Work Mode", avatar_url: null, is_default: true },
     ];
-    mockCreateConversation.mockResolvedValue({ id: "conv-new" });
-    mockSelectConversation.mockResolvedValue("applied");
+    const created = { ...olderConversation, id: "conv-created" };
+    mockCreateConversation.mockResolvedValueOnce(created);
+    await renderList({ onSelectConversation });
 
-    await renderContactList();
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    const profileSelector = screen.getByRole("combobox", { name: "selectProfile" });
-    await user.click(profileSelector);
-    await user.keyboard("{ArrowDown}{Enter}");
-    await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "selectProfile" })).toHaveTextContent("Archive");
-    });
-    const createButton = getPreparedConversationButton();
-    await waitFor(() => {
-      expect(createButton).toBeEnabled();
-    });
-    await user.click(createButton);
+    await user.click(screen.getByTestId("new-conversation"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("combobox", { name: "selectCharacter" })).toHaveTextContent("Alice");
+    expect(within(dialog).getByRole("combobox", { name: "selectProfile" })).toHaveTextContent("Work Mode");
+    await user.click(within(dialog).getByRole("button", { name: "startConversation" }));
 
     await waitFor(() => {
-      expect(mockCreateConversation).toHaveBeenCalledWith(
-        "char-1",
-        expect.stringMatching(/^Alice \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
-        "profile-2",
-      );
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+      expect(mockCreateConversation).toHaveBeenCalledWith("char-1", undefined, "profile-1");
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-created", created);
+      expect(onSelectConversation).toHaveBeenCalledWith("conv-created");
     });
   });
 
-  it("keeps the profile selector open and shows the concrete create failure", async () => {
+  it("blocks duplicate creation while the request is pending", async () => {
+    const user = userEvent.setup();
+    const request = createDeferred<Conversation>();
+    mockProfiles = [
+      { id: "profile-1", username: "Work Mode", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockReturnValueOnce(request.promise);
+    await renderList();
+    await user.click(screen.getByTestId("new-conversation"));
+
+    const createButton = screen.getByRole("button", { name: "startConversation" });
+    await user.click(createButton);
+    expect(createButton).toBeDisabled();
+    expect(createButton).toHaveAttribute("aria-busy", "true");
+    expect(mockCreateConversation).toHaveBeenCalledOnce();
+  });
+
+  it("surfaces creation failures without closing the dialog", async () => {
     const user = userEvent.setup();
     mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+      { id: "profile-1", username: "Work Mode", avatar_url: null, is_default: true },
     ];
     mockCreateConversation.mockRejectedValueOnce(new Error("Profile mismatch"));
+    await renderList();
+    await user.click(screen.getByTestId("new-conversation"));
+    await user.click(screen.getByRole("button", { name: "startConversation" }));
 
-    await renderContactList();
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(getPreparedConversationButton());
-
-    await waitFor(() => {
-      const alert = screen.getByRole("alert", { name: "newConversationFailed" });
-      expect(alert).toHaveAccessibleDescription("Profile mismatch");
-      expect(alert).toHaveTextContent("Profile mismatch");
-    });
-    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert", { name: "newConversationFailed" }))
+      .toHaveAccessibleDescription("Profile mismatch");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("uses the select failure fallback when a new conversation cannot be opened", async () => {
-    const user = userEvent.setup();
-    mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
-    ];
-    mockCreateConversation.mockResolvedValueOnce({ id: "conv-new" });
-    mockSelectConversation.mockRejectedValueOnce(new Error(""));
+  it("keeps timestamp rendering resilient for invalid dates", async () => {
+    mockConversations = [{ ...olderConversation, updated_at: "invalid-date" }];
+    await renderList();
 
-    await renderContactList();
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(getPreparedConversationButton());
-
-    await waitFor(() => {
-      const alert = screen.getByRole("alert", { name: "selectConversationFailed" });
-      expect(alert).toHaveAccessibleDescription("selectConversationFailed");
-      expect(alert).toHaveTextContent("selectConversationFailed");
-    });
-    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
-    expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
-    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
-  });
-
-  it("keeps the profile selector open when a new conversation selection is superseded", async () => {
-    const user = userEvent.setup();
-    const onSelect = vi.fn();
-    mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
-    ];
-    mockCreateConversation.mockResolvedValueOnce({ id: "conv-new" });
-    mockSelectConversation.mockResolvedValueOnce("superseded");
-
-    await renderContactList({ onSelectConversation: onSelect });
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(getPreparedConversationButton());
-
-    await waitFor(() => {
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
-    });
-    expect(onSelect).not.toHaveBeenCalled();
-    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
-    expect(screen.queryByRole("alert", { name: "selectConversationFailed" })).not.toBeInTheDocument();
-  });
-
-  it("marks conversation creation busy and blocks duplicate submissions", async () => {
-    const user = userEvent.setup();
-    const createRequest = createDeferred<{ id: string }>();
-    mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
-    ];
-    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
-    mockSelectConversation.mockResolvedValue("applied");
-
-    await renderContactList();
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    const createButton = getPreparedConversationButton();
-    await user.click(createButton);
-
-    const busyCreateButton = await screen.findByRole("button", {
-      name: "creatingConversation",
-    });
-    expect(busyCreateButton).toBeDisabled();
-    await user.click(busyCreateButton);
-    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
-
-    createRequest.resolve({ id: "conv-new" });
-
-    await waitFor(() => {
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
-    });
-  });
-
-  it("does not continue a pending conversation creation after unmount", async () => {
-    const user = userEvent.setup();
-    const createRequest = createDeferred<{ id: string }>();
-    const onSelect = vi.fn();
-    mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
-    ];
-    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
-
-    const view = render(
-      <ContactList
-        characters={mockCharacters}
-        refreshCharacters={mockRefreshCharacters}
-        onSelectConversation={onSelect}
-      />,
-    );
-    await waitFor(() => {
-      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
-    });
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    await user.click(getPreparedConversationButton());
-    await waitFor(() => {
-      expect(mockCreateConversation).toHaveBeenCalledTimes(1);
-    });
-    view.unmount();
-
-    await act(async () => {
-      createRequest.resolve({ id: "conv-new" });
-      await createRequest.promise;
-    });
-
-    expect(mockSelectConversation).not.toHaveBeenCalled();
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
-  it("blocks preparing another character while conversation creation is pending", async () => {
-    const user = userEvent.setup();
-    const createRequest = createDeferred<{ id: string }>();
-    mockProfiles = [
-      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
-    ];
-    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
-    mockSelectConversation.mockResolvedValue("applied");
-
-    await renderContactList();
-
-    await user.click(screen.getByTestId("new-conversation-row-char-1"));
-    const createButton = getPreparedConversationButton();
-    await user.click(createButton);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("new-conversation-row-char-1")).toHaveAttribute("aria-busy", "true");
-      expect(screen.getByTestId("new-conversation-row-char-2")).toBeDisabled();
-    });
-    await user.click(screen.getByTestId("new-conversation-row-char-2"));
-
-    expect(screen.getByTestId("character-row-char-2")).toHaveAttribute("aria-expanded", "false");
-    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
-
-    createRequest.resolve({ id: "conv-new" });
-
-    await waitFor(() => {
-      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
-    });
-  });
-
-  it("keeps search filtering scoped to grouped character and profile rows", async () => {
-    const user = userEvent.setup();
-
-    await renderContactList();
-
-    await user.type(screen.getByRole("textbox", { name: "searchPlaceholder" }), "aliceprofile");
-
-    expect(screen.getByTestId("character-row-char-1")).toBeInTheDocument();
-    expect(screen.getByTestId("conversation-item-conv-1")).toHaveTextContent("AliceProfile");
-    expect(screen.queryByTestId("character-row-char-2")).not.toBeInTheDocument();
-  });
-
-  it("uses flat messaging surfaces for the conversation list chrome", async () => {
-    await renderContactList();
-
-    const search = screen.getByRole("textbox", { name: "searchPlaceholder" });
-    const characterSection = screen.getByTestId("character-row-char-1").closest("section");
-    const characterRow = screen.getByTestId("character-row-char-1").closest(".group\\/contact");
-    const conversationRow = screen.getByTestId("conversation-item-conv-1");
-
-    expect(search).toHaveClass("chat-contact-search");
-    expect(characterSection?.className).toContain("bg-transparent");
-    expect(characterRow?.className).toContain("chat-contact-row");
-    expect(conversationRow).toHaveClass("chat-conversation-row");
-  });
-
-  it("keeps conversation timestamp rendering resilient when date input is invalid", async () => {
-    mockConversations[0].updated_at = "invalid-date";
-    await renderContactList();
-
-    expect(screen.getByTestId("conversation-item-conv-1")).toBeInTheDocument();
-    expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("conversation-item-conv-old")).toBeInTheDocument();
   });
 });

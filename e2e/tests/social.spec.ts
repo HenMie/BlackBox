@@ -1,30 +1,44 @@
 import { expect, test } from "../fixtures/auth.fixture";
 import { SocialPage } from "../pages/social.page";
 
-test.describe("Social - Scrapbook landing", () => {
-  test("shows scrapbook header chrome on /social", async ({ authenticatedPage }) => {
+test.describe("Social discovery", () => {
+  test("renders the shared discovery shell without column shadows", async ({ authenticatedPage }) => {
     const socialPage = new SocialPage(authenticatedPage);
     await socialPage.goto();
 
     await expect(authenticatedPage).toHaveURL(/\/social$/);
-    await expect(socialPage.heading).toBeVisible();
-    await expect(socialPage.diaryEntryButton).toBeVisible();
-    await expect(socialPage.calendarEntryButton).toBeVisible();
-    await expect(socialPage.generateMomentButton).toBeVisible();
+    await expect(socialPage.heading).toHaveText(/moments|动态/i);
+    await expect(socialPage.discoverySubnav).toBeVisible();
+    await expect(socialPage.discoverySubnav).toHaveCSS("box-shadow", "none");
+    await expect(socialPage.discoverySubnav).toHaveCSS("border-right-width", "0px");
+    await expect(authenticatedPage.locator("#desktop-left-panel")).toHaveCSS(
+      "border-right-width",
+      "1px",
+    );
+    await expect(authenticatedPage.locator("#desktop-left-panel")).toHaveCSS("width", "320px");
+    await expect(authenticatedPage.locator(".app-navigation-rail")).toHaveCSS(
+      "border-right-width",
+      "1px",
+    );
+
+    await socialPage.openActions();
+    await expect(authenticatedPage.getByRole("menuitemradio", { name: /^(all|全部)$/i }))
+      .toHaveAttribute("data-state", "checked");
+    await expect(authenticatedPage.getByRole("menuitem", { name: /calendar|纪念日历/i }))
+      .toBeVisible();
   });
 
-  test("shows story filter row with mixed-feed default", async ({ authenticatedPage }) => {
+  test("filters to a real character and exposes generation from context", async ({ authenticatedPage }) => {
     const socialPage = new SocialPage(authenticatedPage);
     await socialPage.goto();
 
-    await expect(socialPage.storiesBar).toBeVisible();
-    await expect(socialPage.allCharactersButton).toHaveCount(1);
-    await expect(socialPage.allCharactersButton).toHaveAttribute("aria-pressed", "true");
-    await expect(socialPage.characterAvatarButtons.first()).toBeVisible({ timeout: 15_000 });
-    expect(await socialPage.characterAvatarButtons.count()).toBeGreaterThanOrEqual(1);
+    await socialPage.selectFirstCharacter();
+    await socialPage.openActions();
+    await expect(authenticatedPage.getByRole("menuitem", { name: /generate|生成动态/i }))
+      .toBeVisible();
   });
 
-  test("shows feed or empty state without tab chrome", async ({ authenticatedPage }) => {
+  test("shows the real moments feed or its explicit empty state", async ({ authenticatedPage }) => {
     const socialPage = new SocialPage(authenticatedPage);
     await socialPage.goto();
 
@@ -35,6 +49,23 @@ test.describe("Social - Scrapbook landing", () => {
     } else {
       await expect(socialPage.emptyMomentsText).toBeVisible();
     }
+  });
+
+  test("navigates to journal review on desktop and mobile", async ({ authenticatedPage }) => {
+    const socialPage = new SocialPage(authenticatedPage);
+    await socialPage.goto();
+    await socialPage.openDiary();
+    await expect(authenticatedPage).toHaveURL(/\/social\/diary$/);
+    await expect(socialPage.heading).toHaveText(/journal review|日记回顾/i);
+
+    await authenticatedPage.setViewportSize({ width: 390, height: 844 });
+    await authenticatedPage.goto("/social", { waitUntil: "domcontentloaded" });
+    await socialPage.openDiary();
+    await expect(authenticatedPage).toHaveURL(/\/social\/diary$/);
+    await expect(authenticatedPage.getByRole("tab", { name: /diary|日记/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   test("accepts composite cursors on global and character feeds", async ({
@@ -56,7 +87,6 @@ test.describe("Social - Scrapbook landing", () => {
         headers,
         params,
       });
-
       expect(response.ok()).toBeTruthy();
       const feed = (await response.json()) as {
         moments: unknown[];

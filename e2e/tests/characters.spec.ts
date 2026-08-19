@@ -5,20 +5,19 @@ import type { Page } from "@playwright/test";
 
 test.describe("Character List", () => {
   test("should display contact list with characters", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
 
     // The aside element on desktop renders the contact list
     const aside = authenticatedPage.locator("aside");
     await expect(aside).toBeVisible({ timeout: 20_000 });
 
-    // At least one character row should be present in the contact list.
-    const contactItems = aside.locator("button[data-testid^='character-row-']");
-    await expect(contactItems.first()).toBeVisible({ timeout: 20_000 });
-    expect(await contactItems.count()).toBeGreaterThanOrEqual(1);
+    await expect(
+      aside.getByRole("button", { name: /E2E Real Character/i }).first(),
+    ).toBeVisible({ timeout: 20_000 });
   });
 
   test("should show character name in contact list", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
 
     const aside = authenticatedPage.locator("aside");
     await expect(aside).toBeVisible({ timeout: 20_000 });
@@ -27,19 +26,75 @@ test.describe("Character List", () => {
     const characterName = aside.getByText(/E2E Real Character/i).first();
     await expect(characterName).toBeVisible({ timeout: 20_000 });
   });
+
+  test("should render the friends shell without panel shadows", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
+
+    const aside = authenticatedPage.locator("aside");
+    const friendList = aside.locator(".friends-list-panel");
+    const detail = authenticatedPage.locator(".friends-detail-panel");
+    await expect(friendList).toBeVisible({ timeout: 20_000 });
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+
+    const styles = await authenticatedPage.evaluate(() => {
+      const asideElement = document.querySelector("aside");
+      const panelElement = document.querySelector<HTMLElement>("#desktop-left-panel");
+      const railElement = document.querySelector<HTMLElement>(".app-navigation-rail");
+      const listElement = document.querySelector<HTMLElement>(".friends-list-panel");
+      const detailElement = document.querySelector<HTMLElement>(".friends-detail-panel");
+      if (!asideElement || !panelElement || !railElement || !listElement || !detailElement) return null;
+      return {
+        asideWidth: asideElement.getBoundingClientRect().width,
+        panelWidth: panelElement.getBoundingClientRect().width,
+        asideShadow: getComputedStyle(asideElement).boxShadow,
+        railDividerWidth: getComputedStyle(railElement).borderRightWidth,
+        panelDividerWidth: getComputedStyle(panelElement).borderRightWidth,
+        listShadow: getComputedStyle(listElement).boxShadow,
+        detailShadow: getComputedStyle(detailElement).boxShadow,
+        listDividerWidth: getComputedStyle(listElement).borderRightWidth,
+      };
+    });
+
+    expect(styles).toEqual({
+      asideWidth: 410,
+      panelWidth: 320,
+      asideShadow: "none",
+      railDividerWidth: "1px",
+      panelDividerWidth: "1px",
+      listShadow: "none",
+      detailShadow: "none",
+      listDividerWidth: "0px",
+    });
+  });
+
+  test("should search the friend list by character name", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
+    const search = authenticatedPage.getByRole("searchbox", { name: /搜索好友|Search friends/i });
+    await expect(search).toBeVisible({ timeout: 20_000 });
+
+    await search.fill("E2E Real Character");
+    await expect(
+      authenticatedPage.getByRole("button", { name: /E2E Real Character/i, exact: true }),
+    ).toBeVisible();
+
+    await search.fill("friend-that-does-not-exist");
+    await expect(
+      authenticatedPage.getByText(/没有匹配的好友|No matching friends/i),
+    ).toBeVisible();
+  });
 });
 
 // ── 3.2 Character Creation ──────────────────────────────────────
 
 test.describe("Character Creation", () => {
   test("should create a new character via dialog", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
 
-    const newChatButton = authenticatedPage
-      .getByRole("button", { name: /新对话|New chat/i })
+    const newCharacterButton = authenticatedPage
+      .getByRole("button", { name: /新建角色|New character/i })
       .first();
-    await expect(newChatButton).toBeVisible({ timeout: 20_000 });
-    await newChatButton.click();
+    await expect(newCharacterButton).toBeVisible({ timeout: 20_000 });
+    await newCharacterButton.click();
 
     // Fill in the character name via the dialog's #char-name input
     const charNameInput = authenticatedPage.locator("#char-name");
@@ -81,26 +136,20 @@ test.describe("Character Creation", () => {
 // ── 3.3 Character Settings Side Panel ───────────────────────────
 
 test.describe("Character Settings Side Panel", () => {
-  async function openCharacterSettingsPanel(authenticatedPage: Page, characterId?: string) {
-    await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
-    const characterRow = characterId
-      ? authenticatedPage.locator(`aside button[data-testid='character-row-${characterId}']`)
-      : authenticatedPage
-          .locator("aside button[data-testid^='character-row-']")
-          .filter({ hasText: /E2E Real Character/i })
-          .first();
+  async function openCharacterSettingsPanel(
+    authenticatedPage: Page,
+    characterName: string | RegExp = /E2E Real Character/i,
+  ) {
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
+    const aside = authenticatedPage.locator("aside");
+    const characterRow = aside.getByRole("button", { name: characterName }).first();
     await expect(characterRow).toBeVisible({ timeout: 20_000 });
-    const testId = await characterRow.getAttribute("data-testid");
-    const resolvedCharacterId = testId?.replace(/^character-row-/, "");
-    expect(resolvedCharacterId).toBeTruthy();
-    const characterSection = characterRow.locator("xpath=ancestor::section[1]");
-    const editButton = characterSection.getByLabel(/编辑角色|Edit character/i);
-    await editButton.click({ force: true });
+    await characterRow.click();
     const panel = authenticatedPage.getByRole("region", {
-      name: /角色设置|Character Settings/i,
+      name: /好友设置|Friend settings/i,
     });
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    return { panel, characterId: resolvedCharacterId! };
+    return { panel };
   }
 
   test("should open settings side panel from character row edit button", async ({ authenticatedPage }) => {
@@ -136,7 +185,7 @@ test.describe("Character Settings Side Panel", () => {
     expect(characterId).toBeTruthy();
 
     try {
-      const { panel } = await openCharacterSettingsPanel(authenticatedPage, characterId);
+      const { panel } = await openCharacterSettingsPanel(authenticatedPage, originalName);
       const nameInput = panel.locator("input[maxlength='100']").first();
 
       await expect(nameInput).toHaveValue(originalName);

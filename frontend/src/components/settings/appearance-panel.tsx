@@ -141,7 +141,7 @@ export function AppearancePanel() {
                       )
                     }
                     className={cn(
-                      "theme-appearance-preset-preview-surface flex items-start gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
+                      "theme-appearance-preset-preview-surface flex items-start gap-3 rounded-lg border px-4 py-3 text-left transition-colors",
                       selected
                         ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]"
                         : "border-border/60 bg-background hover:border-[color:var(--theme-shell-accent-border)] hover:bg-[color:var(--theme-shell-accent-soft)]/45",
@@ -199,7 +199,7 @@ export function AppearancePanel() {
                 className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
                 aria-label={t("fontScaleTitle")}
               />
-              <div className="grid grid-cols-4 gap-2 text-center text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+              <div className="grid grid-cols-4 gap-2 text-center text-xs font-medium text-muted-foreground">
                 {FONT_SCALE_STEPS.map((scale) => (
                   <button
                     key={scale}
@@ -208,7 +208,7 @@ export function AppearancePanel() {
                       updateDisplaySettings(withScale(displaySettings, scale))
                     }
                     className={cn(
-                      "rounded-2xl border px-3 py-2.5 transition-all active:scale-[0.98]",
+                      "rounded-lg border px-3 py-2.5 transition-colors",
                       displaySettings.font_scale === scale
                         ? "border-primary/40 bg-primary/8 text-foreground"
                         : "border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -248,7 +248,7 @@ export function AppearancePanel() {
                       )
                     }
                     className={cn(
-                      "flex items-center gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
+                      "flex items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors",
                       selected
                         ? "border-primary/30 bg-primary/8"
                         : "border-border/60 bg-background hover:bg-accent/30",
@@ -277,7 +277,7 @@ export function AppearancePanel() {
                         {option.description}
                       </span>
                     </span>
-                    <span className="rounded-xl border border-dashed border-border/70 bg-muted/40 px-3 py-1.5 text-[10px] font-normal tracking-[0.01em] text-muted-foreground/60 tabular-nums">
+                    <span className="rounded-md border border-border/70 bg-muted/40 px-3 py-1.5 text-[10px] font-normal text-muted-foreground tabular-nums">
                       {example}
                     </span>
                   </button>
@@ -323,35 +323,35 @@ export function AppearancePanel() {
         <SettingsPanelCard
           title={t("appearancePreviewTitle")}
           description={t("appearancePreviewDesc")}
-            className="xl:sticky xl:top-6"
+          className="xl:sticky xl:top-[98px]"
           contentClassName="space-y-4"
         >
           <div
             className={cn(
-              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-[color:var(--theme-shell-accent-border)] bg-background",
+              "theme-appearance-preset-preview-surface overflow-hidden rounded-lg border border-[color:var(--theme-shell-accent-border)] bg-background",
               PREVIEW_SCALE_CLASS[displaySettings.font_scale],
             )}
           >
             <div className="flex items-center justify-between gap-3 border-b border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]/55 px-4 py-3">
               <div>
-                <p className="text-xs font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)]">
+                <p className="text-xs font-medium text-[color:var(--theme-shell-accent)]">
                   {t("appearancePreviewConversation")}
                 </p>
                 <p className="mt-1 [font-size:var(--preview-caption)] text-muted-foreground">
                   {t("appearancePreviewMeta")}
                 </p>
               </div>
-              <span className="inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-background/80 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--theme-shell-accent)]">
+              <span className="inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-background/80 px-2.5 py-1 text-[10px] font-medium text-[color:var(--theme-shell-accent)]">
                 {t(`themePreset_${displaySettings.theme_preset}`)}
               </span>
             </div>
-            <div className="space-y-[var(--preview-gap)] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--theme-shell-accent-soft)_36%,transparent),transparent_34%)] px-4 py-4">
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[color:var(--theme-shell-accent-border)] bg-background/82 px-3 py-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[color:var(--theme-shell-accent)]">
+            <div className="space-y-[var(--preview-gap)] bg-muted/20 px-4 py-4">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-[color:var(--theme-shell-accent-border)] bg-background/82 px-3 py-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[10px] font-medium text-[color:var(--theme-shell-accent)]">
                   <span className="size-1.5 rounded-full bg-[color:var(--theme-shell-accent)]" />
                   {t("appearanceCurrentThemePreset")}
                 </div>
-                <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                <span className="text-[10px] font-medium text-muted-foreground">
                   {t("appearancePreviewMeta")}
                 </span>
               </div>
@@ -387,12 +387,12 @@ export function AppearancePanel() {
                 </div>
               </div>
 
-              <div className="grid gap-2 rounded-[20px] border border-border/60 bg-background/78 p-3">
+              <div className="grid gap-2 rounded-lg border border-border/60 bg-background/78 p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                  <span className="text-[11px] font-medium text-muted-foreground">
                     {t("appearanceCurrentThemePreset")}
                   </span>
-                  <span className="inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[color:var(--theme-shell-accent)]">
+                  <span className="inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[10px] font-medium text-[color:var(--theme-shell-accent)]">
                     {t(`themePreset_${displaySettings.theme_preset}`)}
                   </span>
                 </div>
@@ -405,7 +405,7 @@ export function AppearancePanel() {
 
           <Separator />
 
-          <div className="grid gap-3 rounded-[24px] border border-border/60 bg-muted/20 p-4 text-sm text-muted-foreground">
+          <div className="grid gap-3 rounded-lg border border-border/60 bg-muted/20 p-4 text-sm text-muted-foreground">
             <div className="flex items-center justify-between">
               <span>{t("appearanceCurrentScale")}</span>
               <span className="font-medium text-foreground">

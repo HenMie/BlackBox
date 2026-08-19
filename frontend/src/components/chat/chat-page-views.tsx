@@ -8,10 +8,12 @@ import { TokenDisplay } from "@/components/token-display";
 import { AssistantChatSurface } from "@/components/chat/assistant-chat-surface";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
-import { MessageSquare, Settings, PanelLeftClose, PanelLeftOpen, Sparkles, Clock3, Plus } from "lucide-react";
+import { MessageSquare, Settings, Sparkles, Clock3, MoreHorizontal, Plus } from "lucide-react";
 import { motion, useMotionValue, useTransform } from "framer-motion";
 import type { Conversation } from "@/stores/chat-store";
 import type { Character } from "@/hooks/use-characters";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
 
 export interface ChatViewProps {
   conversationId: string;
@@ -23,10 +25,6 @@ export interface ChatViewProps {
   onMemoryOpen: () => void;
   onOpenSettings?: (characterId?: string) => void;
   onEditProfile?: (profileId: string) => void;
-  showRightPanel?: boolean;
-  onToggleLeftPanel?: () => void;
-  leftPanelCollapsed?: boolean;
-  canToggleLeftPanel?: boolean;
 }
 
 export function DesktopChatView({
@@ -39,106 +37,31 @@ export function DesktopChatView({
   onMemoryOpen,
   onOpenSettings,
   onEditProfile,
-  onToggleLeftPanel,
-  leftPanelCollapsed,
-  canToggleLeftPanel,
 }: ChatViewProps) {
-  const hasHeaderMeta = Boolean(
-    lastTokenUsage?.provider
-      || lastTokenUsage?.model
-      || conv
-      || character,
-  );
-  const leftPanelToggleLabel = leftPanelCollapsed ? t("expandPanel") : t("collapsePanel");
-  const settingsActionLabel = character
-    ? `${character.name} - ${t("goToSettings")}`
-    : t("goToSettings");
+  const title = conv?.title || character?.name || t("newChat");
 
   return (
     <>
       <header
         data-testid="desktop-chat-header-shell"
-        className="chat-header-dock z-10 shrink-0 px-2 pt-2"
+        className="chat-header-dock chat-header-surface z-10 flex min-h-24 shrink-0 items-center border-b px-8 py-5"
       >
         <div
           data-testid="desktop-chat-header"
-          className="chat-header-surface flex min-h-[68px] min-w-0 items-center gap-2 rounded-2xl px-3 py-2 lg:px-4"
+          className="flex min-w-0 flex-1 items-center justify-between gap-4"
         >
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onToggleLeftPanel}
-            disabled={!canToggleLeftPanel}
-            aria-label={leftPanelToggleLabel}
-            title={leftPanelToggleLabel}
-            className="h-10 w-10 shrink-0 rounded-xl text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
-          >
-            {leftPanelCollapsed ? <PanelLeftOpen aria-hidden="true" className="size-[18px]" /> : <PanelLeftClose aria-hidden="true" className="size-[18px]" />}
-          </Button>
-
-          <div className="flex min-w-0 flex-1 items-center gap-3 px-1.5 py-1">
-            {character && (
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--chat-selected)]">
-                {character.avatar_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={character.avatar_url}
-                    alt={character.name}
-                    width={40}
-                    height={40}
-                    className="h-10 w-10 rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="text-sm font-semibold text-[color:var(--chat-accent-strong)]">
-                    {character.name[0]?.toUpperCase()}
-                  </span>
-                )}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => onOpenSettings?.(character?.id)}
-                aria-label={settingsActionLabel}
-                title={settingsActionLabel}
-                className="group flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg text-left text-foreground transition-colors hover:text-[color:var(--chat-accent-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--chat-accent)]"
-              >
-                {character ? (
-                  <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-sm font-semibold">{character.name}</h2>
-                  </div>
-                ) : (
-                  <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{t("newChat")}</h2>
-                )}
-                <Settings aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-current" />
-              </button>
-              {hasHeaderMeta ? (
-                <div
-                  data-testid="desktop-archive-status"
-                  className="theme-archive-status-surface mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden"
-                >
-                  <TokenDisplay
-                    provider={lastTokenUsage?.provider}
-                    model={lastTokenUsage?.model}
-                    tokens={lastTokenUsage?.completion_tokens}
-                    className="theme-archive-accent-surface shrink-0 rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
-                  />
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {conv && (
-            <div className="max-w-[14rem] shrink-0">
-              <ConversationProfileSelector
-                conversationId={conv.id}
-                currentProfileId={conv.user_profile_id}
-                currentProfileName={currentProfileName ?? conv.user_profile_name}
-                onEditProfile={onEditProfile}
-              />
-            </div>
-          )}
+          <h2 className="truncate text-[22px] font-semibold leading-8 text-[color:var(--chat-accent-strong)]">
+            {title}
+          </h2>
+          <ChatHeaderMenu
+            conv={conv}
+            character={character}
+            currentProfileName={currentProfileName}
+            lastTokenUsage={lastTokenUsage}
+            t={t}
+            onOpenSettings={onOpenSettings}
+            onEditProfile={onEditProfile}
+          />
         </div>
       </header>
       <AssistantChatSurface
@@ -155,31 +78,90 @@ export function DesktopChatView({
 export function MobileChatView({
   conversationId,
   character,
-  lastTokenUsage,
   onMemoryOpen,
 }: ChatViewProps) {
   const conversation = useChatStore((state) => state.currentConversation);
   return (
-    <>
-      <div
-        data-testid="mobile-archive-status"
-        className="theme-archive-status-surface flex min-h-9 shrink-0 items-center gap-2 overflow-x-auto bg-[color:var(--chat-header-surface)] px-3 py-1.5 shadow-[0_1px_0_color-mix(in_oklab,var(--chat-divider)_72%,transparent)] scrollbar-none"
-      >
-        <TokenDisplay
-          provider={lastTokenUsage?.provider}
-          model={lastTokenUsage?.model}
-          tokens={lastTokenUsage?.completion_tokens}
-          className="theme-archive-accent-surface rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
-        />
-      </div>
-      <AssistantChatSurface
-        conversationId={conversationId}
-        conversation={conversation}
-        assistantName={character?.name}
-        memoryEnabled={character?.memory_enabled ?? false}
-        onMemoryOpen={onMemoryOpen}
-      />
-    </>
+    <AssistantChatSurface
+      conversationId={conversationId}
+      conversation={conversation}
+      assistantName={character?.name}
+      memoryEnabled={character?.memory_enabled ?? false}
+      onMemoryOpen={onMemoryOpen}
+    />
+  );
+}
+
+export function ChatHeaderMenu({
+  conv,
+  character,
+  currentProfileName,
+  lastTokenUsage,
+  t,
+  onOpenSettings,
+  onEditProfile,
+}: Pick<ChatViewProps, "conv" | "character" | "currentProfileName" | "lastTokenUsage" | "t" | "onOpenSettings" | "onEditProfile">) {
+  const settingsActionLabel = character
+    ? `${character.name} - ${t("goToSettings")}`
+    : t("goToSettings");
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-10 w-10 shrink-0 rounded-full text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
+          aria-label={t("conversationMenu")}
+          title={t("conversationMenu")}
+        >
+          <MoreHorizontal aria-hidden="true" className="size-5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(19rem,calc(100vw-1rem))] space-y-3 p-3">
+        {conv ? (
+          <div className="space-y-2">
+            <p className="px-1 text-xs font-medium text-muted-foreground">{t("conversationProfile")}</p>
+            <ConversationProfileSelector
+              conversationId={conv.id}
+              currentProfileId={conv.user_profile_id}
+              currentProfileName={currentProfileName ?? conv.user_profile_name}
+              onEditProfile={onEditProfile}
+            />
+          </div>
+        ) : null}
+        {lastTokenUsage?.provider || lastTokenUsage?.model ? (
+          <>
+            <Separator />
+            <div className="px-1" data-testid="desktop-archive-status">
+              <TokenDisplay
+                provider={lastTokenUsage?.provider}
+                model={lastTokenUsage?.model}
+                tokens={lastTokenUsage?.completion_tokens}
+                className="rounded-full border-0 bg-transparent px-0 py-0.5"
+              />
+            </div>
+          </>
+        ) : null}
+        {character ? (
+          <>
+            <Separator />
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full justify-start gap-2"
+              onClick={() => onOpenSettings?.(character.id)}
+              aria-label={settingsActionLabel}
+              title={settingsActionLabel}
+            >
+              <Settings aria-hidden="true" className="size-4" />
+              {t("characterSettings")}
+            </Button>
+          </>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -197,7 +179,7 @@ export function MobileSwipeContainer({
 
   return (
     <motion.div
-      className="flex h-full flex-col md:hidden"
+      className="flex h-full flex-col lg:hidden"
       style={{ x, opacity, touchAction: "pan-y" }}
       drag={show ? "x" : false}
       dragConstraints={{ left: 0, right: 0 }}

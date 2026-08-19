@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { X, Settings2, MessageSquare, Upload, Brain, Sparkles, ChevronRight } from "lucide-react";
+import { X, Settings2, MessageSquare, Upload, Brain, Sparkles, ChevronRight, Database } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
@@ -13,6 +13,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Character, type DiaryAutoRule, type MomentAutoRule } from "@/hooks/use-characters";
@@ -100,7 +107,6 @@ export function CharacterSettingsPanel({
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
   const saveRequestSeqRef = useRef(0);
-  const closeBtnRef = useRef<HTMLButtonElement>(null);
   characterIdRef.current = characterId;
 
   // Dialog state for complex settings
@@ -159,15 +165,6 @@ export function CharacterSettingsPanel({
   useEffect(() => {
     fetchCharacter();
   }, [fetchCharacter]);
-
-  // ── Focus close button on mount ───────────────────────────
-  useEffect(() => {
-    // Small delay to let the panel render
-    const timer = setTimeout(() => {
-      closeBtnRef.current?.focus();
-    }, 100);
-    return () => clearTimeout(timer);
-  }, []);
 
   // ── Escape key handler ────────────────────────────────────
   useEffect(() => {
@@ -395,19 +392,20 @@ export function CharacterSettingsPanel({
   // ── Loading state ─────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex flex-col gap-4 p-4">
+      <div role="status" aria-live="polite" aria-busy="true" className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-5 py-6 sm:px-8">
+        <span className="sr-only">{tCommon("loading")}</span>
         <div className="flex items-center justify-between">
           <Skeleton className="h-5 w-24" />
-          <Skeleton className="h-8 w-8 rounded-full" />
+          <Skeleton className="h-10 w-10 rounded-full" />
         </div>
         <div className="flex justify-center">
-          <Skeleton className="h-16 w-16 rounded-full" />
+          <Skeleton className="h-24 w-24 rounded-full" />
         </div>
-        <Skeleton className="h-8 w-full" />
+        <Skeleton className="mx-auto h-10 w-52 rounded-full" />
         <div className="h-px bg-paper-border/30" />
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="flex items-center justify-between">
-            <Skeleton className="h-4 w-32" />
+          <div key={i} className="flex min-h-14 items-center justify-between rounded-lg bg-muted/30 px-4">
+            <Skeleton className="h-4 w-36" />
             <Skeleton className="h-5 w-9 rounded-full" />
           </div>
         ))}
@@ -417,7 +415,7 @@ export function CharacterSettingsPanel({
 
   if (!character) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+      <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-3 p-8 text-center">
         <p
           role={loadError ? "alert" : undefined}
           className={loadError ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
@@ -436,27 +434,26 @@ export function CharacterSettingsPanel({
   return (
     <>
       <ScrollArea className="h-full">
-        <div className="flex flex-col gap-4 p-4">
-          {/* Header */}
-          <div className="paper-divider flex items-center justify-between pb-3">
+        <div className="sticky top-0 z-20 flex min-h-16 items-center justify-between border-b border-[color:var(--chat-divider)] bg-[color:var(--friends-detail-surface)] px-5 sm:px-7">
             <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold">{t("characterSettings")}</h3>
+              <h2 className="truncate text-lg font-semibold">{t("characterSettings")}</h2>
             </div>
             <Button
-              ref={closeBtnRef}
               variant="ghost"
               size="icon"
               onClick={onClose}
               aria-label={t("closeSettings")}
               title={t("closeSettings")}
-              className="h-7 w-7 shrink-0 rounded-md border border-transparent bg-transparent shadow-none hover:bg-paper-muted/18"
+              className="h-10 w-10 shrink-0 rounded-full border border-transparent bg-transparent shadow-none hover:bg-[color:var(--chat-hover)]"
             >
-              <X className="size-4" />
+              <X aria-hidden="true" className="size-5" />
             </Button>
-          </div>
+        </div>
+
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 pb-12 pt-7 sm:px-8">
 
           {/* Profile Section */}
-          <div className="flex flex-col items-center gap-3 border-b border-paper-border/12 px-2 pb-4 pt-1">
+          <div className="flex flex-col items-center gap-3 border-b border-[color:var(--chat-divider)] px-2 pb-7">
             <div className="rounded-full">
               <AvatarUploader
                 currentAvatarUrl={avatarUrl}
@@ -469,7 +466,7 @@ export function CharacterSettingsPanel({
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
-              className="h-8 max-w-[200px] border-paper-border/18 bg-transparent text-center text-sm shadow-none"
+              className="friends-control-surface h-10 max-w-[220px] rounded-full border-[color:var(--chat-divider)] text-center text-sm font-medium shadow-none"
               placeholder={tCommon("name")}
             />
             {/* Save status indicator */}
@@ -497,7 +494,7 @@ export function CharacterSettingsPanel({
           </div>
 
           {/* Prompt scheme */} 
-          <div className="space-y-2">
+          <div className="space-y-2 border-b border-[color:var(--chat-divider)] pb-5">
             <AdvancedSettingRow
               icon={Settings2}
               label={tc("promptScheme")}
@@ -506,7 +503,7 @@ export function CharacterSettingsPanel({
           </div>
 
           {/* Memory Settings */}
-          <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
+          <div className="friends-settings-section space-y-4 rounded-lg p-4">
             <SectionHeader icon={Brain} label={tc("memorySettings")} />
             <SettingSwitch
               label={tc("memoryEnabled")}
@@ -517,7 +514,7 @@ export function CharacterSettingsPanel({
           </div>
 
           {/* Feature Settings */}
-          <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
+          <div className="space-y-4 border-b border-[color:var(--chat-divider)] pb-6">
             <SectionHeader icon={Sparkles} label={tc("featureSettings")} />
             <SettingSwitch
               label={tc("diaryEnabled")}
@@ -526,7 +523,7 @@ export function CharacterSettingsPanel({
               onCheckedChange={handleDiaryEnabledChange}
             />
             {diaryEnabled && (
-              <div className="ml-1 space-y-2 rounded-md border border-paper-border/10 bg-paper-muted/16 p-3">
+              <div className="friends-settings-section ml-1 space-y-2 rounded-lg p-4">
                 <div className="space-y-1">
                   <Label htmlFor={diaryFixedTimeId} className="text-xs">
                     {tc("diaryFixedTime")}
@@ -537,7 +534,7 @@ export function CharacterSettingsPanel({
                     value={diaryAutoRule.time}
                     aria-describedby={diaryFixedTimeDescriptionId}
                     onChange={(e) => setDiaryAutoRule({ time: e.target.value })}
-                    className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                    className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                   />
                   <p id={diaryFixedTimeDescriptionId} className="text-xs text-muted-foreground">
                     {tc("diaryFixedTimeDesc")}
@@ -552,21 +549,28 @@ export function CharacterSettingsPanel({
               onCheckedChange={handleMomentEnabledChange}
             />
             {momentEnabled && (
-              <div className="ml-1 space-y-3 rounded-md border border-paper-border/10 bg-paper-muted/16 p-3">
+              <div className="friends-settings-section ml-1 space-y-3 rounded-lg p-4">
                 <div className="space-y-1">
                   <Label htmlFor={momentAutoRuleModeId} className="text-xs">
                     {tc("momentAutoRuleMode")}
                   </Label>
-                  <select
-                    id={momentAutoRuleModeId}
+                  <Select
                     value={momentAutoRule.mode}
-                    onChange={(e) => updateMomentRuleMode(e.target.value as MomentAutoRule["mode"])}
-                    className="h-8 w-full rounded-md border border-paper-border/18 bg-transparent px-2 text-xs"
+                    onValueChange={(value) => updateMomentRuleMode(value as MomentAutoRule["mode"])}
                   >
-                    <option value="fixed_time">{tc("momentAutoRuleFixedTime")}</option>
-                    <option value="probability">{tc("momentAutoRuleProbability")}</option>
-                    <option value="random_window">{tc("momentAutoRuleRandomWindow")}</option>
-                  </select>
+                    <SelectTrigger
+                      id={momentAutoRuleModeId}
+                      aria-label={tc("momentAutoRuleMode")}
+                      className="friends-control-surface h-9 w-full border-[color:var(--chat-divider)] text-sm shadow-none"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="fixed_time">{tc("momentAutoRuleFixedTime")}</SelectItem>
+                      <SelectItem value="probability">{tc("momentAutoRuleProbability")}</SelectItem>
+                      <SelectItem value="random_window">{tc("momentAutoRuleRandomWindow")}</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="space-y-1">
@@ -580,7 +584,7 @@ export function CharacterSettingsPanel({
                     max={5}
                     value={momentAutoRule.daily_max_posts}
                     onChange={(e) => updateMomentDailyMax(e.target.value)}
-                    className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                    className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                   />
                 </div>
 
@@ -599,7 +603,7 @@ export function CharacterSettingsPanel({
                           fixed_time: { ...prev.fixed_time, time: e.target.value },
                         }))
                       }
-                      className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                      className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                     />
                   </div>
                 )}
@@ -617,7 +621,7 @@ export function CharacterSettingsPanel({
                         max={1440}
                         value={momentAutoRule.probability.interval_minutes}
                         onChange={(e) => updateProbabilityInterval(e.target.value)}
-                        className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                        className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                       />
                     </div>
                     <div className="space-y-1">
@@ -632,7 +636,7 @@ export function CharacterSettingsPanel({
                         step="0.01"
                         value={momentAutoRule.probability.probability}
                         onChange={(e) => updateProbabilityValue(e.target.value)}
-                        className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                        className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                       />
                     </div>
                   </div>
@@ -658,7 +662,7 @@ export function CharacterSettingsPanel({
                               },
                             }))
                           }
-                          className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                          className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                         />
                       </div>
                       <div className="space-y-1">
@@ -678,7 +682,7 @@ export function CharacterSettingsPanel({
                               },
                             }))
                           }
-                          className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                          className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                         />
                       </div>
                     </div>
@@ -693,7 +697,7 @@ export function CharacterSettingsPanel({
                         max={5}
                         value={momentAutoRule.random_window.posts_per_day}
                         onChange={(e) => updateRandomPostsPerDay(e.target.value)}
-                        className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
+                        className="friends-control-surface h-9 border-[color:var(--chat-divider)] text-sm shadow-none"
                       />
                     </div>
                   </div>
@@ -703,7 +707,8 @@ export function CharacterSettingsPanel({
           </div>
 
           {/* Bottom actions */} 
-          <div className="space-y-2">
+          <div className="space-y-3">
+            <SectionHeader icon={Database} label={tc("dataManagement")} />
             <AdvancedSettingRow
               icon={MessageSquare}
               label={t("conversationManagement")}
@@ -778,10 +783,10 @@ export function CharacterSettingsPanel({
 function SectionHeader({ icon: Icon, label }: { icon: React.ComponentType<{ className?: string }>; label: string }) {
   return (
     <div className="flex items-center gap-2">
-      <Icon className="size-3.5 text-muted-foreground/72" />
-      <h4 className="paper-eyebrow text-[10px] font-medium text-muted-foreground">
+      <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
+      <h3 className="text-xs font-semibold text-muted-foreground">
         {label}
-      </h4>
+      </h3>
     </div>
   );
 }
@@ -801,11 +806,11 @@ function AdvancedSettingRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-sm transition-colors hover:bg-paper-muted/18"
+      className="flex min-h-11 w-full items-center gap-3 rounded-lg border border-transparent px-3 py-2.5 text-sm transition-colors hover:bg-[color:var(--chat-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Icon className="size-4 text-muted-foreground shrink-0" />
+      <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="flex-1 text-left">{label}</span>
-      <ChevronRight className="size-4 text-muted-foreground shrink-0" />
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
     </button>
   );
 }
@@ -824,17 +829,17 @@ function SettingSwitch({
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex min-h-12 items-center justify-between gap-4">
       <div className="min-w-0 space-y-0.5">
-        <Label className="text-xs text-foreground/88">{label}</Label>
+        <Label className="text-sm font-medium text-foreground">{label}</Label>
         {description && (
-          <p className="text-[11px] text-muted-foreground/78 leading-tight">{description}</p>
+          <p className="text-xs leading-5 text-muted-foreground">{description}</p>
         )}
       </div>
       <Switch
         aria-label={label}
         size="sm"
-        className="shrink-0 data-[state=checked]:bg-primary/78 data-[state=unchecked]:bg-paper-muted border-paper-border/18 shadow-none"
+        className="shrink-0 border-[color:var(--chat-divider)] shadow-none data-[state=checked]:bg-primary data-[state=unchecked]:bg-muted"
         checked={checked}
         onCheckedChange={onCheckedChange}
       />

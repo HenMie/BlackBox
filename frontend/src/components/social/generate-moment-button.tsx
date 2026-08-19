@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-interface GenerateMomentCharacter {
+export interface GenerateMomentCharacter {
   readonly id: string;
   readonly name: string;
   readonly avatar_url: string | null;
@@ -39,11 +39,10 @@ function resolveGenerationErrorMessage(error: unknown, fallback: string): string
   return fallback;
 }
 
-export function GenerateMomentButton({
+export function useMomentGeneration({
   characterId,
-  characters,
   onGenerated,
-}: GenerateMomentButtonProps) {
+}: Pick<GenerateMomentButtonProps, "characterId" | "onGenerated">) {
   const t = useTranslations("social");
   const [generating, setGenerating] = useState(false);
   const characterIdRef = useRef(characterId);
@@ -88,6 +87,16 @@ export function GenerateMomentButton({
     }
   }, [characterId, isCurrentGenerationRequest, onGenerated, t]);
 
+  return { generating, generate: handleGenerate } as const;
+}
+
+export function GenerateMomentButton({
+  characterId,
+  characters,
+  onGenerated,
+}: GenerateMomentButtonProps) {
+  const t = useTranslations("social");
+  const { generating, generate } = useMomentGeneration({ characterId, onGenerated });
   const idleLabel = characterId ? t("generateMoment") : t("chooseCharacterToGenerate");
   const buttonLabel = generating ? t("generating") : idleLabel;
   const floatingButton = (
@@ -103,7 +112,7 @@ export function GenerateMomentButton({
       }}
       whileHover={{ scale: 1.05 }}
       whileTap={{ scale: 0.9 }}
-      onClick={characterId ? () => void handleGenerate(characterId) : undefined}
+      onClick={characterId ? () => void generate(characterId) : undefined}
       disabled={generating}
       aria-busy={generating}
       aria-label={buttonLabel}
@@ -135,7 +144,7 @@ export function GenerateMomentButton({
               <DropdownMenuItem
                 key={character.id}
                 className="gap-2.5 rounded-md px-2 py-2"
-                onSelect={() => void handleGenerate(character.id)}
+                onSelect={() => void generate(character.id)}
               >
                 <Avatar size="sm" aria-hidden="true">
                   {character.avatar_url ? (

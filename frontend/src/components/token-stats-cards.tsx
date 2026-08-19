@@ -1,7 +1,6 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { TokenUsageSummary } from "@/hooks/use-token-usage";
 import { sumTokenUsageBreakdowns } from "@/lib/token-usage-breakdown";
@@ -36,19 +35,19 @@ export function TokenStatsCards({ summary, loading, error }: Props) {
 
   if (loading && summary.length === 0) {
     return (
-      <div className="space-y-3" aria-busy="true">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="overflow-hidden rounded-lg border bg-[color:var(--settings-section,var(--background))] shadow-none" aria-busy="true">
+        <div className="grid grid-cols-2 md:grid-cols-4">
           {Array.from({ length: 4 }, (_, index) => (
-            <Card key={index}>
-              <CardContent className="space-y-2 p-4">
+            <div key={index} className="space-y-2 border-b border-r p-4 md:border-b-0 last:border-r-0">
                 <Skeleton className="h-3 w-20" />
                 <Skeleton className="h-7 w-24" />
-              </CardContent>
-            </Card>
+            </div>
           ))}
         </div>
-        <Skeleton className="h-3 w-28" />
-        <Skeleton className="h-9 w-full" />
+        <div className="space-y-2 border-t p-4">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-9 w-full" />
+        </div>
       </div>
     );
   }
@@ -76,27 +75,25 @@ export function TokenStatsCards({ summary, loading, error }: Props) {
     : cards;
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <section className="overflow-hidden rounded-lg border bg-[color:var(--settings-section,var(--background))] shadow-none">
+      <div className="grid grid-cols-2 md:grid-cols-4">
         {displayedCards.map((card) => (
-          <Card key={card.label}>
-            <CardContent className="p-4">
+          <div key={card.label} className="border-b border-r p-4 md:border-b-0 last:border-r-0">
               <p className="text-xs text-muted-foreground">{card.label}</p>
-              <p className="mt-1 font-mono text-xl font-bold" title={card.exact}>
+              <p className="mt-1 font-mono text-xl font-semibold" title={card.exact}>
                 {card.display}
               </p>
-            </CardContent>
-          </Card>
+          </div>
         ))}
       </div>
       {!unavailable ? (
-        <div className="space-y-2">
+        <div className="space-y-2 border-t p-4">
           <p className="text-xs font-medium text-muted-foreground">
             {tBreakdown("title")}
           </p>
           <TokenUsageBreakdownSummary breakdown={totals} />
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }

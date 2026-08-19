@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { StoriesBar } from "@/components/social/stories-bar";
+import { DiscoverySubnav } from "@/components/social/discovery-subnav";
 import { AnniversaryCalendar } from "@/components/anniversary-calendar";
 import { useCharacters } from "@/hooks/use-characters";
 import { Button } from "@/components/ui/button";
@@ -84,9 +85,14 @@ export default function CalendarPage() {
   if (!authed) return null;
 
   return (
-    <AppLayout>
-      <div className="flex h-full flex-col" data-module="social">
-        <header className="paper-divider sticky top-0 z-20 shrink-0 border-b border-paper-border/70 bg-surface-header/88 backdrop-blur-xl">
+    <AppLayout
+      leftPanel={<DiscoverySubnav activeMode={null} />}
+      leftPanelVariant="discovery"
+      mobileShowChat
+      mobileHideTitleBar
+    >
+      <div className="social-discovery-page flex h-full flex-col" data-module="social-calendar">
+        <header className="discovery-header sticky top-0 z-20 shrink-0 border-b shadow-none">
           <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 md:px-6">
             <div className="flex items-start gap-3">
               <div className="flex min-w-0 items-start gap-3">

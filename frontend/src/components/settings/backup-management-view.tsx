@@ -3,11 +3,9 @@
 import { useId, type ChangeEvent, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import {
-  Archive,
   ArrowDownToLine,
   Clock3,
   FileUp,
-  History,
   PackageCheck,
   RefreshCw,
   ShieldAlert,
@@ -22,7 +20,6 @@ import type {
 import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
@@ -164,43 +161,12 @@ export function BackupManagementView({
   title,
   description,
 }: BackupManagementViewProps) {
-  const t = useTranslations("settings");
-  const activeExportJobId = operation?.kind === "export" ? operation.jobId : null;
-
   return (
     <div className="space-y-6" data-module="memory-vault">
       <SettingsPanelIntro
         title={title}
         description={description}
       />
-
-      <section className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.85fr)]">
-        <div className="rounded-xl border border-border/60 bg-background/96 px-5 py-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {activeExportJobId ? <Badge>{t("exportPolling")}</Badge> : null}
-              </div>
-              <p className="text-sm font-medium text-foreground">{t("manualExportTitle")}</p>
-            </div>
-            <Archive className="mt-1 size-4 shrink-0 text-primary" />
-          </div>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("manualExportDesc")}</p>
-        </div>
-
-        <div className="rounded-xl border border-border/60 bg-background/96 px-5 py-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary">{backups.length}</Badge>
-              </div>
-              <p className="text-sm font-medium text-foreground">{t("autoBackupsTitle")}</p>
-            </div>
-            <History className="mt-1 size-4 shrink-0 text-primary" />
-          </div>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("autoBackupsDesc")}</p>
-        </div>
-      </section>
 
       <ManualExportSection
         actionMsg={exportActionMsg}
@@ -328,7 +294,6 @@ function ManualExportSection({
     <SettingsPanelCard
       title={t("manualExportTitle")}
       description={t("manualExportDesc")}
-      className="rounded-xl"
       contentClassName="space-y-4"
       action={
         <div className="flex flex-wrap items-center gap-2">
@@ -394,7 +359,7 @@ function ManualExportSection({
         <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-4 text-sm text-muted-foreground">{t("noExports")}</div>
       ) : exports.length > 0 ? (
         <div className="space-y-3">
-          <div className="grid gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:grid-cols-[minmax(0,1.4fr)_minmax(0,0.7fr)_auto] sm:px-2">
+          <div className="grid gap-2 text-xs font-medium text-muted-foreground sm:grid-cols-[minmax(0,1.4fr)_minmax(0,0.7fr)_auto] sm:px-2">
             <span>归档记录</span>
             <span>状态 / 大小</span>
             <span className="text-right">操作</span>
@@ -450,13 +415,12 @@ function AutomaticBackupSection({
     <SettingsPanelCard
       title={t("autoBackupsTitle")}
       description={t("autoBackupsDesc")}
-      className="rounded-xl"
       contentClassName="space-y-4"
       action={restoreInProgress ? <Badge>{t("restorePolling")}</Badge> : undefined}
     >
       <BackupActionFeedback message={actionMsg} onRetry={retryJobStatus} />
 
-      <div className="rounded-xl border border-border/60 bg-background px-4 py-4">
+      <div className="rounded-lg border border-border/60 bg-background px-4 py-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
             <p className="text-sm font-medium text-foreground">{importLabel}</p>
@@ -580,8 +544,7 @@ function ExportRow({
   const downloadLabel = `${downloading ? tc("downloading") : t("downloadExport")} ${item.filename ?? item.job_id}`;
 
   return (
-    <Card className="rounded-xl border-border/60 bg-background shadow-none">
-      <CardContent className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-background px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={statusVariant}>{statusLabel}</Badge>
@@ -620,8 +583,7 @@ function ExportRow({
         >
           {downloading ? tc("downloading") : t("downloadExport")}
         </Button>
-      </CardContent>
-    </Card>
+    </div>
   );
 }
 
@@ -638,8 +600,7 @@ function BackupRow({
   const restoreLabel = `${t("restore")} ${backup.filename}`;
 
   return (
-    <Card className="rounded-xl border-border/60 bg-background shadow-none">
-      <CardContent className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-background px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{backup.size_human}</Badge>
@@ -659,8 +620,7 @@ function BackupRow({
           <FileUp className="size-4" aria-hidden="true" />
           {t("restore")}
         </Button>
-      </CardContent>
-    </Card>
+    </div>
   );
 }
 

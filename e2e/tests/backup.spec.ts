@@ -1,15 +1,17 @@
 import { test, expect } from "../fixtures/auth.fixture";
 
 test.describe("Backup & Restore", () => {
-  test("should keep backup entry reachable from settings overview or deep link", async ({ authenticatedPage }) => {
+  test("should keep backup entry reachable from settings navigation or deep link", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
     await expect(
-      authenticatedPage.getByText(/Data safety & backups|数据安全与备份/i).first(),
+      authenticatedPage
+        .getByRole("navigation", { name: /Settings|设置/i })
+        .getByRole("button", { name: /Backup & recovery|备份与恢复/i }),
     ).toBeVisible();
 
     await authenticatedPage.goto("/settings?panel=backup");
     await expect(
-      authenticatedPage.getByText(/Export Data|导出数据|Data safety & backups|数据安全与备份/i).first(),
+      authenticatedPage.getByText(/Manual Export|手动导出|Backup & recovery|备份与恢复/i).first(),
     ).toBeVisible();
   });
 

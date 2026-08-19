@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BrainIcon, Check, Cpu, Loader2 } from "lucide-react";
+import { BrainIcon, Check, Cpu, Loader2, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -27,7 +27,7 @@ function Welcome({ name }: { name?: string }) {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col items-center px-6 py-12 text-center sm:py-16">
       <div className="mb-5 grid size-14 place-items-center rounded-full bg-primary/10 text-primary shadow-sm">
-        <span className="text-xl" aria-hidden="true">✦</span>
+        <Sparkles aria-hidden="true" className="size-6" />
       </div>
       <h2 className="max-w-full text-balance text-lg font-semibold tracking-tight sm:text-xl">
         {name ? t("welcomeTitle", { name }) : t("welcomeTitleGeneric")}
@@ -47,7 +47,7 @@ function MemoryComposerButton({ onOpen }: { onOpen: () => void }) {
       variant="ghost"
       size="icon"
       onClick={onOpen}
-      className="size-7 rounded-full text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground"
+      className="size-9 rounded-full text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
       tooltip={t("manageMemory")}
       side="bottom"
       aria-label={t("manageMemory")}
@@ -102,7 +102,7 @@ function ModelComposerButton({ conversation }: { conversation: Conversation | nu
           type="button"
           variant="ghost"
           size="icon"
-          className="h-7 max-w-40 rounded-full px-2 text-muted-foreground hover:bg-muted-foreground/15 hover:text-foreground"
+          className="h-9 max-w-40 rounded-full px-2 text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
           tooltip={t("configureModel")}
           side="bottom"
           aria-label={t("configureModel")}
@@ -206,7 +206,7 @@ export function AssistantChatSurface({
       : undefined;
   return (
     <BlackBoxAssistantRuntimeProvider conversationId={conversationId}>
-      <section className="relative min-h-0 flex-1 overflow-hidden bg-[color:var(--chat-canvas)]">
+      <section className="relative min-h-0 flex-1 overflow-hidden bg-[color:var(--chat-canvas-surface)]">
         <Thread
           components={{
             Welcome: () => <Welcome name={assistantName} />,

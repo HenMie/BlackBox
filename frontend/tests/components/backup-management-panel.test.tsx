@@ -32,10 +32,10 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function expectFeedbackInCard(element: HTMLElement, title: string) {
-  const card = element.closest<HTMLElement>('[data-slot="card"]');
-  expect(card).not.toBeNull();
-  expect(within(card!).getByText(title)).toBeInTheDocument();
+function expectFeedbackInSection(element: HTMLElement, title: string) {
+  const section = element.closest<HTMLElement>("[data-settings-panel-section]");
+  expect(section).not.toBeNull();
+  expect(within(section!).getByText(title)).toBeInTheDocument();
 }
 
 describe("BackupManagementPanel", () => {
@@ -119,7 +119,7 @@ describe("BackupManagementPanel", () => {
     expect(refresh).not.toHaveBeenCalled();
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("settings.exportReady");
-    expectFeedbackInCard(status, "settings.manualExportTitle");
+    expectFeedbackInSection(status, "settings.manualExportTitle");
   });
 
   it("refreshes only export history when export polling fails", async () => {
@@ -154,7 +154,7 @@ describe("BackupManagementPanel", () => {
     expect(refresh).not.toHaveBeenCalled();
     const alert = screen.getByRole("alert", { name: "settings.exportFailed" });
     expect(alert).toHaveAccessibleDescription("export worker failed");
-    expectFeedbackInCard(alert, "settings.manualExportTitle");
+    expectFeedbackInSection(alert, "settings.manualExportTitle");
     expect(screen.queryByText("settings.exportPolling")).not.toBeInTheDocument();
 
     await act(async () => {
@@ -195,7 +195,7 @@ describe("BackupManagementPanel", () => {
     expect(alert).toHaveAccessibleDescription(
       /export status unavailable.*settings.jobStatusRetryHint/,
     );
-    expectFeedbackInCard(alert, "settings.manualExportTitle");
+    expectFeedbackInSection(alert, "settings.manualExportTitle");
     expect(screen.getByRole("button", { name: "settings.exporting" })).toBeDisabled();
     expect(refreshExports).toHaveBeenCalledTimes(1);
 
@@ -360,7 +360,7 @@ describe("BackupManagementPanel", () => {
 
     const alert = await screen.findByRole("alert", { name: "settings.exportFailed" });
     expect(alert).toHaveAccessibleDescription("export queue offline");
-    expectFeedbackInCard(alert, "settings.manualExportTitle");
+    expectFeedbackInSection(alert, "settings.manualExportTitle");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refreshExports).not.toHaveBeenCalled();
@@ -417,7 +417,7 @@ describe("BackupManagementPanel", () => {
     expect(refreshExports).not.toHaveBeenCalled();
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("settings.restoreReady rebuild queued");
-    expectFeedbackInCard(status, "settings.autoBackupsTitle");
+    expectFeedbackInSection(status, "settings.autoBackupsTitle");
     expect(screen.queryByText("settings.restorePolling")).not.toBeInTheDocument();
   });
 
@@ -471,7 +471,7 @@ describe("BackupManagementPanel", () => {
     });
     const alert = await screen.findByRole("alert", { name: "settings.restoreFailed" });
     expect(alert).toHaveAccessibleDescription("restore staging failed");
-    expectFeedbackInCard(alert, "settings.autoBackupsTitle");
+    expectFeedbackInSection(alert, "settings.autoBackupsTitle");
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshBackups).not.toHaveBeenCalled();
     expect(refreshExports).not.toHaveBeenCalled();
@@ -505,7 +505,7 @@ describe("BackupManagementPanel", () => {
 
     const alert = screen.getByRole("alert", { name: "settings.restoreFailed" });
     expect(alert).toHaveAccessibleDescription("restore worker failed");
-    expectFeedbackInCard(alert, "settings.autoBackupsTitle");
+    expectFeedbackInSection(alert, "settings.autoBackupsTitle");
     expect(screen.queryByText("settings.restorePolling")).not.toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
     expect(refreshBackups).not.toHaveBeenCalled();
@@ -676,7 +676,7 @@ describe("BackupManagementPanel", () => {
     });
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("imported ok warn one warn two");
-    expectFeedbackInCard(status, "settings.autoBackupsTitle");
+    expectFeedbackInSection(status, "settings.autoBackupsTitle");
   });
 
   it("rejects unsupported backup archives before opening confirmation", () => {
@@ -713,7 +713,7 @@ describe("BackupManagementPanel", () => {
     });
     const alert = await screen.findByRole("alert", { name: "settings.importFailed" });
     expect(alert).toHaveAccessibleDescription("import archive rejected");
-    expectFeedbackInCard(alert, "settings.autoBackupsTitle");
+    expectFeedbackInSection(alert, "settings.autoBackupsTitle");
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -768,7 +768,7 @@ describe("BackupManagementPanel", () => {
     expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("settings.downloadStarted");
-    expectFeedbackInCard(status, "settings.manualExportTitle");
+    expectFeedbackInSection(status, "settings.manualExportTitle");
   });
 
   it("shows the concrete download failure by action", async () => {
@@ -809,7 +809,7 @@ describe("BackupManagementPanel", () => {
 
     const alert = await screen.findByRole("alert", { name: "settings.downloadFailed" });
     expect(alert).toHaveAccessibleDescription("download token expired");
-    expectFeedbackInCard(alert, "settings.manualExportTitle");
+    expectFeedbackInSection(alert, "settings.manualExportTitle");
   });
 
   it("locks every data action while an export download is in flight", async () => {

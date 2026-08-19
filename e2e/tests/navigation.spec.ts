@@ -1,17 +1,31 @@
 import { test, expect } from "../fixtures/auth.fixture";
 
 test.describe("Navigation", () => {
+  test("should persist the expanded desktop navigation preference", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/friends", { waitUntil: "domcontentloaded" });
+    const aside = authenticatedPage.locator("aside");
+    await expect(aside).toHaveAttribute("data-desktop-rail-expanded", "true");
+
+    await authenticatedPage.getByRole("button", { name: /收起导航|Collapse navigation/i }).click();
+    await expect(aside).toHaveAttribute("data-desktop-rail-expanded", "false");
+
+    await authenticatedPage.getByRole("button", { name: /发现|Discover/i }).click();
+    await expect(authenticatedPage).toHaveURL(/\/social/);
+    await expect(authenticatedPage.locator("aside")).toHaveAttribute(
+      "data-desktop-rail-expanded",
+      "false",
+    );
+  });
+
   test("should navigate between main tabs", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/");
 
-    // Desktop sidebar has 3 nav buttons with aria-labels matching the tab names
-    // The nav buttons use aria-label from nav translations: Messages, Social, Settings
-    // (or 消息, 社交, 设置 in zh-CN)
+    // Desktop sidebar buttons use the localized navigation labels.
 
-    // Navigate to Social
+    // Navigate to Discover
     const socialButton = authenticatedPage
       .locator("aside")
-      .getByRole("button", { name: /Social|社交/i });
+      .getByRole("button", { name: /Discover|发现/i });
     await expect(socialButton).toBeVisible();
     await socialButton.click();
     await expect(authenticatedPage).toHaveURL(/\/social/);

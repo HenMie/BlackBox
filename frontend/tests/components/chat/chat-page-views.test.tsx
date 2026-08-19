@@ -90,10 +90,6 @@ function buildDesktopProps(
     t: ((key: string) => key) as ComponentProps<typeof DesktopChatView>["t"],
     onMemoryOpen: vi.fn(),
     onOpenSettings: vi.fn(),
-    showRightPanel: false,
-    onToggleLeftPanel: vi.fn(),
-    leftPanelCollapsed: false,
-    canToggleLeftPanel: true,
     ...overrides,
   };
 }
@@ -295,12 +291,27 @@ describe("Chat page views", () => {
     expect(button).toHaveAttribute("title", "Opening...");
   });
 
-  it("keeps trust surfaces in the desktop header without repeating the user profile name", () => {
+  it("keeps the desktop header to the title and conversation menu", async () => {
+    const user = userEvent.setup();
     const onOpenSettings = vi.fn();
 
-    render(<DesktopChatView {...buildDesktopProps({ onOpenSettings })} />);
+    render(<DesktopChatView {...buildDesktopProps({
+      onOpenSettings,
+      lastTokenUsage: {
+        prompt_tokens: 20,
+        completion_tokens: 8,
+        total_tokens: 28,
+        provider: "openai",
+        model: "gpt-5",
+      },
+    })} />);
 
-    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Chat with Alice" })).toBeInTheDocument();
+    expect(screen.queryByTestId("conversation-profile-selector")).not.toBeInTheDocument();
+    const menuButton = screen.getByRole("button", { name: "conversationMenu" });
+    expect(menuButton).toHaveAttribute("title", "conversationMenu");
+    await user.click(menuButton);
+
     const settingsButton = screen.getByRole("button", { name: "Alice - goToSettings" });
     expect(settingsButton).toHaveAttribute("type", "button");
     expect(settingsButton).toHaveAttribute("title", "Alice - goToSettings");
@@ -313,29 +324,21 @@ describe("Chat page views", () => {
       }),
     );
     expect(screen.queryByText("Work Mode")).not.toBeInTheDocument();
-    const collapseButton = screen.getByRole("button", { name: "collapsePanel" });
-    expect(collapseButton).toHaveAttribute("type", "button");
-    expect(collapseButton).toHaveAttribute("title", "collapsePanel");
-    expect(screen.getByTestId("desktop-chat-header").className).toContain("min-h-[68px]");
-    expect(screen.getByTestId("desktop-chat-header-shell")).toHaveClass("chat-header-dock");
-    expect(screen.getByTestId("desktop-chat-header")).toHaveClass("chat-header-surface", "rounded-2xl");
+    expect(screen.getByTestId("desktop-chat-header-shell")).toHaveClass(
+      "chat-header-dock",
+      "chat-header-surface",
+      "min-h-24",
+    );
     const statusRow = screen.getByTestId("desktop-archive-status");
-    expect(statusRow).toHaveClass("theme-archive-status-surface");
-    expect(statusRow.className).toContain("overflow-hidden");
     const tokenDisplay = within(statusRow).getByTestId("token-display");
-    expect(tokenDisplay).toHaveClass("theme-archive-accent-surface");
+    expect(tokenDisplay).toHaveClass("rounded-full", "border-0", "bg-transparent");
     expect(screen.queryByText("online")).not.toBeInTheDocument();
+    await user.click(settingsButton);
+    expect(onOpenSettings).toHaveBeenCalledWith("char-1");
   });
 
-  it("titles the desktop panel expand control", () => {
-    render(<DesktopChatView {...buildDesktopProps({ leftPanelCollapsed: true })} />);
-
-    const expandButton = screen.getByRole("button", { name: "expandPanel" });
-    expect(expandButton).toHaveAttribute("type", "button");
-    expect(expandButton).toHaveAttribute("title", "expandPanel");
-  });
-
-  it("prefers refreshed currentProfileName for the selector", () => {
+  it("prefers refreshed currentProfileName in the conversation menu", async () => {
+    const user = userEvent.setup();
     render(
       <DesktopChatView
         {...buildDesktopProps({
@@ -344,6 +347,7 @@ describe("Chat page views", () => {
         })}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "conversationMenu" }));
 
     expect(mockConversationProfileSelector).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -382,12 +386,11 @@ describe("Chat page views", () => {
     expect(screen.queryByText("online")).not.toBeInTheDocument();
   });
 
-  it("renders the mobile token status row", () => {
+  it("keeps mobile trust controls in the shared header instead of the thread", () => {
     render(<MobileChatView {...buildDesktopProps()} />);
 
-    const statusRow = screen.getByTestId("mobile-archive-status");
-    expect(statusRow).toHaveClass("theme-archive-status-surface");
-    expect(statusRow.className).toContain("bg-[color:var(--chat-header-surface)]");
-    expect(within(statusRow).getByTestId("token-display")).toHaveClass("theme-archive-accent-surface");
+    expect(screen.getByTestId("assistant-chat-surface")).toBeInTheDocument();
+    expect(screen.queryByTestId("mobile-archive-status")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("token-display")).not.toBeInTheDocument();
   });
 });

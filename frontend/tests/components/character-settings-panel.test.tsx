@@ -528,13 +528,14 @@ describe("CharacterSettingsPanel", () => {
     const modeSelect = screen.getByRole("combobox", {
       name: "character.momentAutoRuleMode",
     });
-    expect(modeSelect).toHaveValue("fixed_time");
+    expect(modeSelect).toHaveTextContent("character.momentAutoRuleFixedTime");
     expect(
       screen.getByRole("spinbutton", { name: "character.momentDailyMaxPosts" }),
     ).toHaveValue(1);
     expect(screen.getByLabelText("character.momentFixedTime")).toHaveValue("20:00");
 
-    await user.selectOptions(modeSelect, "probability");
+    await user.click(modeSelect);
+    await user.click(screen.getByRole("option", { name: "character.momentAutoRuleProbability" }));
     expect(
       screen.getByRole("spinbutton", { name: "character.momentProbabilityInterval" }),
     ).toHaveValue(60);
@@ -542,7 +543,8 @@ describe("CharacterSettingsPanel", () => {
       screen.getByRole("spinbutton", { name: "character.momentProbabilityValue" }),
     ).toHaveValue(0.3);
 
-    await user.selectOptions(modeSelect, "random_window");
+    await user.click(modeSelect);
+    await user.click(screen.getByRole("option", { name: "character.momentAutoRuleRandomWindow" }));
     expect(screen.getByLabelText("character.momentRandomStart")).toHaveValue("09:00");
     expect(screen.getByLabelText("character.momentRandomEnd")).toHaveValue("22:00");
     expect(

@@ -12,7 +12,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
       if (
-        (key === "editCharacterFor" || key === "deleteCharacterFor" || key === "confirmDeleteFor") &&
+        ["editCharacterFor", "deleteCharacterFor", "confirmDeleteFor", "friendActions"].includes(key) &&
         typeof values?.name === "string"
       ) {
         return `${key}:${values.name}`;
@@ -86,7 +86,8 @@ describe("CharacterSidebar", () => {
     render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
 
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("noCharacters");
+    expect(status).toHaveTextContent("emptyTitle");
+    expect(status).toHaveTextContent("emptyDescription");
     expect(status).toHaveAttribute("aria-live", "polite");
     const createButtons = screen.getAllByRole("button", { name: "newCharacter" });
     expect(createButtons).toHaveLength(2);
@@ -136,12 +137,10 @@ describe("CharacterSidebar", () => {
     const selectButton = screen.getByRole("button", { name: "Test Character" });
     expect(selectButton).toHaveAttribute("title", "Test Character");
     expect(selectButton).toHaveAttribute("aria-current", "true");
-    expect(
-      screen.getByRole("button", { name: "editCharacterFor:Test Character" }),
-    ).toHaveAttribute("title", "editCharacterFor:Test Character");
-    expect(
-      screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
-    ).toHaveAttribute("title", "deleteCharacterFor:Test Character");
+    expect(screen.getByRole("button", { name: "friendActions:Test Character" })).toHaveAttribute(
+      "title",
+      "friendActions:Test Character",
+    );
     const alert = screen.getByRole("alert", { name: "loadCharactersFailed" });
     expect(alert).toHaveAccessibleDescription("character refresh unavailable");
     expect(alert).toHaveAttribute("aria-live", "assertive");
@@ -183,9 +182,8 @@ describe("CharacterSidebar", () => {
 
     render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
 
-    await user.click(
-      screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
-    );
+    await user.click(screen.getByRole("button", { name: "friendActions:Test Character" }));
+    await user.click(screen.getByRole("menuitem", { name: "deleteCharacter" }));
     expect(
       screen.getByRole("alertdialog", { name: "deleteCharacterFor:Test Character" }),
     ).toBeInTheDocument();
@@ -204,5 +202,47 @@ describe("CharacterSidebar", () => {
       expect(alert).toHaveTextContent("character is locked");
     });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("filters friends by name and reports an explicit no-result state", async () => {
+    const user = userEvent.setup();
+    const secondCharacter = { ...character, id: "character-2", name: "Mira" };
+    useCharactersMock.mockReturnValue({
+      characters: [character, secondCharacter],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
+    const search = screen.getByRole("searchbox", { name: "searchLabel" });
+
+    await user.type(search, "mira");
+    expect(screen.queryByRole("button", { name: "Test Character" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mira" })).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "nobody");
+    expect(screen.getByRole("status")).toHaveTextContent("noSearchResults");
+  });
+
+  it("notifies the page when the character collection changes", () => {
+    const onCharactersChange = vi.fn();
+    useCharactersMock.mockReturnValue({
+      characters: [character],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(
+      <CharacterSidebar
+        selectedId={null}
+        onSelect={vi.fn()}
+        onCharactersChange={onCharactersChange}
+      />,
+    );
+
+    expect(onCharactersChange).toHaveBeenCalledWith([character]);
   });
 });

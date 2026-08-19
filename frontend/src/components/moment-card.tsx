@@ -206,7 +206,7 @@ export function MomentCard({
     <CardReveal>
       <article
         className={cn(
-          "overflow-hidden rounded-[1.6rem] bg-background/92 text-foreground backdrop-blur-sm",
+          "social-moment-card overflow-hidden rounded-lg bg-background text-foreground",
           className,
         )}
       >
@@ -239,7 +239,7 @@ export function MomentCard({
               onDoubleClick={handleDoubleTap}
               onTouchEnd={handleTouchEnd}
               className={cn(
-                "relative w-full cursor-pointer select-none overflow-hidden rounded-[1.4rem] bg-muted/36",
+                "relative w-full cursor-pointer select-none overflow-hidden rounded-md bg-muted/36",
                 images.length === 1
                   ? ""
                   : images.length <= 4
@@ -327,7 +327,7 @@ export function MomentCard({
               role="alert"
               aria-labelledby={actionErrorTitleId}
               aria-describedby={actionErrorDetailId}
-              className="mt-3 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive"
+              className="mt-3 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive"
             >
               <span id={actionErrorTitleId} className="sr-only">{actionError.title}</span>
               <p id={actionErrorDetailId}>{actionError.message}</p>
@@ -343,7 +343,7 @@ export function MomentCard({
                 transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
                 className="overflow-hidden"
               >
-                <div className="mt-3 ml-1 space-y-3 rounded-[1.15rem] border border-border/45 bg-muted/24 px-4 py-3">
+                <div className="mt-3 ml-1 space-y-3 rounded-lg border border-border/45 bg-muted/24 px-4 py-3">
                   {comments.map((c) => (
                     <div key={c.id} className="text-[13px] leading-6 text-foreground/88">
                       <span className="mr-1.5 text-[11px] text-muted-foreground">

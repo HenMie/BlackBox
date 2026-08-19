@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
+import { CalendarDays, MessageSquareQuote, MoreHorizontal, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { EMPTY_USER_PROFILE_FORM, UserProfileEditorDialog, type UserProfileFormState } from "@/components/settings/user-profile-editor-dialog";
@@ -11,6 +11,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useUserProfiles, type UserProfile } from "@/hooks/use-user-profiles";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -435,11 +443,22 @@ export function UserProfilesPanel() {
       ) : null}
 
       {loading ? (
-        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">{tc("loading")}</p>
+        <div role="status" aria-busy="true" aria-label={tc("loading")} className="grid gap-4 xl:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="flex gap-4 rounded-lg border border-border/60 p-5">
+              <Skeleton className="size-14 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-3">
+                <Skeleton className="h-5 w-32 rounded-md" />
+                <Skeleton className="h-4 w-full rounded-md" />
+                <Skeleton className="h-4 w-24 rounded-md" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : error && profiles.length === 0 ? (
-        <Card className="overflow-hidden rounded-xl border border-destructive/30 bg-destructive/10 shadow-none">
+        <Card className="gap-0 overflow-hidden rounded-lg border border-destructive/30 bg-destructive/10 py-0 shadow-none">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
-            <div className="flex size-14 items-center justify-center rounded-xl border border-destructive/30 bg-background/80 text-destructive">
+            <div className="flex size-14 items-center justify-center rounded-lg border border-destructive/30 bg-background/80 text-destructive">
               <UserRound aria-hidden="true" className="size-6" />
             </div>
             <div className="space-y-1">
@@ -461,9 +480,9 @@ export function UserProfilesPanel() {
           </CardContent>
         </Card>
       ) : profiles.length === 0 ? (
-        <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-background/96 shadow-none">
+        <Card className="gap-0 overflow-hidden rounded-lg border border-dashed border-border/70 bg-background/96 py-0 shadow-none">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
-            <div className="flex size-14 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary">
+            <div className="flex size-14 items-center justify-center rounded-lg border border-border/70 bg-background/90 text-primary">
               <UserRound aria-hidden="true" className="size-6" />
             </div>
             <div className="space-y-1">
@@ -506,13 +525,7 @@ export function UserProfilesPanel() {
           {selectedProfile ? (
             <SelectedProfileWorkbench
               bindCount={getBindCount(selectedProfile.id)}
-              bindingsReady={conversationBindingsReady}
-              defaultingId={defaultingId}
               profile={selectedProfile}
-              profilesCount={profiles.length}
-              onDelete={(trigger) => openDelete(selectedProfile, trigger)}
-              onEdit={() => openEdit(selectedProfile)}
-              onSetDefault={() => handleSetDefault(selectedProfile.id)}
             />
           ) : null}
         </div>
@@ -640,31 +653,31 @@ function ProfileCard({
         ? t("deleteProfileFor", { name: profileName })
         : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
   const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
+  const actionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   return (
     <Card
       className={cn(
-        "overflow-hidden rounded-xl border-border/60 bg-background shadow-none transition-colors hover:border-primary/20 hover:bg-background/96",
-        isSelected && "border-border/70 bg-background/96",
+        "gap-0 overflow-hidden rounded-lg border-border/60 bg-background py-0 shadow-none transition-colors hover:border-primary/20 hover:bg-background/96",
+        isSelected && "border-transparent bg-[color:var(--settings-selected)]",
       )}
     >
       <CardContent className="relative p-5">
         <button
           ref={selectButtonRef}
           type="button"
-          className="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="absolute inset-0 z-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           aria-label={selectTitle}
           title={selectTitle}
           aria-pressed={isSelected}
           onClick={onSelect}
         />
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(148,163,184,0.08),transparent_58%)]" />
         <div className="pointer-events-none relative z-10 space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-1 items-start gap-4">
-              <Avatar className="size-14 rounded-xl border border-border/70">
+              <Avatar className="size-14 rounded-full border border-border/70">
                 <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
-                <AvatarFallback className="rounded-xl bg-primary/10 text-sm font-semibold text-primary">
+                <AvatarFallback className="rounded-full bg-primary/10 text-sm font-semibold text-primary">
                   {avatarFallback}
                 </AvatarFallback>
               </Avatar>
@@ -680,7 +693,7 @@ function ProfileCard({
                     </Badge>
                   ) : null}
                 </div>
-                <div className="rounded-lg border border-border/60 bg-background/85 px-3 py-2 text-sm leading-6 text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
+                <div className="line-clamp-2 text-sm leading-6 text-muted-foreground">
                   {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -696,51 +709,61 @@ function ProfileCard({
               </div>
             </div>
 
-            <div className="pointer-events-auto flex shrink-0 items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 rounded-full"
-                onClick={() => {
-                  onEdit();
-                }}
-                title={editTitle}
-                aria-label={editTitle}
-              >
-                <Pencil aria-hidden="true" className="size-3.5" />
-              </Button>
-              {!profile.is_default ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
+                  ref={actionMenuTriggerRef}
+                  type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 rounded-full"
-                  onClick={() => {
-                    onSetDefault();
-                  }}
-                  disabled={defaultingId !== null}
-                  aria-busy={isDefaulting}
-                  title={defaultActionTitle}
-                  aria-label={defaultActionTitle}
+                  className="pointer-events-auto h-9 w-9 shrink-0 rounded-lg"
+                  aria-label={t("actionsFor", { name: profileName })}
+                  title={t("actionsFor", { name: profileName })}
                 >
-                  <Star aria-hidden="true" className="size-3.5" />
+                  <MoreHorizontal aria-hidden="true" className="size-4" />
                 </Button>
-              ) : null}
-              {!profile.is_default && profilesCount > 1 ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-full text-destructive hover:text-destructive"
-                  onClick={(event) => {
-                    if (canDelete) onDelete(event.currentTarget);
-                  }}
-                  disabled={!canDelete}
-                  title={deleteTitle}
-                  aria-label={deleteTitle}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52 shadow-none">
+                <DropdownMenuItem
+                  aria-label={editTitle}
+                  title={editTitle}
+                  onSelect={onEdit}
                 >
-                  <Trash2 aria-hidden="true" className="size-3.5" />
-                </Button>
-              ) : null}
-            </div>
+                  <Pencil aria-hidden="true" />
+                  {t("editProfile")}
+                </DropdownMenuItem>
+                {!profile.is_default ? (
+                  <DropdownMenuItem
+                    disabled={defaultingId !== null}
+                    aria-label={defaultActionTitle}
+                    title={defaultActionTitle}
+                    onSelect={onSetDefault}
+                  >
+                    <Star aria-hidden="true" />
+                    {isDefaulting ? t("settingDefault") : t("setDefault")}
+                  </DropdownMenuItem>
+                ) : null}
+                {!profile.is_default && profilesCount > 1 ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={!canDelete}
+                      aria-label={deleteTitle}
+                      title={deleteTitle}
+                      onSelect={() => {
+                        if (canDelete && actionMenuTriggerRef.current) {
+                          onDelete(actionMenuTriggerRef.current);
+                        }
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      {t("deleteProfile")}
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </CardContent>
@@ -750,52 +773,21 @@ function ProfileCard({
 
 function SelectedProfileWorkbench({
   profile,
-  profilesCount,
   bindCount,
-  bindingsReady,
-  defaultingId,
-  onEdit,
-  onSetDefault,
-  onDelete,
 }: {
   profile: UserProfile;
-  profilesCount: number;
   bindCount: number;
-  bindingsReady: boolean;
-  defaultingId: string | null;
-  onEdit: () => void;
-  onSetDefault: () => void;
-  onDelete: (trigger: HTMLButtonElement) => void;
 }) {
   const t = useTranslations("userProfile");
-  const defaultChangePending = defaultingId !== null;
-  const canDelete = bindingsReady
-    && !defaultChangePending
-    && !profile.is_default
-    && profilesCount > 1
-    && bindCount === 0;
-  const profileName = profile.username.trim() || t("notProvided");
-  const isDefaulting = defaultingId === profile.id;
-  const editTitle = t("editProfileFor", { name: profileName });
-  const defaultActionTitle = isDefaulting
-    ? t("settingDefaultFor", { name: profileName })
-    : t("setDefaultFor", { name: profileName });
-  const deleteTitle = defaultChangePending
-    ? t("cannotDeleteWhileSettingDefaultFor", { name: profileName })
-    : !bindingsReady
-      ? t("cannotDeleteBindingsUnknownFor", { name: profileName })
-      : canDelete
-        ? t("deleteProfileFor", { name: profileName })
-        : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
 
   return (
-        <Card className="overflow-hidden rounded-xl border-border/60 bg-background/96 shadow-none">
-      <CardContent className="space-y-6 p-6">
+    <section className="self-start border-t border-border/60 pt-6 xl:sticky xl:top-[98px] xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0">
+      <div className="space-y-6">
         <div className="space-y-4">
           <div className="flex items-start gap-4">
-            <Avatar className="size-16 rounded-xl border border-border/60">
+            <Avatar className="size-16 rounded-full border border-border/60">
               <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
-              <AvatarFallback className="rounded-xl bg-primary/10 text-base font-semibold text-primary">
+              <AvatarFallback className="rounded-full bg-primary/10 text-base font-semibold text-primary">
                 {profile.username.trim().charAt(0).toUpperCase() || "?"}
               </AvatarFallback>
             </Avatar>
@@ -807,15 +799,23 @@ function SelectedProfileWorkbench({
                     {t("default")}
                   </Badge>
                 ) : null}
+                <Badge
+                  variant="outline"
+                  className="rounded-full border-border/70 bg-background/80 px-2.5 text-[11px] text-muted-foreground"
+                  title={t("boundCount", { count: bindCount })}
+                  aria-label={t("boundCount", { count: bindCount })}
+                >
+                  {t("boundCount", { count: bindCount })}
+                </Badge>
               </div>
             </div>
           </div>
-          <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-4 text-sm leading-6 text-muted-foreground">
+          <div className="text-sm leading-6 text-muted-foreground">
             {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="divide-y divide-border/60 border-y border-border/60">
           <ProfileSection
             icon={<CalendarDays aria-hidden="true" className="size-3.5" />}
             label={t("birthday")}
@@ -828,50 +828,16 @@ function SelectedProfileWorkbench({
             content={profile.signature}
             emptyText={t("notProvided")}
           />
+          <ProfileSection
+            icon={<UserRound aria-hidden="true" className="size-3.5" />}
+            label={t("persona")}
+            content={profile.persona}
+            emptyText={t("notProvided")}
+            multiline
+          />
         </div>
-
-        <ProfileSection
-          icon={<UserRound aria-hidden="true" className="size-3.5" />}
-          label={t("persona")}
-          content={profile.persona}
-          emptyText={t("notProvided")}
-          multiline
-        />
-
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={onEdit} className="rounded-lg px-4" title={editTitle}>
-            <Pencil aria-hidden="true" className="size-4" />
-            {t("editProfile")}
-          </Button>
-          {!profile.is_default ? (
-            <Button
-              variant="outline"
-              onClick={onSetDefault}
-              disabled={defaultingId !== null}
-              aria-busy={isDefaulting}
-              title={defaultActionTitle}
-              className="rounded-lg px-4"
-            >
-              <Star aria-hidden="true" className="size-4" />
-              {isDefaulting ? t("settingDefault") : t("setDefault")}
-            </Button>
-          ) : null}
-          {!profile.is_default && profilesCount > 1 ? (
-            <Button
-              variant="outline"
-              onClick={(event) => onDelete(event.currentTarget)}
-              disabled={!canDelete}
-              title={deleteTitle}
-              aria-label={deleteTitle}
-              className="rounded-lg px-4 text-destructive hover:text-destructive"
-            >
-              <Trash2 aria-hidden="true" className="size-4" />
-              {t("deleteProfile")}
-            </Button>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -891,8 +857,8 @@ function ProfileSection({
   const hasContent = !!content?.trim();
 
   return (
-    <div className="rounded-lg border border-border/60 bg-background/80 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-sm">
-      <div className="mb-2 flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">
+    <div className="py-4">
+      <div className="mb-2 flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
         {icon}
         <span>{label}</span>
       </div>

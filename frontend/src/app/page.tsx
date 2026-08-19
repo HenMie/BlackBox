@@ -8,23 +8,16 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { ConversationProfileEditor } from "@/components/chat/conversation-profile-editor";
 import { ContactList } from "@/components/contact-list";
-import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { CharacterSettingsPanel } from "@/components/character-settings-panel";
 import { CharacterDialog } from "@/components/character-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AnimatePresence, motion } from "framer-motion";
-import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
-import {
-  MEDIUM_VIEWPORT_QUERY,
-  MOBILE_VIEWPORT_QUERY,
-  NARROW_DESKTOP_QUERY,
-  useMediaQuery,
-} from "@/hooks/use-media-query";
+import { MEDIUM_VIEWPORT_QUERY, useMediaQuery } from "@/hooks/use-media-query";
 import {
   ChatOnboardingState,
+  ChatHeaderMenu,
   DesktopChatView,
   MobileChatView,
   MobileSwipeContainer,
@@ -60,14 +53,7 @@ export default function Home() {
   const [showRightPanel, setShowRightPanel] = useState(false);
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
-  const [leftCollapsed, setLeftCollapsed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem("bb-left-collapsed") === "true";
-  });
-  const [autoCollapsed, setAutoCollapsed] = useState(false);
-  const isMobileViewport = useMediaQuery(MOBILE_VIEWPORT_QUERY);
-  const isMediumScreen = useMediaQuery(MEDIUM_VIEWPORT_QUERY);
-  const isNarrowDesktop = useMediaQuery(NARROW_DESKTOP_QUERY);
+  const isCompactViewport = useMediaQuery(MEDIUM_VIEWPORT_QUERY);
   const [resumeConversationError, setResumeConversationError] = useState("");
   const [resumingLatestConversation, setResumingLatestConversation] = useState(false);
   const authed = useAuthGuard();
@@ -95,26 +81,6 @@ export default function Home() {
     if (!latestConversation) return undefined;
     return characters.find((character) => character.id === latestConversation.character_id);
   }, [characters, latestConversation]);
-
-  useEffect(() => {
-    if (showRightPanel && isNarrowDesktop) {
-      setAutoCollapsed(true);
-    } else {
-      setAutoCollapsed(false);
-    }
-  }, [showRightPanel, isNarrowDesktop]);
-
-  const effectiveLeftCollapsed = leftCollapsed || autoCollapsed;
-  const canToggleLeftPanel = !autoCollapsed;
-
-  const toggleLeftPanel = useCallback(() => {
-    if (autoCollapsed) return;
-    setLeftCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem("bb-left-collapsed", String(next));
-      return next;
-    });
-  }, [autoCollapsed]);
 
   const closeCharacterSettings = useCallback(() => {
     setShowRightPanel(false);
@@ -144,7 +110,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (isMediumScreen || !showRightPanel || editingCharacterId) {
+    if (!showRightPanel || editingCharacterId) {
       return;
     }
 
@@ -154,7 +120,7 @@ export default function Home() {
     }
 
     setShowRightPanel(false);
-  }, [currentChar?.id, editingCharacterId, isMediumScreen, showRightPanel]);
+  }, [currentChar?.id, editingCharacterId, showRightPanel]);
 
   if (!authed) return null;
 
@@ -195,10 +161,8 @@ export default function Home() {
             characters={characters}
             refreshCharacters={refreshCharacters}
             onSelectConversation={handleContactConversationSelected}
-            onEditCharacter={openCharacterSettings}
           />
         }
-        leftPanelCollapsed={effectiveLeftCollapsed}
         mobileShowChat={mobileShowChat}
         mobileShowBack={mobileShowChat}
         onMobileBack={handleMobileBack}
@@ -213,20 +177,21 @@ export default function Home() {
         }
         hideBottomNav={mobileShowChat}
         mobileHeaderExtra={
-          mobileShowChat && currentConv && currentChar ? (
-            <div className="ml-auto min-w-0">
-              <ConversationProfileSelector
-                conversationId={currentConv.id}
-                currentProfileId={currentConv.user_profile_id}
-                currentProfileName={resolvedCurrentProfileName}
-                onEditProfile={openProfileEditor}
-              />
-            </div>
+          mobileShowChat && currentConv ? (
+            <ChatHeaderMenu
+              conv={currentConv}
+              character={currentChar}
+              currentProfileName={resolvedCurrentProfileName}
+              lastTokenUsage={lastTokenUsage}
+              t={t}
+              onOpenSettings={openCharacterSettings}
+              onEditProfile={openProfileEditor}
+            />
           ) : undefined
         }
       >
         <MobileSwipeContainer show={mobileShowChat} onSwipeBack={handleMobileBack}>
-          {isMobileViewport && mobileShowChat && currentConversationId && (
+          {isCompactViewport && mobileShowChat && currentConversationId && (
             <MobileChatView
               conversationId={currentConversationId}
               conv={currentConv ?? undefined}
@@ -241,7 +206,7 @@ export default function Home() {
           )}
         </MobileSwipeContainer>
 
-        {!isMobileViewport ? (
+        {!isCompactViewport ? (
           <div className="flex h-full">
             <div className="flex min-w-0 flex-1 flex-col">
               {currentConversationId ? (
@@ -254,11 +219,7 @@ export default function Home() {
                   t={t}
                   onMemoryOpen={handleOpenMemory}
                   onOpenSettings={openCharacterSettings}
-                  showRightPanel={showRightPanel}
                   onEditProfile={openProfileEditor}
-                  onToggleLeftPanel={toggleLeftPanel}
-                  leftPanelCollapsed={effectiveLeftCollapsed}
-                  canToggleLeftPanel={canToggleLeftPanel}
                 />
               ) : (
                 <ChatOnboardingState
@@ -277,44 +238,23 @@ export default function Home() {
                 />
               )}
             </div>
-
-            <AnimatePresence>
-              {showRightPanel && editingCharacterId && !isMediumScreen && (
-                <motion.section
-                  initial={{ width: 0, opacity: 0 }}
-                  animate={{ width: 340, opacity: 1 }}
-                  exit={{ width: 0, opacity: 0 }}
-                  transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
-                  aria-label={t("characterSettings")}
-                  className="chat-detail-panel my-2 mr-2 shrink-0 overflow-hidden rounded-2xl"
-                >
-                  <CharacterSettingsPanel
-                    characterId={editingCharacterId}
-                    onClose={closeCharacterSettings}
-                    onSaved={refreshCharacters}
-                  />
-                </motion.section>
-              )}
-            </AnimatePresence>
           </div>
         ) : null}
 
-        {isMediumScreen && (
-          <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>
-            <SheetContent side="right" className="chat-detail-panel w-80 border-l p-0">
-              <SheetHeader className="sr-only">
-                <SheetTitle>{t("characterSettings")}</SheetTitle>
-              </SheetHeader>
-              {editingCharacterId && (
-                <CharacterSettingsPanel
-                  characterId={editingCharacterId}
-                  onClose={closeCharacterSettings}
-                  onSaved={refreshCharacters}
-                />
-              )}
-            </SheetContent>
-          </Sheet>
-        )}
+        <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>
+          <SheetContent side="right" className="chat-detail-panel w-[min(24rem,92vw)] border-l p-0 sm:max-w-none">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{t("characterSettings")}</SheetTitle>
+            </SheetHeader>
+            {editingCharacterId && (
+              <CharacterSettingsPanel
+                characterId={editingCharacterId}
+                onClose={closeCharacterSettings}
+                onSaved={refreshCharacters}
+              />
+            )}
+          </SheetContent>
+        </Sheet>
       </AppLayout>
 
       <CharacterDialog

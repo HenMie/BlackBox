@@ -11,9 +11,14 @@ import { useMomentsFeed, useMomentActions, enrichMoments } from "@/hooks/use-mom
 interface MomentsFeedProps {
   characterId?: string | null;
   characterMap: Map<string, { name: string; avatar_url: string | null }>;
+  showContextHeader?: boolean;
 }
 
-export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
+export function MomentsFeed({
+  characterId,
+  characterMap,
+  showContextHeader = true,
+}: MomentsFeedProps) {
   const { moments, setMoments, loading, error, hasMore, loadMore, refresh } =
     useMomentsFeed(characterId);
   const { toggleLike, addComment, loadInteractions } = useMomentActions();
@@ -122,7 +127,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
   if (error && moments.length === 0) {
     return (
       <div className="flex flex-1 flex-col overflow-y-auto">
-        {renderContextHeader()}
+        {showContextHeader ? renderContextHeader() : null}
         <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
           <div
             role="alert"
@@ -169,7 +174,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     const charName = characterId ? characterMap.get(characterId)?.name : undefined;
     return (
       <div className="flex flex-1 flex-col overflow-y-auto">
-        {renderContextHeader()}
+        {showContextHeader ? renderContextHeader() : null}
         <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
           <div className="social-feed-state-card w-full max-w-lg rounded-[28px] bg-card/95 p-8 text-center backdrop-blur-sm">
             <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
@@ -191,15 +196,15 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto">
-      {renderContextHeader()}
+      {showContextHeader ? renderContextHeader() : null}
       <div className="flex-1 px-0 pb-6 md:px-4 md:pb-8">
-        <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 md:space-y-5 md:px-2 md:pt-5">
+        <div className="mx-auto max-w-[680px] space-y-4 px-4 pt-5 md:space-y-5 md:px-2 md:pt-7">
           {loading && moments.length === 0 ? (
             <>
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="rounded-[28px] bg-card/95 p-4 backdrop-blur-sm"
+                  className="journal-entry-surface rounded-lg p-5 shadow-none"
                 >
                   <div className="mb-4 flex items-center gap-3">
                     <Skeleton className="h-10 w-10 rounded-full" />
@@ -208,7 +213,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
                       <Skeleton className="h-3 w-20" />
                     </div>
                   </div>
-                  <Skeleton className="mb-3 h-64 w-full rounded-[24px]" />
+                  <Skeleton className="mb-3 h-64 w-full rounded-lg" />
                   <div className="mb-3 flex gap-3">
                     <Skeleton className="h-10 w-28 rounded-full" />
                     <Skeleton className="h-10 w-32 rounded-full" />

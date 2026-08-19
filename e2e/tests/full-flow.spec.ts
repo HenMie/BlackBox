@@ -413,17 +413,15 @@ test.describe.serial("Full-Flow Simulation", () => {
       },
       { a: accessToken, r: refreshToken },
     );
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto("/friends", { waitUntil: "domcontentloaded" });
 
     const aside = page.locator("aside");
     await aside.waitFor({ state: "visible", timeout: 15_000 });
 
-    // Wait for contact items to load
-    const contactItems = aside.locator("button[data-testid^='character-row-']");
-    await contactItems.first().waitFor({ state: "visible", timeout: 20_000 });
-
-    const count = await contactItems.count();
-    expect(count).toBeGreaterThanOrEqual(1);
+    await aside.getByRole("button", { name: characterName }).waitFor({
+      state: "visible",
+      timeout: 20_000,
+    });
   });
 
   test("should create a conversation", async ({ page }) => {

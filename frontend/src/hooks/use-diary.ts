@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { api, ApiError } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export interface DiaryEntry {
   id: string;
@@ -11,6 +13,11 @@ export interface DiaryEntry {
   content: string;
   scope: string;
   created_at: string;
+}
+
+interface DiaryListResponse {
+  entries: DiaryEntry[];
+  total: number;
 }
 
 function resolveDiaryErrorMessage(error: unknown, fallback: string) {
@@ -24,6 +31,127 @@ function resolveDiaryErrorMessage(error: unknown, fallback: string) {
     return error.trim();
   }
   return fallback;
+}
+
+function diaryMonthRange(year: number, month: number) {
+  const monthValue = String(month).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+  return {
+    from: `${year}-${monthValue}-01`,
+    to: `${year}-${monthValue}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+function mergeDiaryEntries(responses: readonly DiaryListResponse[]) {
+  const entriesById = new Map<string, DiaryEntry>();
+
+  for (const response of responses) {
+    for (const entry of response.entries) {
+      if (!entriesById.has(entry.id)) {
+        entriesById.set(entry.id, entry);
+      }
+    }
+  }
+
+  return Array.from(entriesById.values()).toSorted(
+    (left, right) =>
+      right.entry_date.localeCompare(left.entry_date) ||
+      right.created_at.localeCompare(left.created_at),
+  );
+}
+
+export function useDiaryEntries(
+  characterIds: readonly string[],
+  year: number,
+  month: number,
+) {
+  const [entries, setEntries] = useState<DiaryEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const characterIdsKey = JSON.stringify(characterIds);
+
+  const reset = useCallback(() => {
+    requestSeqRef.current += 1;
+    setEntries([]);
+    setLoading(false);
+    setError(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    const requestedCharacterIds = JSON.parse(characterIdsKey) as string[];
+    requestSeqRef.current = requestSeq;
+    setEntries([]);
+    setLoading(requestedCharacterIds.length > 0);
+    setError(null);
+
+    if (requestedCharacterIds.length === 0) {
+      return;
+    }
+
+    const { from, to } = diaryMonthRange(year, month);
+    const results = await Promise.allSettled(
+      requestedCharacterIds.map((characterId) => {
+        const params = new URLSearchParams({
+          character_id: characterId,
+          from,
+          to,
+        });
+        return api<DiaryListResponse>(`/v1/diary/list?${params}`);
+      }),
+    );
+
+    if (requestSeqRef.current !== requestSeq) return;
+
+    const successfulResponses: DiaryListResponse[] = [];
+    const failureMessages = new Set<string>();
+    for (const result of results) {
+      if (result.status === "fulfilled") {
+        successfulResponses.push(result.value);
+      } else {
+        failureMessages.add(
+          resolveDiaryErrorMessage(result.reason, "Failed to load diary entries"),
+        );
+      }
+    }
+
+    setEntries(mergeDiaryEntries(successfulResponses));
+    setError(
+      failureMessages.size > 0
+        ? Array.from(failureMessages).join("; ")
+        : null,
+    );
+    setLoading(false);
+  }, [characterIdsKey, month, year]);
+
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void refresh();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      requestSeqRef.current += 1;
+    };
+  }, [refresh]);
+
+  useEffect(
+    () =>
+      registerSessionReset(() => {
+        reset();
+        if (getAccessToken()) {
+          void refresh();
+        }
+      }),
+    [refresh, reset],
+  );
+
+  return { entries, loading, error, refresh };
 }
 
 export function useDiaryEntry(characterId: string | null) {

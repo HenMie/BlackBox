@@ -137,6 +137,17 @@ function setSelectableProfileFixtures() {
   ];
 }
 
+async function openProfileActions(
+  user: ReturnType<typeof userEvent.setup>,
+  profileName: string,
+) {
+  const trigger = screen.getByRole("button", {
+    name: `userProfile.actionsFor.${profileName}`,
+  });
+  await user.click(trigger);
+  return { trigger, menu: await screen.findByRole("menu") };
+}
+
 describe("UserProfilesPanel", () => {
   beforeEach(() => {
     mocks.profiles = [];
@@ -236,18 +247,19 @@ describe("UserProfilesPanel", () => {
     })).not.toBeInTheDocument();
   });
 
-  it("keeps both delete entries disabled while conversation bindings are loading", async () => {
+  it("keeps the delete menu item disabled while conversation bindings are loading", async () => {
+    const user = userEvent.setup();
     const loadRequest = createDeferred<Array<Record<string, unknown>>>();
     setDeletableProfileFixtures();
     mocks.fetchConversations.mockReturnValueOnce(loadRequest.promise);
 
     render(<UserProfilesPanel />);
 
-    const deleteButtons = screen.getAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
     });
-    expect(deleteButtons).toHaveLength(2);
-    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+    expect(deleteButton).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
@@ -256,6 +268,7 @@ describe("UserProfilesPanel", () => {
     ["empty", []],
     ["active-only", [{ id: "conv-active", status: "active", user_profile_id: "profile-2" }]],
   ])("keeps delete disabled after a binding load failure with %s cached conversations", async (_cache, conversations) => {
+    const user = userEvent.setup();
     setDeletableProfileFixtures();
     mocks.conversations = conversations;
     mocks.fetchConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
@@ -265,11 +278,11 @@ describe("UserProfilesPanel", () => {
     expect(await screen.findByRole("alert", {
       name: "userProfile.conversationLoadFailed",
     })).toBeInTheDocument();
-    const deleteButtons = screen.getAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
     });
-    expect(deleteButtons).toHaveLength(2);
-    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+    expect(deleteButton).toHaveAttribute("aria-disabled", "true");
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
@@ -286,27 +299,26 @@ describe("UserProfilesPanel", () => {
     const retryButton = await screen.findByRole("button", {
       name: "userProfile.retryConversationLoad",
     });
-    expect(screen.getAllByRole("button", {
+    let actionMenu = await openProfileActions(user, "Avery");
+    expect(within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
-    })).toHaveLength(2);
+    })).toHaveAttribute("aria-disabled", "true");
 
+    await user.keyboard("{Escape}");
     await user.click(retryButton);
-    expect(screen.getAllByRole("button", {
-      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
-    }).every((button) => button.hasAttribute("disabled"))).toBe(true);
 
     await act(async () => {
       retryRequest.resolve([]);
       await retryRequest.promise;
     });
 
-    const deleteButtons = await screen.findAllByRole("button", {
+    actionMenu = await openProfileActions(user, "Avery");
+    const deleteButton = within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Avery",
     });
-    expect(deleteButtons).toHaveLength(2);
-    deleteButtons.forEach((button) => expect(button).toBeEnabled());
+    expect(deleteButton).not.toHaveAttribute("aria-disabled", "true");
 
-    await user.click(deleteButtons[0]);
+    await user.click(deleteButton);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
@@ -315,7 +327,8 @@ describe("UserProfilesPanel", () => {
     setDeletableProfileFixtures();
     const view = render(<UserProfilesPanel />);
 
-    const [deleteButton] = await screen.findAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Avery",
     });
     await user.click(deleteButton);
@@ -338,6 +351,7 @@ describe("UserProfilesPanel", () => {
   });
 
   it("keeps the complete binding snapshot when the shared active list changes", async () => {
+    const user = userEvent.setup();
     setDeletableProfileFixtures();
     mocks.fetchConversations.mockResolvedValueOnce([
       { id: "conv-archived", status: "archived", user_profile_id: "profile-1" },
@@ -345,20 +359,23 @@ describe("UserProfilesPanel", () => {
 
     const view = render(<UserProfilesPanel />);
 
-    expect(await screen.findAllByRole("button", {
+    let actionMenu = await openProfileActions(user, "Avery");
+    expect(within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteBoundFor.Avery.1",
-    })).toHaveLength(2);
+    })).toHaveAttribute("aria-disabled", "true");
+
+    await user.keyboard("{Escape}");
 
     mocks.conversations = [
       { id: "conv-active", status: "active", user_profile_id: "profile-2" },
     ];
     view.rerender(<UserProfilesPanel />);
 
-    const deleteButtons = screen.getAllByRole("button", {
+    actionMenu = await openProfileActions(user, "Avery");
+    const deleteButton = within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteBoundFor.Avery.1",
     });
-    expect(deleteButtons).toHaveLength(2);
-    deleteButtons.forEach((button) => expect(button).toBeDisabled());
+    expect(deleteButton).toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps confirmation disabled when a reload applies a real binding", async () => {
@@ -366,7 +383,8 @@ describe("UserProfilesPanel", () => {
     setDeletableProfileFixtures();
     const view = render(<UserProfilesPanel />);
 
-    const [deleteButton] = await screen.findAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Avery",
     });
     await user.click(deleteButton);
@@ -389,7 +407,7 @@ describe("UserProfilesPanel", () => {
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
-  it("disables both delete entries while a default change is pending", async () => {
+  it("disables the delete menu item while a default change is pending", async () => {
     const user = userEvent.setup();
     const defaultRequest = createDeferred<unknown>();
     setDeletableProfileFixtures();
@@ -397,16 +415,17 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    await user.click(await screen.findByRole("button", {
+    let actionMenu = await openProfileActions(user, "Avery");
+    await user.click(within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.setDefaultFor.Avery",
     }));
 
-    const deleteButtons = screen.getAllByRole("button", {
+    actionMenu = await openProfileActions(user, "Avery");
+    const deleteButton = within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteWhileSettingDefaultFor.Avery",
     });
-    expect(deleteButtons).toHaveLength(2);
-    deleteButtons.forEach((button) => expect(button).toBeDisabled());
-    await user.click(deleteButtons[0]);
+    expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+    await user.click(deleteButton);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(mocks.remove).not.toHaveBeenCalled();
   });
@@ -416,7 +435,8 @@ describe("UserProfilesPanel", () => {
     setDeletableProfileFixtures();
     const view = render(<UserProfilesPanel />);
 
-    const [deleteButton] = await screen.findAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Avery",
     });
     await user.click(deleteButton);
@@ -458,7 +478,8 @@ describe("UserProfilesPanel", () => {
     setDeletableProfileFixtures();
     const view = render(<UserProfilesPanel />);
 
-    const [deleteButton] = await screen.findAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Avery",
     });
     await user.click(deleteButton);
@@ -521,7 +542,8 @@ describe("UserProfilesPanel", () => {
     expect(screen.getByRole("button", {
       name: "userProfile.selectProfileFor.Morgan",
     })).toHaveAttribute("aria-pressed", "false");
-    await user.click(await screen.findByRole("button", {
+    const { menu } = await openProfileActions(user, "Morgan");
+    await user.click(within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Morgan",
     }));
 
@@ -536,7 +558,8 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    const deleteMorgan = await screen.findByRole("button", {
+    const { trigger, menu } = await openProfileActions(user, "Morgan");
+    const deleteMorgan = within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Morgan",
     });
     await user.click(deleteMorgan);
@@ -545,7 +568,7 @@ describe("UserProfilesPanel", () => {
     expect(cancel).toHaveFocus();
     await user.click(cancel);
 
-    await waitFor(() => expect(deleteMorgan).toHaveFocus());
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it("restores focus to the selected profile after deletion removes the trigger", async () => {
@@ -557,7 +580,8 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    await user.click(await screen.findByRole("button", {
+    const { menu } = await openProfileActions(user, "Morgan");
+    await user.click(within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Morgan",
     }));
     await user.click(screen.getByRole("button", { name: "common.confirm" }));
@@ -576,10 +600,12 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    const editMorgan = screen.getByRole("button", {
-      name: "userProfile.editProfileFor.Morgan",
+    const actionMenu = screen.getByRole("button", {
+      name: "userProfile.actionsFor.Morgan",
     });
-    editMorgan.focus();
+    actionMenu.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
     await user.keyboard("{Enter}");
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -660,7 +686,10 @@ describe("UserProfilesPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "userProfile.addProfile" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "dialog-save" }));
-    await user.click(screen.getByRole("button", { name: "userProfile.editProfileFor.Avery" }));
+    const { menu } = await openProfileActions(user, "Avery");
+    await user.click(within(menu).getByRole("menuitem", {
+      name: "userProfile.editProfileFor.Avery",
+    }));
 
     await act(async () => {
       saveRequest.reject(new Error("stale save failed"));
@@ -699,7 +728,8 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    const [deleteButton] = await screen.findAllByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.deleteProfileFor.Avery",
     });
     await user.click(deleteButton);
@@ -758,23 +788,17 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    const averyDefaultButton = screen.getByRole("button", {
+    let actionMenu = await openProfileActions(user, "Avery");
+    const averyDefaultButton = within(actionMenu.menu).getByRole("menuitem", {
       name: "userProfile.setDefaultFor.Avery",
     });
-    const rileyDefaultButton = screen.getByRole("button", {
-      name: "userProfile.setDefaultFor.Riley",
-    });
-
     await user.click(averyDefaultButton);
 
-    expect(averyDefaultButton).toHaveAttribute("aria-busy", "true");
-    expect(averyDefaultButton).toHaveAttribute("aria-label", "userProfile.settingDefaultFor.Avery");
-    expect(averyDefaultButton).toHaveAttribute("title", "userProfile.settingDefaultFor.Avery");
-    expect(screen.getByRole("button", { name: "userProfile.settingDefault" })).toHaveAttribute(
-      "title",
-      "userProfile.settingDefaultFor.Avery",
-    );
-    expect(rileyDefaultButton).toBeDisabled();
+    actionMenu = await openProfileActions(user, "Riley");
+    const rileyDefaultButton = within(actionMenu.menu).getByRole("menuitem", {
+      name: "userProfile.setDefaultFor.Riley",
+    });
+    expect(rileyDefaultButton).toHaveAttribute("aria-disabled", "true");
 
     await user.click(rileyDefaultButton);
     expect(mocks.setDefault).toHaveBeenCalledTimes(1);
@@ -786,6 +810,7 @@ describe("UserProfilesPanel", () => {
       await Promise.resolve();
     });
 
+    await user.keyboard("{Escape}");
     expect(screen.getByRole("status")).toHaveTextContent("userProfile.saveSuccess");
   });
 
@@ -815,7 +840,8 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    await user.click(screen.getByRole("button", {
+    const { menu } = await openProfileActions(user, "Avery");
+    await user.click(within(menu).getByRole("menuitem", {
       name: "userProfile.setDefaultFor.Avery",
     }));
 
@@ -856,22 +882,21 @@ describe("UserProfilesPanel", () => {
     });
 
     expect(screen.getByText("2024-02-03")).toBeInTheDocument();
-    expect(screen.getByText("userProfile.boundCount.1")).toBeInTheDocument();
+    expect(screen.getAllByText("userProfile.boundCount.1")).toHaveLength(2);
     expect(screen.getAllByText("2024-02-03")).toHaveLength(1);
+    const user = userEvent.setup();
+    const { menu } = await openProfileActions(user, "Avery");
     expect(
-      screen.getByRole("button", { name: "userProfile.editProfileFor.Avery" }),
+      within(menu).getByRole("menuitem", { name: "userProfile.editProfileFor.Avery" }),
     ).toHaveAttribute("title", "userProfile.editProfileFor.Avery");
     expect(
-      screen.getByRole("button", { name: "userProfile.setDefaultFor.Avery" }),
+      within(menu).getByRole("menuitem", { name: "userProfile.setDefaultFor.Avery" }),
     ).toHaveAttribute("title", "userProfile.setDefaultFor.Avery");
 
-    const deleteButtons = screen.getAllByRole("button", {
+    const deleteButton = within(menu).getByRole("menuitem", {
       name: "userProfile.cannotDeleteBoundFor.Avery.1",
     });
-    expect(deleteButtons).toHaveLength(2);
-    deleteButtons.forEach((deleteButton) => {
-      expect(deleteButton).toHaveAttribute("title", "userProfile.cannotDeleteBoundFor.Avery.1");
-      expect(deleteButton).toBeDisabled();
-    });
+    expect(deleteButton).toHaveAttribute("title", "userProfile.cannotDeleteBoundFor.Avery.1");
+    expect(deleteButton).toHaveAttribute("aria-disabled", "true");
   });
 });

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
 import { useModelPresets, type ModelPreset } from "@/hooks/use-model-presets";
 import { useModelProfiles, type GenerationConfig, type ModelProfile } from "@/hooks/use-providers";
@@ -228,7 +229,21 @@ export function ModelTaskAssignmentSectionV2(_props: { presetsVersion?: number }
   const { presets, loading: presetsLoading, error: presetsError, refresh: refreshPresets } = useModelPresets();
   const profileMap = useMemo(() => new Map(profiles.map((profile) => [profile.task_type, profile])), [profiles]);
 
-  if (profilesLoading || presetsLoading) return <SettingsPanelCard title={t("modelAssignment")}><p role="status" className="p-4 text-sm text-muted-foreground">{tc("loading")}</p></SettingsPanelCard>;
+  if (profilesLoading || presetsLoading) {
+    return (
+      <SettingsPanelCard title={t("modelAssignment")}>
+        <div role="status" aria-busy="true" aria-label={tc("loading")} className="space-y-4">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="space-y-3 border-b pb-4 last:border-b-0 last:pb-0">
+              <Skeleton className="h-5 w-32 rounded-md" />
+              <Skeleton className="h-10 w-full rounded-md" />
+              <Skeleton className="h-16 w-full rounded-md" />
+            </div>
+          ))}
+        </div>
+      </SettingsPanelCard>
+    );
+  }
 
   return (
     <SettingsPanelCard title={t("modelAssignment")} description={t("modelAssignmentWorkspaceDesc")} contentClassName="p-0">

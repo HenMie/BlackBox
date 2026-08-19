@@ -210,6 +210,7 @@ describe("Home profile editor flow", () => {
     const user = userEvent.setup();
     render(<Home />);
 
+    await user.click(await screen.findByRole("button", { name: "conversationMenu" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Archive profile/i })).toBeInTheDocument();
     });
@@ -226,6 +227,7 @@ describe("Home profile editor flow", () => {
     await waitFor(() => {
       expect(screen.queryByLabelText("username")).not.toBeInTheDocument();
     });
+    await user.click(screen.getByRole("button", { name: "conversationMenu" }));
     expect(await screen.findByRole("button", { name: /Updated profile/i })).toBeInTheDocument();
   });
 });

@@ -117,7 +117,7 @@ test.describe("assistant-ui chat layout", () => {
     await expect(authenticatedPage.locator("main")).toBeVisible();
 
     const contacts = authenticatedPage.locator(
-      "aside button[data-testid^='character-row-']",
+      "aside button[data-testid^='conversation-item-']",
     );
     await expect(contacts.first()).toBeVisible({ timeout: 20_000 });
     expect(await contacts.count()).toBeGreaterThan(0);
@@ -289,12 +289,14 @@ test.describe("assistant-ui chat interactions", () => {
     const stickerButton = authenticatedPage.getByRole("button", {
       name: /manage stickers|管理贴纸/i,
     });
+    await chat.openComposerTools();
     await stickerButton.click();
     await expect(
       authenticatedPage.getByPlaceholder(/search stickers|搜索贴纸/i),
     ).toBeVisible();
     await authenticatedPage.keyboard.press("Escape");
 
+    await chat.openComposerTools();
     await expect(chat.memoryManagementButton).toBeVisible();
     await expect(authenticatedPage.getByText("暂不可用")).toHaveCount(0);
   });

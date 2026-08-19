@@ -119,6 +119,7 @@ vi.mock("@/components/contact-list", () => ({
 }));
 
 vi.mock("@/components/chat/chat-page-views", () => ({
+  ChatHeaderMenu: () => <div data-testid="chat-header-menu" />,
   ChatOnboardingState: ({
     tc,
     latestConversation,
@@ -273,6 +274,6 @@ describe("Home page archive onboarding", () => {
 
     await user.click(screen.getByRole("button", { name: "open-character-settings" }));
 
-    expect(screen.getByRole("region", { name: "chat.characterSettings" })).toBeInTheDocument();
+    expect(screen.getByText("chat.characterSettings")).toBeInTheDocument();
   });
 });

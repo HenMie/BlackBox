@@ -2,7 +2,6 @@
 
 import { useId, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { TokenUsageSummary } from "@/hooks/use-token-usage";
 import { sumTokenUsageBreakdowns } from "@/lib/token-usage-breakdown";
@@ -84,17 +83,17 @@ export function TokenUsageChart({
   const maxTokens = Math.max(1, ...dailyData.map((d) => d.tokens));
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-sm">{t("title")}</CardTitle>
-        <CardDescription className="text-xs">
+    <section className="overflow-hidden rounded-lg border bg-[color:var(--settings-section,var(--background))] shadow-none">
+      <header className="space-y-1 border-b px-5 py-4">
+        <h3 className="text-sm font-semibold text-foreground">{t("title")}</h3>
+        <p className="text-xs text-muted-foreground">
           {error && summary.length === 0
             ? t("unavailable")
             : t("total", { tokens: totals.total.toLocaleString(locale) })}
           {!error && totals.cost > 0 && ` / $${totals.cost.toFixed(4)}`}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+        </p>
+      </header>
+      <div className="p-5">
         {loading && (
           <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
             {tc("loading")}
@@ -182,7 +181,7 @@ export function TokenUsageChart({
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

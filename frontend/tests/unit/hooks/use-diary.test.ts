@@ -1,8 +1,329 @@
+import { createElement, type ReactNode } from "react";
 import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
+import { SessionResetBoundary } from "@/components/session-reset-boundary";
+import {
+  useDiaryEntries,
+  useDiaryEntry,
+  useDiaryDates,
+  type DiaryEntry,
+} from "@/hooks/use-diary";
+import { setTokens } from "@/lib/auth";
 import { server } from "../../mocks/server";
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
+function sessionWrapper({ children }: Readonly<{ children: ReactNode }>) {
+  return createElement(SessionResetBoundary, null, children);
+}
+
+function diaryEntry(
+  id: string,
+  characterId: string,
+  entryDate: string,
+  createdAt: string,
+): DiaryEntry {
+  return {
+    id,
+    user_id: "user-1",
+    character_id: characterId,
+    entry_date: entryDate,
+    content: id,
+    scope: "private",
+    created_at: createdAt,
+  };
+}
+
+describe("useDiaryEntries", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("loads characters in parallel without mutating inputs, then deduplicates and sorts entries", async () => {
+    const characterIds = Object.freeze(["character-a", "character-b"]);
+    const requestsStarted: string[] = [];
+    const responses = new Map([
+      [
+        "character-a",
+        createDeferred<{ entries: DiaryEntry[]; total: number }>(),
+      ],
+      [
+        "character-b",
+        createDeferred<{ entries: DiaryEntry[]; total: number }>(),
+      ],
+    ]);
+
+    server.use(
+      http.get("/api/v1/diary/list", ({ request }) => {
+        const url = new URL(request.url);
+        const characterId = url.searchParams.get("character_id")!;
+        requestsStarted.push(characterId);
+        expect(url.searchParams.get("from")).toBe("2026-02-01");
+        expect(url.searchParams.get("to")).toBe("2026-02-28");
+        return responses.get(characterId)!.promise.then((body) =>
+          HttpResponse.json(body),
+        );
+      }),
+    );
+
+    const { result } = renderHook(() => useDiaryEntries(characterIds, 2026, 2));
+
+    await waitFor(() => {
+      expect(requestsStarted).toEqual(["character-a", "character-b"]);
+    });
+    expect(result.current.loading).toBe(true);
+    expect(characterIds).toEqual(["character-a", "character-b"]);
+
+    const duplicate = diaryEntry(
+      "entry-duplicate",
+      "character-a",
+      "2026-02-20",
+      "2026-02-20T08:00:00Z",
+    );
+    responses.get("character-a")!.resolve({
+      entries: [
+        diaryEntry(
+          "entry-old",
+          "character-a",
+          "2026-02-10",
+          "2026-02-10T12:00:00Z",
+        ),
+        duplicate,
+      ],
+      total: 2,
+    });
+    responses.get("character-b")!.resolve({
+      entries: [
+        diaryEntry(
+          "entry-newer-created",
+          "character-b",
+          "2026-02-20",
+          "2026-02-20T09:00:00Z",
+        ),
+        { ...duplicate, character_id: "character-b" },
+      ],
+      total: 2,
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.entries.map(({ id }) => id)).toEqual([
+      "entry-newer-created",
+      "entry-duplicate",
+      "entry-old",
+    ]);
+    expect(result.current.entries[1]?.character_id).toBe("character-a");
+    expect(result.current.error).toBeNull();
+    expect(characterIds).toEqual(["character-a", "character-b"]);
+  });
+
+  it("surfaces a partial failure while keeping entries from successful characters", async () => {
+    server.use(
+      http.get("/api/v1/diary/list", ({ request }) => {
+        const characterId = new URL(request.url).searchParams.get("character_id")!;
+        if (characterId === "character-b") {
+          return HttpResponse.json(
+            { detail: "character B diary unavailable" },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json({
+          entries: [
+            diaryEntry(
+              "entry-a",
+              characterId,
+              "2026-03-15",
+              "2026-03-15T10:00:00Z",
+            ),
+          ],
+          total: 1,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useDiaryEntries(["character-a", "character-b"], 2026, 3),
+    );
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("character B diary unavailable");
+    });
+
+    expect(result.current.entries.map(({ id }) => id)).toEqual(["entry-a"]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("refreshes the current character month", async () => {
+    let requestCount = 0;
+    server.use(
+      http.get("/api/v1/diary/list", () => {
+        requestCount += 1;
+        return HttpResponse.json({
+          entries: [
+            diaryEntry(
+              `entry-${requestCount}`,
+              "character-a",
+              "2026-04-10",
+              `2026-04-10T0${requestCount}:00:00Z`,
+            ),
+          ],
+          total: 1,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useDiaryEntries(["character-a"], 2026, 4),
+    );
+    await waitFor(() => expect(result.current.entries[0]?.id).toBe("entry-1"));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.entries[0]?.id).toBe("entry-2");
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("ignores late responses after the character set or month changes", async () => {
+    const previousResponse = createDeferred<{ entries: DiaryEntry[]; total: number }>();
+    server.use(
+      http.get("/api/v1/diary/list", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("character_id") === "character-a") {
+          return previousResponse.promise.then((body) => HttpResponse.json(body));
+        }
+        return HttpResponse.json({
+          entries: [
+            diaryEntry(
+              "current-entry",
+              "character-b",
+              "2026-06-20",
+              "2026-06-20T10:00:00Z",
+            ),
+          ],
+          total: 1,
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterIds, year, month }: {
+        characterIds: readonly string[];
+        year: number;
+        month: number;
+      }) => useDiaryEntries(characterIds, year, month),
+      {
+        initialProps: {
+          characterIds: ["character-a"],
+          year: 2026,
+          month: 5,
+        },
+      },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(true));
+
+    rerender({ characterIds: ["character-b"], year: 2026, month: 6 });
+    await waitFor(() => {
+      expect(result.current.entries[0]?.id).toBe("current-entry");
+    });
+
+    previousResponse.resolve({
+      entries: [
+        diaryEntry(
+          "stale-entry",
+          "character-a",
+          "2026-05-20",
+          "2026-05-20T10:00:00Z",
+        ),
+      ],
+      total: 1,
+    });
+    await act(async () => {
+      await previousResponse.promise;
+      await Promise.resolve();
+    });
+
+    expect(result.current.entries.map(({ id }) => id)).toEqual(["current-entry"]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("clears old-session entries and rejects a late response after account change", async () => {
+    localStorage.clear();
+    setTokens("account-a-access", "account-a-refresh");
+    const accountAResponse = createDeferred<{ entries: DiaryEntry[]; total: number }>();
+    const accountBResponse = createDeferred<{ entries: DiaryEntry[]; total: number }>();
+    let accountBRequests = 0;
+    server.use(
+      http.get("/api/v1/diary/list", ({ request }) => {
+        if (request.headers.get("authorization") === "Bearer account-b-access") {
+          accountBRequests += 1;
+          return accountBResponse.promise.then((body) => HttpResponse.json(body));
+        }
+        return accountAResponse.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result } = renderHook(
+      () => useDiaryEntries(["character-a"], 2026, 7),
+      { wrapper: sessionWrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(true));
+
+    act(() => setTokens("account-b-access", "account-b-refresh"));
+
+    expect(result.current.entries).toEqual([]);
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(accountBRequests).toBe(1));
+
+    accountBResponse.resolve({
+      entries: [
+        diaryEntry(
+          "account-b-entry",
+          "character-a",
+          "2026-07-20",
+          "2026-07-20T10:00:00Z",
+        ),
+      ],
+      total: 1,
+    });
+    await waitFor(() => {
+      expect(result.current.entries[0]?.id).toBe("account-b-entry");
+    });
+
+    accountAResponse.resolve({
+      entries: [
+        diaryEntry(
+          "account-a-entry",
+          "character-a",
+          "2026-07-10",
+          "2026-07-10T10:00:00Z",
+        ),
+      ],
+      total: 1,
+    });
+    await act(async () => {
+      await accountAResponse.promise;
+      await Promise.resolve();
+    });
+
+    expect(result.current.entries.map(({ id }) => id)).toEqual([
+      "account-b-entry",
+    ]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+});
 
 describe("useDiaryEntry", () => {
   beforeEach(() => {

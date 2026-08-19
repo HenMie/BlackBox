@@ -7,8 +7,8 @@ import DiaryPage from "@/app/social/diary/page";
 import CalendarPage from "@/app/social/calendar/page";
 
 const pushMock = vi.fn();
-const fetchEntryMock = vi.fn();
-const fetchDatesMock = vi.fn();
+const diaryEntriesHookMock = vi.fn();
+const refreshDiaryEntriesMock = vi.fn();
 const refreshCharacters = vi.fn();
 const apiMock = vi.fn();
 const storiesBarPropsMock = vi.fn();
@@ -26,6 +26,7 @@ function createDeferred<T>() {
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
+  useLocale: () => "en-US",
 }));
 
 vi.mock("next/navigation", () => ({
@@ -63,16 +64,7 @@ vi.mock("@/hooks/use-characters", () => ({
 }));
 
 vi.mock("@/hooks/use-diary", () => ({
-  useDiaryEntry: () => ({
-    entry: null,
-    loading: false,
-    error: null,
-    fetchEntry: fetchEntryMock,
-  }),
-  useDiaryDates: () => ({
-    dates: ["2026-03-18"],
-    fetchDates: fetchDatesMock,
-  }),
+  useDiaryEntries: (...args: unknown[]) => diaryEntriesHookMock(...args),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -100,24 +92,6 @@ vi.mock("@/components/social/stories-bar", () => ({
   },
 }));
 
-vi.mock("@/components/diary", () => ({
-  DiaryCalendar: ({
-    onSelectDate,
-    onMonthChange,
-  }: {
-    onSelectDate: (date: string) => void;
-    onMonthChange: (year: number, month: number) => void;
-  }) => (
-    <div>
-      <button onClick={() => onSelectDate("2026-03-18")}>select-diary-date</button>
-      <button onClick={() => onMonthChange(2026, 4)}>load-next-month</button>
-    </div>
-  ),
-  DiaryEntryView: ({ selectedDate }: { selectedDate: string | null }) => (
-    <div>diary-entry:{selectedDate ?? "none"}</div>
-  ),
-}));
-
 vi.mock("@/components/anniversary-calendar", () => ({
   AnniversaryCalendar: (props: {
     characterId: string | null;
@@ -136,43 +110,63 @@ vi.mock("@/components/anniversary-calendar", () => ({
 describe("Social detail pages", () => {
   beforeEach(() => {
     pushMock.mockReset();
-    fetchEntryMock.mockReset();
-    fetchDatesMock.mockReset();
+    diaryEntriesHookMock.mockReset();
+    diaryEntriesHookMock.mockReturnValue({
+      entries: [
+        {
+          id: "diary-1",
+          user_id: "user-1",
+          character_id: "char-1",
+          entry_date: "2026-03-18",
+          content: "A real journal entry",
+          scope: "private",
+          created_at: "2026-03-18T08:00:00Z",
+        },
+      ],
+      loading: false,
+      error: null,
+      refresh: refreshDiaryEntriesMock,
+    });
+    refreshDiaryEntriesMock.mockReset();
     refreshCharacters.mockReset();
     apiMock.mockReset();
     storiesBarPropsMock.mockReset();
     anniversaryPropsMock.mockReset();
   });
 
-  it("loads diary dates, fetches entry on selection, and keeps stories bar in single-character mode", async () => {
+  it("loads a merged monthly journal timeline and supports character and month filters", async () => {
     const user = userEvent.setup();
+    const now = new Date();
+    const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
     render(<DiaryPage />);
 
-    expect(screen.getByText("diary.selectDate")).toBeInTheDocument();
-
-    expect(storiesBarPropsMock).toHaveBeenCalledWith(
-      expect.objectContaining({ showAllOption: false, selectedCharacterId: "char-1" }),
+    expect(screen.getByRole("heading", { level: 1, name: "social.journalReview" })).toBeInTheDocument();
+    expect(screen.getByText("A real journal entry")).toBeInTheDocument();
+    expect(diaryEntriesHookMock).toHaveBeenCalledWith(
+      ["char-1", "char-2"],
+      now.getFullYear(),
+      now.getMonth() + 1,
     );
 
-    await user.click(screen.getByRole("button", { name: "select-diary-date" }));
-    expect(fetchEntryMock).toHaveBeenCalledWith("2026-03-18");
-    expect(screen.getByText("diary-entry:2026-03-18")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "load-next-month" }));
-    expect(fetchDatesMock).toHaveBeenCalledWith(2026, 4);
-
-    await user.click(screen.getByRole("button", { name: "pick-second-character" }));
+    await user.click(screen.getAllByRole("button", { name: "social.discoveryActions" })[0]);
+    await user.click(screen.getByRole("menuitemradio", { name: "Bob" }));
     await waitFor(() => {
-      expect(storiesBarPropsMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ selectedCharacterId: "char-2", showAllOption: false }),
+      expect(diaryEntriesHookMock).toHaveBeenLastCalledWith(
+        ["char-2"],
+        now.getFullYear(),
+        now.getMonth() + 1,
       );
     });
 
-    const diaryBackButton = screen.getByLabelText("social.backToFeed");
-    expect(diaryBackButton).toHaveAttribute("title", "social.backToFeed");
-    await user.click(diaryBackButton);
-    expect(pushMock).toHaveBeenCalledWith("/social");
+    await user.click(screen.getByRole("button", { name: "social.previousMonth" }));
+    await waitFor(() => {
+      expect(diaryEntriesHookMock).toHaveBeenLastCalledWith(
+        ["char-2"],
+        previous.getFullYear(),
+        previous.getMonth() + 1,
+      );
+    });
   });
 
   it("passes selected character state into calendar and surfaces explicit save failures", async () => {

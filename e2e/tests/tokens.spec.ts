@@ -9,12 +9,13 @@ test.describe("Token Usage", () => {
     ).toBeVisible();
   });
 
-  test("should have back button to settings", async ({ authenticatedPage }) => {
+  test("should keep identity settings reachable from the shared navigation", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/tokens");
 
-    // The settings shell exposes the overview entry as the back path.
     await expect(
-      authenticatedPage.getByRole("button", { name: /档案总览|Settings overview|设置总览/i }).first(),
+      authenticatedPage
+        .getByRole("navigation", { name: /Settings|设置/i })
+        .getByRole("button", { name: /Identity profiles|身份人设/i }),
     ).toBeVisible();
   });
 

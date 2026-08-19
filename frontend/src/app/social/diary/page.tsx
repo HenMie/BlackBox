@@ -1,131 +1,95 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { useAuthGuard } from "@/hooks/use-auth-guard";
+
 import { AppLayout } from "@/components/app-layout";
-import { StoriesBar } from "@/components/social/stories-bar";
-import { DiaryCalendar, DiaryEntryView } from "@/components/diary";
+import { DiscoveryActions } from "@/components/social/discovery-actions";
+import { DiscoveryHeader } from "@/components/social/discovery-header";
+import { DiscoverySubnav } from "@/components/social/discovery-subnav";
+import { JournalTimeline } from "@/components/social/journal-timeline";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { useCharacters } from "@/hooks/use-characters";
-import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
-import { Button } from "@/components/ui/button";
+import { useDiaryEntries } from "@/hooks/use-diary";
 
 export default function DiaryPage() {
   const authed = useAuthGuard();
   const t = useTranslations("social");
-  const td = useTranslations("diary");
-  const router = useRouter();
   const { characters } = useCharacters();
-
+  const initialMonth = useMemo(() => new Date(), []);
+  const [year, setYear] = useState(initialMonth.getFullYear());
+  const [month, setMonth] = useState(initialMonth.getMonth() + 1);
   const [preferredCharacterId, setPreferredCharacterId] = useState<string | null>(null);
-  const selectedCharacterId = useMemo(() => {
-    if (characters.length === 0) return null;
-    const hasPreferredCharacter = characters.some((character) => {
-      return character.id === preferredCharacterId;
-    });
-    return hasPreferredCharacter ? preferredCharacterId : characters[0].id;
-  }, [characters, preferredCharacterId]);
 
-  const selectedCharacter = useMemo(
-    () => characters.find((character) => character.id === selectedCharacterId) ?? null,
+  const selectedCharacterId = preferredCharacterId && characters.some(
+    (character) => character.id === preferredCharacterId,
+  )
+    ? preferredCharacterId
+    : null;
+  const selectedCharacter = selectedCharacterId
+    ? characters.find((character) => character.id === selectedCharacterId) ?? null
+    : null;
+  const characterIds = useMemo(
+    () => selectedCharacterId
+      ? [selectedCharacterId]
+      : characters.map((character) => character.id),
     [characters, selectedCharacterId],
   );
+  const characterMap = useMemo(() => new Map(
+    characters.map((character) => [
+      character.id,
+      { name: character.name, avatar_url: character.avatar_url },
+    ]),
+  ), [characters]);
+  const { entries, loading, error, refresh } = useDiaryEntries(characterIds, year, month);
 
-  const { entry, loading: entryLoading, error: entryError, fetchEntry } = useDiaryEntry(selectedCharacterId);
-  const { dates, loading: datesLoading, error: datesError, fetchDates } = useDiaryDates(selectedCharacterId);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-
-  const handleSelectDate = useCallback(
-    (date: string) => {
-      if (!selectedCharacterId) return;
-      setSelectedDate(date);
-      fetchEntry(date);
-    },
-    [selectedCharacterId, fetchEntry],
-  );
-
-  const handleMonthChange = useCallback(
-    (year: number, month: number) => {
-      fetchDates(year, month);
-    },
-    [fetchDates],
-  );
-
-  const handleCharacterSelect = useCallback((id: string | null) => {
-    setPreferredCharacterId(id);
-    setSelectedDate(null);
+  const handleMonthChange = useCallback((nextYear: number, nextMonth: number) => {
+    setYear(nextYear);
+    setMonth(nextMonth);
   }, []);
+
+  const loadEarlier = useCallback(() => {
+    const previous = new Date(year, month - 2, 1);
+    setYear(previous.getFullYear());
+    setMonth(previous.getMonth() + 1);
+  }, [month, year]);
 
   if (!authed) return null;
 
   return (
-    <AppLayout>
-      <div className="flex h-full flex-col" data-module="social">
-        <header className="paper-divider sticky top-0 z-20 shrink-0 border-b border-paper-border/70 bg-surface-header/88 backdrop-blur-xl">
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 md:px-6">
-            <div className="flex items-start gap-3">
-              <div className="flex min-w-0 items-start gap-3">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-10 w-10 rounded-full"
-                  onClick={() => router.push("/social")}
-                  aria-label={t("backToFeed")}
-                  title={t("backToFeed")}
-                >
-                  <ArrowLeft className="size-4" />
-                </Button>
-                <div className="min-w-0 space-y-2">
-                  <div className="space-y-1">
-                    <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground/85">
-                      {selectedCharacter ? selectedCharacter.name : t("diary")}
-                    </p>
-                    <h1 className="text-xl font-semibold tracking-[0.01em] text-foreground md:text-2xl">
-                      {t("diary")}
-                    </h1>
-                    <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                      {selectedDate ?? entry?.entry_date ?? td("selectDate")}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                    <span className="paper-chip rounded-full px-3 py-1">{dates.length}</span>
-                    <span className="paper-chip rounded-full px-3 py-1">{selectedDate ?? "—"}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <StoriesBar
+    <AppLayout
+      leftPanel={<DiscoverySubnav activeMode="journal" />}
+      leftPanelVariant="discovery"
+      mobileShowChat
+      mobileHideTitleBar
+    >
+      <div className="social-discovery-page flex h-full min-w-0 flex-col" data-module="social-discovery">
+        <DiscoveryHeader
+          mode="journal"
+          title={t("journalReview")}
+          description={selectedCharacter
+            ? t("journalDescriptionSelected", { name: selectedCharacter.name })
+            : t("journalDescriptionAll")}
+          year={year}
+          month={month}
+          onMonthChange={handleMonthChange}
+          actions={(
+            <DiscoveryActions
               characters={characters}
               selectedCharacterId={selectedCharacterId}
-              onSelect={handleCharacterSelect}
-              showAllOption={false}
+              onCharacterSelect={setPreferredCharacterId}
             />
-          </div>
-        </header>
+          )}
+        />
 
-        <div className="flex-1 overflow-y-auto bg-background">
-          <div className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-5 md:px-6 md:py-6 lg:flex-row lg:items-start">
-            <div className="w-full shrink-0 lg:w-[19rem]">
-              <DiaryCalendar
-                diaryDates={dates}
-                loading={datesLoading}
-                error={datesError}
-                selectedDate={selectedDate}
-                onSelectDate={handleSelectDate}
-                onMonthChange={handleMonthChange}
-                onRetryMonth={handleMonthChange}
-              />
-            </div>
-            <DiaryEntryView
-              entry={entry}
-              loading={entryLoading}
-              error={entryError}
-              selectedDate={selectedDate}
-            />
-          </div>
-        </div>
+        <JournalTimeline
+          entries={entries}
+          characterMap={characterMap}
+          loading={loading}
+          error={error}
+          onRetry={() => void refresh()}
+          onLoadEarlier={loadEarlier}
+        />
       </div>
     </AppLayout>
   );

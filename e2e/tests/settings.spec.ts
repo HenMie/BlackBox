@@ -1,108 +1,163 @@
 import { test, expect, CHAT_MODEL } from "../fixtures/auth.fixture";
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SETTINGS_NAVIGATION = /Settings|设置/i;
+const PROFILE_PANEL = /Identity profiles|身份人设/i;
+const PREFERENCES_PANEL = /Preferences|偏好/i;
+const APPEARANCE_PANEL = /Appearance & reading|外观与阅读/i;
+const MODELS_PANEL = /Models & behavior|模型与行为/i;
+const TOKENS_PANEL = /Token usage|Token 用量/i;
+const BACKUP_PANEL = /Backup & recovery|备份与恢复/i;
 
-test.describe("Settings Overview", () => {
-  test("should navigate to settings page", async ({ authenticatedPage }) => {
+test.describe("Settings workspace", () => {
+  test("opens identity profiles directly in the shared master-detail shell", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
-    await expect(authenticatedPage).toHaveURL(/\/settings/);
-    await expect(authenticatedPage.getByRole("heading", { level: 1 })).toBeVisible();
+
+    await expect(authenticatedPage).toHaveURL(/\/settings(?:\?.*)?$/);
+    await expect(
+      authenticatedPage.locator("main").getByRole("heading", { name: PROFILE_PANEL }),
+    ).toBeVisible();
+
+    const navigation = authenticatedPage.getByRole("navigation", {
+      name: SETTINGS_NAVIGATION,
+    });
+    await expect(navigation).toBeVisible();
+    await expect(navigation.getByRole("button", { name: PROFILE_PANEL })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    for (const panel of [
+      PREFERENCES_PANEL,
+      APPEARANCE_PANEL,
+      MODELS_PANEL,
+      TOKENS_PANEL,
+      BACKUP_PANEL,
+    ]) {
+      await expect(navigation.getByRole("button", { name: panel })).toBeVisible();
+    }
+
+    await expect(authenticatedPage.getByText(/Settings overview|档案总览|设置总览/i)).toHaveCount(0);
+    await expect(authenticatedPage.getByText(/Prompt Templates|提示词模板/i)).toHaveCount(0);
+    await expect(authenticatedPage.getByText(/Sticker Management|贴纸管理/i)).toHaveCount(0);
   });
 
-  test("should frame settings as polished chat and social settings instead of legacy heading inventory", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
+  test("switches panels while preserving unrelated query parameters", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings?source=e2e");
+    const navigation = authenticatedPage.getByRole("navigation", {
+      name: SETTINGS_NAVIGATION,
+    });
 
+    await navigation.getByRole("button", { name: MODELS_PANEL }).click();
+
+    await expect(authenticatedPage).toHaveURL(/\/settings\?source=e2e&panel=models$/);
     await expect(
-      authenticatedPage.getByRole("heading", {
-        name: /关系档案控制台|Relationship archive console|Settings/i,
+      authenticatedPage.locator("main").getByRole("heading", {
+        name: /Models & Task Routing|模型与任务路由/i,
       }),
     ).toBeVisible();
-    await expect(authenticatedPage.getByText(/档案总览|Settings overview/i).first()).toBeVisible();
-    await expect(
-      authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
-    ).toBeVisible();
-    await expect(
-      authenticatedPage.getByRole("button", { name: /Data safety & backups|数据安全与备份|Backup, recovery & peace of mind|备份、恢复与安心感/i }).first(),
-    ).toBeVisible();
-
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Prompt Templates|提示词模板/i }),
-    ).toHaveCount(0);
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Sticker Management|贴纸管理/i }),
-    ).toHaveCount(0);
+    await expect(navigation.getByRole("button", { name: MODELS_PANEL })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
-  test("should keep overview actions focused on panel entry instead of quick-nav pills", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
+  test("maps legacy and invalid panel values to identity profiles", async ({ authenticatedPage }) => {
+    for (const panel of ["overview", "unknown"]) {
+      await authenticatedPage.goto(`/settings?panel=${panel}`);
+      await expect(
+        authenticatedPage.locator("main").getByRole("heading", { name: PROFILE_PANEL }),
+      ).toBeVisible();
+    }
+  });
 
+  test("uses a settings sheet on mobile without hiding bottom navigation", async ({ authenticatedPage }) => {
+    await authenticatedPage.setViewportSize({ width: 390, height: 844 });
+    await authenticatedPage.goto("/settings?panel=appearance");
+
+    const mobileHeader = authenticatedPage.locator(".settings-mobile-header");
+    await mobileHeader.getByRole("button", { name: SETTINGS_NAVIGATION }).click();
+    const sheet = authenticatedPage.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole("button", { name: APPEARANCE_PANEL })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await sheet.getByRole("button", { name: PREFERENCES_PANEL }).click();
+    await expect(sheet).toBeHidden();
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=preferences$/);
     await expect(
-      authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
+      authenticatedPage.locator("main").getByRole("heading", { name: PREFERENCES_PANEL }),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("button", { name: /AI coordination & model roles|AI 行为与模型分工|AI 协作与模型分工/i }).first(),
+      authenticatedPage.getByRole("navigation", { name: /Main navigation|主导航/i }),
     ).toBeVisible();
+  });
+
+  test("keeps desktop dividers flat", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings");
+    const shell = authenticatedPage.locator('[data-module="settings"] > aside');
+    const rail = authenticatedPage.locator(".app-navigation-rail");
+    const middlePanel = authenticatedPage.locator("#desktop-left-panel");
+    const subnav = authenticatedPage.locator(".settings-subnav");
+
+    await expect(shell).toHaveCSS("box-shadow", "none");
+    await expect(shell).toHaveCSS("width", "410px");
+    await expect(middlePanel).toHaveCSS("width", "320px");
+    await expect(middlePanel).toHaveCSS("border-right-width", "1px");
+    await expect(subnav).toHaveCSS("box-shadow", "none");
+    await expect(subnav).toHaveCSS("border-right-width", "0px");
+    await expect(rail).toHaveCSS("border-right-width", "1px");
   });
 });
 
-test.describe("Model Presets", () => {
-  test("should show model preset card", async ({ authenticatedPage }) => {
+test.describe("Model settings", () => {
+  test("shows the three task routing controls", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings?panel=models");
+    const main = authenticatedPage.locator("main");
+
     await expect(
-      authenticatedPage
-        .locator("main")
-        .locator("code:visible")
-        .filter({ hasText: new RegExp(`^${escapeRegExp(CHAT_MODEL)}$`, "i") })
-        .first(),
+      main.getByRole("heading", { name: /Models & Task Routing|模型与任务路由/i }),
     ).toBeVisible();
+    for (const task of [/Main Chat|主聊天/i, /Diary|日记/i, /Moments|动态/i]) {
+      await expect(main.getByRole("combobox", { name: task })).toBeVisible();
+    }
   });
 
-  test("should verify model profile API for main_chat", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-
+  test("verifies the main chat model profile API", async ({ authenticatedPage, authToken }) => {
     const response = await authenticatedPage.request.get("/api/v1/settings/models/main_chat", {
-      headers,
+      headers: { Authorization: `Bearer ${authToken}` },
     });
     expect(response.ok()).toBeTruthy();
 
     const profile = (await response.json()) as {
       provider: string | null;
       model: string | null;
-      config?: { base_url?: string };
     };
     expect(profile.provider).toBe("openai");
     expect(profile.model).toBe(CHAT_MODEL);
   });
 
-  test("should list all model profiles via API", async ({ authenticatedPage, authToken }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-
+  test("lists all model profiles via API", async ({ authenticatedPage, authToken }) => {
     const response = await authenticatedPage.request.get("/api/v1/settings/models", {
-      headers,
+      headers: { Authorization: `Bearer ${authToken}` },
     });
     expect(response.ok()).toBeTruthy();
 
     const profiles = (await response.json()) as Array<{ task_type: string }>;
-    expect(Array.isArray(profiles)).toBeTruthy();
     expect(profiles.length).toBeGreaterThan(0);
   });
 });
 
-test.describe("Settings Links", () => {
-  test("should use panel query route for profile settings", async ({ authenticatedPage }) => {
+test.describe("Settings compatibility routes", () => {
+  test("keeps profile and token redirects", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/profiles");
     await expect(authenticatedPage).toHaveURL(/\/settings\?panel=profile/);
-  });
 
-  test("should use panel query route for token settings", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/tokens");
     await expect(authenticatedPage).toHaveURL(/\/settings\?panel=tokens/);
   });
 
-  test("should keep stickers compatibility route reachable", async ({ authenticatedPage }) => {
+  test("keeps the standalone stickers route reachable", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/stickers");
     await expect(authenticatedPage).toHaveURL(/\/settings\/stickers/);
     await expect(authenticatedPage.locator('a[href="/settings"]')).toBeVisible();
@@ -110,12 +165,12 @@ test.describe("Settings Links", () => {
 });
 
 test.describe("Logout", () => {
-  test("should display logout button", async ({ authenticatedPage }) => {
+  test("keeps logout in the settings subnavigation", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
 
-    const logoutButton = authenticatedPage.getByRole("button", {
-      name: /logout|退出登录|登出|退出/i,
-    }).first();
+    const logoutButton = authenticatedPage
+      .getByRole("navigation", { name: SETTINGS_NAVIGATION })
+      .getByRole("button", { name: /logout|退出登录|登出|退出/i });
     await expect(logoutButton).toBeVisible();
     await expect(logoutButton).toHaveClass(/text-destructive/);
   });
