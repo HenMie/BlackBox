@@ -145,92 +145,102 @@ fn normalized_capabilities(model: &Map<String, Value>) -> Value {
 fn parse_catalog(bytes: &[u8]) -> Result<ParsedCatalog, ModelCatalogError> {
     let payload: Value = serde_json::from_slice(bytes)
         .map_err(|error| ModelCatalogError::InvalidPayload(error.to_string()))?;
-    required_object(&payload, "models")?;
+    let model_values = required_object(&payload, "models")?;
     let provider_values = required_object(&payload, "providers")?;
-    let mut providers = Vec::with_capacity(provider_values.len());
+    let mut providers = Vec::new();
     let mut models = Vec::new();
     let mut identities = HashSet::new();
+    let mut official_provider_set = HashSet::new();
 
-    for (provider_key, provider_value) in provider_values {
-        let provider = provider_value.as_object().ok_or_else(|| {
-            ModelCatalogError::InvalidPayload(format!("provider {provider_key} must be an object"))
+    // `models` is the canonical model ownership map. Provider entries also
+    // contain deployments from gateways and resellers, so iterating their
+    // nested `models` objects would create duplicate third-party records.
+    for canonical_key in model_values.keys() {
+        let (provider_id, model_id) = canonical_key.split_once('/').ok_or_else(|| {
+            ModelCatalogError::InvalidPayload(format!(
+                "canonical model id {canonical_key:?} must be provider/model"
+            ))
         })?;
-        let provider_id = provider
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or(provider_key);
         if provider_id.is_empty() || provider_id.len() > 100 {
             return Err(ModelCatalogError::InvalidPayload(format!(
                 "provider id {provider_id:?} is invalid"
             )));
         }
-        let provider_models = required_object(provider_value, "models")?;
-        let mut metadata = provider.clone();
-        metadata.remove("models");
-        providers.push(CatalogProvider {
-            provider_id: provider_id.to_string(),
-            name: provider
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or(provider_id)
-                .to_string(),
-            api_url: provider
-                .get("api")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            metadata: Value::Object(metadata),
-        });
+        if model_id.is_empty() || model_id.len() > 200 {
+            return Err(ModelCatalogError::InvalidPayload(format!(
+                "model id {model_id:?} is invalid"
+            )));
+        }
 
-        for (model_key, model_value) in provider_models {
-            let model = model_value.as_object().ok_or_else(|| {
-                ModelCatalogError::InvalidPayload(format!(
-                    "model {provider_id}/{model_key} must be an object"
-                ))
-            })?;
-            let model_id = model.get("id").and_then(Value::as_str).unwrap_or(model_key);
-            if model_id.is_empty() || model_id.len() > 200 {
-                return Err(ModelCatalogError::InvalidPayload(format!(
-                    "model id {model_id:?} is invalid"
-                )));
-            }
-            if !identities.insert((provider_id.to_string(), model_id.to_string())) {
-                return Err(ModelCatalogError::InvalidPayload(format!(
-                    "duplicate provider model {provider_id}/{model_id}"
-                )));
-            }
-            let limits = model.get("limit").and_then(Value::as_object);
-            models.push(CatalogModel {
+        // Some canonical model owners (for example open-weight projects) do
+        // not expose a provider entry. They cannot be used to create a model
+        // preset, so leave them out of the provider-backed catalog.
+        let Some(provider_value) = provider_values.get(provider_id) else {
+            continue;
+        };
+        let provider = provider_value.as_object().ok_or_else(|| {
+            ModelCatalogError::InvalidPayload(format!("provider {provider_id} must be an object"))
+        })?;
+        let provider_models = required_object(provider_value, "models")?;
+        let Some(model_value) = provider_models
+            .get(model_id)
+            .or_else(|| provider_models.get(canonical_key))
+        else {
+            continue;
+        };
+        let model = model_value.as_object().ok_or_else(|| {
+            ModelCatalogError::InvalidPayload(format!("model {canonical_key} must be an object"))
+        })?;
+        if !identities.insert((provider_id.to_string(), model_id.to_string())) {
+            return Err(ModelCatalogError::InvalidPayload(format!(
+                "duplicate provider model {provider_id}/{model_id}"
+            )));
+        }
+        if official_provider_set.insert(provider_id.to_string()) {
+            let mut metadata = provider.clone();
+            metadata.remove("models");
+            providers.push(CatalogProvider {
                 provider_id: provider_id.to_string(),
-                model_id: model_id.to_string(),
-                name: model
+                name: provider
                     .get("name")
                     .and_then(Value::as_str)
-                    .unwrap_or(model_id)
+                    .unwrap_or(provider_id)
                     .to_string(),
-                family: model
-                    .get("family")
+                api_url: provider
+                    .get("api")
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                capabilities: normalized_capabilities(model),
-                modalities: model
-                    .get("modalities")
-                    .cloned()
-                    .unwrap_or_else(|| json!({})),
-                context_window: optional_positive_i32(
-                    limits.and_then(|limit| limit.get("context")),
-                )?,
-                max_output_tokens: optional_positive_i32(
-                    limits.and_then(|limit| limit.get("output")),
-                )?,
-                pricing: model.get("cost").cloned().unwrap_or_else(|| json!({})),
-                raw: model_value.clone(),
+                metadata: Value::Object(metadata),
             });
         }
+        let limits = model.get("limit").and_then(Value::as_object);
+        models.push(CatalogModel {
+            provider_id: provider_id.to_string(),
+            model_id: model_id.to_string(),
+            name: model
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(model_id)
+                .to_string(),
+            family: model
+                .get("family")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            capabilities: normalized_capabilities(model),
+            modalities: model
+                .get("modalities")
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+            context_window: optional_positive_i32(limits.and_then(|limit| limit.get("context")))?,
+            max_output_tokens: optional_positive_i32(limits.and_then(|limit| limit.get("output")))?,
+            pricing: model.get("cost").cloned().unwrap_or_else(|| json!({})),
+            raw: model_value.clone(),
+        });
     }
 
     if models.is_empty() {
         return Err(ModelCatalogError::InvalidPayload(
-            "providers contain no models".to_string(),
+            "catalog contains no official provider models".to_string(),
         ));
     }
     let source_hash = format!("{:x}", Sha256::digest(bytes));
@@ -474,8 +484,8 @@ mod tests {
           "models": {"openai/gpt-test": {"id": "openai/gpt-test"}},
           "providers": {"openai": {
             "id": "openai", "name": "OpenAI", "api": "https://api.openai.com/v1",
-            "models": {"openai/gpt-test": {
-              "id": "openai/gpt-test", "name": "GPT Test", "family": "gpt",
+            "models": {"gpt-test": {
+              "id": "gpt-test", "name": "GPT Test", "family": "gpt",
               "temperature": true, "reasoning": true,
               "reasoning_options": [{"type": "effort", "values": ["low", "high"]}],
               "modalities": {"input": ["text"], "output": ["text"]},
@@ -486,6 +496,7 @@ mod tests {
         let catalog = parse_catalog(payload).expect("catalog should parse");
         assert_eq!(catalog.providers.len(), 1);
         assert_eq!(catalog.models.len(), 1);
+        assert_eq!(catalog.models[0].model_id, "gpt-test");
         assert_eq!(catalog.models[0].max_output_tokens, Some(200));
         assert_eq!(catalog.models[0].capabilities["temperature"], true);
         assert_eq!(catalog.models[0].capabilities["top_p"], false);
@@ -496,16 +507,52 @@ mod tests {
     }
 
     #[test]
-    fn parser_accepts_provider_specific_models() {
+    fn parser_keeps_only_models_served_by_their_official_provider() {
         let payload = br#"{
-          "models": {"openai/gpt-present": {"id": "openai/gpt-present"}},
-          "providers": {"openai": {"models": {
-            "openai/gpt-missing": {"id": "openai/gpt-missing", "limit": {"output": 0}}
-          }}}
+          "models": {
+            "openai/gpt-5.6-luna": {"id": "openai/gpt-5.6-luna"},
+            "alibaba/qwen-test": {"id": "alibaba/qwen-test"},
+            "zhipuai/glm-test": {"id": "zhipuai/glm-test"}
+          },
+          "providers": {
+            "openai": {"name": "OpenAI", "models": {
+              "gpt-5.6-luna": {"id": "gpt-5.6-luna", "limit": {"output": 128000}}
+            }},
+            "alibaba": {"name": "Alibaba", "models": {
+              "qwen-test": {"id": "qwen-test", "limit": {"output": 1000}},
+              "glm-test": {"id": "glm-test", "limit": {"output": 1000}}
+            }},
+            "zhipuai": {"name": "Zhipu AI", "models": {
+              "glm-test": {"id": "glm-test", "limit": {"output": 2000}}
+            }},
+            "openrouter": {"name": "OpenRouter", "models": {
+              "openai/gpt-5.6-luna": {"id": "openai/gpt-5.6-luna"},
+              "alibaba/qwen-test": {"id": "alibaba/qwen-test"},
+              "zhipuai/glm-test": {"id": "zhipuai/glm-test"}
+            }}
+          }
         }"#;
-        let catalog = parse_catalog(payload).expect("provider-specific model should parse");
-        assert_eq!(catalog.models.len(), 1);
-        assert_eq!(catalog.models[0].model_id, "openai/gpt-missing");
-        assert_eq!(catalog.models[0].max_output_tokens, None);
+        let catalog = parse_catalog(payload).expect("official provider models should parse");
+        let providers: Vec<&str> = catalog
+            .providers
+            .iter()
+            .map(|provider| provider.provider_id.as_str())
+            .collect();
+        let models: Vec<(&str, &str)> = catalog
+            .models
+            .iter()
+            .map(|model| (model.provider_id.as_str(), model.model_id.as_str()))
+            .collect();
+
+        assert_eq!(providers, vec!["alibaba", "openai", "zhipuai"]);
+        assert_eq!(
+            models,
+            vec![
+                ("alibaba", "qwen-test"),
+                ("openai", "gpt-5.6-luna"),
+                ("zhipuai", "glm-test"),
+            ]
+        );
+        assert_eq!(catalog.models[1].max_output_tokens, Some(128000));
     }
 }
