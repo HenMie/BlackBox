@@ -6,6 +6,13 @@ import type { Conversation } from "@/stores/chat-store";
 
 const mocks = vi.hoisted(() => ({
   updateConversation: vi.fn(),
+  lastContextUsage: {
+    system_tokens: 1_200,
+    tools_tokens: 0,
+    messages_tokens: 3_400,
+    total_prompt_tokens: 4_600,
+    estimation_mode: "rust_prompt_whitespace_estimate",
+  },
   presets: [
     {
       id: "preset-reasoning",
@@ -14,6 +21,7 @@ const mocks = vi.hoisted(() => ({
       base_url: null,
       key_hint: null,
       model_name: "gpt-reasoning",
+      context_window: 200_000,
       max_output_tokens: 128_000,
       capabilities: {
         temperature: false,
@@ -34,12 +42,51 @@ const mocks = vi.hoisted(() => ({
       created_at: "2026-08-19T00:00:00Z",
       updated_at: "2026-08-19T00:00:00Z",
     },
+    {
+      id: "preset-fast",
+      name: "Fast Model",
+      provider: "openai",
+      base_url: null,
+      key_hint: null,
+      model_name: "gpt-fast",
+      context_window: 128_000,
+      max_output_tokens: 32_000,
+      capabilities: {
+        temperature: true,
+        top_p: true,
+        reasoning: false,
+        thinking: false,
+      },
+      reasoning_efforts: [],
+      is_enabled: true,
+      catalog_available: true,
+      preset_type: "text",
+      input_price_per_million: 0,
+      cache_write_input_price_per_million: 0,
+      cache_read_input_price_per_million: 0,
+      output_price_per_million: 0,
+      is_valid: true,
+      created_at: "2026-08-19T00:00:00Z",
+      updated_at: "2026-08-19T00:00:00Z",
+    },
   ],
 }));
 
 vi.mock("@/components/assistant-ui/thread", () => ({
-  Thread: ({ components }: { components: { ComposerTools?: () => React.ReactNode } }) => (
-    <div>{components.ComposerTools?.()}</div>
+  Thread: ({
+    components,
+  }: {
+    components: {
+      ComposerTools?: () => React.ReactNode;
+      ComposerModelControl?: () => React.ReactNode;
+      ComposerContextControl?: () => React.ReactNode;
+    };
+  }) => (
+    <div>
+      {components.ComposerModelControl?.()}
+      {components.ComposerContextControl?.()}
+      {components.ComposerTools?.()}
+    </div>
   ),
 }));
 
@@ -52,8 +99,15 @@ vi.mock("@/hooks/use-model-presets", () => ({
 }));
 
 vi.mock("@/stores/chat-store", () => ({
-  useChatStore: (selector: (state: { updateConversation: typeof mocks.updateConversation }) => unknown) =>
-    selector({ updateConversation: mocks.updateConversation }),
+  useChatStore: (
+    selector: (state: {
+      updateConversation: typeof mocks.updateConversation;
+      lastContextUsage: typeof mocks.lastContextUsage;
+    }) => unknown,
+  ) => selector({
+    updateConversation: mocks.updateConversation,
+    lastContextUsage: mocks.lastContextUsage,
+  }),
 }));
 
 import { AssistantChatSurface } from "@/components/chat/assistant-chat-surface";
@@ -123,5 +177,48 @@ describe("AssistantChatSurface model settings", () => {
         thinking_mode: "auto",
       },
     });
+  });
+
+  it("uses the Composer model picker and persists a model switch", async () => {
+    const user = userEvent.setup();
+    render(
+      <AssistantChatSurface
+        conversationId={conversation.id}
+        conversation={conversation}
+        assistantName="Alice"
+        memoryEnabled={false}
+        onMemoryOpen={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "selectModel" }));
+    await user.click(screen.getByRole("option", { name: "Fast Model" }));
+
+    await waitFor(() => expect(mocks.updateConversation).toHaveBeenCalledTimes(1));
+    expect(mocks.updateConversation).toHaveBeenCalledWith(conversation.id, {
+      model_preset_id: "preset-fast",
+      generation_config: {
+        temperature: null,
+        top_p: null,
+        max_tokens: 32_000,
+        reasoning_effort: null,
+        thinking_mode: "auto",
+      },
+    });
+  });
+
+  it("renders the Composer context component from the real context contract", () => {
+    render(
+      <AssistantChatSurface
+        conversationId={conversation.id}
+        conversation={conversation}
+        assistantName="Alice"
+        memoryEnabled={false}
+        onMemoryOpen={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "contextUsage" })).toBeInTheDocument();
+    expect(screen.getByText("4.6k / 200k")).toBeInTheDocument();
   });
 });

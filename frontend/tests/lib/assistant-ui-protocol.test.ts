@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BLACKBOX_MESSAGE_FORMAT_VERSION,
+  isBlackBoxDataPart,
   isBlackBoxMessageStatus,
   reasoningFromParts,
   textFromParts,
@@ -10,6 +11,18 @@ import {
 } from "@/lib/assistant-ui/protocol";
 
 describe("assistant-ui protocol", () => {
+  it("narrows persisted assistant data parts", () => {
+    const part: BlackBoxMessagePart = {
+      type: "data-prompt-inspect",
+      data: { total_token_estimate: 10 },
+    };
+
+    expect(isBlackBoxDataPart(part)).toBe(true);
+    if (isBlackBoxDataPart(part)) {
+      expect(part.data).toEqual({ total_token_estimate: 10 });
+    }
+  });
+
   it("keeps text and reasoning as separate ordered parts", () => {
     const parts: readonly BlackBoxMessagePart[] = [
       { type: "reasoning", text: "first" },

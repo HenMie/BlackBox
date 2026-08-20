@@ -33,6 +33,7 @@ import type {
   BlackBoxMessagePage,
   BlackBoxStoredMessage,
 } from "@/lib/assistant-ui/protocol";
+import { isBlackBoxDataPart } from "@/lib/assistant-ui/protocol";
 
 type ConversationRecord = Readonly<{
   id: string;
@@ -244,6 +245,13 @@ function createHistoryAdapter(
       const page = await api<BlackBoxMessagePage>(
         `/v1/conversations/${conversationId}/messages`,
       );
+      for (const message of page.messages) {
+        for (const part of message.parts) {
+          if (isBlackBoxDataPart(part)) {
+            ingestAssistantDataPart(part.type.slice(5), part.data, conversationId);
+          }
+        }
+      }
       return ExportedMessageRepository.fromBranchableArray(
         page.messages.map((message) => ({
           parentId: message.parent_id,
@@ -322,7 +330,7 @@ function createModelAdapter(
 
       for await (const update of decodeAssistantRun(
         response.body,
-        ingestAssistantDataPart,
+        (name, data) => ingestAssistantDataPart(name, data, conversationId),
       )) {
         yield update;
       }

@@ -9,13 +9,7 @@ import { File } from "@/components/assistant-ui/file";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/follow-up-suggestions";
 import { Image as AssistantImage } from "@/components/assistant-ui/image";
 import { MarkdownText } from "@/components/assistant-ui/markdown-text";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningRoot,
-  ReasoningText,
-  ReasoningTrigger,
-} from "@/components/assistant-ui/reasoning";
+import { MessageTiming } from "@/components/assistant-ui/message-timing";
 import { ToolFallback } from "@/components/assistant-ui/tool-fallback";
 import {
   ToolGroupContent,
@@ -24,6 +18,19 @@ import {
 } from "@/components/assistant-ui/tool-group";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { VirtualizedThreadMessages } from "@/components/assistant-ui/virtualized-thread-messages";
+import {
+  Composer as ComposerElement,
+  ComposerActions as ComposerElementActions,
+  ComposerAttachButton,
+  ComposerAttachments as ComposerElementAttachments,
+  ComposerBar,
+  ComposerInput,
+  ComposerSend,
+  ComposerToolbar,
+  ComposerVoiceButton,
+} from "@/components/elements/composer";
+import { ReasoningPanel } from "@/components/elements/reasoning-panel";
+import { StreamingText } from "@/components/elements/streaming-text";
 import {
   blackBoxDataPartComponents,
   BlackBoxDataPartRegistry,
@@ -59,18 +66,16 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
-  MicIcon,
   PencilIcon,
-  PlusIcon,
   RefreshCwIcon,
-  SendHorizontalIcon,
-  SquareIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   createContext,
   useContext,
+  useMemo,
   useRef,
+  useState,
   type ComponentType,
   type FC,
   type PropsWithChildren,
@@ -95,6 +100,8 @@ export type ThreadComponents = {
   ReasoningGroup?:
     | ComponentType<PropsWithChildren<{ group: ThreadGroupPart }>>
     | undefined;
+  ComposerModelControl?: ComponentType | undefined;
+  ComposerContextControl?: ComponentType | undefined;
   ComposerTools?: ComponentType | undefined;
   composerBlockedReason?: string | undefined;
 };
@@ -245,35 +252,52 @@ const ThreadSuggestionItem: FC = () => {
 
 const Composer: FC = () => {
   const t = useTranslations("chat");
-  const { composerBlockedReason } = useContext(ThreadComponentsContext);
+  const {
+    ComposerModelControl,
+    ComposerContextControl,
+    composerBlockedReason,
+  } = useContext(ThreadComponentsContext);
+
   return (
     <ComposerPrimitive.Root className="aui-composer-root relative flex w-full flex-col">
-      <ComposerPrimitive.AttachmentDropzone asChild>
-        <div
-          data-slot="aui_composer-shell"
-          className="data-[dragging=true]:border-ring focus-within:border-[color:var(--chat-accent)] flex w-full flex-col gap-1.5 rounded-(--composer-radius) border border-[color:var(--chat-border)] bg-(--composer-bg) p-(--composer-padding) shadow-[0_9px_28px_rgba(87,66,53,0.10)] transition-[border-color,box-shadow] duration-200 focus-within:shadow-[0_11px_34px_rgba(87,66,53,0.14)] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color:var(--chat-selected)] motion-reduce:transition-none"
-        >
-          <ComposerAttachments />
-          {composerBlockedReason ? (
-            <p role="alert" className="px-2.5 pt-1 text-xs leading-5 text-destructive">
-              {composerBlockedReason}
-            </p>
-          ) : null}
-          <div className="flex min-h-10 items-end gap-1">
-            <ComposerExtras />
-            <ComposerPrimitive.Input
-              placeholder={composerBlockedReason ?? t("inputPlaceholder")}
-              className="aui-composer-input caret-[color:var(--chat-accent)] placeholder:text-muted-foreground/80 max-h-32 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 text-[15px] leading-5 outline-none"
-              rows={1}
-              autoFocus
-              enterKeyHint="send"
-              aria-label={t("messageInputLabel")}
-              disabled={Boolean(composerBlockedReason)}
-            />
-            <ComposerAction />
-          </div>
-        </div>
-      </ComposerPrimitive.AttachmentDropzone>
+      <ComposerElement className="max-w-none">
+        <ComposerPrimitive.AttachmentDropzone asChild>
+          <ComposerBar className="data-[dragging=true]:border-ring focus-within:border-[color:var(--chat-accent)] gap-1.5 border-[color:var(--chat-border)] bg-(--composer-bg) p-(--composer-padding) shadow-[0_9px_28px_rgba(87,66,53,0.10)] transition-[border-color,box-shadow] duration-200 focus-within:shadow-[0_11px_34px_rgba(87,66,53,0.14)] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color:var(--chat-selected)] motion-reduce:transition-none">
+            <ComposerElementAttachments className="empty:hidden">
+              <ComposerAttachments />
+            </ComposerElementAttachments>
+            {composerBlockedReason ? (
+              <p
+                role="alert"
+                className="px-3 pt-1 text-xs leading-5 text-destructive"
+              >
+                {composerBlockedReason}
+              </p>
+            ) : null}
+            <ComposerPrimitive.Input asChild>
+              <ComposerInput
+                placeholder={composerBlockedReason ?? t("inputPlaceholder")}
+                className="aui-composer-input caret-[color:var(--chat-accent)] placeholder:text-muted-foreground/80 min-w-0 flex-1"
+                autoFocus
+                enterKeyHint="send"
+                aria-label={t("messageInputLabel")}
+                disabled={Boolean(composerBlockedReason)}
+              />
+            </ComposerPrimitive.Input>
+            <ComposerToolbar>
+              <div className="flex min-w-0 items-center gap-1">
+                <ComposerExtras />
+                {ComposerModelControl ? <ComposerModelControl /> : null}
+              </div>
+              <ComposerElementActions>
+                {ComposerContextControl ? <ComposerContextControl /> : null}
+                <ComposerVoiceAction />
+                <ComposerAction />
+              </ComposerElementActions>
+            </ComposerToolbar>
+          </ComposerBar>
+        </ComposerPrimitive.AttachmentDropzone>
+      </ComposerElement>
     </ComposerPrimitive.Root>
   );
 };
@@ -285,17 +309,11 @@ const ComposerExtras: FC = () => {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <TooltipIconButton
-          tooltip={t("composerTools")}
-          side="bottom"
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-10 shrink-0 rounded-full text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
+        <ComposerAttachButton
+          className="shrink-0 text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
           aria-label={t("composerTools")}
-        >
-          <PlusIcon className="size-5" />
-        </TooltipIconButton>
+          title={t("composerTools")}
+        />
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={10} className="w-auto min-w-44 p-2">
         <div className="flex items-center gap-1" data-testid="composer-tools-menu">
@@ -308,73 +326,65 @@ const ComposerExtras: FC = () => {
   );
 };
 
+const ComposerVoiceAction: FC = () => {
+  const t = useTranslations("chat");
+
+  return (
+    <AuiIf condition={(s) => s.thread.capabilities.dictation}>
+      <AuiIf condition={(s) => s.composer.dictation == null}>
+        <ComposerPrimitive.Dictate asChild>
+          <ComposerVoiceButton
+            active={false}
+            className="aui-composer-dictate text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
+            aria-label={t("voiceInput")}
+            title={t("voiceInput")}
+          />
+        </ComposerPrimitive.Dictate>
+      </AuiIf>
+      <AuiIf condition={(s) => s.composer.dictation != null}>
+        <ComposerPrimitive.StopDictation asChild>
+          <ComposerVoiceButton
+            active
+            className="aui-composer-stop-dictation bg-destructive text-destructive-foreground"
+            aria-label={t("stopVoiceInput")}
+            title={t("stopVoiceInput")}
+          />
+        </ComposerPrimitive.StopDictation>
+      </AuiIf>
+    </AuiIf>
+  );
+};
+
 const ComposerAction: FC = () => {
   const t = useTranslations("chat");
   const { composerBlockedReason } = useContext(ThreadComponentsContext);
+  const isEmpty = useAuiState((s) => s.composer.isEmpty);
 
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center gap-1">
-        <AuiIf condition={(s) => s.thread.capabilities.dictation}>
-          <AuiIf condition={(s) => s.composer.dictation == null}>
-            <ComposerPrimitive.Dictate asChild>
-              <TooltipIconButton
-                tooltip={t("voiceInput")}
-                side="bottom"
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="aui-composer-dictate size-10 rounded-full text-muted-foreground hover:bg-[color:var(--chat-hover)] hover:text-foreground"
-                aria-label={t("voiceInput")}
-              >
-                <MicIcon className="aui-composer-dictate-icon size-[18px]" />
-              </TooltipIconButton>
-            </ComposerPrimitive.Dictate>
-          </AuiIf>
-          <AuiIf condition={(s) => s.composer.dictation != null}>
-            <ComposerPrimitive.StopDictation asChild>
-              <TooltipIconButton
-                tooltip={t("stopVoiceInput")}
-                side="bottom"
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="aui-composer-stop-dictation text-destructive size-10 rounded-full"
-                aria-label={t("stopVoiceInput")}
-              >
-                <SquareIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" />
-              </TooltipIconButton>
-            </ComposerPrimitive.StopDictation>
-          </AuiIf>
-        </AuiIf>
-        <AuiIf condition={(s) => !s.thread.isRunning}>
-          <ComposerPrimitive.Send asChild>
-            <TooltipIconButton
-              tooltip={t("send")}
-              side="bottom"
-              type="button"
-              variant="default"
-              size="icon"
-              className="chat-send-button aui-composer-send size-10 rounded-full border-0 shadow-none"
-              aria-label={t("send")}
-              disabled={Boolean(composerBlockedReason)}
-            >
-              <SendHorizontalIcon className="aui-composer-send-icon size-[18px]" />
-            </TooltipIconButton>
-          </ComposerPrimitive.Send>
-        </AuiIf>
-        <AuiIf condition={(s) => s.thread.isRunning}>
-          <ComposerPrimitive.Cancel asChild>
-            <Button
-              type="button"
-              variant="default"
-              size="icon"
-              className="aui-composer-cancel size-10 rounded-full bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] hover:bg-[color:var(--chat-accent-strong)]"
-              aria-label={t("stopGenerating")}
-            >
-              <SquareIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
-            </Button>
-          </ComposerPrimitive.Cancel>
-        </AuiIf>
+    <div className="aui-composer-action-wrapper relative flex items-center">
+      <AuiIf condition={(s) => !s.thread.isRunning}>
+        <ComposerPrimitive.Send asChild>
+          <ComposerSend
+            streaming={false}
+            idle={isEmpty || Boolean(composerBlockedReason)}
+            className="chat-send-button aui-composer-send border-0 shadow-none"
+            aria-label={t("send")}
+            title={t("send")}
+            disabled={Boolean(composerBlockedReason)}
+          />
+        </ComposerPrimitive.Send>
+      </AuiIf>
+      <AuiIf condition={(s) => s.thread.isRunning}>
+        <ComposerPrimitive.Cancel asChild>
+          <ComposerSend
+            streaming
+            idle={false}
+            className="aui-composer-cancel bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] hover:bg-[color:var(--chat-accent-strong)]"
+            aria-label={t("stopGenerating")}
+            title={t("stopGenerating")}
+          />
+        </ComposerPrimitive.Cancel>
+      </AuiIf>
     </div>
   );
 };
@@ -386,6 +396,67 @@ const MessageError: FC = () => {
         <ErrorPrimitive.Message className="aui-message-error-message line-clamp-2" />
       </ErrorPrimitive.Root>
     </MessagePrimitive.Error>
+  );
+};
+
+const AssistantTextPart: FC = () => {
+  const part = useAuiState((s) => s.part);
+  const text = part.type === "text" ? part.text : "";
+  const streaming = part.type === "text" && part.status.type === "running";
+  const segments = useMemo(() => [{ text }], [text]);
+
+  // Keep the existing markdown renderer for completed or structured text. The
+  // Elements streaming treatment is reserved for plain text while tokens are
+  // arriving so code blocks and markdown syntax never flash as raw text.
+  const canStreamPlainText = streaming && !/[\n\r`*_#[\]]/.test(text);
+  if (!canStreamPlainText) return <MarkdownText />;
+
+  const count = text.split(" ").filter(Boolean).length;
+  return (
+    <StreamingText
+      segments={segments}
+      count={count}
+      streaming
+      className="aui-streaming-text min-h-0 max-w-none text-[15px] leading-[1.75] text-foreground"
+      aria-label="Streaming assistant response"
+    />
+  );
+};
+
+const AssistantReasoningPanel: FC<{ group: ThreadGroupPart }> = ({ group }) => {
+  const t = useTranslations("chat");
+  const parts = useAuiState((s) => s.message.parts);
+  const steps = useMemo(
+    () =>
+      group.indices.flatMap((partIndex, index) => {
+        const part = parts[partIndex];
+        return part?.type === "reasoning"
+          ? [
+              {
+                title: `${t("thinkingProcess")} ${index + 1}`,
+                body: part.text,
+              },
+            ]
+          : [];
+      }),
+    [group.indices, parts, t],
+  );
+  const streaming = group.status.type === "running";
+  const [userOpen, setUserOpen] = useState(false);
+  const panelOpen = streaming || userOpen;
+
+  if (steps.length === 0) return null;
+
+  return (
+    <ReasoningPanel
+      steps={steps}
+      visibleSteps={steps.length}
+      streaming={streaming}
+      open={panelOpen}
+      onOpenChange={setUserOpen}
+      restingLabel={t("thinkingProcess")}
+      className="aui-reasoning-panel mb-4 max-w-none"
+    />
   );
 };
 
@@ -441,20 +512,12 @@ const AssistantMessage: FC = () => {
                     <ReasoningGroup group={part}>{children}</ReasoningGroup>
                   );
                 }
-                const running = part.status.type === "running";
-                return (
-                  <ReasoningRoot streaming={running}>
-                    <ReasoningTrigger active={running} />
-                    <ReasoningContent aria-busy={running}>
-                      <ReasoningText>{children}</ReasoningText>
-                    </ReasoningContent>
-                  </ReasoningRoot>
-                );
+                return <AssistantReasoningPanel group={part} />;
               }
               case "text":
-                return <MarkdownText />;
+                return <AssistantTextPart />;
               case "reasoning":
-                return <Reasoning {...part} />;
+                return <span data-slot="aui_reasoning-part">{part.text}</span>;
               case "tool-call":
                 return part.toolUI ?? <ToolFallbackComponent {...part} />;
               case "data":
@@ -523,6 +586,7 @@ const AssistantActionBar: FC = () => {
           <RefreshCwIcon />
         </TooltipIconButton>
       </ActionBarPrimitive.Reload>
+      <MessageTiming />
       <MessageMoreMenu allowEdit allowExport />
     </ActionBarPrimitive.Root>
   );

@@ -4,7 +4,6 @@ import { type ReactNode, useId } from "react";
 import type { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
-import { TokenDisplay } from "@/components/token-display";
 import { AssistantChatSurface } from "@/components/chat/assistant-chat-surface";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
@@ -20,7 +19,6 @@ export interface ChatViewProps {
   conv: ReturnType<typeof useChatStore.getState>["conversations"][0] | undefined;
   character: ReturnType<typeof useCharacters>["characters"][0] | undefined;
   currentProfileName?: string | null;
-  lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
   onOpenSettings?: (characterId?: string) => void;
@@ -32,7 +30,6 @@ export function DesktopChatView({
   conv,
   character,
   currentProfileName,
-  lastTokenUsage,
   t,
   onMemoryOpen,
   onOpenSettings,
@@ -57,7 +54,6 @@ export function DesktopChatView({
             conv={conv}
             character={character}
             currentProfileName={currentProfileName}
-            lastTokenUsage={lastTokenUsage}
             t={t}
             onOpenSettings={onOpenSettings}
             onEditProfile={onEditProfile}
@@ -96,11 +92,10 @@ export function ChatHeaderMenu({
   conv,
   character,
   currentProfileName,
-  lastTokenUsage,
   t,
   onOpenSettings,
   onEditProfile,
-}: Pick<ChatViewProps, "conv" | "character" | "currentProfileName" | "lastTokenUsage" | "t" | "onOpenSettings" | "onEditProfile">) {
+}: Pick<ChatViewProps, "conv" | "character" | "currentProfileName" | "t" | "onOpenSettings" | "onEditProfile">) {
   const settingsActionLabel = character
     ? `${character.name} - ${t("goToSettings")}`
     : t("goToSettings");
@@ -130,19 +125,6 @@ export function ChatHeaderMenu({
               onEditProfile={onEditProfile}
             />
           </div>
-        ) : null}
-        {lastTokenUsage?.provider || lastTokenUsage?.model ? (
-          <>
-            <Separator />
-            <div className="px-1" data-testid="desktop-archive-status">
-              <TokenDisplay
-                provider={lastTokenUsage?.provider}
-                model={lastTokenUsage?.model}
-                tokens={lastTokenUsage?.completion_tokens}
-                className="rounded-full border-0 bg-transparent px-0 py-0.5"
-              />
-            </div>
-          </>
         ) : null}
         {character ? (
           <>

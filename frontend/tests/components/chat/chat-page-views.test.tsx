@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import {
@@ -20,12 +20,6 @@ vi.mock("@/components/chat/conversation-profile-selector", () => ({
     mockConversationProfileSelector(props);
     return <div data-testid="conversation-profile-selector" />;
   },
-}));
-
-vi.mock("@/components/token-display", () => ({
-  TokenDisplay: ({ className }: { className?: string }) => (
-    <div data-testid="token-display" className={className} />
-  ),
 }));
 
 vi.mock("@/components/chat/assistant-chat-surface", () => ({
@@ -86,7 +80,6 @@ function buildDesktopProps(
     conversationId: mockConversation.id,
     conv: mockConversation,
     character: mockCharacter,
-    lastTokenUsage: null,
     t: ((key: string) => key) as ComponentProps<typeof DesktopChatView>["t"],
     onMemoryOpen: vi.fn(),
     onOpenSettings: vi.fn(),
@@ -295,16 +288,7 @@ describe("Chat page views", () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
 
-    render(<DesktopChatView {...buildDesktopProps({
-      onOpenSettings,
-      lastTokenUsage: {
-        prompt_tokens: 20,
-        completion_tokens: 8,
-        total_tokens: 28,
-        provider: "openai",
-        model: "gpt-5",
-      },
-    })} />);
+    render(<DesktopChatView {...buildDesktopProps({ onOpenSettings })} />);
 
     expect(screen.getByRole("heading", { name: "Chat with Alice" })).toBeInTheDocument();
     expect(screen.queryByTestId("conversation-profile-selector")).not.toBeInTheDocument();
@@ -329,9 +313,7 @@ describe("Chat page views", () => {
       "chat-header-surface",
       "min-h-24",
     );
-    const statusRow = screen.getByTestId("desktop-archive-status");
-    const tokenDisplay = within(statusRow).getByTestId("token-display");
-    expect(tokenDisplay).toHaveClass("rounded-full", "border-0", "bg-transparent");
+    expect(screen.queryByTestId("desktop-archive-status")).not.toBeInTheDocument();
     expect(screen.queryByText("online")).not.toBeInTheDocument();
     await user.click(settingsButton);
     expect(onOpenSettings).toHaveBeenCalledWith("char-1");
@@ -391,6 +373,5 @@ describe("Chat page views", () => {
 
     expect(screen.getByTestId("assistant-chat-surface")).toBeInTheDocument();
     expect(screen.queryByTestId("mobile-archive-status")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("token-display")).not.toBeInTheDocument();
   });
 });

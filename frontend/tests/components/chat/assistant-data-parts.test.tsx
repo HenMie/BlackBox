@@ -76,15 +76,14 @@ describe("assistant data parts", () => {
     );
   });
 
-  it("renders token usage without hiding a missing total", () => {
-    renderPart("token-usage", {
+  it("keeps token receipts non-visual because Composer owns usage presentation", () => {
+    const { container } = renderPart("token-usage", {
       provider: "openai",
       model: "gpt-test",
       completion_tokens: 42,
     });
 
-    expect(screen.getByText("openai · gpt-test")).toBeInTheDocument();
-    expect(screen.getByText("· 42 tokens")).toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("opens the prompt inspector from a structured prompt part", async () => {

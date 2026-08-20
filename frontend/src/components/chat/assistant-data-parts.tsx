@@ -8,7 +8,6 @@ import {
 import {
   AlertTriangle,
   CheckCircle2,
-  Coins,
   Database,
   FileSearch,
   Loader2,
@@ -219,22 +218,9 @@ const MemoryWritePart: DataMessagePartComponent = ({ data }) => {
   );
 };
 
-const TokenUsagePart: DataMessagePartComponent = ({ data }) => {
-  const value = asRecord(data);
-  const provider = textValue(value.provider);
-  const model = textValue(value.model);
-  const total = numberValue(value.total_tokens);
-  const completion = numberValue(value.completion_tokens);
-  const amount = total ?? completion;
-  return (
-    <PartStatus
-      icon={<Coins className="size-3.5" />}
-      label={[provider, model].filter(Boolean).join(" · ") || "Token usage"}
-      detail={amount === undefined ? undefined : `${amount.toLocaleString()} tokens`}
-      tone="neutral"
-    />
-  );
-};
+// Token receipts remain persisted for accounting, while the Composer context
+// element owns the only in-thread usage presentation.
+const TokenUsagePart: DataMessagePartComponent = () => null;
 
 const PromptInspectPart: DataMessagePartComponent = ({ data }) => {
   const t = useTranslations("chat.promptInspector");

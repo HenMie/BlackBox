@@ -30,6 +30,14 @@ export type ConversationLoadResult = "applied" | "superseded";
 
 type ConversationStatusFilter = "active" | "archived" | "all";
 
+export interface PromptContextUsage {
+  system_tokens: number;
+  tools_tokens: number;
+  messages_tokens: number;
+  total_prompt_tokens: number;
+  estimation_mode: string;
+}
+
 interface ChatShellState {
   conversations: Conversation[];
   conversationStatusFilter: ConversationStatusFilter;
@@ -37,7 +45,7 @@ interface ChatShellState {
   currentConversation: Conversation | null;
   conversationsLoading: boolean;
   conversationsError: string | null;
-  lastTokenUsage: { provider: string; model: string; completion_tokens?: number } | null;
+  lastContextUsage: PromptContextUsage | null;
   loadConversations: (statusFilter?: ConversationStatusFilter) => Promise<ConversationLoadResult>;
   fetchConversations: (statusFilter?: ConversationStatusFilter) => Promise<Conversation[]>;
   createConversation: (
@@ -80,7 +88,7 @@ function reconcileConversation(
 
 function resetConversationPresentation() {
   return {
-    lastTokenUsage: null,
+    lastContextUsage: null,
   };
 }
 
@@ -91,7 +99,7 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
   currentConversation: null,
   conversationsLoading: false,
   conversationsError: null,
-  lastTokenUsage: null,
+  lastContextUsage: null,
 
   fetchConversations: async (statusFilter = "active") => {
     const query = new URLSearchParams({ status_filter: statusFilter });
@@ -195,6 +203,9 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
       ),
       currentConversation:
         state.currentConversationId === id ? updated : state.currentConversation,
+      ...(state.currentConversationId === id && data.model_preset_id !== undefined
+        ? resetConversationPresentation()
+        : {}),
     }));
     return updated;
   },
@@ -206,21 +217,34 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
 
 }));
 
-export function ingestAssistantDataPart(name: string, data: unknown) {
+function isPromptContextUsage(value: unknown): value is PromptContextUsage {
+  if (!value || typeof value !== "object") return false;
+  const usage = value as Record<string, unknown>;
+  return (
+    typeof usage.system_tokens === "number" &&
+    typeof usage.tools_tokens === "number" &&
+    typeof usage.messages_tokens === "number" &&
+    typeof usage.total_prompt_tokens === "number" &&
+    typeof usage.estimation_mode === "string"
+  );
+}
+
+export function ingestAssistantDataPart(
+  name: string,
+  data: unknown,
+  conversationId?: string,
+) {
   if (!data || typeof data !== "object") return;
+  if (
+    conversationId !== undefined &&
+    useChatStore.getState().currentConversationId !== conversationId
+  ) {
+    return;
+  }
   const payload = data as Record<string, unknown>;
-  if (name === "token-usage") {
-    if (typeof payload.provider !== "string" || typeof payload.model !== "string") return;
-    useChatStore.setState({
-      lastTokenUsage: {
-        provider: payload.provider,
-        model: payload.model,
-        completion_tokens:
-          typeof payload.completion_tokens === "number"
-            ? payload.completion_tokens
-            : undefined,
-      },
-    });
+  if (name === "prompt-inspect" && isPromptContextUsage(payload.context_usage)) {
+    useChatStore.setState({ lastContextUsage: payload.context_usage });
+    return;
   }
 }
 

@@ -24,7 +24,7 @@ const chatStoreState = {
   currentConversationId: "conv-2" as string | null,
   currentConversation: null as Conversation | null,
   sending: false,
-  lastTokenUsage: null,
+  lastContextUsage: null,
   setMemoryVisibility: vi.fn(),
   sendMessage: vi.fn(),
   selectConversation: vi.fn(),
@@ -155,10 +155,6 @@ vi.mock("framer-motion", () => ({
   useReducedMotion: () => true,
 }));
 
-vi.mock("@/components/token-display", () => ({
-  TokenDisplay: () => <div data-testid="token-display" />,
-}));
-
 vi.mock("@/components/avatar-uploader", () => ({
   AvatarUploader: () => <div data-testid="avatar-uploader" />,
 }));
@@ -187,6 +183,18 @@ describe("Home profile editor flow", () => {
 
     server.use(
       http.get("/api/v1/user-profiles", () => HttpResponse.json(profilesState)),
+      http.get("/api/v1/conversations/conv-2", () =>
+        HttpResponse.json(chatStoreState.conversations[0]),
+      ),
+      http.get("/api/v1/conversations/conv-2/messages", () =>
+        HttpResponse.json({
+          messages: [],
+          head_id: null,
+          next_cursor: null,
+          has_more: false,
+        }),
+      ),
+      http.get("/api/v1/model-presets", () => HttpResponse.json([])),
       http.patch("/api/v1/user-profiles/:id", async ({ params, request }) => {
         const body = await request.json() as Record<string, unknown>;
         profilesState = profilesState.map((profile) =>

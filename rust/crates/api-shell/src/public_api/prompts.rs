@@ -110,6 +110,7 @@ struct ModelPresetRow {
     model_name: String,
     catalog_provider_id: Option<String>,
     catalog_model_id: Option<String>,
+    context_window: Option<i32>,
     max_output_tokens: i32,
     capabilities: Value,
     is_enabled: bool,
@@ -318,6 +319,7 @@ pub struct ModelPresetResponse {
     pub model_name: String,
     pub catalog_provider_id: Option<String>,
     pub catalog_model_id: Option<String>,
+    pub context_window: Option<i32>,
     pub max_output_tokens: i32,
     pub capabilities: Value,
     pub is_enabled: bool,
@@ -700,6 +702,7 @@ fn model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> ModelPresetRow {
         model_name: row.get("model_name"),
         catalog_provider_id: row.get("catalog_provider_id"),
         catalog_model_id: row.get("catalog_model_id"),
+        context_window: row.try_get("context_window").ok(),
         max_output_tokens: row.get("max_output_tokens"),
         capabilities: row.get("capabilities"),
         is_enabled: row.get("is_enabled"),
@@ -883,6 +886,7 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
         model_name: row.model_name,
         catalog_provider_id: row.catalog_provider_id,
         catalog_model_id: row.catalog_model_id,
+        context_window: row.context_window,
         max_output_tokens: row.max_output_tokens,
         capabilities: row.capabilities,
         is_enabled: row.is_enabled,
@@ -2643,7 +2647,10 @@ async fn load_settings_model_context(
 
     let preset_rows = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+         model_name, catalog_provider_id, catalog_model_id, (SELECT catalog.context_window \
+           FROM model_catalog_models catalog WHERE catalog.provider_id = model_presets.catalog_provider_id \
+           AND catalog.model_id = model_presets.catalog_model_id LIMIT 1) AS context_window, \
+         max_output_tokens, capabilities, is_enabled, \
          (catalog_provider_id IS NULL OR EXISTS ( \
            SELECT 1 FROM model_catalog_models catalog \
            WHERE catalog.provider_id = model_presets.catalog_provider_id \
@@ -3310,7 +3317,10 @@ pub async fn list_model_presets(
     let pool = db_pool(&state)?;
     let rows = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+         model_name, catalog_provider_id, catalog_model_id, (SELECT catalog.context_window \
+           FROM model_catalog_models catalog WHERE catalog.provider_id = model_presets.catalog_provider_id \
+           AND catalog.model_id = model_presets.catalog_model_id LIMIT 1) AS context_window, \
+         max_output_tokens, capabilities, is_enabled, \
          TRUE AS catalog_available, preset_type, input_price_per_million, cache_write_input_price_per_million, \
          cache_read_input_price_per_million, output_price_per_million, is_valid \
          FROM model_presets WHERE user_id IS NULL AND is_enabled = TRUE AND is_valid = TRUE \
@@ -3344,7 +3354,10 @@ pub async fn get_model_preset(
     let pool = db_pool(&state)?;
     let row = sqlx::query(
         "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
-         model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
+         model_name, catalog_provider_id, catalog_model_id, (SELECT catalog.context_window \
+           FROM model_catalog_models catalog WHERE catalog.provider_id = model_presets.catalog_provider_id \
+           AND catalog.model_id = model_presets.catalog_model_id LIMIT 1) AS context_window, \
+         max_output_tokens, capabilities, is_enabled, \
          TRUE AS catalog_available, preset_type, input_price_per_million, cache_write_input_price_per_million, \
          cache_read_input_price_per_million, output_price_per_million, is_valid \
          FROM model_presets WHERE id = $1 AND user_id IS NULL AND is_enabled = TRUE AND is_valid = TRUE \
@@ -3826,6 +3839,7 @@ mod tests {
             model_name: model_name.to_string(),
             catalog_provider_id: None,
             catalog_model_id: None,
+            context_window: None,
             max_output_tokens: 65_535,
             capabilities: serde_json::json!({"temperature": true, "top_p": true, "reasoning": true, "thinking": true, "reasoning_options": ["low", "medium", "high"]}),
             is_enabled: true,

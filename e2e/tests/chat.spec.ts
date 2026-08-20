@@ -132,7 +132,7 @@ test.describe("assistant-ui chat layout", () => {
 
     await expect(chat.chatInput).toBeVisible();
     await expect(
-      authenticatedPage.locator("[data-slot='aui_composer-shell']"),
+      authenticatedPage.locator("[data-slot='composer-bar']"),
     ).toBeVisible();
     await expect(chat.sendButton).toBeVisible();
   });

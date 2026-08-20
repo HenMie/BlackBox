@@ -48,6 +48,13 @@ export interface PromptInspectData {
   sections: PromptInspectSection[];
   messages: PromptInspectMessage[];
   total_token_estimate: number;
+  context_usage?: {
+    system_tokens: number;
+    tools_tokens: number;
+    messages_tokens: number;
+    total_prompt_tokens: number;
+    estimation_mode: string;
+  };
 }
 
 interface PromptInspectorProps {

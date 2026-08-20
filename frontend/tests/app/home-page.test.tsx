@@ -7,7 +7,7 @@ const chatStoreState = {
   currentConversationId: null as string | null,
   currentConversation: null as Conversation | null,
   sending: false,
-  lastTokenUsage: null,
+  lastContextUsage: null,
   setMemoryVisibility: vi.fn(),
   sendMessage: vi.fn(),
   selectConversation: vi.fn(),

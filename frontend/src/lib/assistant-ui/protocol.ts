@@ -99,6 +99,12 @@ export function isBlackBoxMessageStatus(
   return typeof value === "string" && MESSAGE_STATUSES.has(value as BlackBoxMessageStatus);
 }
 
+export function isBlackBoxDataPart(
+  part: BlackBoxMessagePart,
+): part is BlackBoxDataPart {
+  return part.type.startsWith("data-");
+}
+
 export function textFromParts(parts: readonly BlackBoxMessagePart[]): string {
   return parts
     .filter((part): part is BlackBoxTextPart => part.type === "text")
@@ -114,4 +120,3 @@ export function reasoningFromParts(
     .map((part) => part.text)
     .join("");
 }
-

@@ -42,7 +42,6 @@ export default function Home() {
   const router = useRouter();
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const selectConversation = useChatStore((s) => s.selectConversation);
-  const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
   const currentConversation = useChatStore((s) => s.currentConversation);
   const { characters, refresh: refreshCharacters } = useCharacters();
@@ -182,7 +181,6 @@ export default function Home() {
               conv={currentConv}
               character={currentChar}
               currentProfileName={resolvedCurrentProfileName}
-              lastTokenUsage={lastTokenUsage}
               t={t}
               onOpenSettings={openCharacterSettings}
               onEditProfile={openProfileEditor}
@@ -197,7 +195,6 @@ export default function Home() {
               conv={currentConv ?? undefined}
               character={currentChar}
               currentProfileName={resolvedCurrentProfileName}
-              lastTokenUsage={lastTokenUsage}
               t={t}
               onMemoryOpen={handleOpenMemory}
               onOpenSettings={openCharacterSettings}
@@ -215,7 +212,6 @@ export default function Home() {
                   conv={currentConv ?? undefined}
                   character={currentChar}
                   currentProfileName={resolvedCurrentProfileName}
-                  lastTokenUsage={lastTokenUsage}
                   t={t}
                   onMemoryOpen={handleOpenMemory}
                   onOpenSettings={openCharacterSettings}

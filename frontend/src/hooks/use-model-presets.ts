@@ -13,6 +13,7 @@ export interface ModelPreset {
   base_url: string | null;
   key_hint: string | null;
   model_name: string;
+  context_window?: number | null;
   max_output_tokens?: number;
   capabilities?: {
     temperature: boolean;

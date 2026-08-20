@@ -219,6 +219,21 @@ struct MessagePromptRow {
     content: String,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+struct PromptContextUsage {
+    system_tokens: usize,
+    tools_tokens: usize,
+    messages_tokens: usize,
+    total_prompt_tokens: usize,
+    estimation_mode: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChatGenerationPrompt {
+    rendered: String,
+    context_usage: PromptContextUsage,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq)]
 pub struct ConversationResponse {
     pub id: Uuid,
@@ -1738,44 +1753,69 @@ async fn count_message_media(pool: &PgPool, message_id: Uuid) -> Result<i64, Api
         .map_err(|_| ApiError::internal("Failed to load message media count"))
 }
 
-async fn build_chat_generation_prompt(
-    pool: &PgPool,
-    context: &ConversationStreamContext,
-    parent_message: &ChatGenerationMessage,
+fn compose_chat_generation_prompt(
+    history: &[MessagePromptRow],
     recall_context: Option<&str>,
-) -> Result<String, ApiError> {
-    let history = load_prompt_history(pool, context.id).await?;
-    let mut lines = vec![
-        "Continue the conversation as the assistant.".to_string(),
-        "Preserve the established tone and respond to the latest user turn.".to_string(),
-        String::new(),
-    ];
+    latest_user_sent_media: bool,
+) -> ChatGenerationPrompt {
+    let system = [
+        "Continue the conversation as the assistant.",
+        "Preserve the established tone and respond to the latest user turn.",
+    ]
+    .join("\n");
+    let mut messages = Vec::new();
     if let Some(recall_context) = recall_context
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        lines.push("[Related Memories]".to_string());
-        lines.push(recall_context.to_string());
-        lines.push(String::new());
+        messages.push("[Related Memories]".to_string());
+        messages.push(recall_context.to_string());
+        messages.push(String::new());
     }
-    lines.push("[Conversation]".to_string());
+    messages.push("[Conversation]".to_string());
     for message in history {
         let content = message.content.trim();
         if content.is_empty() {
             continue;
         }
-        lines.push(format!("[{}] {}", message.role, content));
+        messages.push(format!("[{}] {}", message.role, content));
+    }
+    if latest_user_sent_media {
+        messages.push("[latest_user_input] User sent media or a sticker attachment.".to_string());
     }
 
+    let messages = messages.join("\n").trim().to_string();
+    let rendered = format!("{system}\n\n{messages}");
+    let system_tokens = system.split_whitespace().count();
+    let messages_tokens = messages.split_whitespace().count();
+    ChatGenerationPrompt {
+        rendered,
+        context_usage: PromptContextUsage {
+            system_tokens,
+            tools_tokens: 0,
+            messages_tokens,
+            total_prompt_tokens: system_tokens + messages_tokens,
+            estimation_mode: "rust_prompt_whitespace_estimate",
+        },
+    }
+}
+
+async fn build_chat_generation_prompt(
+    pool: &PgPool,
+    context: &ConversationStreamContext,
+    parent_message: &ChatGenerationMessage,
+    recall_context: Option<&str>,
+) -> Result<ChatGenerationPrompt, ApiError> {
+    let history = load_prompt_history(pool, context.id).await?;
     let parent_content = parent_message.content.as_deref().unwrap_or("").trim();
-    if parent_content.is_empty() {
-        let media_count = count_message_media(pool, parent_message.id).await?;
-        if media_count > 0 {
-            lines.push("[latest_user_input] User sent media or a sticker attachment.".to_string());
-        }
-    }
+    let latest_user_sent_media =
+        parent_content.is_empty() && count_message_media(pool, parent_message.id).await? > 0;
 
-    Ok(lines.join("\n").trim().to_string())
+    Ok(compose_chat_generation_prompt(
+        &history,
+        recall_context,
+        latest_user_sent_media,
+    ))
 }
 
 fn map_hindsight_error(error: HindsightError) -> ApiError {
@@ -2237,11 +2277,11 @@ fn token_usage_event_from_text_response(response: &crate::CandidateTextGenerateR
 
 fn prompt_inspect_event(
     assistant_message_id: Uuid,
-    prompt: &str,
+    prompt: &ChatGenerationPrompt,
     request: &CandidateTextGenerateRequest,
     generation: &crate::CandidateTextGenerateResponse,
 ) -> Value {
-    let token_estimate = prompt.split_whitespace().count();
+    let token_estimate = prompt.context_usage.total_prompt_tokens;
     json!({
         "message_id": assistant_message_id.to_string(),
         "model_info": {
@@ -2260,17 +2300,18 @@ fn prompt_inspect_event(
         },
         "sections": [{
             "key": "template_messages",
-            "content": prompt,
-            "char_count": prompt.chars().count(),
+            "content": prompt.rendered,
+            "char_count": prompt.rendered.chars().count(),
             "token_estimate": token_estimate,
             "message_count": 1
         }],
         "messages": [{
             "role": "user",
-            "content": prompt,
+            "content": prompt.rendered,
             "token_estimate": token_estimate
         }],
-        "total_token_estimate": token_estimate
+        "total_token_estimate": token_estimate,
+        "context_usage": prompt.context_usage,
     })
 }
 
@@ -2381,11 +2422,6 @@ async fn materialize_chat_sse_response(
     let prompt =
         build_chat_generation_prompt(pool, &context, &parent_message, recall_context.as_deref())
             .await?;
-    let prompt = if prompt.trim().is_empty() {
-        "Continue the conversation as the assistant.".to_string()
-    } else {
-        prompt
-    };
     let model_preset_id = context.model_preset_id.ok_or_else(|| {
         ApiError::conflict("Conversation model is not configured; select an available model")
     })?;
@@ -2396,7 +2432,7 @@ async fn materialize_chat_sse_response(
         conversation_id: Some(context.id),
         model_preset_id: Some(model_preset_id),
         task_type: "main_chat".to_string(),
-        prompt: prompt.clone(),
+        prompt: prompt.rendered.clone(),
         max_tokens,
         temperature: context.generation_temperature,
         top_p: context.generation_top_p,
@@ -2419,7 +2455,8 @@ async fn materialize_chat_sse_response(
                     thinking: None,
                     metadata: Some(json!({
                         "prompt_inspect": {
-                            "total_token_estimate": prompt.split_whitespace().count(),
+                            "total_token_estimate": prompt.context_usage.total_prompt_tokens,
+                            "context_usage": prompt.context_usage,
                             "model_info": {
                                 "model_preset_id": generation.model_preset_id,
                                 "provider": generation.provider,
@@ -2677,19 +2714,19 @@ mod tests {
 
     use super::{
         ConversationCreateRequest, ConversationRow, ConversationUpdateRequest, ConversationsQuery,
-        ImportBranchSibling, ImportExistingMessage, ImportedChatMessage, NullablePatchField,
-        assistant_stream_frame, chat_import_branch_siblings_query,
+        ImportBranchSibling, ImportExistingMessage, ImportedChatMessage, MessagePromptRow,
+        NullablePatchField, assistant_stream_frame, chat_import_branch_siblings_query,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_update_head_query, chat_import_update_parent_query, chat_memory_recall_request,
-        conversation_create_fields, conversation_delete_inventory_query, conversation_detail_query,
-        conversation_update_fields, create_conversation, create_conversation_query,
-        delete_conversation, delete_conversation_query, expected_import_extension,
-        get_conversation, list_conversations, list_conversations_base_query,
-        message_history_prompt_rows_query, normalized_import_format, nullable_string_value,
-        nullable_uuid_value, owned_conversation_lock_query, parse_import_datetime,
-        parse_lobehub_import, parse_sillytavern_import, plan_chat_import_merge,
-        relationship_mental_model_request, response_from_conversation_row, update_conversation,
-        update_conversation_returning_select_suffix,
+        compose_chat_generation_prompt, conversation_create_fields,
+        conversation_delete_inventory_query, conversation_detail_query, conversation_update_fields,
+        create_conversation, create_conversation_query, delete_conversation,
+        delete_conversation_query, expected_import_extension, get_conversation, list_conversations,
+        list_conversations_base_query, message_history_prompt_rows_query, normalized_import_format,
+        nullable_string_value, nullable_uuid_value, owned_conversation_lock_query,
+        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
+        plan_chat_import_merge, relationship_mental_model_request, response_from_conversation_row,
+        update_conversation, update_conversation_returning_select_suffix,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -2749,6 +2786,35 @@ mod tests {
         assert_eq!(
             assistant_stream_frame(&mut seq, "unexpected", json!({})),
             "3:\"Unsupported assistant stream event: unexpected\"\n"
+        );
+    }
+
+    #[test]
+    fn chat_prompt_reports_the_exact_system_and_message_breakdown() {
+        let prompt = compose_chat_generation_prompt(
+            &[MessagePromptRow {
+                role: "user".to_string(),
+                content: "Hello".to_string(),
+            }],
+            Some("Alice likes tea"),
+            true,
+        );
+
+        assert_eq!(
+            prompt.rendered,
+            "Continue the conversation as the assistant.\nPreserve the established tone and respond to the latest user turn.\n\n[Related Memories]\nAlice likes tea\n\n[Conversation]\n[user] Hello\n[latest_user_input] User sent media or a sticker attachment."
+        );
+        assert_eq!(prompt.context_usage.system_tokens, 17);
+        assert_eq!(prompt.context_usage.tools_tokens, 0);
+        assert_eq!(prompt.context_usage.messages_tokens, 16);
+        assert_eq!(prompt.context_usage.total_prompt_tokens, 33);
+        assert_eq!(
+            prompt.context_usage.total_prompt_tokens,
+            prompt.rendered.split_whitespace().count()
+        );
+        assert_eq!(
+            prompt.context_usage.estimation_mode,
+            "rust_prompt_whitespace_estimate"
         );
     }
 
