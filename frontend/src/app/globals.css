@@ -92,13 +92,13 @@
 }
 
 .dark {
-  --app-middle-panel-surface: #27211e;
-  --app-middle-panel-header: #27211e;
-  --app-middle-panel-divider: #403731;
-  --app-middle-panel-control: #332c27;
-  --app-middle-panel-hover: #372f2a;
-  --app-middle-panel-selected: #3f4b34;
-  --app-middle-panel-selected-foreground: #eff5e8;
+  --app-middle-panel-surface: #25201e;
+  --app-middle-panel-header: #25201e;
+  --app-middle-panel-divider: #53433e;
+  --app-middle-panel-control: #2d2826;
+  --app-middle-panel-hover: #2e2927;
+  --app-middle-panel-selected: #393431;
+  --app-middle-panel-selected-foreground: #eae1dd;
 }
 
 /* Chat module: the warm relationship-first messaging surface. */
@@ -136,36 +136,36 @@
 }
 
 .dark [data-module="chat"] {
-  --background: #211d1a;
-  --foreground: #f4ece7;
-  --muted: #312a26;
-  --muted-foreground: #b8aaa2;
-  --border: #443a34;
-  --input: #4b4039;
-  --popover: #2c2622;
-  --popover-foreground: #f4ece7;
-  --chat-accent: #e99478;
-  --chat-accent-strong: #f2ad94;
-  --chat-accent-soft: #503329;
-  --chat-accent-foreground: #251713;
-  --chat-brand: #d98064;
-  --chat-brand-foreground: #21120e;
-  --chat-contact-avatar: #3d332e;
-  --chat-frame-surface: #211d1a;
-  --chat-nav-surface: #29231f;
-  --chat-sidebar-surface: #27211e;
-  --chat-header-surface: #241f1c;
-  --chat-canvas-base: #211d1a;
-  --chat-canvas-surface: #211d1a;
-  --chat-divider: #403731;
-  --chat-border: #4a3f38;
-  --chat-hover: #372f2a;
-  --chat-selected: #3b3429;
-  --chat-nav-active: #3f4b34;
-  --chat-search-surface: #332c27;
-  --chat-user-bubble: #51372f;
-  --chat-composer: #2b2521;
-  --chat-panel-shadow: 0 10px 34px rgb(0 0 0 / 28%);
+  --background: #161311;
+  --foreground: #eae1dd;
+  --muted: #25201e;
+  --muted-foreground: #a39995;
+  --border: #53433e;
+  --input: #53433e;
+  --popover: #2d2826;
+  --popover-foreground: #eae1dd;
+  --chat-accent: #f4a286;
+  --chat-accent-strong: #ffb59c;
+  --chat-accent-soft: #3d2a24;
+  --chat-accent-foreground: #54210d;
+  --chat-brand: #f4a286;
+  --chat-brand-foreground: #54210d;
+  --chat-contact-avatar: #393431;
+  --chat-frame-surface: #161311;
+  --chat-nav-surface: #1f1b19;
+  --chat-sidebar-surface: #1f1b19;
+  --chat-header-surface: #25201e;
+  --chat-canvas-base: #161311;
+  --chat-canvas-surface: #161311;
+  --chat-divider: #53433e;
+  --chat-border: #53433e;
+  --chat-hover: #2e2927;
+  --chat-selected: #393431;
+  --chat-nav-active: #393431;
+  --chat-search-surface: #2d2826;
+  --chat-user-bubble: #3d2a24;
+  --chat-composer: #2d2826;
+  --chat-panel-shadow: 0 8px 8px rgb(0 0 0 / 24%);
 }
 
 /* Friends module: the same warm shell with a quieter profile workspace. */
@@ -202,35 +202,35 @@
 }
 
 .dark [data-module="friends"] {
-  --background: #211d1a;
-  --foreground: #f4ece7;
-  --muted: #312a26;
-  --muted-foreground: #b8aaa2;
-  --border: #443a34;
-  --input: #4b4039;
-  --popover: #2c2622;
-  --popover-foreground: #f4ece7;
-  --primary: #e99478;
-  --primary-foreground: #251713;
-  --accent: #3b3429;
-  --accent-foreground: #f4ece7;
-  --chat-accent: #e99478;
-  --chat-accent-strong: #f2ad94;
-  --chat-brand: #d98064;
-  --chat-brand-foreground: #21120e;
-  --chat-frame-surface: #211d1a;
-  --chat-nav-surface: #29231f;
-  --chat-sidebar-surface: #27211e;
-  --chat-header-surface: #241f1c;
-  --chat-divider: #403731;
-  --chat-hover: #372f2a;
-  --chat-nav-active: #3f4b34;
-  --friends-list-surface: #27211e;
-  --friends-detail-surface: #211d1a;
-  --friends-control-surface: #2b2521;
-  --friends-selected: #3f4b34;
-  --friends-selected-foreground: #eff5e8;
-  --friends-section-surface: #2d2723;
+  --background: #161311;
+  --foreground: #eae1dd;
+  --muted: #25201e;
+  --muted-foreground: #a39995;
+  --border: #53433e;
+  --input: #53433e;
+  --popover: #2d2826;
+  --popover-foreground: #eae1dd;
+  --primary: #f4a286;
+  --primary-foreground: #54210d;
+  --accent: #393431;
+  --accent-foreground: #eae1dd;
+  --chat-accent: #f4a286;
+  --chat-accent-strong: #ffb59c;
+  --chat-brand: #f4a286;
+  --chat-brand-foreground: #54210d;
+  --chat-frame-surface: #161311;
+  --chat-nav-surface: #1f1b19;
+  --chat-sidebar-surface: #1f1b19;
+  --chat-header-surface: #25201e;
+  --chat-divider: #53433e;
+  --chat-hover: #2e2927;
+  --chat-nav-active: #393431;
+  --friends-list-surface: #1f1b19;
+  --friends-detail-surface: #161311;
+  --friends-control-surface: #2d2826;
+  --friends-selected: #393431;
+  --friends-selected-foreground: #eae1dd;
+  --friends-section-surface: #25201e;
 }
 
 /* Discovery module: warm, quiet surfaces for moments and journal review. */
@@ -269,37 +269,37 @@
 }
 
 .dark [data-module="social"] {
-  --background: #211d1a;
-  --foreground: #f4ece7;
-  --muted: #312a26;
-  --muted-foreground: #b8aaa2;
-  --border: #443a34;
-  --input: #4b4039;
-  --popover: #2c2622;
-  --popover-foreground: #f4ece7;
-  --primary: #e99478;
-  --primary-foreground: #251713;
-  --accent: #3b3429;
-  --accent-foreground: #f4ece7;
-  --theme-app-shell-rail-surface: #29231f;
-  --theme-app-shell-rail-border: #403731;
-  --theme-app-shell-chat-surface: #211d1a;
-  --theme-app-shell-chat-border: #403731;
+  --background: #161311;
+  --foreground: #eae1dd;
+  --muted: #25201e;
+  --muted-foreground: #a39995;
+  --border: #53433e;
+  --input: #53433e;
+  --popover: #2d2826;
+  --popover-foreground: #eae1dd;
+  --primary: #f4a286;
+  --primary-foreground: #54210d;
+  --accent: #393431;
+  --accent-foreground: #eae1dd;
+  --theme-app-shell-rail-surface: #1f1b19;
+  --theme-app-shell-rail-border: #53433e;
+  --theme-app-shell-chat-surface: #161311;
+  --theme-app-shell-chat-border: #53433e;
   --theme-app-shell-chat-shadow: none;
-  --theme-app-shell-mobile-header-surface: #241f1c;
-  --theme-app-shell-mobile-header-border: #403731;
-  --discovery-canvas: #211d1a;
-  --discovery-rail: #29231f;
-  --discovery-subnav: #27211e;
-  --discovery-header: #211d1a;
-  --discovery-surface: #2b2521;
-  --discovery-divider: #403731;
-  --discovery-hover: #372f2a;
-  --discovery-selected: #3f4b34;
-  --discovery-sage: #566847;
-  --discovery-sage-foreground: #eff5e8;
-  --discovery-peach: #d98064;
-  --discovery-peach-foreground: #251713;
+  --theme-app-shell-mobile-header-surface: #25201e;
+  --theme-app-shell-mobile-header-border: #53433e;
+  --discovery-canvas: #161311;
+  --discovery-rail: #1f1b19;
+  --discovery-subnav: #25201e;
+  --discovery-header: #161311;
+  --discovery-surface: #25201e;
+  --discovery-divider: #53433e;
+  --discovery-hover: #2e2927;
+  --discovery-selected: #393431;
+  --discovery-sage: #3f4b2f;
+  --discovery-sage-foreground: #dae8c2;
+  --discovery-peach: #f4a286;
+  --discovery-peach-foreground: #54210d;
 }
 
 /* Settings module: the relationship shell expressed as a quiet control surface. */
@@ -334,33 +334,33 @@
 }
 
 .dark [data-module="settings"] {
-  --background: #211d1a;
-  --foreground: #f4ece7;
-  --muted: #312a26;
-  --muted-foreground: #b8aaa2;
-  --border: #443a34;
-  --input: #4b4039;
-  --popover: #2c2622;
-  --popover-foreground: #f4ece7;
-  --primary: #e99478;
-  --primary-foreground: #251713;
-  --accent: #3b3429;
-  --accent-foreground: #f4ece7;
-  --theme-app-shell-rail-surface: #29231f;
-  --theme-app-shell-rail-border: #403731;
-  --theme-app-shell-chat-surface: #211d1a;
-  --theme-app-shell-chat-border: #403731;
+  --background: #161311;
+  --foreground: #eae1dd;
+  --muted: #25201e;
+  --muted-foreground: #a39995;
+  --border: #53433e;
+  --input: #53433e;
+  --popover: #2d2826;
+  --popover-foreground: #eae1dd;
+  --primary: #f4a286;
+  --primary-foreground: #54210d;
+  --accent: #393431;
+  --accent-foreground: #eae1dd;
+  --theme-app-shell-rail-surface: #1f1b19;
+  --theme-app-shell-rail-border: #53433e;
+  --theme-app-shell-chat-surface: #161311;
+  --theme-app-shell-chat-border: #53433e;
   --theme-app-shell-chat-shadow: none;
-  --theme-app-shell-mobile-header-surface: #241f1c;
-  --theme-app-shell-mobile-header-border: #403731;
-  --settings-canvas: #211d1a;
-  --settings-subnav: #27211e;
-  --settings-header: #211d1a;
-  --settings-section: #2b2521;
-  --settings-divider: #403731;
-  --settings-hover: #372f2a;
-  --settings-selected: #3f4b34;
-  --settings-selected-foreground: #eff5e8;
+  --theme-app-shell-mobile-header-surface: #25201e;
+  --theme-app-shell-mobile-header-border: #53433e;
+  --settings-canvas: #161311;
+  --settings-subnav: #25201e;
+  --settings-header: #161311;
+  --settings-section: #25201e;
+  --settings-divider: #53433e;
+  --settings-hover: #2e2927;
+  --settings-selected: #393431;
+  --settings-selected-foreground: #eae1dd;
 }
 
 /*
@@ -472,76 +472,76 @@
   --scrollbar-thumb-active: oklch(0.45 0.010 240 / 60%);
 }
 
-/* ── Dark Theme (Warm Charcoal + Glass) ──────────────── */
+/* Dark theme: Serenity warm-night tonal hierarchy. */
 .dark {
-  --background: oklch(0.14 0.010 55);
-  --foreground: oklch(0.93 0.008 60);
+  --background: #161311;
+  --foreground: #eae1dd;
   --scrollbar-size: 11px;
-  --card: oklch(0.19 0.010 55 / 55%);
-  --card-foreground: oklch(0.93 0.008 60);
-  --popover: oklch(0.19 0.010 55 / 90%);
-  --popover-foreground: oklch(0.93 0.008 60);
-  --primary: oklch(0.78 0.14 65);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.20 0.008 55);
-  --secondary-foreground: oklch(0.93 0.008 60);
-  --muted: oklch(0.20 0.008 55);
-  --muted-foreground: oklch(0.61 0.010 55);
-  --accent: oklch(0.22 0.010 55);
-  --accent-foreground: oklch(0.93 0.008 60);
-  --destructive: oklch(0.65 0.22 25);
-  --border: oklch(1 0.005 55 / 8%);
-  --input: oklch(1 0.005 55 / 10%);
-  --ring: oklch(0.78 0.14 65);
-  --chart-1: oklch(0.78 0.14 65);
-  --chart-2: oklch(0.65 0.16 165);
-  --chart-3: oklch(0.65 0.18 30);
-  --chart-4: oklch(0.72 0.14 70);
-  --chart-5: oklch(0.60 0.15 330);
-  --sidebar: oklch(0.12 0.008 55 / 75%);
-  --sidebar-foreground: oklch(0.93 0.008 60);
-  --sidebar-primary: oklch(0.78 0.14 65);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(1 0.005 55 / 6%);
-  --sidebar-accent-foreground: oklch(0.93 0.008 60);
-  --sidebar-border: oklch(1 0.005 55 / 8%);
-  --sidebar-ring: oklch(0.78 0.14 65);
-  --paper: oklch(0.18 0.010 55 / 96%);
-  --paper-strong: oklch(0.205 0.010 55 / 98%);
-  --paper-muted: oklch(0.23 0.009 55 / 94%);
-  --paper-border: oklch(0.78 0.02 70 / 24%);
+  --card: #25201e;
+  --card-foreground: #eae1dd;
+  --popover: #2d2826;
+  --popover-foreground: #eae1dd;
+  --primary: #f4a286;
+  --primary-foreground: #54210d;
+  --secondary: #393431;
+  --secondary-foreground: #eae1dd;
+  --muted: #25201e;
+  --muted-foreground: #a39995;
+  --accent: #393431;
+  --accent-foreground: #eae1dd;
+  --destructive: #ffb4ab;
+  --border: #53433e;
+  --input: #53433e;
+  --ring: #ffb59c;
+  --chart-1: #f4a286;
+  --chart-2: #becba7;
+  --chart-3: #edcbb4;
+  --chart-4: #ffb59c;
+  --chart-5: #d0b099;
+  --sidebar: #1f1b19;
+  --sidebar-foreground: #eae1dd;
+  --sidebar-primary: #f4a286;
+  --sidebar-primary-foreground: #54210d;
+  --sidebar-accent: #393431;
+  --sidebar-accent-foreground: #eae1dd;
+  --sidebar-border: #53433e;
+  --sidebar-ring: #ffb59c;
+  --paper: #25201e;
+  --paper-strong: #2d2826;
+  --paper-muted: #1f1b19;
+  --paper-border: #53433e;
   --gold-soft: var(--theme-accent-soft);
-  --ambient-warm-1: oklch(0.20 0.03 45);
-  --ambient-warm-2: oklch(0.16 0.02 30);
-  --surface-overlay: oklch(0.14 0.010 55 / 60%);
-  --surface-panel: oklch(0.14 0.010 55 / 70%);
-  --surface-header: oklch(0.14 0.010 55 / 80%);
-  --surface-popover: oklch(0.19 0.010 55 / 95%);
-  --app-shell-border: oklch(1 0.005 55 / 6%);
-  --app-shell-rail: linear-gradient(180deg, oklch(0.13 0.008 55 / 88%), oklch(0.11 0.007 52 / 96%));
-  --app-shell-header: oklch(0.15 0.009 55 / 84%);
-  --app-shell-nav: oklch(0.13 0.008 55 / 88%);
-  --app-shell-shadow: 0 24px 80px oklch(0 0 0 / 28%);
-  --app-shell-ambient-1: oklch(0.18 0.018 48 / 38%);
-  --app-shell-ambient-2: oklch(0.15 0.015 32 / 28%);
-  --theme-shell-accent: oklch(0.82 0.12 70);
-  --theme-shell-accent-soft: oklch(0.26 0.04 68 / 0.72);
-  --theme-shell-accent-border: oklch(0.70 0.06 72 / 0.3);
-  --theme-shell-hover-surface: oklch(1 0.01 60 / 0.08);
-  --theme-shell-accent-glow: oklch(0.76 0.12 70 / 0.24);
-  --theme-shell-secondary-glow: oklch(0.60 0.07 145 / 0.18);
-  --theme-root-ambient-surface: radial-gradient(circle at top left, oklch(0.22 0.028 48 / 0.34), transparent 34%), radial-gradient(circle at 78% 6%, oklch(0.76 0.11 72 / 0.16), transparent 26%), radial-gradient(circle at 22% 100%, oklch(0.30 0.03 62 / 0.18), transparent 38%);
-  --theme-toast-surface: linear-gradient(180deg, oklch(0.20 0.012 58 / 0.96), oklch(0.16 0.012 55 / 0.96));
-  --theme-toast-border: oklch(0.72 0.05 72 / 0.22);
-  --theme-toast-shadow: 0 22px 42px oklch(0 0 0 / 0.28);
-  --theme-app-shell-frame-surface: oklch(0.17 0.01 56 / 0.54);
-  --theme-app-shell-chat-surface: linear-gradient(180deg, oklch(0.18 0.012 58 / 0.88), oklch(0.13 0.01 55 / 0.94));
-  --theme-app-shell-chat-border: oklch(0.82 0.022 72 / 0.12);
-  --theme-app-shell-chat-shadow: 0 24px 80px oklch(0 0 0 / 0.28);
-  --theme-app-shell-rail-surface: linear-gradient(180deg, oklch(0.15 0.012 58 / 0.76), oklch(0.11 0.01 54 / 0.92));
-  --theme-app-shell-rail-border: oklch(0.82 0.018 72 / 0.12);
-  --theme-app-shell-mobile-header-surface: oklch(0.16 0.012 58 / 0.88);
-  --theme-app-shell-mobile-header-border: oklch(0.82 0.02 72 / 0.14);
+  --ambient-warm-1: #25201e;
+  --ambient-warm-2: #1f1b19;
+  --surface-overlay: #1f1b19;
+  --surface-panel: #25201e;
+  --surface-header: #25201e;
+  --surface-popover: #2d2826;
+  --app-shell-border: #53433e;
+  --app-shell-rail: #1f1b19;
+  --app-shell-header: #25201e;
+  --app-shell-nav: #1f1b19;
+  --app-shell-shadow: none;
+  --app-shell-ambient-1: #161311;
+  --app-shell-ambient-2: #161311;
+  --theme-shell-accent: #ffc5b1;
+  --theme-shell-accent-soft: #3d2a24;
+  --theme-shell-accent-border: #a18c86;
+  --theme-shell-hover-surface: #2e2927;
+  --theme-shell-accent-glow: rgb(255 181 156 / 20%);
+  --theme-shell-secondary-glow: rgb(190 203 167 / 16%);
+  --theme-root-ambient-surface: #161311;
+  --theme-toast-surface: #2d2826;
+  --theme-toast-border: #53433e;
+  --theme-toast-shadow: 0 8px 8px rgb(0 0 0 / 24%);
+  --theme-app-shell-frame-surface: #161311;
+  --theme-app-shell-chat-surface: #161311;
+  --theme-app-shell-chat-border: #53433e;
+  --theme-app-shell-chat-shadow: none;
+  --theme-app-shell-rail-surface: #1f1b19;
+  --theme-app-shell-rail-border: #53433e;
+  --theme-app-shell-mobile-header-surface: #25201e;
+  --theme-app-shell-mobile-header-border: #53433e;
   --theme-accent-strong: var(--primary);
   --theme-accent-soft: var(--theme-shell-accent-soft);
   --theme-accent-border: var(--theme-shell-accent-border);
@@ -552,23 +552,23 @@
   --theme-kicker-border: var(--theme-shell-accent-border);
   --theme-status-surface: var(--theme-shell-hover-surface);
   --theme-status-border: var(--theme-shell-accent-border);
-  --theme-neutral-reading-surface: linear-gradient(180deg, oklch(0.19 0.012 58 / 0.92), oklch(0.14 0.011 54 / 0.96));
-  --theme-shell-active-surface: var(--theme-accent-soft);
-  --theme-shell-active-border: var(--theme-accent-border);
-  --theme-shell-active-foreground: var(--theme-shell-accent);
-  --shadow-sm: 0 1px 2px oklch(0 0 0 / 20%);
-  --shadow-md: 0 4px 6px oklch(0 0 0 / 30%), 0 2px 4px oklch(0 0 0 / 25%);
-  --shadow-lg: 0 10px 15px oklch(0 0 0 / 40%), 0 4px 6px oklch(0 0 0 / 30%);
-  --shadow-glow: 0 0 16px oklch(0.78 0.14 65 / 25%);
-  --bubble-user-from: oklch(0.72 0.14 70);
-  --bubble-user-to: oklch(0.60 0.14 62);
-  --bubble-ai-from: oklch(0.22 0.012 55);
-  --bubble-ai-to: oklch(0.19 0.010 50);
-  --avatar-glow: 0 0 24px oklch(0.78 0.14 65 / 35%), 0 0 48px oklch(0.78 0.14 65 / 18%);
-  --scrollbar-track: oklch(0.18 0.005 240 / 30%);
-  --scrollbar-thumb: oklch(0.45 0.008 240 / 40%);
-  --scrollbar-thumb-hover: oklch(0.55 0.010 240 / 55%);
-  --scrollbar-thumb-active: oklch(0.60 0.012 240 / 65%);
+  --theme-neutral-reading-surface: #25201e;
+  --theme-shell-active-surface: #393431;
+  --theme-shell-active-border: #53433e;
+  --theme-shell-active-foreground: #eae1dd;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 20%);
+  --shadow-md: 0 4px 6px rgb(0 0 0 / 24%);
+  --shadow-lg: 0 8px 8px rgb(0 0 0 / 28%);
+  --shadow-glow: 0 0 12px rgb(255 181 156 / 18%);
+  --bubble-user-from: #3d2a24;
+  --bubble-user-to: #3d2a24;
+  --bubble-ai-from: #25201e;
+  --bubble-ai-to: #25201e;
+  --avatar-glow: 0 0 20px rgb(255 181 156 / 20%);
+  --scrollbar-track: rgb(57 52 49 / 32%);
+  --scrollbar-thumb: rgb(161 140 134 / 40%);
+  --scrollbar-thumb-hover: rgb(216 194 187 / 52%);
+  --scrollbar-thumb-active: rgb(216 194 187 / 64%);
 }
 
 html[data-theme-preset="warm_gold"] {
@@ -584,15 +584,17 @@ html[data-theme-preset="warm_gold"] {
 }
 
 html.dark[data-theme-preset="warm_gold"] {
-  --primary: oklch(0.78 0.14 65);
-  --ring: oklch(0.78 0.14 65);
-  --accent: oklch(0.22 0.010 55);
-  --sidebar-primary: oklch(0.78 0.14 65);
-  --sidebar-ring: oklch(0.78 0.14 65);
-  --chart-1: oklch(0.78 0.14 65);
-  --bubble-user-from: oklch(0.72 0.14 70);
-  --bubble-user-to: oklch(0.60 0.14 62);
-  --avatar-glow: 0 0 24px oklch(0.78 0.14 65 / 35%), 0 0 48px oklch(0.78 0.14 65 / 18%);
+  --primary: #f4a286;
+  --primary-foreground: #54210d;
+  --ring: #ffb59c;
+  --accent: #393431;
+  --sidebar-primary: #f4a286;
+  --sidebar-primary-foreground: #54210d;
+  --sidebar-ring: #ffb59c;
+  --chart-1: #f4a286;
+  --bubble-user-from: #3d2a24;
+  --bubble-user-to: #3d2a24;
+  --avatar-glow: 0 0 20px rgb(255 181 156 / 20%);
 }
 
 html[data-theme-preset="ink_amber"] {
@@ -627,9 +629,11 @@ html[data-theme-preset="ink_amber"] {
 
 html.dark[data-theme-preset="ink_amber"] {
   --primary: oklch(0.72 0.12 58);
+  --primary-foreground: #291809;
   --ring: oklch(0.72 0.12 58);
-  --accent: oklch(0.20 0.012 42);
+  --accent: #393431;
   --sidebar-primary: oklch(0.72 0.12 58);
+  --sidebar-primary-foreground: #291809;
   --sidebar-ring: oklch(0.72 0.12 58);
   --chart-1: oklch(0.72 0.12 58);
   --bubble-user-from: oklch(0.68 0.11 58);
@@ -641,18 +645,18 @@ html.dark[data-theme-preset="ink_amber"] {
   --theme-shell-hover-surface: oklch(0.24 0.012 46 / 0.38);
   --theme-shell-accent-glow: oklch(0.72 0.12 58 / 0.26);
   --theme-shell-secondary-glow: oklch(0.40 0.035 255 / 0.18);
-  --theme-root-ambient-surface: radial-gradient(circle at top left, oklch(0.19 0.018 38 / 0.36), transparent 34%), radial-gradient(circle at 80% 8%, oklch(0.72 0.10 58 / 0.18), transparent 24%), radial-gradient(circle at 18% 100%, oklch(0.28 0.022 255 / 0.2), transparent 38%);
-  --theme-toast-surface: linear-gradient(180deg, oklch(0.19 0.012 48 / 0.96), oklch(0.15 0.012 42 / 0.96));
-  --theme-toast-border: oklch(0.66 0.04 54 / 0.24);
-  --theme-toast-shadow: 0 22px 42px oklch(0 0 0 / 0.3);
-  --theme-app-shell-frame-surface: oklch(0.17 0.01 44 / 0.54);
-  --theme-app-shell-chat-surface: linear-gradient(180deg, oklch(0.18 0.012 48 / 0.88), oklch(0.13 0.012 40 / 0.94));
-  --theme-app-shell-chat-border: oklch(0.72 0.02 54 / 0.14);
-  --theme-app-shell-chat-shadow: 0 24px 80px oklch(0 0 0 / 0.3);
-  --theme-app-shell-rail-surface: linear-gradient(180deg, oklch(0.16 0.012 46 / 0.76), oklch(0.12 0.01 38 / 0.92));
-  --theme-app-shell-rail-border: oklch(0.70 0.018 52 / 0.14);
-  --theme-app-shell-mobile-header-surface: oklch(0.17 0.012 46 / 0.88);
-  --theme-app-shell-mobile-header-border: oklch(0.70 0.018 52 / 0.14);
+  --theme-root-ambient-surface: #161311;
+  --theme-toast-surface: #2d2826;
+  --theme-toast-border: #53433e;
+  --theme-toast-shadow: 0 8px 8px rgb(0 0 0 / 24%);
+  --theme-app-shell-frame-surface: #161311;
+  --theme-app-shell-chat-surface: #161311;
+  --theme-app-shell-chat-border: #53433e;
+  --theme-app-shell-chat-shadow: none;
+  --theme-app-shell-rail-surface: #1f1b19;
+  --theme-app-shell-rail-border: #53433e;
+  --theme-app-shell-mobile-header-surface: #25201e;
+  --theme-app-shell-mobile-header-border: #53433e;
 }
 
 html[data-theme-preset="moss_jade"] {
@@ -687,9 +691,11 @@ html[data-theme-preset="moss_jade"] {
 
 html.dark[data-theme-preset="moss_jade"] {
   --primary: oklch(0.72 0.11 160);
+  --primary-foreground: #141f07;
   --ring: oklch(0.72 0.11 160);
-  --accent: oklch(0.18 0.012 154);
+  --accent: #393431;
   --sidebar-primary: oklch(0.72 0.11 160);
+  --sidebar-primary-foreground: #141f07;
   --sidebar-ring: oklch(0.72 0.11 160);
   --chart-1: oklch(0.72 0.11 160);
   --bubble-user-from: oklch(0.68 0.10 162);
@@ -701,18 +707,18 @@ html.dark[data-theme-preset="moss_jade"] {
   --theme-shell-hover-surface: oklch(0.22 0.012 156 / 0.38);
   --theme-shell-accent-glow: oklch(0.70 0.10 160 / 0.24);
   --theme-shell-secondary-glow: oklch(0.44 0.05 128 / 0.18);
-  --theme-root-ambient-surface: radial-gradient(circle at top left, oklch(0.17 0.016 150 / 0.34), transparent 34%), radial-gradient(circle at 80% 6%, oklch(0.68 0.10 160 / 0.16), transparent 24%), radial-gradient(circle at 20% 100%, oklch(0.28 0.03 128 / 0.2), transparent 38%);
-  --theme-toast-surface: linear-gradient(180deg, oklch(0.17 0.012 154 / 0.96), oklch(0.14 0.012 148 / 0.96));
-  --theme-toast-border: oklch(0.64 0.04 158 / 0.24);
-  --theme-toast-shadow: 0 22px 42px oklch(0 0 0 / 0.3);
-  --theme-app-shell-frame-surface: oklch(0.15 0.01 154 / 0.54);
-  --theme-app-shell-chat-surface: linear-gradient(180deg, oklch(0.16 0.012 156 / 0.88), oklch(0.12 0.012 148 / 0.94));
-  --theme-app-shell-chat-border: oklch(0.66 0.018 160 / 0.14);
-  --theme-app-shell-chat-shadow: 0 24px 80px oklch(0 0 0 / 0.3);
-  --theme-app-shell-rail-surface: linear-gradient(180deg, oklch(0.15 0.012 154 / 0.76), oklch(0.11 0.01 146 / 0.92));
-  --theme-app-shell-rail-border: oklch(0.64 0.018 158 / 0.14);
-  --theme-app-shell-mobile-header-surface: oklch(0.16 0.012 154 / 0.88);
-  --theme-app-shell-mobile-header-border: oklch(0.64 0.018 158 / 0.14);
+  --theme-root-ambient-surface: #161311;
+  --theme-toast-surface: #2d2826;
+  --theme-toast-border: #53433e;
+  --theme-toast-shadow: 0 8px 8px rgb(0 0 0 / 24%);
+  --theme-app-shell-frame-surface: #161311;
+  --theme-app-shell-chat-surface: #161311;
+  --theme-app-shell-chat-border: #53433e;
+  --theme-app-shell-chat-shadow: none;
+  --theme-app-shell-rail-surface: #1f1b19;
+  --theme-app-shell-rail-border: #53433e;
+  --theme-app-shell-mobile-header-surface: #25201e;
+  --theme-app-shell-mobile-header-border: #53433e;
 }
 
 [data-module="chat"] {
