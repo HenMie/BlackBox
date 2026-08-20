@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   filterPresetsByType,
+  isModelPresetAssignable,
   normalizePresetType,
   useModelPresets,
   type ModelPreset,
@@ -74,6 +75,15 @@ describe("filterPresetsByType", () => {
 
     expect(imagePresets.map((p) => p.id)).toEqual(["a"]);
     expect(textPresets.map((p) => p.id)).toEqual(["b"]);
+  });
+});
+
+describe("isModelPresetAssignable", () => {
+  it("rejects disabled, unvalidated, and catalog-unavailable presets", () => {
+    expect(isModelPresetAssignable(basePreset)).toBe(true);
+    expect(isModelPresetAssignable({ ...basePreset, is_enabled: false })).toBe(false);
+    expect(isModelPresetAssignable({ ...basePreset, is_valid: false })).toBe(false);
+    expect(isModelPresetAssignable({ ...basePreset, catalog_available: false })).toBe(false);
   });
 });
 

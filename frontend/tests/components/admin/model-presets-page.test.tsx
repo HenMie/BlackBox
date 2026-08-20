@@ -96,11 +96,11 @@ describe("AdminModelPresetsPage", () => {
     mocks.validatePreset.mockReset();
   });
 
-  it("keeps the delete confirmation open with API details when preset deletion is rejected", async () => {
+  it("warns that task defaults are cleared and keeps concrete failures open", async () => {
     const user = userEvent.setup();
 
     mocks.deletePreset.mockRejectedValue(
-      new ApiError(409, "Preset is referenced by one or more admin task defaults"),
+      new ApiError(503, "Model preset database is unavailable"),
     );
 
     render(<AdminModelPresetsPage />);
@@ -115,19 +115,19 @@ describe("AdminModelPresetsPage", () => {
 
     await user.click(deleteButton);
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("deleteConfirm");
+    expect(dialog).toHaveTextContent("deleteConfirmWithDefaults.Primary");
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith(
-        "Preset is referenced by one or more admin task defaults",
+        "Model preset database is unavailable",
       );
     });
     expect(within(screen.getByRole("alertdialog")).getByRole("alert", {
       name: "deleteFailed",
     })).toHaveAccessibleDescription(
-      "Preset is referenced by one or more admin task defaults",
+      "Model preset database is unavailable",
     );
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();

@@ -418,8 +418,8 @@ async def test_admin_delete_model_preset_writes_delete_audit_log(admin_client, m
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
-            _make_scalar_result(None),
             _make_scalar_result(preset),
+            _make_scalars_result([]),
             MagicMock(),
             MagicMock(),
         ]
@@ -567,8 +567,8 @@ async def test_admin_delete_model_preset_skips_prompt_template_conflict_checks(a
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
-            _make_scalar_result(None),
             _make_scalar_result(preset),
+            _make_scalars_result([]),
             MagicMock(),
             MagicMock(),
         ]
@@ -588,8 +588,8 @@ async def test_admin_delete_model_preset_skips_prompt_scheme_conflict_checks(adm
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
-            _make_scalar_result(None),
             _make_scalar_result(preset),
+            _make_scalars_result([]),
             MagicMock(),
             MagicMock(),
         ]
@@ -603,21 +603,25 @@ async def test_admin_delete_model_preset_skips_prompt_scheme_conflict_checks(adm
 
 
 @pytest.mark.asyncio
-async def test_admin_delete_model_preset_conflict_with_task_default(admin_client, mock_db):
-    """DELETE /admin/model-presets/{id} returns 409 when admin task default references preset."""
+async def test_admin_delete_model_preset_clears_task_defaults(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} removes task defaults and the referenced preset."""
     preset = _make_preset(id=PRESET_ID)
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
-            _make_scalar_result("main_chat"),
+            _make_scalar_result(preset),
+            _make_scalars_result(["main_chat", "vision"]),
+            MagicMock(),
+            MagicMock(),
         ]
     )
 
     resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
 
-    assert resp.status_code == 409
-    assert "admin task defaults" in resp.json()["detail"]
-    mock_db.delete.assert_not_awaited()
+    assert resp.status_code == 204
+    mock_db.delete.assert_awaited_once_with(preset)
+    logs = _audit_logs(mock_db)
+    assert logs[0].detail["cleared_task_defaults"] == ["main_chat", "vision"]
 
 
 @pytest.mark.asyncio

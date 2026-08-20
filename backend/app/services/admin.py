@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from app.exceptions import ConflictError, ForbiddenError, NotFoundError, Validat
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.conversation import Conversation, ChatMessage
 from app.models.model_catalog import ModelCatalogModel, ModelCatalogProvider
+from app.models.model_task_default import AdminModelTaskDefault
 from app.models.provider import ModelPreset, UserModelProfile
 from app.models.user import User
 from app.schemas.model_preset import ModelPresetCreate, ModelPresetUpdate
@@ -541,6 +542,13 @@ async def delete_model_preset(
 ) -> None:
     preset = await get_model_preset(db, preset_id)
 
+    cleared_task_defaults_result = await db.execute(
+        delete(AdminModelTaskDefault)
+        .where(AdminModelTaskDefault.model_preset_id == preset_id)
+        .returning(AdminModelTaskDefault.task_type)
+    )
+    cleared_task_defaults = sorted(cleared_task_defaults_result.scalars().all())
+
     await _audit(
         db,
         admin_id=admin_id,
@@ -551,6 +559,7 @@ async def delete_model_preset(
             "name": preset.name,
             "provider": preset.provider,
             "model_name": preset.model_name,
+            "cleared_task_defaults": cleared_task_defaults,
         },
         ip_address=ip_address,
     )

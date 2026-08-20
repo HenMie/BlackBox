@@ -21,6 +21,10 @@ vi.mock("@/hooks/use-providers", () => ({
 vi.mock("@/hooks/use-model-presets", () => ({
   filterPresetsByType: (presets: Array<Record<string, unknown>>, type: string) =>
     presets.filter((preset) => preset.preset_type === type),
+  isModelPresetAssignable: (preset: Record<string, unknown>) =>
+    preset.is_valid === true &&
+    preset.is_enabled !== false &&
+    preset.catalog_available !== false,
 }));
 
 vi.mock("@/hooks/use-admin-model-task-defaults", () => ({
@@ -205,6 +209,36 @@ describe("ModelTaskDefaultsSection", () => {
     );
 
     expect(screen.queryByRole("option", { name: "noDefault" })).not.toBeInTheDocument();
+  });
+
+  it("excludes presets that cannot be assigned", async () => {
+    const user = userEvent.setup();
+    render(
+      <ModelTaskDefaultsSection
+        presets={[
+          textPreset("preset-ready", "Ready Preset"),
+          { ...textPreset("preset-invalid", "Invalid Preset"), is_valid: false },
+          { ...textPreset("preset-disabled", "Disabled Preset"), is_enabled: false },
+          {
+            ...textPreset("preset-unavailable", "Unavailable Preset"),
+            catalog_available: false,
+          },
+        ]}
+        presetsVersion={0}
+      />,
+    );
+
+    const row = getTaskRow("taskTypes.main_chat");
+    await user.click(
+      within(row).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+
+    expect(await screen.findByRole("option", { name: /Ready Preset/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Invalid Preset/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Disabled Preset/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Unavailable Preset/ })).not.toBeInTheDocument();
   });
 
   it("announces defaults loading errors", () => {

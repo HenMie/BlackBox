@@ -101,6 +101,7 @@ pub struct AdminModelPresetResponse {
     pub cache_read_input_price_per_million: f64,
     pub output_price_per_million: f64,
     pub is_valid: bool,
+    pub catalog_available: bool,
     pub is_global: bool,
 }
 
@@ -385,6 +386,7 @@ struct AdminModelPresetRow {
     cache_read_input_price_per_million: f64,
     output_price_per_million: f64,
     is_valid: bool,
+    catalog_available: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -639,7 +641,12 @@ fn admin_model_preset_list_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
             model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
             preset_type, input_price_per_million, cache_write_input_price_per_million, \
-            cache_read_input_price_per_million, output_price_per_million, is_valid \
+            cache_read_input_price_per_million, output_price_per_million, is_valid, \
+            (catalog_provider_id IS NULL OR EXISTS ( \
+              SELECT 1 FROM model_catalog_models catalog \
+              WHERE catalog.provider_id = model_presets.catalog_provider_id \
+                AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+            )) AS catalog_available \
      FROM model_presets WHERE user_id IS NULL ORDER BY created_at"
 }
 
@@ -647,7 +654,12 @@ fn admin_model_preset_detail_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
             model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
             preset_type, input_price_per_million, cache_write_input_price_per_million, \
-            cache_read_input_price_per_million, output_price_per_million, is_valid \
+            cache_read_input_price_per_million, output_price_per_million, is_valid, \
+            (catalog_provider_id IS NULL OR EXISTS ( \
+              SELECT 1 FROM model_catalog_models catalog \
+              WHERE catalog.provider_id = model_presets.catalog_provider_id \
+                AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
+            )) AS catalog_available \
      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
 }
 
@@ -703,6 +715,10 @@ fn admin_model_task_default_refs_for_preset_query() -> &'static str {
     "SELECT task_type FROM admin_model_task_defaults WHERE model_preset_id = $1"
 }
 
+fn admin_model_task_defaults_delete_for_preset_query() -> &'static str {
+    "DELETE FROM admin_model_task_defaults WHERE model_preset_id = $1 RETURNING task_type"
+}
+
 fn token_usage_ledger_for_preset_query() -> &'static str {
     "SELECT id, user_id, created_at, prompt_tokens, cache_write_prompt_tokens,             cache_read_prompt_tokens, completion_tokens      FROM token_usage_ledger WHERE model_preset_id = $1"
 }
@@ -735,14 +751,13 @@ fn global_model_preset_for_task_default_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
             model_name, catalog_provider_id, catalog_model_id, max_output_tokens, capabilities, is_enabled, \
             preset_type, input_price_per_million, cache_write_input_price_per_million, \
-            cache_read_input_price_per_million, output_price_per_million, is_valid \
-     FROM model_presets WHERE id = $1 AND user_id IS NULL \
-       AND is_enabled = TRUE AND is_valid = TRUE \
-       AND (catalog_provider_id IS NULL OR EXISTS ( \
+            cache_read_input_price_per_million, output_price_per_million, is_valid, \
+            (catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog \
          WHERE catalog.provider_id = model_presets.catalog_provider_id \
            AND catalog.model_id = model_presets.catalog_model_id AND catalog.available = TRUE \
-       )) LIMIT 1"
+       )) AS catalog_available \
+     FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
 }
 
 fn admin_model_task_default_update_query() -> &'static str {
@@ -871,6 +886,7 @@ fn admin_model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> AdminModelPrese
         cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
         output_price_per_million: row.get("output_price_per_million"),
         is_valid: row.get("is_valid"),
+        catalog_available: row.get("catalog_available"),
     }
 }
 
@@ -1067,6 +1083,7 @@ fn admin_model_preset_response_from_row(row: AdminModelPresetRow) -> AdminModelP
         cache_read_input_price_per_million: row.cache_read_input_price_per_million,
         output_price_per_million: row.output_price_per_million,
         is_valid: row.is_valid,
+        catalog_available: row.catalog_available,
         is_global: row.user_id.is_none(),
     }
 }
@@ -1110,6 +1127,24 @@ fn validate_admin_model_task_default_preset(
         )));
     }
     Ok(actual.to_string())
+}
+
+fn validate_admin_model_task_default_preset_availability(
+    preset: &AdminModelPresetRow,
+    catalog_available: bool,
+) -> Result<(), ApiError> {
+    if !preset.is_enabled {
+        return Err(ApiError::conflict("Model preset is disabled"));
+    }
+    if !preset.is_valid {
+        return Err(ApiError::conflict("Model preset has not passed validation"));
+    }
+    if !catalog_available {
+        return Err(ApiError::conflict(
+            "Model preset is unavailable in the model catalog",
+        ));
+    }
+    Ok(())
 }
 
 fn validate_email_address(email: &str) -> bool {
@@ -1378,11 +1413,15 @@ fn admin_model_preset_create_audit_detail(response: &AdminModelPresetResponse) -
     })
 }
 
-fn admin_model_preset_delete_audit_detail(preset: &AdminModelPresetMutationRow) -> Value {
+fn admin_model_preset_delete_audit_detail(
+    preset: &AdminModelPresetMutationRow,
+    cleared_task_defaults: &[String],
+) -> Value {
     serde_json::json!({
         "name": preset.name,
         "provider": preset.provider,
         "model_name": preset.model_name,
+        "cleared_task_defaults": cleared_task_defaults,
     })
 }
 
@@ -2626,7 +2665,14 @@ pub async fn create_admin_model_preset(
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to create admin model preset"))?;
-    let response = admin_model_preset_response_from_row(admin_model_preset_row_from_pg(row));
+    let preset_id: Uuid = row.get("id");
+    let response_row = sqlx::query(admin_model_preset_detail_query())
+        .bind(preset_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load created admin model preset"))?;
+    let response =
+        admin_model_preset_response_from_row(admin_model_preset_row_from_pg(response_row));
     reprice_model_preset_usage_in_tx(&mut tx, response.id, &pricing_from_response(&response))
         .await?;
     audit_admin_model_preset_in_tx(
@@ -2683,7 +2729,14 @@ pub async fn update_admin_model_preset(
         .await
         .map_err(|_| ApiError::internal("Failed to update admin model preset"))?
         .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
-    let response = admin_model_preset_response_from_row(admin_model_preset_row_from_pg(row));
+    let preset_id: Uuid = row.get("id");
+    let response_row = sqlx::query(admin_model_preset_detail_query())
+        .bind(preset_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load updated admin model preset"))?;
+    let response =
+        admin_model_preset_response_from_row(admin_model_preset_row_from_pg(response_row));
     reprice_model_preset_usage_in_tx(&mut tx, response.id, &pricing_from_plan(&plan)).await?;
     audit_admin_model_preset_in_tx(
         &mut tx,
@@ -2709,28 +2762,27 @@ pub async fn delete_admin_model_preset(
 ) -> Result<StatusCode, ApiError> {
     let pool = db_pool(&state)?;
     let current = load_admin_model_preset_mutation_row(pool, preset_id).await?;
-    let refs = sqlx::query(admin_model_task_default_refs_for_preset_query())
-        .bind(preset_id)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load admin model task defaults"))?;
-    if !refs.is_empty() {
-        return Err(ApiError::conflict(
-            "Preset is referenced by one or more admin task defaults",
-        ));
-    }
-
     let mut tx = pool
         .begin()
         .await
         .map_err(|_| ApiError::internal("Failed to delete admin model preset"))?;
+    let mut cleared_task_defaults =
+        sqlx::query(admin_model_task_defaults_delete_for_preset_query())
+            .bind(preset_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to clear admin model task defaults"))?
+            .into_iter()
+            .map(|row| row.get::<String, _>("task_type"))
+            .collect::<Vec<_>>();
+    cleared_task_defaults.sort();
     audit_admin_model_preset_in_tx(
         &mut tx,
         &admin,
         &headers,
         "model_preset.delete",
         preset_id,
-        &admin_model_preset_delete_audit_detail(&current),
+        &admin_model_preset_delete_audit_detail(&current, &cleared_task_defaults),
     )
     .await?;
     sqlx::query(
@@ -2892,6 +2944,7 @@ pub async fn update_admin_model_task_default(
         .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
         .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
     let preset = admin_model_preset_row_from_pg(preset_row);
+    validate_admin_model_task_default_preset_availability(&preset, preset.catalog_available)?;
     let preset_type = validate_admin_model_task_default_preset(&task_type, &preset)?;
     let detail = serde_json::json!({
         "task_type": task_type.clone(),
@@ -3199,14 +3252,15 @@ mod tests {
         admin_model_preset_validation_query, admin_model_preset_validation_update_query,
         admin_model_task_default_audit_insert_query, admin_model_task_default_insert_query,
         admin_model_task_default_list_query, admin_model_task_default_response,
-        admin_model_task_default_update_query, admin_stats_query, admin_stats_response_from_row,
-        admin_user_admin_count_query, admin_user_audit_insert_query, admin_user_count_query,
-        admin_user_create_audit_detail, admin_user_create_query, admin_user_delete_audit_detail,
-        admin_user_delete_query, admin_user_detail_query, admin_user_list_query,
-        admin_user_response_from_row, admin_user_update_changes, admin_user_update_query,
-        build_admin_model_preset_update_plan, cleanup_error_logs, create_admin_model_preset,
-        create_admin_user, decrypt_admin_model_preset_key, default_display_settings,
-        delete_admin_model_preset, delete_admin_user, delete_error_logs, error_log_by_level_query,
+        admin_model_task_default_update_query, admin_model_task_defaults_delete_for_preset_query,
+        admin_stats_query, admin_stats_response_from_row, admin_user_admin_count_query,
+        admin_user_audit_insert_query, admin_user_count_query, admin_user_create_audit_detail,
+        admin_user_create_query, admin_user_delete_audit_detail, admin_user_delete_query,
+        admin_user_detail_query, admin_user_list_query, admin_user_response_from_row,
+        admin_user_update_changes, admin_user_update_query, build_admin_model_preset_update_plan,
+        cleanup_error_logs, create_admin_model_preset, create_admin_user,
+        decrypt_admin_model_preset_key, default_display_settings, delete_admin_model_preset,
+        delete_admin_user, delete_error_logs, error_log_by_level_query,
         error_log_cleanup_task_payload, error_log_delete_before_date_query, error_log_detail_query,
         error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
         error_log_stats_response_from_rows, error_log_total_query,
@@ -3220,8 +3274,8 @@ mod tests {
         update_admin_model_task_default, update_admin_user, update_system_settings,
         validate_admin_model_preset, validate_admin_model_preset_create,
         validate_admin_model_preset_update, validate_admin_model_task_default_preset,
-        validate_admin_user_create, validate_admin_user_update,
-        validate_error_log_cleanup_retention_days,
+        validate_admin_model_task_default_preset_availability, validate_admin_user_create,
+        validate_admin_user_update, validate_error_log_cleanup_retention_days,
     };
     use crate::{
         app::AppState,
@@ -3350,6 +3404,7 @@ mod tests {
             cache_read_input_price_per_million: 0.01,
             output_price_per_million: 0.6,
             is_valid: true,
+            catalog_available: true,
         }
     }
 
@@ -3377,6 +3432,7 @@ mod tests {
             cache_read_input_price_per_million: 0.01,
             output_price_per_million: 0.6,
             is_valid: true,
+            catalog_available: true,
             is_global,
         }
     }
@@ -3877,6 +3933,7 @@ mod tests {
         assert!(list_query.contains("WHERE user_id IS NULL"));
         assert!(list_query.contains("ORDER BY created_at"));
         assert!(list_query.contains("key_hint"));
+        assert!(list_query.contains("AS catalog_available"));
         assert!(!list_query.contains("encrypted_key"));
         assert!(!list_query.contains("INSERT"));
         assert!(!list_query.contains("UPDATE"));
@@ -3884,6 +3941,7 @@ mod tests {
 
         let detail_query = admin_model_preset_detail_query();
         assert!(detail_query.contains("FROM model_presets"));
+        assert!(detail_query.contains("AS catalog_available"));
         assert!(detail_query.contains("WHERE id = $1 AND user_id IS NULL"));
         assert!(detail_query.contains("LIMIT 1"));
         assert!(!detail_query.contains("encrypted_key"));
@@ -3915,6 +3973,10 @@ mod tests {
         assert_eq!(
             delete_query,
             "DELETE FROM model_presets WHERE id = $1 AND user_id IS NULL"
+        );
+        assert_eq!(
+            admin_model_task_defaults_delete_for_preset_query(),
+            "DELETE FROM admin_model_task_defaults WHERE model_preset_id = $1 RETURNING task_type"
         );
 
         let validation_query = admin_model_preset_validation_query();
@@ -4046,12 +4108,14 @@ mod tests {
             cache_read_input_price_per_million: 0.01,
             output_price_per_million: 0.6,
         };
+        let cleared_task_defaults = vec!["main_chat".to_string(), "vision".to_string()];
         assert_eq!(
-            admin_model_preset_delete_audit_detail(&current),
+            admin_model_preset_delete_audit_detail(&current, &cleared_task_defaults),
             json!({
                 "name": "Default Chat",
                 "provider": "openai",
                 "model_name": "gpt-4o-mini",
+                "cleared_task_defaults": ["main_chat", "vision"],
             })
         );
     }
@@ -4133,10 +4197,42 @@ mod tests {
     }
 
     #[test]
+    fn admin_model_task_default_write_sidecar_rejects_unassignable_presets() {
+        let mut preset = sample_admin_model_preset_row(None, "text");
+        validate_admin_model_task_default_preset_availability(&preset, true)
+            .expect("enabled and validated preset should be assignable");
+
+        preset.is_enabled = false;
+        let err = validate_admin_model_task_default_preset_availability(&preset, true)
+            .expect_err("disabled preset should be rejected");
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(err.detail, "Model preset is disabled");
+
+        preset.is_enabled = true;
+        preset.is_valid = false;
+        let err = validate_admin_model_task_default_preset_availability(&preset, true)
+            .expect_err("unvalidated preset should be rejected");
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(err.detail, "Model preset has not passed validation");
+
+        preset.is_valid = true;
+        let err = validate_admin_model_task_default_preset_availability(&preset, false)
+            .expect_err("catalog-unavailable preset should be rejected");
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(
+            err.detail,
+            "Model preset is unavailable in the model catalog"
+        );
+    }
+
+    #[test]
     fn admin_model_task_default_write_sidecar_queries_are_bounded() {
         let preset_query = global_model_preset_for_task_default_query();
         assert!(preset_query.contains("FROM model_presets"));
         assert!(preset_query.contains("WHERE id = $1 AND user_id IS NULL"));
+        assert!(preset_query.contains("AS catalog_available"));
+        assert!(!preset_query.contains("AND is_enabled = TRUE"));
+        assert!(!preset_query.contains("AND is_valid = TRUE"));
         assert!(preset_query.contains("LIMIT 1"));
         assert!(!preset_query.contains("encrypted_key"));
 

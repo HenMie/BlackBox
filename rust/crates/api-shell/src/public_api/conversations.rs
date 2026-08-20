@@ -375,7 +375,7 @@ fn update_conversation_returning_select_suffix() -> String {
     format!(
         " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
          model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
-         model_configuration_invalidated_at \
+         model_configuration_invalidated_at, active_message_id \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
@@ -2953,6 +2953,20 @@ mod tests {
             assert!(query.contains("ORDER BY active.created_at DESC, active.id DESC LIMIT 1"));
             assert!(query.contains("COUNT(*)::BIGINT FROM effective_active_messages"));
         }
+    }
+
+    #[test]
+    fn conversation_update_returns_active_head_for_summary_lateral() {
+        let suffix = update_conversation_returning_select_suffix();
+        let returning_projection = suffix
+            .split(
+                ") \
+     SELECT",
+            )
+            .next()
+            .expect("update suffix should contain the returning projection");
+
+        assert!(returning_projection.contains("active_message_id"));
     }
 
     #[test]

@@ -55,6 +55,14 @@ export function normalizeModelPreset(preset: ModelPreset): NormalizedModelPreset
   };
 }
 
+export function isModelPresetAssignable(preset: ModelPreset): boolean {
+  return (
+    preset.is_valid &&
+    preset.is_enabled !== false &&
+    preset.catalog_available !== false
+  );
+}
+
 export function filterPresetsByType(
   presets: ModelPreset[],
   targetType: CanonicalPresetType,

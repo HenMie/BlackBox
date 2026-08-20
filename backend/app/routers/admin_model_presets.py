@@ -1,13 +1,11 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_admin_user
-from app.exceptions import ConflictError, NotFoundError
-from app.models.model_task_default import AdminModelTaskDefault
+from app.exceptions import NotFoundError
 from app.models.user import User
 from app.schemas.model_preset import (
     ModelPresetCreate,
@@ -179,15 +177,6 @@ async def delete_model_preset(
 ):
     try:
         await _get_model_preset_or_404(db, preset_id)
-
-        task_default_result = await db.execute(
-            select(AdminModelTaskDefault.task_type)
-            .where(AdminModelTaskDefault.model_preset_id == preset_id)
-            .limit(1)
-        )
-        if task_default_result.scalar_one_or_none():
-            raise ConflictError("Preset is referenced by one or more admin task defaults")
-
         await admin_service.delete_model_preset(
             db,
             preset_id=preset_id,

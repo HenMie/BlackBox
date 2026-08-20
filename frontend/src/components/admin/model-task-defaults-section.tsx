@@ -22,6 +22,7 @@ import {
 } from "@/hooks/use-admin-model-task-defaults";
 import {
   filterPresetsByType,
+  isModelPresetAssignable,
   type CanonicalPresetType,
   type NormalizedModelPreset,
 } from "@/hooks/use-model-presets";
@@ -135,7 +136,9 @@ export function ModelTaskDefaultsSection({
               label={tSettings(`taskTypes.${task.translationKey}`)}
               selectPresetLabel={tSettings("selectPreset")}
               taskType={task.key}
-              presets={filterPresetsByType(presets, task.presetType)}
+              presets={filterPresetsByType(presets, task.presetType).filter(
+                isModelPresetAssignable,
+              )}
               onSaved={refresh}
             />
           ))

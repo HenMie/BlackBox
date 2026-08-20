@@ -271,7 +271,7 @@ export default function AdminModelPresetsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("delete")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteTarget ? t("deleteConfirm", { name: deleteTarget.name }) : null}
+              {deleteTarget ? t("deleteConfirmWithDefaults", { name: deleteTarget.name }) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
