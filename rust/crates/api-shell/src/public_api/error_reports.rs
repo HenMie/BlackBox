@@ -182,7 +182,6 @@ mod tests {
 
     use super::{ErrorLevel, ErrorReportCreate, create_error_report};
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -200,7 +199,7 @@ mod tests {
     #[tokio::test]
     async fn public_error_report_rejects_oversized_message_before_db_pool() {
         let err = create_error_report(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             HeaderMap::new(),
             Json(ErrorReportCreate {
@@ -221,7 +220,7 @@ mod tests {
     #[tokio::test]
     async fn public_error_report_rejects_non_object_context_before_db_pool() {
         let err = create_error_report(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             HeaderMap::new(),
             Json(ErrorReportCreate {
@@ -242,7 +241,7 @@ mod tests {
     #[tokio::test]
     async fn public_error_report_valid_payload_requires_db_pool() {
         let err = create_error_report(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             HeaderMap::new(),
             Json(ErrorReportCreate {

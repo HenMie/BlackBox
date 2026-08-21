@@ -5,8 +5,9 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeImage, TextRuntimeResolver,
-    TextRuntimeServiceError, execute_text_runtime_with_images, resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
+    TextRuntimeImage, TextRuntimeResolver, TextRuntimeServiceError,
+    execute_text_runtime_with_images, resolve_text_runtime_request,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -781,11 +782,13 @@ pub async fn auto_tag(
         resolved,
         &auto_tag_prompt(&body.locale),
         &[image],
-        200,
-        Some(0.3),
-        None,
-        None,
-        false,
+        TextRuntimeGenerationOptions {
+            max_tokens: 200,
+            temperature: Some(0.3),
+            top_p: None,
+            reasoning_effort: None,
+            thinking_mode: "auto",
+        },
     )
     .await
     .map_err(|_| ApiError::internal("Sticker auto-tag generation failed"))?;
@@ -866,7 +869,6 @@ mod tests {
         validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -896,7 +898,7 @@ mod tests {
     }
 
     #[test]
-    fn sticker_public_handler_prep_matches_python_score_semantics() {
+    fn sticker_public_handler_prep_matches_current_score_semantics() {
         assert_eq!(compute_match_score("happy, cat", "happy"), 1.0);
         assert!(compute_match_score("happy-cat", "happy") > 0.5);
         assert_eq!(compute_match_score("sad", "happy"), 0.0);
@@ -972,7 +974,7 @@ mod tests {
     }
 
     #[test]
-    fn sticker_public_handler_prep_rejects_python_size_limit() {
+    fn sticker_public_handler_prep_rejects_current_size_limit() {
         let err = validate_sticker_file_size(6 * 1024 * 1024).expect_err("large file should fail");
         assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
         assert!(err.detail.contains("5MB"));
@@ -981,7 +983,7 @@ mod tests {
     #[tokio::test]
     async fn create_pack_rejects_blank_name_before_db_pool() {
         let err = create_pack(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(StickerPackCreate {
                 name: "".to_string(),
@@ -1000,7 +1002,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(StickerPackUpdate {
                 name: Some("x".repeat(101)),
@@ -1019,7 +1021,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(StickerCreate {
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
@@ -1035,14 +1037,11 @@ mod tests {
 
     #[tokio::test]
     async fn list_packs_valid_request_reaches_db_pool_boundary() {
-        let err = list_packs(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err(
-            "valid list request should reach db pool boundary while handler remains unmounted",
-        );
+        let err = list_packs(State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err(
+                "valid list request should reach db pool boundary while handler remains unmounted",
+            );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -1054,7 +1053,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1072,7 +1071,7 @@ mod tests {
             Query(StickerSearchQuery {
                 q: "happy".to_string(),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1090,7 +1089,7 @@ mod tests {
             Query(StickerMatchQuery {
                 keyword: "happy".to_string(),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1120,7 +1119,7 @@ mod tests {
     #[tokio::test]
     async fn auto_tag_rejects_invalid_locale_before_db_pool() {
         let err = auto_tag(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AutoTagRequest {
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
@@ -1137,7 +1136,7 @@ mod tests {
     #[tokio::test]
     async fn auto_tag_valid_request_reaches_db_pool_boundary() {
         let err = auto_tag(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AutoTagRequest {
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")

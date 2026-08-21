@@ -20,9 +20,7 @@ FROM ${RUST_BUILDER_IMAGE} AS rust-builder
 WORKDIR /app/rust
 COPY rust/Cargo.toml rust/Cargo.lock ./
 COPY rust/crates ./crates
-RUN mkdir -p /app/backend/app/services
-COPY backend/app/services/prompt_template_defaults.json /app/backend/app/services/prompt_template_defaults.json
-RUN cargo build --release -p blackbox-api-shell
+RUN cargo build --release -p blackbox-api-shell --bins -p blackbox-migrate
 
 # ───── Stage 4: Web runtime ─────
 FROM node:20-bookworm-slim AS web-runtime
@@ -61,7 +59,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=rust-builder /app/rust/target/release/blackbox-api-shell /usr/local/bin/blackbox-rust-api
+COPY --from=rust-builder /app/rust/target/release/blackbox-api /usr/local/bin/blackbox-api
+COPY --from=rust-builder /app/rust/target/release/blackbox-worker /usr/local/bin/blackbox-worker
+COPY --from=rust-builder /app/rust/target/release/blackbox-scheduler /usr/local/bin/blackbox-scheduler
+COPY --from=rust-builder /app/rust/target/release/blackbox-migrate /usr/local/bin/blackbox-migrate
+COPY --from=rust-builder /app/rust/target/release/blackbox-bootstrap-admin /usr/local/bin/blackbox-bootstrap-admin
 COPY docker-entrypoint-rust.sh .
 RUN chmod +x docker-entrypoint-rust.sh
 

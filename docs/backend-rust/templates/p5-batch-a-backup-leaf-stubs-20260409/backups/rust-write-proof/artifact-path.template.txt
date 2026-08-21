@@ -1,1 +1,0 @@
-storage/backups/<user_id>/<backup_name>.tar.gz

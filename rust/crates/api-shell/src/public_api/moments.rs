@@ -4,8 +4,8 @@ use axum::{
     http::StatusCode,
 };
 use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
+    TextRuntimeResolver, execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Utc};
@@ -618,11 +618,13 @@ async fn execute_main_chat_text_runtime(
         &Client::new(),
         resolved,
         prompt,
-        generation.max_tokens,
-        generation.temperature,
-        generation.top_p,
-        generation.reasoning_effort.as_deref(),
-        &generation.thinking_mode,
+        TextRuntimeGenerationOptions {
+            max_tokens: generation.max_tokens,
+            temperature: generation.temperature,
+            top_p: generation.top_p,
+            reasoning_effort: generation.reasoning_effort.as_deref(),
+            thinking_mode: &generation.thinking_mode,
+        },
     )
     .await
     .map_err(|error| ApiError::internal(format!("Moment generation failed: {error}")))
@@ -1039,7 +1041,6 @@ mod tests {
         validate_moment_trigger_type, validate_moments_limit,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -1075,7 +1076,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_public_handler_prep_enriches_feed_like_python() {
+    fn moments_public_handler_prep_enriches_feed_like_current() {
         let moment = sample_moment("00000000-0000-0000-0000-000000001013");
         let moment_id = moment.id;
         let user_id = moment.user_id;
@@ -1120,14 +1121,14 @@ mod tests {
     }
 
     #[test]
-    fn moments_public_handler_prep_rejects_invalid_cursor_like_python() {
+    fn moments_public_handler_prep_rejects_invalid_cursor_like_current() {
         let err = parse_cursor(Some("not-a-date")).expect_err("bad cursor should fail");
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert_eq!(err.detail, "Invalid cursor format");
     }
 
     #[test]
-    fn moments_public_handler_prep_round_trips_python_composite_cursor() {
+    fn moments_public_handler_prep_round_trips_current_composite_cursor() {
         let id =
             Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse");
         let cursor = MomentFeedCursor {
@@ -1145,7 +1146,7 @@ mod tests {
             parse_cursor(Some(
                 r#"{"published_at":"2026-02-09T12:00:00+00:00","id":"00000000-0000-0000-0000-000000001013"}"#,
             ))
-            .expect("Python cursor should parse"),
+            .expect("current cursor should parse"),
             Some(cursor),
         );
     }
@@ -1216,7 +1217,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_public_handler_prep_validates_comment_content_like_python() {
+    fn moments_public_handler_prep_validates_comment_content_like_current() {
         let empty = validate_comment_content("").expect_err("empty comment should fail");
         assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(empty.detail, "content must be at least 1 character");
@@ -1230,7 +1231,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_public_generation_validates_trigger_type_like_python_pattern() {
+    fn moments_public_generation_validates_trigger_type_like_current_pattern() {
         validate_moment_trigger_type("manual").expect("manual should pass");
         validate_moment_trigger_type("random").expect("random should pass");
         validate_moment_trigger_type("event").expect("event should pass");
@@ -1255,7 +1256,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_ai_reply_prompt_matches_python_reply_semantics() {
+    fn moments_ai_reply_prompt_matches_current_reply_semantics() {
         let prompt = build_moment_ai_reply_prompt("今天在海边散步。", "听起来很开心！");
 
         assert!(DEFAULT_REPLY_PROMPT.contains("用户在你的朋友圈动态下发了评论"));
@@ -1317,7 +1318,7 @@ mod tests {
                 cursor: Some("not-a-date".to_string()),
                 limit: Some(20),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1335,7 +1336,7 @@ mod tests {
                 cursor: None,
                 limit: Some(20),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1348,7 +1349,7 @@ mod tests {
     #[tokio::test]
     async fn generate_moment_invalid_trigger_fails_before_db_pool() {
         let err = generate_moment(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(MomentGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000001012")
@@ -1369,7 +1370,7 @@ mod tests {
     #[tokio::test]
     async fn generate_moment_valid_request_reaches_db_pool_boundary() {
         let err = generate_moment(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(MomentGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000001012")
@@ -1390,7 +1391,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1406,7 +1407,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1422,7 +1423,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(super::MomentCommentCreate {
                 content: String::new(),
@@ -1441,7 +1442,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(super::MomentCommentCreate {
                 content: "Nice moment".to_string(),

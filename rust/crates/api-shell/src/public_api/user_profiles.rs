@@ -327,7 +327,6 @@ mod tests {
         UserProfileCreate, UserProfileUpdate, create_profile, delete_profile, update_profile,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -345,7 +344,7 @@ mod tests {
     #[tokio::test]
     async fn create_profile_rejects_blank_username_before_db_pool() {
         let err = create_profile(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(UserProfileCreate {
                 username: "".to_string(),
@@ -368,7 +367,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000555").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(UserProfileUpdate {
                 username: None,
@@ -391,7 +390,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000555").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

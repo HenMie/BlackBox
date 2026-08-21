@@ -296,7 +296,6 @@ mod tests {
         validate_provider_credential_create,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -363,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_credential_write_sidecar_validators_match_python_schema_bounds() {
+    fn provider_credential_write_sidecar_validators_match_current_schema_bounds() {
         validate_provider_credential_create(&ProviderCredentialCreateRequest {
             provider: "openai".to_string(),
             api_key: "sk-test-123456".to_string(),
@@ -433,7 +432,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000030").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -445,12 +444,11 @@ mod tests {
 
     #[tokio::test]
     async fn provider_credentials_valid_request_reaches_db_pool_boundary() {
-        let err = list_credentials(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+        let err = list_credentials(State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err(
+                "valid request should reach db pool boundary while handler remains unmounted",
+            );
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -462,7 +460,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000030").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -475,7 +473,7 @@ mod tests {
         assert_eq!(delete_err.detail, "database pool not configured");
 
         let create_err = create_credential(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             axum::Json(ProviderCredentialCreateRequest {
                 provider: "openai".to_string(),
@@ -497,7 +495,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000030").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

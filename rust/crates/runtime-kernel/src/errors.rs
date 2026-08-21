@@ -16,6 +16,4 @@ pub enum DomainError {
     InvalidInput(String),
     #[error("auth parity violation: {0}")]
     AuthParity(String),
-    #[error("ownership gate violation: {0}")]
-    OwnershipGate(String),
 }

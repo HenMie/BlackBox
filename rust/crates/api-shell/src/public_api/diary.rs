@@ -3,8 +3,8 @@ use axum::{
     extract::{Query, State},
 };
 use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
+    TextRuntimeResolver, execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -502,11 +502,13 @@ async fn execute_main_chat_text_runtime(
         &Client::new(),
         resolved,
         prompt,
-        generation.max_tokens,
-        generation.temperature,
-        generation.top_p,
-        generation.reasoning_effort.as_deref(),
-        &generation.thinking_mode,
+        TextRuntimeGenerationOptions {
+            max_tokens: generation.max_tokens,
+            temperature: generation.temperature,
+            top_p: generation.top_p,
+            reasoning_effort: generation.reasoning_effort.as_deref(),
+            thinking_mode: &generation.thinking_mode,
+        },
     )
     .await
     .map_err(|error| ApiError::internal(format!("Diary generation failed: {error}")))
@@ -660,7 +662,6 @@ mod tests {
         validate_diary_list_range, validate_diary_month,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -692,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_serializes_python_entry_shape() {
+    fn diary_public_handler_prep_serializes_current_entry_shape() {
         let date = NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date");
         let response = response_from_entry(sample_entry(date));
         assert_eq!(response.entry_date, date);
@@ -701,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_keeps_python_range_error() {
+    fn diary_public_handler_prep_keeps_current_range_error() {
         let from_date = NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date");
         let to_date = NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date");
         let err =
@@ -711,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_calculates_month_end_like_python_monthrange() {
+    fn diary_public_handler_prep_calculates_month_end_like_current_monthrange() {
         assert_eq!(last_day_of_month(2026, 2).expect("valid month"), 28);
         assert_eq!(last_day_of_month(2024, 2).expect("leap month"), 29);
         assert_eq!(last_day_of_month(2026, 12).expect("december"), 31);
@@ -767,7 +768,7 @@ mod tests {
                     .expect("uuid should parse"),
                 entry_date: NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -780,7 +781,7 @@ mod tests {
     #[tokio::test]
     async fn generate_diary_valid_request_reaches_db_pool_boundary() {
         let err = generate_diary(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(DiaryGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
@@ -844,7 +845,7 @@ mod tests {
                 from_date: NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date"),
                 to_date: NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date"),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -863,7 +864,7 @@ mod tests {
                 year: 2026,
                 month: 2,
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

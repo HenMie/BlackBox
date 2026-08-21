@@ -4,6 +4,23 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autobins = false
+
+[[bin]]
+name = "blackbox-api"
+path = "src/main.rs"
+
+[[bin]]
+name = "blackbox-worker"
+path = "src/bin/blackbox-worker.rs"
+
+[[bin]]
+name = "blackbox-scheduler"
+path = "src/bin/blackbox-scheduler.rs"
+
+[[bin]]
+name = "blackbox-bootstrap-admin"
+path = "src/bin/blackbox-bootstrap-admin.rs"
 
 [dependencies]
 async-trait = "0.1"
@@ -25,6 +42,7 @@ uuid.workspace = true
 walkdir.workspace = true
 flate2.workspace = true
 tar.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
 blackbox-auth = { path = "../auth" }
 blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }

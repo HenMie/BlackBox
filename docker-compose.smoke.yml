@@ -1,0 +1,68 @@
+x-rust-smoke: &rust-smoke
+  build:
+    context: .
+    target: rust-runtime
+  image: blackbox-rust-worker-smoke:local
+  environment:
+    DATABASE_URL: postgresql://blackbox:blackbox@postgres:5432/blackbox
+    REDIS_URL: redis://redis:6379/0
+    SECRET_KEY: compose-smoke-secret
+    ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    STORAGE_PATH: /app/storage
+    HINDSIGHT_API_URL: http://127.0.0.1:9
+  volumes:
+    - storage:/app/storage
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: blackbox
+      POSTGRES_USER: blackbox
+      POSTGRES_PASSWORD: blackbox
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blackbox -d blackbox"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  blackbox-migrate:
+    <<: *rust-smoke
+    command: ["/usr/local/bin/blackbox-migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  blackbox-worker:
+    <<: *rust-smoke
+    command: ["/usr/local/bin/blackbox-worker"]
+    environment:
+      DATABASE_URL: postgresql://blackbox:blackbox@postgres:5432/blackbox
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: compose-smoke-secret
+      ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      STORAGE_PATH: /app/storage
+      HINDSIGHT_API_URL: http://127.0.0.1:9
+      BLACKBOX_WORKER_KIND: maintenance
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:

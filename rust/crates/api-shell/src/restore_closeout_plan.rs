@@ -1,6 +1,37 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreExecutionQueuedRebuildJob {
+    pub character_id: String,
+    pub job_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreExecutionCloseoutResult {
+    pub user_id: String,
+    pub job_id: String,
+    pub filename: String,
+    pub status: String,
+    pub staged_upload_files: Vec<String>,
+    pub queued_rebuild_jobs: Vec<RestoreExecutionQueuedRebuildJob>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreExecutionEffectsPacket {
+    pub user_id: String,
+    pub job_id: String,
+    pub filename: String,
+    pub status: String,
+    pub staged_upload_files: Vec<String>,
+    pub replaced_existing_uploads: bool,
+    pub queued_rebuild_jobs: Vec<RestoreExecutionQueuedRebuildJob>,
+    pub warnings: Vec<String>,
+    pub error: Option<String>,
+    pub closeout_result: RestoreExecutionCloseoutResult,
+    pub closeout_error_message: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RestoreJobCloseoutPlan {
     pub job_status: String,

@@ -5,7 +5,7 @@ use std::{fs, path::PathBuf};
 
 fn fixture_path(file_name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../backend/tests/fixtures/rust_parity")
+        .join("../../fixtures")
         .join(file_name)
 }
 

@@ -369,27 +369,6 @@ pub async fn refresh(
         return Err(ApiError::unauthorized("Invalid refresh token"));
     }
 
-    let replay_key = blackbox_auth::refresh_replay_key(&claims.jti);
-    let ttl_secs = auth.refresh_ttl_days * 86400;
-    let mut conn = redis_client
-        .get_multiplexed_async_connection()
-        .await
-        .map_err(|e| ApiError::internal(format!("redis: {e}")))?;
-
-    let was_set: bool = redis::cmd("SET")
-        .arg(&replay_key)
-        .arg("1")
-        .arg("EX")
-        .arg(ttl_secs)
-        .arg("NX")
-        .query_async(&mut conn)
-        .await
-        .unwrap_or(false);
-
-    if !was_set {
-        return Err(ApiError::unauthorized("Token has been revoked"));
-    }
-
     let user_id: Uuid = claims
         .sub
         .parse()
@@ -416,6 +395,27 @@ pub async fn refresh(
         .await?;
 
     let tokens = make_tokens(&user_id.to_string(), &role, auth)?;
+    let replay_key = blackbox_auth::refresh_replay_key(&claims.jti);
+    let ttl_secs = auth.refresh_ttl_days * 86400;
+    let mut conn = redis_client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|e| ApiError::unavailable(format!("redis: {e}")))?;
+
+    let was_set: bool = redis::cmd("SET")
+        .arg(&replay_key)
+        .arg("1")
+        .arg("EX")
+        .arg(ttl_secs)
+        .arg("NX")
+        .query_async(&mut conn)
+        .await
+        .map_err(|e| ApiError::unavailable(format!("redis: {e}")))?;
+
+    if !was_set {
+        return Err(ApiError::unauthorized("Token has been revoked"));
+    }
+
     Ok(Json(tokens))
 }
 

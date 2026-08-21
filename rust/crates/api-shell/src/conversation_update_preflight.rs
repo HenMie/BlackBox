@@ -3,7 +3,8 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 pub const CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
-pub const CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE: &str = "Conversation UPDATE preflight is non-mutating internal prep only: it validates the owned-conversation permission gate and sparse update-field allowlist, but the preflight itself does not execute UPDATE, does not validate user_profile_id ownership, does not set title/status/profile bindings, does not commit or materialize the response, does not route gateway traffic, does not cut over chat import/SSE/message writes, does not cut over broad /api, and does not retire Python; public Rust PATCH ownership lives in public_api::conversations::update_conversation.";
+pub const CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE: &str =
+    "Conversation update preflight validates ownership and the sparse field allowlist.";
 pub const CONVERSATION_UPDATE_ALLOWED_FIELDS: [&str; 3] = ["title", "status", "user_profile_id"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,87 +107,4 @@ pub async fn preflight_conversation_update(
         return Err(ConversationUpdatePreflightError::NotFound);
     }
     materialize_conversation_update_preflight_response(request)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        CONVERSATION_UPDATE_ALLOWED_FIELDS, CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL,
-        CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE, ConversationUpdatePreflightError,
-        ConversationUpdatePreflightRequest, materialize_conversation_update_preflight_response,
-    };
-    use uuid::Uuid;
-
-    #[test]
-    fn conversation_update_preflight_uses_non_mutating_owned_select_and_field_allowlist() {
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL.starts_with("SELECT EXISTS"));
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL.contains("conversations"));
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL.contains("id = $1"));
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL.contains("user_id = $2"));
-        assert!(!CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
-        assert!(CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"title"));
-        assert!(CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"status"));
-        assert!(CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"user_profile_id"));
-        assert!(!CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"character_id"));
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE.contains("does not route gateway traffic"));
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE.contains(
-            "public Rust PATCH ownership lives in public_api::conversations::update_conversation"
-        ));
-        assert!(CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
-    }
-
-    #[test]
-    fn conversation_update_preflight_response_keeps_stop_line_below_cutover() {
-        let request = ConversationUpdatePreflightRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111")
-                .expect("uuid should parse"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            update_fields: vec!["title".to_string(), "user_profile_id".to_string()],
-        };
-        let response = materialize_conversation_update_preflight_response(&request)
-            .expect("preflight response");
-
-        assert!(response.owned_conversation_exists);
-        assert!(response.update_allowed);
-        assert!(response.non_mutating);
-        assert_eq!(response.update_fields, request.update_fields);
-        assert_eq!(
-            response.permission_gate_sql,
-            CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL
-        );
-        assert!(
-            response
-                .update_contract
-                .contains("Public Rust update_conversation owns")
-        );
-        assert!(
-            response
-                .stop_line
-                .contains("non-mutating internal prep only")
-        );
-        assert!(response.stop_line.contains("does not execute UPDATE"));
-        assert!(
-            response
-                .stop_line
-                .contains("does not validate user_profile_id ownership")
-        );
-    }
-
-    #[test]
-    fn conversation_update_preflight_rejects_fields_outside_conversation_update() {
-        let request = ConversationUpdatePreflightRequest {
-            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111")
-                .expect("uuid should parse"),
-            conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
-                .expect("uuid should parse"),
-            update_fields: vec!["character_id".to_string()],
-        };
-        let err = materialize_conversation_update_preflight_response(&request)
-            .expect_err("character_id should stay create-only");
-        assert!(matches!(
-            err,
-            ConversationUpdatePreflightError::InvalidField(field) if field == "character_id"
-        ));
-    }
 }

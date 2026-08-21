@@ -1,16 +1,25 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
+    http::HeaderMap,
     http::StatusCode,
     response::Response,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use sqlx::{FromRow, PgPool, Postgres, QueryBuilder, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
+use super::{
+    error::ApiError,
+    idempotency::{
+        Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
+        complete as complete_idempotency, request_hash, required_key,
+    },
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 
 const MESSAGE_FORMAT_VERSION: i32 = 1;
@@ -131,7 +140,7 @@ impl MessageStatus {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MessageUpsertRequest {
     #[serde(default)]
@@ -164,7 +173,7 @@ pub struct DeleteFromRequest {
     pub message_id: Uuid,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunCreateRequest {
     #[serde(default)]
@@ -176,6 +185,11 @@ pub struct RunCreateRequest {
     pub model_preset_id: Option<Uuid>,
     #[serde(default)]
     pub prompt_template_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct StoredRunResponse {
+    frames: String,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -227,7 +241,7 @@ impl<'r> FromRow<'r, PgRow> for StoredMessageRow {
     }
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct StoredMessageResponse {
     pub id: Uuid,
     pub conversation_id: Uuid,
@@ -247,6 +261,12 @@ pub struct MessageHistoryResponse {
     pub messages: Vec<StoredMessageResponse>,
     pub next_cursor: Option<String>,
     pub has_more: bool,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct MessageHistoryQuery {
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
 }
 
 fn empty_object() -> Value {
@@ -506,10 +526,13 @@ fn run_requires_memory_replace(
 
 pub async fn list_messages(
     Path(conversation_id): Path<Uuid>,
+    Query(query): Query<MessageHistoryQuery>,
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<MessageHistoryResponse>, ApiError> {
     let pool = db_pool(&state)?;
+    let limit = page_size(query.limit)?;
+    let cursor = decode_cursor(query.cursor.as_deref())?;
     let head_id = sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2",
     )
@@ -518,12 +541,43 @@ pub async fn list_messages(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
-    let rows = sqlx::query_as::<_, StoredMessageRow>(
-        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE conversation_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC, id ASC",
-    )
-    .bind(conversation_id)
-    .fetch_all(pool)
-    .await?;
+    let mut builder = QueryBuilder::<Postgres>::new(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE conversation_id = ",
+    );
+    builder
+        .push_bind(conversation_id)
+        .push(" AND deleted_at IS NULL");
+    if let Some(cursor) = cursor {
+        builder
+            .push(" AND (created_at, id) > (")
+            .push_bind(cursor.timestamp)
+            .push(", ")
+            .push_bind(cursor.id)
+            .push(")");
+    }
+    builder
+        .push(" ORDER BY created_at ASC, id ASC LIMIT ")
+        .push_bind(i64::from(limit) + 1);
+    let mut rows = builder
+        .build_query_as::<StoredMessageRow>()
+        .fetch_all(pool)
+        .await?;
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    let next_cursor = if has_more {
+        rows.last()
+            .map(|row| {
+                encode_cursor(&TimestampCursor {
+                    timestamp: row.created_at,
+                    id: row.id,
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let messages = rows
         .into_iter()
         .map(response_from_row)
@@ -531,8 +585,8 @@ pub async fn list_messages(
     Ok(Json(MessageHistoryResponse {
         head_id,
         messages,
-        next_cursor: None,
-        has_more: false,
+        next_cursor,
+        has_more,
     }))
 }
 
@@ -540,14 +594,35 @@ pub async fn upsert_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<MessageUpsertRequest>,
 ) -> Result<Json<StoredMessageResponse>, ApiError> {
     validate_payload(&body)?;
     let pool = db_pool(&state)?;
+    let idempotency_key = required_key(&headers)?;
+    let request_hash = request_hash(&body)?;
+    let operation = format!("message.upsert:{conversation_id}:{message_id}");
     let references = message_asset_references(&body.parts)?;
     let parts = serde_json::to_value(&body.parts)
         .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
     let mut tx = pool.begin().await?;
+    match claim_idempotency(
+        &mut tx,
+        user.id,
+        &operation,
+        &idempotency_key,
+        &request_hash,
+    )
+    .await?
+    {
+        IdempotencyClaim::New => {}
+        IdempotencyClaim::Replay { body, .. } => {
+            tx.commit().await?;
+            let stored: StoredMessageResponse = serde_json::from_value(body)
+                .map_err(|_| ApiError::internal("Stored message idempotent response is invalid"))?;
+            return Ok(Json(stored));
+        }
+    }
     lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
@@ -608,6 +683,16 @@ pub async fn upsert_message(
     .bind(message_id)
     .fetch_one(tx.as_mut())
     .await?;
+    let response = response_from_row(row)?;
+    complete_idempotency(
+        &mut tx,
+        user.id,
+        &operation,
+        &idempotency_key,
+        StatusCode::OK,
+        &response,
+    )
+    .await?;
     tx.commit().await?;
     if replace_memory {
         super::conversations::replace_hindsight_conversation_document(
@@ -618,7 +703,7 @@ pub async fn upsert_message(
         )
         .await?;
     }
-    Ok(Json(response_from_row(row)?))
+    Ok(Json(response))
 }
 
 pub async fn update_branch_head(
@@ -673,14 +758,38 @@ pub async fn create_run(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<RunCreateRequest>,
 ) -> Result<Response, ApiError> {
     validate_run_request(&body)?;
     let pool = db_pool(&state)?;
+    let idempotency_key = required_key(&headers)?;
+    let request_hash = request_hash(&body)?;
+    let operation = format!("conversation.run:{conversation_id}");
     let references = message_asset_references(&body.parts)?;
     let parts = serde_json::to_value(&body.parts)
         .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
     let mut tx = pool.begin().await?;
+    match claim_idempotency(
+        &mut tx,
+        user.id,
+        &operation,
+        &idempotency_key,
+        &request_hash,
+    )
+    .await?
+    {
+        IdempotencyClaim::New => {}
+        IdempotencyClaim::Replay { status, body } => {
+            tx.commit().await?;
+            let stored: StoredRunResponse = serde_json::from_value(body)
+                .map_err(|_| ApiError::internal("Stored run idempotent response is invalid"))?;
+            return Ok(super::conversations::assistant_stream_response_with_status(
+                status,
+                stored.frames,
+            ));
+        }
+    }
     let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
@@ -695,15 +804,14 @@ pub async fn create_run(
     .fetch_optional(tx.as_mut())
     .await?;
     let user_message_exists = existing.is_some();
-    if let Some(existing) = &existing {
-        if existing.conversation_id != conversation_id
+    if let Some(existing) = &existing
+        && (existing.conversation_id != conversation_id
             || existing.parent_id != body.parent_id
-            || existing.role != "user"
-        {
-            return Err(ApiError::conflict(
-                "User message ID conflicts with an existing message",
-            ));
-        }
+            || existing.role != "user")
+    {
+        return Err(ApiError::conflict(
+            "User message ID conflicts with an existing message",
+        ));
     }
     let active_head = if conversation.active_message_id != body.parent_id {
         if let Some(active_message_id) = conversation.active_message_id {
@@ -787,16 +895,32 @@ pub async fn create_run(
     .await?;
     tx.commit().await?;
 
-    super::conversations::run_structured_chat(
+    match super::conversations::run_structured_chat(
         &state,
         pool,
-        user.id,
-        conversation_id,
-        body.user_message_id,
-        body.assistant_message_id,
-        replace_memory,
+        super::conversations::RunStructuredChatRequest {
+            user_id: user.id,
+            conversation_id,
+            user_message_id: body.user_message_id,
+            assistant_message_id: body.assistant_message_id,
+            replace_memory_document: replace_memory,
+            idempotency: super::conversations::RunStreamIdempotency {
+                user_id: user.id,
+                operation: operation.clone(),
+                key: idempotency_key.clone(),
+            },
+        },
     )
     .await
+    {
+        Ok(response) => Ok(response),
+        Err(error) => {
+            let mut abandon_tx = pool.begin().await?;
+            abandon_idempotency(&mut abandon_tx, user.id, &operation, &idempotency_key).await?;
+            abandon_tx.commit().await?;
+            Err(error)
+        }
+    }
 }
 
 pub async fn edit_message(

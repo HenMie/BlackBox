@@ -214,7 +214,7 @@ struct DefaultPromptTemplateDefinition {
 }
 
 const DEFAULT_PROMPT_TEMPLATE_CONFIG_JSON: &str =
-    include_str!("../../../../../backend/app/services/prompt_template_defaults.json");
+    include_str!("../../resources/prompt_template_defaults.json");
 
 #[derive(Debug, Clone)]
 struct SettingsModelProfileRow {
@@ -2011,9 +2011,8 @@ fn estimate_preview_tokens(
     model: Option<&str>,
     base_url: Option<&str>,
 ) -> usize {
-    // Keep the public sidecar dependency-light: Python remains the production
-    // token truth source for OpenAI/tiktoken-specific estimates until the
-    // preview owner-transfer gate explicitly approves widening this route.
+    // Keep the public estimate dependency-light and deterministic. Provider
+    // specific tokenization is deliberately outside this API contract.
     let _ = (provider, model, base_url);
     rendered_blocks
         .iter()
@@ -2675,9 +2674,8 @@ pub async fn list_variables(
     Query(query): Query<PromptVariablesQuery>,
     _user: AuthUser,
 ) -> Json<PromptVariableCatalogContracts> {
-    // Python accepts `scope` for backwards compatibility but returns the unified
-    // catalog for every scope. Keep the same no-op behavior in this unmounted
-    // prep handler so it can be route-mounted only after owner-transfer gates.
+    // `scope` is an optional task hint; this endpoint always returns the unified
+    // variable catalog.
     let _ = query.scope;
     Json(prompt_variable_catalog_contracts())
 }
@@ -3713,7 +3711,6 @@ mod tests {
         app::AppState, prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
         public_api::middleware::AuthUser,
     };
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -3729,7 +3726,7 @@ mod tests {
     }
 
     fn state_with_encryption_key() -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        let mut state = AppState::test_stub();
         state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
         state
     }
@@ -3951,7 +3948,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prompt_variables_public_handler_prep_ignores_legacy_scope_like_python() {
+    async fn prompt_variables_public_handler_prep_ignores_legacy_scope_like_current() {
         let Json(response) = list_variables(
             Query(PromptVariablesQuery {
                 scope: Some("chat".to_string()),
@@ -4141,7 +4138,7 @@ mod tests {
     }
 
     #[test]
-    fn model_preset_write_sidecar_validates_payload_like_python_schema() {
+    fn model_preset_write_sidecar_validates_payload_like_current_schema() {
         let err = validate_model_preset_create(&ModelPresetCreateRequest {
             name: "".to_string(),
             provider: "openai".to_string(),
@@ -4226,7 +4223,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4289,7 +4286,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4339,7 +4336,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_model_write_sidecar_validators_match_python_schema_bounds() {
+    fn settings_model_write_sidecar_validators_match_current_schema_bounds() {
         validate_settings_model_assignment(&SettingsModelUpdateRequest {
             assignment_mode: "custom".to_string(),
             model_preset_id: Some(
@@ -4510,7 +4507,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_render_preview_public_handler_prep_keeps_non_python_regex_placeholders_as_text() {
+    fn prompt_render_preview_public_handler_prep_keeps_non_current_regex_placeholders_as_text() {
         let context = HashMap::from([
             (
                 "user".to_string(),
@@ -4560,7 +4557,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_template_write_sidecar_validators_match_python_schema_bounds() {
+    fn prompt_template_write_sidecar_validators_match_current_schema_bounds() {
         validate_prompt_template_create(&PromptTemplateCreateRequest {
             name: "Chat Template".to_string(),
             scope: "chat".to_string(),
@@ -4608,7 +4605,6 @@ mod tests {
                 name: Some("Renamed".to_string()),
                 scope: Some("diary".to_string()),
                 character_id: NullablePatchField::Null,
-                ..PromptTemplateUpdateRequest::default()
             },
         )
         .expect_err("default template identity fields should be blocked");
@@ -4621,7 +4617,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_block_write_sidecar_validators_match_python_schema_bounds() {
+    fn prompt_block_write_sidecar_validators_match_current_schema_bounds() {
         validate_prompt_block_create(&PromptBlockCreateRequest {
             role: "system".to_string(),
             title: "Persona".to_string(),
@@ -4679,7 +4675,7 @@ mod tests {
     async fn prompt_template_write_sidecar_valid_requests_reach_db_pool_boundary() {
         let template_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse");
-        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let state = axum::extract::State(AppState::test_stub());
 
         let err = create_template(
             state.clone(),
@@ -4751,7 +4747,7 @@ mod tests {
             Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse");
         let block_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000021").expect("uuid should parse");
-        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let state = axum::extract::State(AppState::test_stub());
 
         let err = create_block(
             axum::extract::Path(template_id),
@@ -4791,7 +4787,7 @@ mod tests {
     #[tokio::test]
     async fn prompt_templates_valid_request_reaches_db_pool_boundary() {
         let err = list_templates(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Query(PromptTemplatesQuery {
                 scope: Some("chat".to_string()),
@@ -4811,7 +4807,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4827,7 +4823,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4840,7 +4836,7 @@ mod tests {
     #[tokio::test]
     async fn prompt_render_preview_valid_request_reaches_db_pool_boundary() {
         let err = render_preview(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Json(RenderPreviewRequest {
                 template_id: Uuid::parse_str("00000000-0000-0000-0000-000000000020")
@@ -4861,7 +4857,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_scheme_write_sidecar_validators_match_python_schema_bounds() {
+    fn prompt_scheme_write_sidecar_validators_match_current_schema_bounds() {
         validate_prompt_scheme_create(&PromptSchemeCreateRequest {
             name: "Chat Scheme".to_string(),
             scope: "chat".to_string(),
@@ -4894,7 +4890,7 @@ mod tests {
     async fn prompt_scheme_write_sidecar_valid_requests_reach_db_pool_boundary() {
         let scheme_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse");
-        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let state = axum::extract::State(AppState::test_stub());
 
         let err = create_scheme(
             state.clone(),
@@ -4931,7 +4927,7 @@ mod tests {
     #[tokio::test]
     async fn prompt_schemes_valid_request_reaches_db_pool_boundary() {
         let err = list_schemes(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Query(PromptSchemesQuery {
                 scope: Some("chat".to_string()),
@@ -4950,7 +4946,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4963,7 +4959,7 @@ mod tests {
     #[tokio::test]
     async fn model_presets_valid_request_reaches_db_pool_boundary() {
         let err = list_model_presets(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Query(ModelPresetsQuery {
                 preset_type: Some("image_generation".to_string()),
@@ -4978,12 +4974,11 @@ mod tests {
 
     #[tokio::test]
     async fn settings_models_valid_request_reaches_db_pool_boundary() {
-        let err = list_settings_models(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+        let err = list_settings_models(axum::extract::State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err(
+                "valid request should reach db pool boundary while handler remains unmounted",
+            );
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -4995,7 +4990,7 @@ mod tests {
             axum::extract::Path(SettingsModelsPath {
                 task_type: "main_chat".to_string(),
             }),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Json(SettingsModelUpdateRequest {
                 assignment_mode: "follow_admin".to_string(),

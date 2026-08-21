@@ -4,11 +4,23 @@ x-rust-runtime: &rust-runtime
     target: rust-runtime
   image: ${BLACKBOX_RUST_IMAGE:-chouann/blackbox-rust:${BLACKBOX_VERSION:-latest}}
 
-x-web-runtime: &web-runtime
-  build:
-    context: .
-    target: web-runtime
-  image: ${BLACKBOX_WEB_IMAGE:-chouann/blackbox-web:${BLACKBOX_VERSION:-latest}}
+x-rust-service: &rust-service
+  <<: *rust-runtime
+  restart: unless-stopped
+  env_file:
+    - ${BLACKBOX_ENV_FILE:-.env}
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER:-blackbox}:${POSTGRES_PASSWORD:-blackbox}@postgres:5432/${POSTGRES_DB:-blackbox}
+    REDIS_URL: redis://redis:6379/0
+    STORAGE_PATH: /app/storage
+    HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-http://hindsight:8888}
+  volumes:
+    - ./storage:/app/storage
+  logging: &default-logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 
 services:
   postgres:
@@ -29,24 +41,19 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    logging: &default-logging
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
       - ./data/redis:/data
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 5s
     logging: *default-logging
 
   hindsight:
@@ -77,409 +84,72 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    logging: *default-logging
 
-  blackbox-frontend:
-    <<: *web-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: frontend
-      BLACKBOX_INTERNAL_SERVICE_TOKEN: ""
-      FRONTEND_HOST: 0.0.0.0
-      FRONTEND_INTERNAL_PORT: 3001
-    expose:
-      - "3001"
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
+  blackbox-migrate:
+    <<: *rust-service
+    restart: "no"
+    command: ["/usr/local/bin/blackbox-migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
-  blackbox-rust-api:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
+  blackbox-api:
+    <<: *rust-service
     environment:
-      BLACKBOX_RUNTIME_ROLE: rust-api
+      DATABASE_URL: postgresql://${POSTGRES_USER:-blackbox}:${POSTGRES_PASSWORD:-blackbox}@postgres:5432/${POSTGRES_DB:-blackbox}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PATH: /app/storage
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-http://hindsight:8888}
+      BLACKBOX_RUNTIME_ROLE: api
       RUST_API_PORT: ${RUST_API_PORT:-8080}
       RUST_API_BIND_ADDR: 0.0.0.0:${RUST_API_PORT:-8080}
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-http://hindsight:8888}
     depends_on:
+      blackbox-migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       hindsight:
         condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-    expose:
-      - "${RUST_API_PORT:-8080}"
+    ports:
+      - "${RUST_API_PORT:-8080}:${RUST_API_PORT:-8080}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:${RUST_API_PORT:-8080}/health' >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
 
-  blackbox-rust-export-worker:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
+  blackbox-worker:
+    <<: *rust-service
     environment:
-      BLACKBOX_RUNTIME_ROLE: rust-export-worker
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-blackbox}:${POSTGRES_PASSWORD:-blackbox}@postgres:5432/${POSTGRES_DB:-blackbox}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PATH: /app/storage
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-http://hindsight:8888}
+      BLACKBOX_RUNTIME_ROLE: worker
+      BLACKBOX_WORKER_KIND: all
     depends_on:
-      postgres:
-        condition: service_healthy
+      blackbox-migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-      blackbox-rust-api:
-        condition: service_started
-    volumes:
-      - ./storage:/app/backend/storage
-    healthcheck:
-      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=export-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
-
-  blackbox-rust-backup-worker:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-backup-worker
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
+      hindsight:
         condition: service_healthy
+
+  blackbox-scheduler:
+    <<: *rust-service
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-blackbox}:${POSTGRES_PASSWORD:-blackbox}@postgres:5432/${POSTGRES_DB:-blackbox}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PATH: /app/storage
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-http://hindsight:8888}
+      BLACKBOX_RUNTIME_ROLE: scheduler
+      BLACKBOX_SCHEDULER_KIND: all
+    depends_on:
+      blackbox-migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-      blackbox-rust-api:
-        condition: service_started
-    volumes:
-      - ./storage:/app/backend/storage
-    healthcheck:
-      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=backup-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
-
-  blackbox-rust-backup-cron-scheduler-once:
-    <<: *rust-runtime
-    restart: "no"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler-once
-      PYTHON_BACKUP_CRON_ENABLED: "false"
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
+      hindsight:
         condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-backup-cron-scheduler:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler
-      PYTHON_BACKUP_CRON_ENABLED: "false"
-      RUST_BACKUP_CRON_SCHEDULER_ENABLED: ${RUST_BACKUP_CRON_SCHEDULER_ENABLED:-true}
-      RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS: ${RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS:-60000}
-      RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS: ${RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS:-}
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-cron-scheduler-preview:
-    <<: *rust-runtime
-    restart: "no"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-preview
-      PYTHON_MOMENTS_CRON_ENABLED: "false"
-      PYTHON_DIARY_CRON_ENABLED: "false"
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-cron-scheduler-enqueue-once:
-    <<: *rust-runtime
-    restart: "no"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-enqueue-once
-      PYTHON_MOMENTS_CRON_ENABLED: "false"
-      PYTHON_DIARY_CRON_ENABLED: "false"
-      RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: "true"
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:
-    <<: *rust-runtime
-    restart: "no"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-duplicate-probe
-      PYTHON_MOMENTS_CRON_ENABLED: "false"
-      PYTHON_DIARY_CRON_ENABLED: "false"
-      RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED: "true"
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-cron-scheduler:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler
-      PYTHON_MOMENTS_CRON_ENABLED: "false"
-      PYTHON_DIARY_CRON_ENABLED: "false"
-      RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED: ${RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED:-true}
-      RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: ${RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED:-true}
-      RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS: ${RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS:-60000}
-      RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS: ${RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS:-}
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-worker-claim-once:
-    <<: *rust-runtime
-    restart: "no"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-claim-once
-      PYTHON_MOMENTS_WORKER_ENABLED: "false"
-      PYTHON_DIARY_WORKER_ENABLED: "false"
-      RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED: "true"
-      RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-worker-dispose-once:
-    <<: *rust-runtime
-    restart: "no"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-dispose-once
-      PYTHON_MOMENTS_WORKER_ENABLED: "false"
-      PYTHON_DIARY_WORKER_ENABLED: "false"
-      RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED: "true"
-      RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-moments-diary-worker:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker
-      PYTHON_MOMENTS_WORKER_ENABLED: "false"
-      PYTHON_DIARY_WORKER_ENABLED: "false"
-      RUST_MOMENTS_DIARY_WORKER_ENABLED: ${RUST_MOMENTS_DIARY_WORKER_ENABLED:-true}
-      RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS: ${RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS:-60000}
-      RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS: ${RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS:-}
-      RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    volumes:
-      - ./storage:/app/backend/storage
-
-  blackbox-rust-restore-worker:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-restore-worker
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      blackbox-rust-api:
-        condition: service_started
-    volumes:
-      - ./storage:/app/backend/storage
-    healthcheck:
-      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=restore-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
-
-  blackbox-rust-maintenance-worker:
-    <<: *rust-runtime
-    restart: unless-stopped
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: rust-maintenance-worker
-      BLACKBOX_RUST_ROLE: maintenance-worker
-      STORAGE_PATH: /app/backend/storage
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      blackbox-rust-api:
-        condition: service_started
-    volumes:
-      - ./storage:/app/backend/storage
-    healthcheck:
-      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=maintenance-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
-
-  blackbox-gateway:
-    <<: *web-runtime
-    restart: unless-stopped
-    ports:
-      - "${FRONTEND_PORT:-3000}:3000"
-    env_file:
-      - ${BLACKBOX_ENV_FILE:-.env}
-    environment:
-      BLACKBOX_RUNTIME_ROLE: gateway
-      BLACKBOX_INTERNAL_SERVICE_TOKEN: ""
-      FRONTEND_UPSTREAM: blackbox-frontend:3001
-      DEFAULT_API_UPSTREAM: ${DEFAULT_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
-      TOKEN_USAGE_API_UPSTREAM: ${TOKEN_USAGE_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
-      BACKUP_READ_API_UPSTREAM: ${BACKUP_READ_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
-      AUTH_API_UPSTREAM: ${AUTH_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
-      ERROR_REPORTS_API_UPSTREAM: ${ERROR_REPORTS_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
-      RUST_API_UPSTREAM: blackbox-rust-api:${RUST_API_PORT:-8080}
-    depends_on:
-      blackbox-frontend:
-        condition: service_healthy
-      blackbox-rust-api:
-        condition: service_started
-      blackbox-rust-export-worker:
-        condition: service_started
-      blackbox-rust-backup-worker:
-        condition: service_started
-      blackbox-rust-restore-worker:
-        condition: service_started
-      blackbox-rust-maintenance-worker:
-        condition: service_started
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:3000/healthz' >/dev/null"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"

@@ -474,20 +474,20 @@ fn iter_lunar_year_month(year: i32) -> Option<Vec<(u32, u32, u32)>> {
 fn lunar_month_days(year: i32, month: u32, leap: u32) -> Option<u32> {
     iter_lunar_year_month(year)?
         .into_iter()
-        .find_map(|(candidate_month, days, candidate_leap)| {
-            (candidate_month == month && candidate_leap == leap).then_some(days)
+        .find_map(|(backend_month, days, backend_leap)| {
+            (backend_month == month && backend_leap == leap).then_some(days)
         })
 }
 
 fn lunar_ymd_to_offset(year: i32, month: u32, day: u32, leap: u32) -> Option<i64> {
     lunar_year_info(year)?;
     let mut offset: i64 = 0;
-    for candidate_year in MIN_LUNAR_YEAR..year {
-        let year_info = lunar_year_info(candidate_year)?;
+    for backend_year in MIN_LUNAR_YEAR..year {
+        let year_info = lunar_year_info(backend_year)?;
         offset += i64::from(parse_lunar_year_days(year_info)?);
     }
-    for (candidate_month, days, candidate_leap) in iter_lunar_year_month(year)? {
-        if candidate_month == month && candidate_leap == leap {
+    for (backend_month, days, backend_leap) in iter_lunar_year_month(year)? {
+        if backend_month == month && backend_leap == leap {
             if (1..=days).contains(&day) {
                 return Some(offset + i64::from(day - 1));
             }
@@ -512,8 +512,8 @@ fn resolve_lunar_festival_date(
     month: u32,
     day: LunarFestivalDay,
 ) -> Option<NaiveDate> {
-    // Python borax's LunarFestival default leap handling returns two dates for a
-    // leap lunar month and `.at(year=...)` raises; the Python service catches
+    // current borax's LunarFestival default leap handling returns two dates for a
+    // leap lunar month and `.at(year=...)` raises; the current service catches
     // that and omits the festival for that lunar year. Mirror that current
     // production behavior instead of synthesizing a single owner-changing value.
     if lunar_leap_month(festival_year)? == month {
@@ -570,7 +570,7 @@ fn get_festivals_for_month(year: i32, month: u32) -> Vec<FestivalInfo> {
         }
     }
 
-    // The Python service's Qingming branch currently returns no value because
+    // The current service's Qingming branch currently returns no value because
     // the invoked borax APIs are absent in the pinned version. Keep Rust parity
     // with the observed production helper and do not add Qingming implicitly.
 
@@ -1040,31 +1040,31 @@ pub async fn retry_anniversary_memory_sync(
         return Err(ApiError::conflict("Memory is disabled for this character"));
     }
     let event = get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
-    if event.memory_sync_status == "failed" {
-        if let Some(operation_id) = event.memory_operation_id {
-            let bank_id = memory_bank_id(user.id, character_id);
-            state
-                .hindsight
-                .bank_request(
-                    Method::POST,
-                    &bank_id,
-                    &["operations", &operation_id.to_string(), "retry"],
-                    &[],
-                    None,
-                )
-                .await
-                .map_err(map_hindsight_error)?;
-            sqlx::query(
-                "UPDATE calendar_anniversaries SET memory_sync_status = 'processing',
-                 memory_sync_error = NULL, updated_at = NOW() WHERE id = $1",
+    if event.memory_sync_status == "failed"
+        && let Some(operation_id) = event.memory_operation_id
+    {
+        let bank_id = memory_bank_id(user.id, character_id);
+        state
+            .hindsight
+            .bank_request(
+                Method::POST,
+                &bank_id,
+                &["operations", &operation_id.to_string(), "retry"],
+                &[],
+                None,
             )
-            .bind(event_id)
-            .execute(pool)
             .await
-            .map_err(|_| ApiError::internal("Failed to record anniversary memory retry"))?;
-            let event = get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
-            return Ok(Json(response_from_event(&event)));
-        }
+            .map_err(map_hindsight_error)?;
+        sqlx::query(
+            "UPDATE calendar_anniversaries SET memory_sync_status = 'processing',
+                 memory_sync_error = NULL, updated_at = NOW() WHERE id = $1",
+        )
+        .bind(event_id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to record anniversary memory retry"))?;
+        let event = get_user_anniversary_event(pool, user.id, character_id, event_id).await?;
+        return Ok(Json(response_from_event(&event)));
     }
     let event =
         sync_anniversary_memory(&state, pool, user.id, character_id, &character, &event).await?;
@@ -1088,7 +1088,6 @@ mod tests {
         get_festivals_for_month, resolve_anniversary_occurrence_date, update_anniversary,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -1104,7 +1103,7 @@ mod tests {
     }
 
     #[test]
-    fn calendar_public_handler_prep_keeps_python_leap_day_rule() {
+    fn calendar_public_handler_prep_keeps_current_leap_day_rule() {
         let source = NaiveDate::from_ymd_opt(2024, 2, 29).expect("valid date");
         assert_eq!(
             resolve_anniversary_occurrence_date(source, 2025),
@@ -1117,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn calendar_public_handler_prep_resolves_solar_and_lunar_festivals_like_python_borax() {
+    fn calendar_public_handler_prep_resolves_solar_and_lunar_festivals_like_current_borax() {
         let festivals = get_festivals_for_month(2026, 2);
         let snapshot: Vec<_> = festivals
             .iter()
@@ -1148,7 +1147,7 @@ mod tests {
             && festival.date.to_string() == "2027-01-15"
             && festival.is_lunar));
 
-        // The current Python helper catches the pinned borax Qingming API miss
+        // The current current helper catches the pinned borax Qingming API miss
         // and returns no Qingming item. Rust keeps that observable behavior.
         let april_2026 = get_festivals_for_month(2026, 4);
         assert!(
@@ -1217,7 +1216,7 @@ mod tests {
                 year: 2101,
                 month: 2,
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1237,7 +1236,7 @@ mod tests {
                 year: 2026,
                 month: 2,
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1253,7 +1252,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AnniversaryCreate {
                 title: "".to_string(),
@@ -1275,7 +1274,7 @@ mod tests {
                 Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
                 Uuid::parse_str("00000000-0000-0000-0000-000000000705").expect("uuid should parse"),
             )),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AnniversaryUpdate {
                 title: Some("x".repeat(201)),
@@ -1296,7 +1295,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AnniversaryCreate {
                 title: "相识纪念".to_string(),
@@ -1318,7 +1317,7 @@ mod tests {
                 Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
                 Uuid::parse_str("00000000-0000-0000-0000-000000000705").expect("uuid should parse"),
             )),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AnniversaryUpdate {
                 title: Some("更新纪念".to_string()),
@@ -1340,7 +1339,7 @@ mod tests {
                 Uuid::parse_str("00000000-0000-0000-0000-000000000704").expect("uuid should parse"),
                 Uuid::parse_str("00000000-0000-0000-0000-000000000705").expect("uuid should parse"),
             )),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

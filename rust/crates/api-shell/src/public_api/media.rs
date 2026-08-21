@@ -1,37 +1,50 @@
 use axum::{
     Json,
     body::Body,
-    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::Response,
 };
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use std::path::Path as FsPath;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
+use super::{
+    error::ApiError,
+    idempotency::{
+        Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
+        complete as complete_idempotency, request_hash, required_key,
+    },
+    middleware::AuthUser,
+};
 
 const PUBLIC_UPLOAD_MULTIPART_ENVELOPE_BYTES: usize = 64 * 1024;
+const MEDIA_UPLOAD_INSPECTION_BYTES: usize = 1024 * 1024;
 use crate::app::AppState;
+use crate::artifact_store::{RegisterArtifact, mark_artifact_status, register_artifact};
+use crate::filesystem_storage::{FilesystemStoragePort, LocalFilesystemStorage};
 use crate::media_asset::{
-    MediaAssetError, MediaAssetListRequest, MediaAssetLookupRequest,
-    validate_media_asset_list_request, validate_media_asset_lookup_request,
+    MediaAssetCreateRequest, MediaAssetError, MediaAssetListRequest, MediaAssetLookupRequest,
+    create_media_asset, validate_media_asset_list_request, validate_media_asset_lookup_request,
 };
 use crate::media_storage_path::{
     MediaFileError, MediaFileVisibilityRequest, MediaFileVisibilityResponseContract,
-    probe_media_file_visibility, resolve_existing_media_storage_path,
+    MediaStoragePathMaterializeRequest, materialize_media_storage_path,
+    probe_media_file_visibility,
 };
 use crate::media_upload::{
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadError,
-    MediaUploadPublicRoutePrepareRequest, create_media_upload, delete_media_upload,
-    materialize_media_upload_public_route_prepare, resolve_media_upload_public_route_mime_type,
+    default_media_upload_allowed_mime_prefixes, delete_media_upload,
+    detect_image_dimensions_from_bytes, resolve_media_upload_public_route_mime_type,
 };
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MediaAssetResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -41,6 +54,19 @@ pub struct MediaAssetResponse {
     pub checksum: String,
     pub width: Option<i32>,
     pub height: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct MediaListQuery {
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct MediaPageResponse {
+    pub items: Vec<MediaAssetResponse>,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +102,9 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
 
 fn list_media_assets_query() -> &'static str {
     "SELECT id, created_at, filename, mime_type, file_size, checksum, width, height \
-     FROM media_assets WHERE user_id = $1 ORDER BY created_at DESC"
+     FROM media_assets WHERE user_id = $1 \
+       AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3)) \
+     ORDER BY created_at DESC, id DESC LIMIT $4"
 }
 
 fn lookup_media_asset_query() -> &'static str {
@@ -85,11 +113,11 @@ fn lookup_media_asset_query() -> &'static str {
 }
 
 fn serve_media_file_query() -> &'static str {
-    "SELECT storage_path, mime_type, filename, file_size FROM media_assets WHERE id = $1"
+    "SELECT storage_key AS storage_path, mime_type, filename, file_size FROM media_assets WHERE id = $1 AND user_id = $2"
 }
 
 fn delete_media_asset_query() -> &'static str {
-    "SELECT storage_path FROM media_assets WHERE id = $1 AND user_id = $2"
+    "SELECT storage_key AS storage_path FROM media_assets WHERE id = $1 AND user_id = $2"
 }
 
 fn row_from_pg(row: sqlx::postgres::PgRow) -> MediaAssetRow {
@@ -178,6 +206,18 @@ fn map_media_file_visibility_error(err: MediaFileError) -> ApiError {
     }
 }
 
+fn map_media_file_error(err: MediaFileError) -> ApiError {
+    match err {
+        MediaFileError::InvalidStoragePath => ApiError::unprocessable("Invalid storage path"),
+        MediaFileError::RefusingToOverwriteExistingFile => {
+            ApiError::conflict("Storage key already exists")
+        }
+        MediaFileError::Io(error) => {
+            ApiError::internal(format!("Storage operation failed: {error}"))
+        }
+    }
+}
+
 fn content_disposition_filename(filename: &str) -> String {
     let sanitized = filename
         .chars()
@@ -218,24 +258,49 @@ fn media_file_visibility_matches_asset_row(
 }
 
 pub async fn list_media_assets(
+    Query(query): Query<MediaListQuery>,
     State(state): State<AppState>,
     user: AuthUser,
-) -> Result<Json<Vec<MediaAssetResponse>>, ApiError> {
+) -> Result<Json<MediaPageResponse>, ApiError> {
     validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
         .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
+    let limit = page_size(query.limit)?;
+    let cursor = decode_cursor(query.cursor.as_deref())?;
+    let cursor_timestamp = cursor.as_ref().map(|cursor| cursor.timestamp);
+    let cursor_id = cursor.as_ref().map(|cursor| cursor.id);
     let rows = sqlx::query(list_media_assets_query())
         .bind(user.id)
+        .bind(cursor_timestamp)
+        .bind(cursor_id)
+        .bind(i64::from(limit) + 1)
         .fetch_all(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to list media assets"))?;
+    let mut rows = rows.into_iter().map(row_from_pg).collect::<Vec<_>>();
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    let next_cursor = if has_more {
+        rows.last()
+            .map(|row| {
+                encode_cursor(&TimestampCursor {
+                    timestamp: row.created_at,
+                    id: row.id,
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let items = rows.into_iter().map(response_from_row).collect();
 
-    Ok(Json(
-        rows.into_iter()
-            .map(row_from_pg)
-            .map(response_from_row)
-            .collect(),
-    ))
+    Ok(Json(MediaPageResponse {
+        items,
+        next_cursor,
+        has_more,
+    }))
 }
 
 pub async fn lookup_media_asset(
@@ -262,12 +327,14 @@ pub async fn lookup_media_asset(
 pub async fn serve_media_file(
     Path(asset_id): Path<Uuid>,
     State(state): State<AppState>,
+    user: AuthUser,
 ) -> Result<Response, ApiError> {
     validate_media_asset_lookup_request(&MediaAssetLookupRequest { asset_id })
         .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
     let row = sqlx::query(serve_media_file_query())
         .bind(asset_id)
+        .bind(user.id)
         .fetch_optional(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to look up media asset"))?
@@ -275,6 +342,7 @@ pub async fn serve_media_file(
     let asset = file_row_from_pg(row);
 
     let storage_root = FsPath::new(&state.storage_path);
+    let storage = LocalFilesystemStorage::new(storage_root);
     let visibility = probe_media_file_visibility(
         storage_root,
         &MediaFileVisibilityRequest {
@@ -287,7 +355,8 @@ pub async fn serve_media_file(
         return Err(ApiError::not_found("File not found on disk"));
     }
 
-    let Some(file_path) = resolve_existing_media_storage_path(storage_root, &asset.storage_path)
+    let Some(file_path) = storage
+        .resolve_read(&asset.storage_path)
         .map_err(map_media_file_visibility_error)?
     else {
         return Err(ApiError::not_found("File not found on disk"));
@@ -340,11 +409,24 @@ async fn parse_public_upload_multipart(
         .map_err(|err| ApiError::bad_request(err.to_string()))
 }
 
-async fn read_public_upload_file(
+#[derive(Debug)]
+struct StreamedUpload {
+    filename: String,
+    mime_type: String,
+    storage_key: String,
+    file_size: i64,
+    checksum: String,
+    width: Option<i32>,
+    height: Option<i32>,
+}
+
+async fn stream_public_upload_file(
     mut multipart: Multipart,
     max_bytes: usize,
     max_upload_size_mb: u32,
-) -> Result<(String, String, Vec<u8>), ApiError> {
+    user_id: Uuid,
+    storage: &dyn FilesystemStoragePort,
+) -> Result<StreamedUpload, ApiError> {
     while let Some(mut field) = multipart
         .next_field()
         .await
@@ -363,14 +445,134 @@ async fn read_public_upload_file(
             .content_type()
             .unwrap_or("application/octet-stream")
             .to_string();
-        let mut data = Vec::new();
+        let mut inspection = Vec::new();
+        let mut staged = None;
+        let mut storage_key = None;
+        let mut hasher = Sha256::new();
+        let mut file_size = 0_usize;
 
         while let Some(chunk) = field
             .chunk()
             .await
             .map_err(|err| ApiError::bad_request(err.body_text()))?
         {
-            let new_len = data
+            let new_len = file_size
+                .checked_add(chunk.len())
+                .ok_or_else(|| ApiError::internal("Failed to read upload file"))?;
+            if new_len > max_bytes {
+                return Err(ApiError {
+                    status: StatusCode::PAYLOAD_TOO_LARGE,
+                    detail: format!("File exceeds maximum size of {max_upload_size_mb}MB"),
+                });
+            }
+            file_size = new_len;
+            hasher.update(&chunk);
+            if staged.is_none() {
+                inspection.extend_from_slice(&chunk);
+                if inspection.len() < MEDIA_UPLOAD_INSPECTION_BYTES {
+                    continue;
+                }
+                let mime_type =
+                    resolve_media_upload_public_route_mime_type(&declared_mime_type, &inspection)
+                        .map_err(map_media_upload_error)?;
+                let key = materialize_media_storage_path(&MediaStoragePathMaterializeRequest {
+                    user_id,
+                    filename: filename.clone(),
+                    detected_mime_type: Some(mime_type),
+                    allowed_mime_prefixes: default_media_upload_allowed_mime_prefixes(),
+                })
+                .map_err(|error| ApiError::bad_request(error.message()))?
+                .storage_path;
+                let mut writer = storage.begin_write(&key).map_err(map_media_file_error)?;
+                writer
+                    .write_chunk(&inspection)
+                    .map_err(map_media_file_error)?;
+                staged = Some(writer);
+                storage_key = Some(key);
+                continue;
+            }
+            staged
+                .as_mut()
+                .expect("staged upload writer exists")
+                .write_chunk(&chunk)
+                .map_err(map_media_file_error)?;
+        }
+
+        if file_size == 0 {
+            return Err(ApiError::bad_request("Empty file"));
+        }
+        let mime_type =
+            resolve_media_upload_public_route_mime_type(&declared_mime_type, &inspection)
+                .map_err(map_media_upload_error)?;
+        if staged.is_none() {
+            let key = materialize_media_storage_path(&MediaStoragePathMaterializeRequest {
+                user_id,
+                filename: filename.clone(),
+                detected_mime_type: Some(mime_type.clone()),
+                allowed_mime_prefixes: default_media_upload_allowed_mime_prefixes(),
+            })
+            .map_err(|error| ApiError::bad_request(error.message()))?
+            .storage_path;
+            let mut writer = storage.begin_write(&key).map_err(map_media_file_error)?;
+            writer
+                .write_chunk(&inspection)
+                .map_err(map_media_file_error)?;
+            staged = Some(writer);
+            storage_key = Some(key);
+        }
+        staged
+            .expect("staged upload writer exists")
+            .commit()
+            .map_err(map_media_file_error)?;
+        let (width, height) = detect_image_dimensions_from_bytes(&inspection)
+            .map(|(width, height)| (Some(width), Some(height)))
+            .unwrap_or((None, None));
+
+        return Ok(StreamedUpload {
+            filename,
+            mime_type,
+            storage_key: storage_key.expect("streamed upload storage key exists"),
+            file_size: i64::try_from(file_size)
+                .map_err(|_| ApiError::bad_request("File exceeds maximum size"))?,
+            checksum: format!("{:x}", hasher.finalize()),
+            width,
+            height,
+        });
+    }
+
+    Err(ApiError::bad_request("Filename is required"))
+}
+
+#[cfg(test)]
+async fn read_public_upload_file(
+    mut multipart: Multipart,
+    max_bytes: usize,
+    max_upload_size_mb: u32,
+) -> Result<(String, String, Vec<u8>), ApiError> {
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|err| ApiError::bad_request(err.body_text()))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+        let filename = field
+            .file_name()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| ApiError::bad_request("Filename is required"))?
+            .to_string();
+        let mime_type = field
+            .content_type()
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|err| ApiError::bad_request(err.body_text()))?
+        {
+            let new_len = bytes
                 .len()
                 .checked_add(chunk.len())
                 .ok_or_else(|| ApiError::internal("Failed to read upload file"))?;
@@ -380,16 +582,13 @@ async fn read_public_upload_file(
                     detail: format!("File exceeds maximum size of {max_upload_size_mb}MB"),
                 });
             }
-            data.extend_from_slice(&chunk);
+            bytes.extend_from_slice(&chunk);
         }
-
-        if data.is_empty() {
+        if bytes.is_empty() {
             return Err(ApiError::bad_request("Empty file"));
         }
-
-        return Ok((filename, declared_mime_type, data));
+        return Ok((filename, mime_type, bytes));
     }
-
     Err(ApiError::bad_request("Filename is required"))
 }
 
@@ -411,45 +610,124 @@ fn response_from_upload_contract(
 pub async fn upload_file(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     request: Request,
 ) -> Result<(StatusCode, Json<MediaAssetResponse>), ApiError> {
     validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
         .map_err(map_media_asset_error)?;
+    let pool = db_pool(&state)?;
     let max_bytes = max_upload_bytes(&state)?;
     let multipart = parse_public_upload_multipart(request, max_bytes).await?;
-    let (filename, declared_mime_type, content_bytes) =
-        read_public_upload_file(multipart, max_bytes, state.max_upload_size_mb).await?;
-    let mime_type =
-        resolve_media_upload_public_route_mime_type(&declared_mime_type, &content_bytes)
-            .map_err(map_media_upload_error)?;
-    let prepare =
-        materialize_media_upload_public_route_prepare(&MediaUploadPublicRoutePrepareRequest {
-            user_id: user.id,
-            filename,
-            mime_type,
-            allowed_mime_prefixes: Vec::new(),
-            file_size: i64::try_from(content_bytes.len())
-                .map_err(|_| ApiError::bad_request("File exceeds maximum size"))?,
-            checksum: None,
-            width: None,
-            height: None,
-            content_bytes,
-        })
-        .map_err(map_media_upload_error)?;
-
-    let pool = db_pool(&state)?;
-    let upload_response = create_media_upload(
+    let storage = LocalFilesystemStorage::new(&state.storage_path);
+    let streamed = stream_public_upload_file(
+        multipart,
+        max_bytes,
+        state.max_upload_size_mb,
+        user.id,
+        &storage,
+    )
+    .await?;
+    let upload_hash = request_hash(&serde_json::json!({
+        "filename": &streamed.filename,
+        "mime_type": &streamed.mime_type,
+        "file_size": streamed.file_size,
+        "checksum": &streamed.checksum,
+    }))?;
+    let idempotency_key = required_key(&headers)?;
+    let mut claim_tx = pool.begin().await?;
+    match claim_idempotency(
+        &mut claim_tx,
+        user.id,
+        "media.upload",
+        &idempotency_key,
+        &upload_hash,
+    )
+    .await?
+    {
+        IdempotencyClaim::New => claim_tx.commit().await?,
+        IdempotencyClaim::Replay { status, body } => {
+            claim_tx.commit().await?;
+            storage
+                .delete(&streamed.storage_key)
+                .map_err(map_media_file_error)?;
+            let response: MediaAssetResponse = serde_json::from_value(body)
+                .map_err(|_| ApiError::internal("Stored media idempotent response is invalid"))?;
+            return Ok((status, Json(response)));
+        }
+    }
+    let asset = create_media_asset(
         pool,
-        FsPath::new(&state.storage_path),
-        &prepare.upload_request,
+        &MediaAssetCreateRequest {
+            user_id: user.id,
+            filename: streamed.filename,
+            storage_path: streamed.storage_key.clone(),
+            mime_type: streamed.mime_type,
+            file_size: streamed.file_size,
+            checksum: streamed.checksum,
+            width: streamed.width,
+            height: streamed.height,
+        },
+    )
+    .await;
+    let asset = match asset {
+        Ok(asset) => asset,
+        Err(error) => {
+            storage
+                .delete(&streamed.storage_key)
+                .map_err(map_media_file_error)?;
+            let mut tx = pool.begin().await?;
+            abandon_idempotency(&mut tx, user.id, "media.upload", &idempotency_key).await?;
+            tx.commit().await?;
+            return Err(map_media_asset_error(error));
+        }
+    };
+    let response = response_from_upload_contract(MediaUploadCreateResponseContract {
+        asset,
+        bytes_written: usize::try_from(streamed.file_size)
+            .map_err(|_| ApiError::internal("Stored media size is invalid"))?,
+        rollback_on_db_failure: true,
+    });
+    let artifact_metadata = serde_json::json!({"media_asset_id": response.id});
+    if let Err(error) = register_artifact(
+        pool,
+        RegisterArtifact {
+            user_id: user.id,
+            kind: "media",
+            storage_key: &streamed.storage_key,
+            filename: &response.filename,
+            mime_type: &response.mime_type,
+            byte_size: response.file_size,
+            checksum: &response.checksum,
+            metadata: &artifact_metadata,
+        },
     )
     .await
-    .map_err(map_media_upload_error)?;
-
-    Ok((
+    {
+        let _ = sqlx::query("DELETE FROM media_assets WHERE id = $1 AND user_id = $2")
+            .bind(response.id)
+            .bind(user.id)
+            .execute(pool)
+            .await;
+        let _ = storage.delete(&streamed.storage_key);
+        let mut tx = pool.begin().await?;
+        abandon_idempotency(&mut tx, user.id, "media.upload", &idempotency_key).await?;
+        tx.commit().await?;
+        return Err(ApiError::internal(format!(
+            "Failed to register media artifact: {error}"
+        )));
+    }
+    let mut complete_tx = pool.begin().await?;
+    complete_idempotency(
+        &mut complete_tx,
+        user.id,
+        "media.upload",
+        &idempotency_key,
         StatusCode::CREATED,
-        Json(response_from_upload_contract(upload_response)),
-    ))
+        &response,
+    )
+    .await?;
+    complete_tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 pub async fn delete_media(
@@ -476,7 +754,7 @@ pub async fn delete_media(
         &MediaUploadDeleteRequest {
             user_id: user.id,
             asset_id,
-            storage_path: media.storage_path,
+            storage_path: media.storage_path.clone(),
         },
     )
     .await
@@ -488,6 +766,10 @@ pub async fn delete_media(
         ));
     }
 
+    mark_artifact_status(pool, user.id, &media.storage_path, "deleted")
+        .await
+        .map_err(|_| ApiError::internal("Failed to update media artifact status"))?;
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -496,7 +778,7 @@ mod tests {
     use axum::{
         body::Body,
         extract::{Path, Request, State},
-        http::StatusCode,
+        http::{HeaderMap, HeaderValue, StatusCode},
     };
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
@@ -507,13 +789,13 @@ mod tests {
         lookup_media_asset_query, map_media_upload_error, media_file_visibility_matches_asset_row,
         multipart_body_limit_bytes, parse_public_upload_multipart, read_public_upload_file,
         response_from_row, response_from_upload_contract, serve_media_file, serve_media_file_query,
-        upload_file,
+        stream_public_upload_file, upload_file,
     };
+    use crate::filesystem_storage::LocalFilesystemStorage;
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetError};
     use crate::media_storage_path::{MediaFileError, MediaFileVisibilityResponseContract};
     use crate::media_upload::{MediaUploadCreateResponseContract, MediaUploadError};
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -569,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn media_asset_public_handler_prep_matches_python_response_shape() {
+    fn media_asset_public_handler_prep_matches_current_response_shape() {
         let response = response_from_row(MediaAssetRow {
             id: Uuid::parse_str("00000000-0000-0000-0000-000000000732").expect("uuid should parse"),
             created_at: ts("2026-01-01T00:00:00Z"),
@@ -632,17 +914,17 @@ mod tests {
     }
 
     #[test]
-    fn media_asset_file_serving_query_matches_unauthenticated_python_lookup_boundary() {
+    fn media_asset_file_serving_query_is_scoped_to_the_authenticated_owner() {
         let query = serve_media_file_query();
 
         assert_eq!(
             query,
-            "SELECT storage_path, mime_type, filename, file_size FROM media_assets WHERE id = $1"
+            "SELECT storage_key AS storage_path, mime_type, filename, file_size FROM media_assets WHERE id = $1 AND user_id = $2"
         );
         assert!(query.contains("storage_path"));
         assert!(query.contains("filename"));
         assert!(query.contains("file_size"));
-        assert!(!query.contains("user_id"));
+        assert!(query.contains("user_id = $2"));
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));
         assert!(!query.contains("DELETE"));
@@ -738,7 +1020,7 @@ mod tests {
 
         assert_eq!(
             query,
-            "SELECT storage_path FROM media_assets WHERE id = $1 AND user_id = $2"
+            "SELECT storage_key AS storage_path FROM media_assets WHERE id = $1 AND user_id = $2"
         );
         assert!(query.contains("storage_path"));
         assert!(query.contains("user_id = $2"));
@@ -808,7 +1090,8 @@ mod tests {
     #[tokio::test]
     async fn list_media_assets_valid_request_reaches_db_pool_boundary() {
         let err = list_media_assets(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::Query(super::MediaListQuery::default()),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -821,7 +1104,8 @@ mod tests {
     #[tokio::test]
     async fn list_media_assets_rejects_nil_user_id_before_db_pool_boundary() {
         let err = list_media_assets(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::Query(super::MediaListQuery::default()),
+            State(AppState::test_stub()),
             sample_user_with_id(Uuid::nil()),
         )
         .await
@@ -837,7 +1121,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000733").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -851,7 +1135,7 @@ mod tests {
     async fn lookup_media_asset_rejects_nil_asset_id_before_db_pool_boundary() {
         let err = lookup_media_asset(
             Path(Uuid::nil()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -867,7 +1151,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000733").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user_with_id(Uuid::nil()),
         )
         .await
@@ -878,12 +1162,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serve_media_file_valid_request_reaches_db_pool_boundary_without_auth() {
+    async fn serve_media_file_valid_request_reaches_db_pool_boundary_with_auth() {
         let err = serve_media_file(
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000734").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
+            sample_user(),
         )
         .await
         .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
@@ -896,7 +1181,8 @@ mod tests {
     async fn serve_media_file_rejects_nil_asset_id_before_db_pool_boundary() {
         let err = serve_media_file(
             Path(Uuid::nil()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
+            sample_user(),
         )
         .await
         .expect_err("nil asset_id should reject before DB pool boundary");
@@ -908,7 +1194,7 @@ mod tests {
     #[tokio::test]
     async fn delete_media_valid_request_reaches_db_pool_boundary_after_same_user_gate_shape() {
         let err = delete_media(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
@@ -924,7 +1210,7 @@ mod tests {
     #[tokio::test]
     async fn delete_media_rejects_nil_asset_id_before_db_pool_boundary() {
         let err = delete_media(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Path(Uuid::nil()),
         )
@@ -938,7 +1224,7 @@ mod tests {
     #[tokio::test]
     async fn delete_media_rejects_nil_user_id_before_db_pool_boundary() {
         let err = delete_media(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user_with_id(Uuid::nil()),
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
@@ -1025,8 +1311,12 @@ mod tests {
             .body(Body::empty())
             .expect("request");
         let err = upload_file(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user_with_id(Uuid::nil()),
+            HeaderMap::from_iter([(
+                "idempotency-key".parse().unwrap(),
+                HeaderValue::from_static("media-test"),
+            )]),
             request,
         )
         .await
@@ -1044,8 +1334,12 @@ mod tests {
             &png_bytes_with_dimensions(1, 2),
         );
         let err = upload_file(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
+            HeaderMap::from_iter([(
+                "idempotency-key".parse().unwrap(),
+                HeaderValue::from_static("media-test"),
+            )]),
             request,
         )
         .await
@@ -1063,8 +1357,12 @@ mod tests {
             &png_bytes_with_dimensions(1, 2),
         );
         let err = upload_file(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
+            HeaderMap::from_iter([(
+                "idempotency-key".parse().unwrap(),
+                HeaderValue::from_static("media-test"),
+            )]),
             request,
         )
         .await
@@ -1075,20 +1373,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upload_file_rejects_multipart_mime_signature_drift_before_db_pool() {
+    async fn streamed_upload_rejects_multipart_mime_signature_drift_before_file_write() {
         let request = multipart_request(Some("photo.png"), "image/png", b"not-a-png");
-        let err = upload_file(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-            request,
-        )
-        .await
-        .expect_err("known MIME with unknown signature should reject before DB/file writes");
+        let multipart = parse_public_upload_multipart(request, 1024)
+            .await
+            .expect("multipart should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-invalid-media-upload-{}",
+            Uuid::new_v4().simple()
+        ));
+        let storage = LocalFilesystemStorage::new(&storage_root);
+        let err = stream_public_upload_file(multipart, 1024, 1, sample_user().id, &storage)
+            .await
+            .expect_err("known MIME with unknown signature should reject before file writes");
 
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             err.detail,
             "content_bytes do not match mime_type: unknown signature"
         );
+        assert!(!storage_root.exists());
     }
 }

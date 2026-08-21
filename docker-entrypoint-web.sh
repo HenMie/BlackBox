@@ -4,26 +4,12 @@ set -euo pipefail
 ROLE="${BLACKBOX_RUNTIME_ROLE:-frontend}"
 
 render_nginx_config() {
-  local default_frontend_upstream rust_api_upstream
-
-  default_frontend_upstream="blackbox-frontend:${FRONTEND_INTERNAL_PORT:-3001}"
-  rust_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"
-
-  export FRONTEND_UPSTREAM="${FRONTEND_UPSTREAM:-$default_frontend_upstream}"
-  export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"
-  export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$RUST_API_UPSTREAM}"
-  export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"
-  export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"
-  export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"
-  export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"
+  : "${FRONTEND_UPSTREAM:?FRONTEND_UPSTREAM is required for gateway role}"
+  : "${RUST_API_UPSTREAM:?RUST_API_UPSTREAM is required for gateway role}"
+  export FRONTEND_UPSTREAM RUST_API_UPSTREAM
 
   envsubst '
     ${FRONTEND_UPSTREAM}
-    ${DEFAULT_API_UPSTREAM}
-    ${TOKEN_USAGE_API_UPSTREAM}
-    ${BACKUP_READ_API_UPSTREAM}
-    ${AUTH_API_UPSTREAM}
-    ${ERROR_REPORTS_API_UPSTREAM}
     ${RUST_API_UPSTREAM}
   ' < /app/nginx.conf.template > /etc/nginx/nginx.conf
 }
