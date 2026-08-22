@@ -288,7 +288,24 @@ data: <单行 JSON>
   `GET /conversations/{id}` 响应的 `generation_config` 原样回带即可）。
   会话当前模型读 `ConversationResponse.model_preset_id` / `preset_name`。
 
-## 14. 再生成方式
+## 14. Conversations：幂等创建与删除清理
+
+- `POST /conversations` 是**幂等创建**：同一（用户 × 伙伴 × 身份）只允许一个
+  active 会话。解析请求体 `user_profile_id`（省略时用默认身份兜底）后：
+  - 已存在 active 会话 → **200 OK**，返回既有会话（**请求体里的 `title` 被忽略**，
+    既有会话的标题保持不变）；
+  - 不存在（或仅有 `archived` 会话）→ 新建，**201 Created**。
+  - 客户端用状态码区分「新建」与「复用」；`Idempotency-Key` 重放会原样返回
+    当初存储的状态码与响应体。
+- `DELETE /conversations/{id}`（204）：删除会话行与其消息，并连带清理记忆：
+  - 先删除 Hindsight 记忆库中该会话的文档（`conversation:{id}`）；Hindsight
+    不可用（非 404 错误）时整个删除失败；
+  - 删除成功后，若该（伙伴 × 身份）已无其他 active 会话，再**尽力而为**删除
+    该身份的 `relationship-{user_profile_id}` 心智模型——失败仅记日志、不影响
+    204 响应，404（模型不存在）视为成功。客户端文案可按「TA 会忘掉这段经历」
+    表述，心智模型清理失败属边缘情况，无需单独提示。
+
+## 15. 再生成方式
 
 ```bash
 cd rust && cargo run -p blackbox-api-shell --bin dump-openapi ../docs/backend-rust/openapi-mvp.json

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::app::AppState;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserProfileCreate {
     pub username: String,
@@ -20,17 +20,25 @@ pub struct UserProfileCreate {
     pub birthday: Option<NaiveDate>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserProfileUpdate {
     pub username: Option<String>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub avatar_url: Option<Option<String>>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub persona: Option<Option<String>>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub signature: Option<Option<String>>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<NaiveDate>, required = false)]
     pub birthday: Option<Option<NaiveDate>>,
 }
 
@@ -159,6 +167,18 @@ async fn count_bound_conversations(
     Ok(row.get("count"))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/user-profiles",
+    tag = "user-profiles",
+    request_body = UserProfileCreate,
+    responses(
+        (status = 201, description = "User profile created (never default; use set-default to promote)", body = UserProfileResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_profile(
     State(state): State<AppState>,
     user: AuthUser,
@@ -234,6 +254,20 @@ pub async fn get_profile(
     )))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/user-profiles/{profile_id}",
+    tag = "user-profiles",
+    params(("profile_id" = Uuid, Path, description = "User profile id")),
+    request_body = UserProfileUpdate,
+    responses(
+        (status = 200, description = "User profile updated", body = UserProfileResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "User profile not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_profile(
     Path(profile_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -267,6 +301,19 @@ pub async fn update_profile(
     Ok(Json(response_from_row(row_from_pg(row))))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/user-profiles/{profile_id}",
+    tag = "user-profiles",
+    params(("profile_id" = Uuid, Path, description = "User profile id")),
+    responses(
+        (status = 204, description = "User profile deleted (no cascade; conversations must be deleted first)"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "User profile not found", body = ErrorBody),
+        (status = 409, description = "Default profile, last remaining profile, or profile still bound to conversations", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_profile(
     Path(profile_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -295,6 +342,18 @@ pub async fn delete_profile(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/user-profiles/{profile_id}/set-default",
+    tag = "user-profiles",
+    params(("profile_id" = Uuid, Path, description = "User profile id")),
+    responses(
+        (status = 200, description = "Profile promoted to default (previous default demoted in the same transaction)", body = UserProfileResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "User profile not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn set_default(
     Path(profile_id): Path<Uuid>,
     State(state): State<AppState>,

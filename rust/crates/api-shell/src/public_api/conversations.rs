@@ -438,7 +438,7 @@ fn update_conversation_returning_select_suffix() -> String {
 }
 
 fn conversation_delete_inventory_query() -> &'static str {
-    "SELECT c.character_id, m.id AS message_id \
+    "SELECT c.character_id, c.user_profile_id, m.id AS message_id \
      FROM conversations c \
      LEFT JOIN chat_messages m ON m.conversation_id = c.id AND m.deleted_at IS NULL \
      WHERE c.id = $1 AND c.user_id = $2"
@@ -446,6 +446,19 @@ fn conversation_delete_inventory_query() -> &'static str {
 
 fn delete_conversation_query() -> &'static str {
     "DELETE FROM conversations WHERE id = $1 AND user_id = $2"
+}
+
+fn active_conversation_lookup_query() -> &'static str {
+    "SELECT id FROM conversations \
+     WHERE user_id = $1 AND character_id = $2 AND user_profile_id = $3 \
+       AND status = 'active' \
+     ORDER BY updated_at DESC, id DESC LIMIT 1"
+}
+
+fn active_conversation_count_for_profile_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT FROM conversations \
+     WHERE user_id = $1 AND character_id = $2 AND user_profile_id = $3 \
+       AND status = 'active'"
 }
 
 fn conversation_stream_context_query() -> &'static str {
@@ -1515,6 +1528,7 @@ pub async fn get_conversation(
     ),
     request_body = ConversationCreateRequest,
     responses(
+        (status = 200, description = "An active conversation for this (character, user profile) already exists; the existing conversation is returned instead of creating a new one", body = ConversationResponse),
         (status = 201, description = "Conversation created", body = ConversationResponse),
         (status = 400, description = "Missing or invalid Idempotency-Key", body = ErrorBody),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
@@ -1566,6 +1580,38 @@ pub async fn create_conversation(
             tx.commit().await?;
             return Ok((status, Json(body)).into_response());
         }
+    }
+    // Idempotent create: one active conversation per (user, character, profile).
+    // If one already exists, return it as-is (the requested title is ignored).
+    if let Some(existing_id) = sqlx::query_scalar::<_, Uuid>(active_conversation_lookup_query())
+        .bind(user.id)
+        .bind(body.character_id)
+        .bind(profile.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create conversation"))?
+    {
+        let detail_query = conversation_detail_query();
+        let existing_row = sqlx::query(&detail_query)
+            .bind(existing_id)
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load existing conversation"))?;
+        let response = response_from_conversation_row(conversation_row_from_pg(existing_row))?;
+        complete_idempotency(
+            &mut tx,
+            user.id,
+            "conversation.create",
+            &idempotency_key,
+            StatusCode::OK,
+            &response,
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to create conversation"))?;
+        return Ok((StatusCode::OK, Json(response)).into_response());
     }
     let row = sqlx::query(create_conversation_query())
         .bind(Uuid::new_v4())
@@ -1802,7 +1848,7 @@ async fn load_conversation_delete_inventory(
     pool: &PgPool,
     conversation_id: Uuid,
     user_id: Uuid,
-) -> Result<(Uuid, Vec<Uuid>), ApiError> {
+) -> Result<(Uuid, Uuid, Vec<Uuid>), ApiError> {
     let rows = sqlx::query(conversation_delete_inventory_query())
         .bind(conversation_id)
         .bind(user_id)
@@ -1814,12 +1860,13 @@ async fn load_conversation_delete_inventory(
         .first()
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
     let character_id: Uuid = first.get("character_id");
+    let user_profile_id: Uuid = first.get("user_profile_id");
     let message_ids = rows
         .into_iter()
         .filter_map(|row| row.get::<Option<Uuid>, _>("message_id"))
         .collect::<Vec<_>>();
 
-    Ok((character_id, message_ids))
+    Ok((character_id, user_profile_id, message_ids))
 }
 
 #[utoipa::path(
@@ -1828,7 +1875,7 @@ async fn load_conversation_delete_inventory(
     tag = "conversations",
     params(("conversation_id" = Uuid, Path, description = "Conversation id")),
     responses(
-        (status = 204, description = "Conversation deleted"),
+        (status = 204, description = "Conversation deleted along with its messages and memory document; when this was the last active conversation for the (character, user profile) pair, the profile's relationship mental model is also removed from the memory bank (best-effort)"),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Conversation not found", body = ErrorBody),
     ),
@@ -1855,7 +1902,7 @@ pub async fn delete_conversation(
         }
     })?;
 
-    let (character_id, _) =
+    let (character_id, user_profile_id, _) =
         load_conversation_delete_inventory(pool, conversation_id, user.id).await?;
     delete_hindsight_conversation_document(&state, user.id, character_id, conversation_id).await?;
     let deleted = sqlx::query(delete_conversation_query())
@@ -1868,6 +1915,28 @@ pub async fn delete_conversation(
 
     if deleted == 0 {
         return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    // When this was the last active conversation for the (character, profile)
+    // pair, the companion should forget the relationship itself: drop the
+    // `relationship-{profile}` mental model in Hindsight. This cleanup is
+    // best-effort — failures are logged but never block the delete.
+    let remaining_active =
+        sqlx::query_scalar::<_, i64>(active_conversation_count_for_profile_query())
+            .bind(user.id)
+            .bind(character_id)
+            .bind(user_profile_id)
+            .fetch_one(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to count remaining active conversations"))?;
+    if remaining_active == 0
+        && let Err(error) =
+            delete_relationship_mental_model(&state, user.id, character_id, user_profile_id).await
+    {
+        eprintln!(
+            "Failed to delete relationship mental model relationship-{user_profile_id} \
+             for character {character_id}: {error}"
+        );
     }
 
     Ok(StatusCode::NO_CONTENT)
@@ -2389,6 +2458,35 @@ pub(super) async fn delete_hindsight_conversation_document(
         Ok(_) => Ok(()),
         Err(HindsightError::Http { status, .. }) if status == StatusCode::NOT_FOUND => Ok(()),
         Err(error) => Err(map_hindsight_error(error)),
+    }
+}
+
+/// Deletes the per-profile relationship mental model
+/// (`relationship-{user_profile_id}`) from the character's memory bank.
+/// A missing model (404) counts as success; any other failure is returned so
+/// the caller can log it without blocking the surrounding flow.
+async fn delete_relationship_mental_model(
+    state: &AppState,
+    user_id: Uuid,
+    character_id: Uuid,
+    user_profile_id: Uuid,
+) -> Result<(), HindsightError> {
+    let bank_id = memory_bank_id(user_id, character_id);
+    let mental_model_id = format!("relationship-{user_profile_id}");
+    match state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::DELETE,
+            &bank_id,
+            &["mental-models", &mental_model_id],
+            &[],
+            None,
+        )
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(HindsightError::Http { status, .. }) if status == StatusCode::NOT_FOUND => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
@@ -3204,7 +3302,7 @@ mod tests {
     };
     use chrono::{DateTime, Utc};
     use futures_util::StreamExt;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc;
     use uuid::Uuid;
 
@@ -3214,6 +3312,7 @@ mod tests {
         AssistantStreamEmitter, ConversationCreateRequest, ConversationRow,
         ConversationUpdateRequest, ConversationsQuery, ImportBranchSibling, ImportExistingMessage,
         ImportedChatMessage, MessagePromptRow, NullablePatchField,
+        active_conversation_count_for_profile_query, active_conversation_lookup_query,
         assistant_stream_channel_response, assistant_stream_frame,
         chat_import_branch_siblings_query, chat_import_existing_active_messages_query,
         chat_import_insert_message_query, chat_import_update_head_query,
@@ -3221,14 +3320,22 @@ mod tests {
         compose_chat_generation_prompt, conversation_create_fields,
         conversation_delete_inventory_query, conversation_detail_query, conversation_update_fields,
         create_conversation, create_conversation_query, delete_conversation,
-        delete_conversation_query, expected_import_extension, get_conversation, list_conversations,
-        list_conversations_base_query, message_history_prompt_rows_query, normalized_import_format,
-        nullable_string_value, nullable_uuid_value, owned_conversation_lock_query,
-        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
-        plan_chat_import_merge, relationship_mental_model_request, response_from_conversation_row,
-        update_conversation, update_conversation_returning_select_suffix,
+        delete_conversation_query, delete_relationship_mental_model, expected_import_extension,
+        get_conversation, list_conversations, list_conversations_base_query,
+        message_history_prompt_rows_query, normalized_import_format, nullable_string_value,
+        nullable_uuid_value, owned_conversation_lock_query, parse_import_datetime,
+        parse_lobehub_import, parse_sillytavern_import, plan_chat_import_merge,
+        relationship_mental_model_request, response_from_conversation_row, update_conversation,
+        update_conversation_returning_select_suffix,
     };
-    use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
+    use crate::{
+        app::AppState,
+        conversation_read_contracts,
+        hindsight::{HindsightError, HindsightPort},
+        public_api::middleware::AuthUser,
+    };
+    use async_trait::async_trait;
+    use std::sync::{Arc, Mutex};
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -3610,6 +3717,7 @@ mod tests {
         let delete_query = delete_conversation_query();
 
         assert!(inventory_query.contains("FROM conversations c"));
+        assert!(inventory_query.contains("c.user_profile_id"));
         assert!(inventory_query.contains("LEFT JOIN chat_messages m"));
         assert!(inventory_query.contains("m.deleted_at IS NULL"));
         assert!(inventory_query.contains("c.id = $1"));
@@ -3620,6 +3728,162 @@ mod tests {
         );
         assert!(!delete_query.contains("DELETE FROM messages"));
         assert!(!delete_query.contains("UPDATE messages"));
+    }
+
+    #[test]
+    fn conversation_create_lookup_reuses_only_active_conversation_for_profile() {
+        let lookup_query = active_conversation_lookup_query();
+
+        assert!(lookup_query.contains("FROM conversations"));
+        assert!(lookup_query.contains("user_id = $1"));
+        assert!(lookup_query.contains("character_id = $2"));
+        assert!(lookup_query.contains("user_profile_id = $3"));
+        assert!(lookup_query.contains("status = 'active'"));
+        assert!(lookup_query.contains("LIMIT 1"));
+        // Reuse must never insert or mutate anything.
+        assert!(!lookup_query.contains("INSERT"));
+        assert!(!lookup_query.contains("UPDATE"));
+        assert!(!lookup_query.contains("DELETE"));
+    }
+
+    #[test]
+    fn conversation_delete_counts_remaining_active_conversations_for_profile() {
+        let count_query = active_conversation_count_for_profile_query();
+
+        assert!(count_query.contains("COUNT(*)::BIGINT FROM conversations"));
+        assert!(count_query.contains("user_id = $1"));
+        assert!(count_query.contains("character_id = $2"));
+        assert!(count_query.contains("user_profile_id = $3"));
+        assert!(count_query.contains("status = 'active'"));
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct RecordedHindsightRequest {
+        method: String,
+        bank_id: String,
+        path: Vec<String>,
+    }
+
+    struct ScriptedHindsight {
+        requests: Arc<Mutex<Vec<RecordedHindsightRequest>>>,
+        error: Mutex<Option<HindsightError>>,
+    }
+
+    impl ScriptedHindsight {
+        fn succeeding() -> (Self, Arc<Mutex<Vec<RecordedHindsightRequest>>>) {
+            Self::with_error(None)
+        }
+
+        fn with_error(
+            error: Option<HindsightError>,
+        ) -> (Self, Arc<Mutex<Vec<RecordedHindsightRequest>>>) {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    requests: Arc::clone(&requests),
+                    error: Mutex::new(error),
+                },
+                requests,
+            )
+        }
+    }
+
+    #[async_trait]
+    impl HindsightPort for ScriptedHindsight {
+        async fn health_ready(&self) -> Result<Value, HindsightError> {
+            Ok(json!({"status": "healthy"}))
+        }
+
+        async fn bank_request(
+            &self,
+            method: reqwest::Method,
+            bank_id: &str,
+            path: &[&str],
+            _query: &[(String, String)],
+            _body: Option<Value>,
+        ) -> Result<Value, HindsightError> {
+            self.requests
+                .lock()
+                .expect("requests lock")
+                .push(RecordedHindsightRequest {
+                    method: method.to_string(),
+                    bank_id: bank_id.to_string(),
+                    path: path.iter().map(ToString::to_string).collect(),
+                });
+            match self.error.lock().expect("error lock").take() {
+                Some(error) => Err(error),
+                None => Ok(json!({"status": "deleted"})),
+            }
+        }
+    }
+
+    fn state_with_hindsight(hindsight: Arc<dyn HindsightPort>) -> AppState {
+        let mut state = AppState::test_stub();
+        state.hindsight = hindsight;
+        state
+    }
+
+    #[tokio::test]
+    async fn delete_relationship_mental_model_issues_scoped_hindsight_delete() {
+        let (stub, requests) = ScriptedHindsight::succeeding();
+        let state = state_with_hindsight(Arc::new(stub));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000004011").expect("uuid");
+        let character_id = Uuid::parse_str("00000000-0000-0000-0000-000000004012").expect("uuid");
+        let profile_id = Uuid::parse_str("00000000-0000-0000-0000-000000004013").expect("uuid");
+
+        delete_relationship_mental_model(&state, user_id, character_id, profile_id)
+            .await
+            .expect("successful delete should succeed");
+
+        let requests = requests.lock().expect("requests lock");
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request.method, "DELETE");
+        assert_eq!(
+            request.bank_id,
+            crate::hindsight::memory_bank_id(user_id, character_id)
+        );
+        assert_eq!(
+            request.path,
+            vec![
+                "mental-models".to_string(),
+                format!("relationship-{profile_id}")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_relationship_mental_model_treats_missing_model_as_success() {
+        let (stub, _) = ScriptedHindsight::with_error(Some(HindsightError::Http {
+            status: StatusCode::NOT_FOUND,
+            detail: "Mental model not found".to_string(),
+        }));
+        let state = state_with_hindsight(Arc::new(stub));
+
+        delete_relationship_mental_model(&state, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .expect("404 should count as success");
+    }
+
+    #[tokio::test]
+    async fn delete_relationship_mental_model_surfaces_other_failures_for_logging() {
+        let (stub, _) = ScriptedHindsight::with_error(Some(HindsightError::Http {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            detail: "hindsight blew up".to_string(),
+        }));
+        let state = state_with_hindsight(Arc::new(stub));
+
+        let error =
+            delete_relationship_mental_model(&state, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4())
+                .await
+                .expect_err("non-404 failures must surface so the caller can log them");
+        assert!(matches!(
+            error,
+            HindsightError::Http {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                ..
+            }
+        ));
     }
 
     #[test]
