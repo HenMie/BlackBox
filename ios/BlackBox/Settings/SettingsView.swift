@@ -1,0 +1,236 @@
+import SwiftUI
+import Networking
+import DesignSystem
+
+/// P8 设置页(一期范围):账号(资料展示 / 编辑 / 退出登录)、
+/// 通用(深色模式三档 + 显示消耗开关)、模型(当前模型只读)、
+/// 关于(版本号 / 意见反馈 / 开发者调试〔仅 DEBUG 构建〕)。
+struct SettingsView: View {
+    /// 与 P9 共用同一份资料数据(避免重复拉取)。
+    let profile: ProfileStore
+
+    @Environment(AppState.self) private var appState
+
+    /// 深色模式三档,RootView 读同一 key 全 App 生效。
+    @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
+    /// 显示消耗开关(与聊天页 P4 同一个 key,默认关)。
+    @AppStorage("bb.showTokenUsage") private var showTokenUsage = false
+
+    @State private var showEditProfile = false
+    @State private var showFeedback = false
+    @State private var showDebug = false
+    @State private var showLogoutConfirm = false
+    @State private var isSigningOut = false
+    @State private var toast: BBToastMessage?
+
+    /// 当前模型(只读):loading / loaded(nil=未配置) / failed(点按重试)。
+    @State private var modelName: String??
+    @State private var modelLoadFailed = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                accountSection
+                generalSection
+                modelSection
+                aboutSection
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 20)
+        }
+        .background(Color.bbBackground)
+        .navigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadModel() }
+        .navigationDestination(isPresented: $showEditProfile) {
+            ProfileEditView(store: profile)
+        }
+        .navigationDestination(isPresented: $showFeedback) {
+            FeedbackFormView { toast = BBToastMessage("已提交,感谢反馈") }
+        }
+        .navigationDestination(isPresented: $showDebug) {
+            DebugView()
+        }
+        .alert("退出登录?", isPresented: $showLogoutConfirm) {
+            Button("退出登录", role: .destructive) {
+                Task { await signOut() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("本地缓存的会话与消息会保留在这台设备上,重新登录后还在")
+        }
+        .bbToast($toast)
+    }
+
+    // MARK: - 账号
+
+    private var accountSection: some View {
+        VStack(spacing: 8) {
+            BBSectionHeader(title: "账号")
+            BBCardSection {
+                Button { showEditProfile = true } label: {
+                    HStack(spacing: 12) {
+                        CharacterAvatarView(name: profile.username, avatarUrl: profile.avatarUrl, size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profile.username.isEmpty ? " " : profile.username)
+                                .font(.bbListTitle)
+                                .foregroundStyle(Color.bbInk)
+                            Text(profile.email)
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbSubtext)
+                        }
+                        Spacer()
+                        Text("编辑")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbAccent)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                BBRowDivider()
+                BBSettingsRow(
+                    title: isSigningOut ? "正在退出…" : "退出登录",
+                    systemImage: "rectangle.portrait.and.arrow.right",
+                    isDestructive: true
+                ) {
+                    showLogoutConfirm = true
+                }
+            }
+        }
+    }
+
+    // MARK: - 通用
+
+    private var generalSection: some View {
+        VStack(spacing: 8) {
+            BBSectionHeader(title: "通用")
+            BBCardSection {
+                HStack(spacing: 12) {
+                    Image(systemName: "moon")
+                        .foregroundStyle(Color.bbSubtext)
+                        .frame(width: 22)
+                    Text("深色模式")
+                        .font(.bbListTitle)
+                        .foregroundStyle(Color.bbInk)
+                    Spacer()
+                    Picker("深色模式", selection: $appearanceMode) {
+                        ForEach(AppearanceMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Color.bbSubtext)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                BBRowDivider()
+                Toggle(isOn: $showTokenUsage) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(Color.bbSubtext)
+                            .frame(width: 22)
+                        Text("显示消耗")
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                    }
+                }
+                .tint(Color.bbAccent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    // MARK: - 模型(只读)
+
+    private var modelSection: some View {
+        VStack(spacing: 8) {
+            BBSectionHeader(title: "模型")
+            BBCardSection {
+                if modelLoadFailed {
+                    BBSettingsRow(
+                        title: "当前模型",
+                        systemImage: "cpu",
+                        value: "没加载出来,点这里重试"
+                    ) {
+                        Task { await loadModel() }
+                    }
+                } else {
+                    BBSettingsRow(
+                        title: "当前模型",
+                        systemImage: "cpu",
+                        value: modelValue
+                    )
+                }
+            }
+        }
+    }
+
+    private var modelValue: String {
+        guard let modelName else { return "加载中…" }
+        return modelName ?? "未配置"
+    }
+
+    // MARK: - 关于
+
+    private var aboutSection: some View {
+        VStack(spacing: 8) {
+            BBSectionHeader(title: "关于")
+            BBCardSection {
+                BBSettingsRow(title: "版本", systemImage: "info.circle", value: AppVersion.display)
+                BBRowDivider()
+                BBSettingsRow(title: "意见反馈", systemImage: "envelope", showsChevron: true) {
+                    showFeedback = true
+                }
+#if DEBUG
+                BBRowDivider()
+                BBSettingsRow(title: "开发者调试", systemImage: "wrench.and.screwdriver", showsChevron: true) {
+                    showDebug = true
+                }
+#endif
+            }
+        }
+    }
+
+    // MARK: - 动作
+
+    private func loadModel() async {
+        modelLoadFailed = false
+        modelName = nil
+        do {
+            let settings = try await appState.client.currentChatModel()
+            modelName = .some(settings.effectivePresetName ?? settings.model)
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            modelLoadFailed = true
+        }
+    }
+
+    private func signOut() async {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        await appState.signOut()
+    }
+}
+
+#Preview("浅色") {
+    NavigationStack {
+        SettingsView(profile: ProfileStore(client: AppState().client, onSessionExpired: {}))
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.light)
+}
+
+#Preview("深色") {
+    NavigationStack {
+        SettingsView(profile: ProfileStore(client: AppState().client, onSessionExpired: {}))
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.dark)
+}

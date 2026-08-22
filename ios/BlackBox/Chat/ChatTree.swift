@@ -1,0 +1,154 @@
+import Foundation
+import Networking
+
+/// 聊天页消息视图模型(从 StoredMessageResponse / 本地乐观消息 / 缓存三路归一)。
+struct ChatMessage: Identifiable, Equatable, Sendable {
+    enum Role: String, Sendable {
+        case user
+        case assistant
+    }
+
+    enum Status: String, Sendable {
+        /// 本地乐观气泡:请求在飞。
+        case sending
+        /// 发送失败(可重试)。
+        case failed
+        /// TA 回复生成中(流式)。
+        case running
+        case complete
+    }
+
+    struct ImageRef: Equatable, Sendable {
+        let url: String
+        let mediaId: String?
+    }
+
+    let id: String
+    let parentId: String?
+    let role: Role
+    var text: String
+    var images: [ImageRef]
+    /// 乐观气泡里的本地图片(上传完成前展示用)。
+    var localImageData: Data?
+    let createdAt: Date
+    var status: Status
+    /// metadata.prompt_inspect 摘要(历史消息自带;本次会话的流式消息由 ChatStore 另存)。
+    var promptInspect: PromptInspectSummary?
+
+    var isMine: Bool { role == .user }
+
+    init(_ response: Components.Schemas.StoredMessageResponse) {
+        id = response.id
+        parentId = response.parentId
+        role = response.role == "user" ? .user : .assistant
+        text = response.textContent
+        images = response.imageReferences.map { ImageRef(url: $0.url, mediaId: $0.mediaId) }
+        localImageData = nil
+        createdAt = response.createdAt
+        // 历史里 running/cancelled/error 一律按 complete 渲染(内容为准)。
+        status = .complete
+        promptInspect = response.promptInspectSummary
+    }
+
+    init(cached: CachedMessageLike) {
+        id = cached.id
+        parentId = cached.parentId
+        role = cached.role == "user" ? .user : .assistant
+        text = cached.text
+        images = []
+        localImageData = nil
+        createdAt = cached.createdAt
+        status = .complete
+        promptInspect = nil
+    }
+
+    /// 本地乐观消息(发送 / 流式占位)。
+    init(
+        localId: String,
+        parentId: String?,
+        role: Role,
+        text: String,
+        localImageData: Data? = nil,
+        status: Status
+    ) {
+        id = localId
+        self.parentId = parentId
+        self.role = role
+        self.text = text
+        images = []
+        self.localImageData = localImageData
+        createdAt = .now
+        self.status = status
+        promptInspect = nil
+    }
+
+    /// 重建线格式 parts(重开分支时复制我的消息用)。
+    var wireParts: [Components.Schemas.MessagePart] {
+        var parts: [Components.Schemas.MessagePart] = []
+        for image in images {
+            guard let mediaId = image.mediaId, let url = URL(string: image.url) else { continue }
+            parts.append(.image(mediaId: mediaId, displayURL: url))
+        }
+        if !text.isEmpty { parts.append(.text(text)) }
+        return parts
+    }
+}
+
+/// 缓存消息的鸭子类型(避免 ChatTree 依赖 SwiftData 模型)。
+struct CachedMessageLike: Equatable, Sendable {
+    let id: String
+    let parentId: String?
+    let role: String
+    let text: String
+    let createdAt: Date
+}
+
+/// 消息树 / 分支装配(F7)。纯函数,便于核对语义:
+/// - 活跃路径 = 从根到分支头的一条链;每个节点若其父下还有兄弟,即一个分支组。
+/// - 分支选择按"锚点"(父消息 id,根为固定哨兵)记住,静默切换后重建整条下游路径。
+enum ChatTree {
+    /// 分支锚点 key:某节点的兄弟组以其 parentId 标识;根层用哨兵。
+    static func anchorKey(forParentId parentId: String?) -> String {
+        parentId ?? "__root__"
+    }
+
+    /// 某消息的兄弟组(含自己,按 createdAt 升序);数量 >1 时 UI 显示 ‹ i/n ›。
+    static func siblings(of message: ChatMessage, in messages: [ChatMessage]) -> [ChatMessage] {
+        let anchor = anchorKey(forParentId: message.parentId)
+        return messages
+            .filter { anchorKey(forParentId: $0.parentId) == anchor }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    /// 计算活跃路径:自顶向下,每层优先取记住的分支选择,
+    /// 其次取通向 headId 的节点,最后取最新兄弟。
+    static func activePath(
+        messages: [ChatMessage],
+        headId: String?,
+        choices: [String: String]
+    ) -> [ChatMessage] {
+        let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var children: [String: [ChatMessage]] = [:]
+        for message in messages.sorted(by: { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }) {
+            children[anchorKey(forParentId: message.parentId), default: []].append(message)
+        }
+        // head 及其祖先集合:初始路径沿 head 走。
+        var onHeadPath: Set<String> = []
+        var cursor = headId
+        while let id = cursor, let node = byId[id] {
+            onHeadPath.insert(id)
+            cursor = node.parentId
+        }
+        var path: [ChatMessage] = []
+        var candidates = children[anchorKey(forParentId: nil)] ?? []
+        while !candidates.isEmpty {
+            let anchor = anchorKey(forParentId: path.last?.id)
+            let chosen = candidates.first(where: { choices[anchor] == $0.id })
+                ?? candidates.first(where: { onHeadPath.contains($0.id) })
+                ?? candidates[candidates.count - 1]
+            path.append(chosen)
+            candidates = children[anchorKey(forParentId: chosen.id)] ?? []
+        }
+        return path
+    }
+}

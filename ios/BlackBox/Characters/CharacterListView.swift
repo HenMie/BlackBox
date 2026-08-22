@@ -1,0 +1,202 @@
+import SwiftUI
+import DesignSystem
+
+/// 伙伴 Tab(简版列表):所有伙伴一行一个,右上角 + 进创建页;
+/// 点伙伴进主页(P6);编辑入口在主页右上角(波 4 起,列表不再放长按编辑)。
+struct CharacterListView: View {
+    /// 同一 NavigationStack 内伙伴主页目的地(编辑表单由主页内部管理)。
+    enum Destination: Identifiable, Hashable {
+        case detail(CharacterSummary)
+
+        var id: String {
+            switch self {
+            case let .detail(character): "detail-\(character.id)"
+            }
+        }
+    }
+
+    @Environment(AppState.self) private var appState
+
+    @State private var store: CharacterListStore?
+    @State private var showCreateSheet = false
+    @State private var destination: Destination?
+    @State private var chatTarget: ChatTarget?
+    @State private var pendingChatTarget: ChatTarget?
+
+    var body: some View {
+        NavigationStack {
+            content
+                .background(Color.bbBackground)
+                .navigationTitle("伙伴")
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showCreateSheet = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .foregroundStyle(Color.bbAccent)
+                        }
+                        .accessibilityLabel("创建伙伴")
+                    }
+                }
+                .refreshable { await store?.refresh() }
+                .task { await prepareAndLoad() }
+                .sheet(isPresented: $showCreateSheet, onDismiss: openPendingChat) {
+                    NavigationStack {
+                        CharacterFormView(mode: .create) { character, conversationId in
+                            pendingChatTarget = ChatTarget(
+                                conversationId: conversationId,
+                                characterId: character.id,
+                                characterName: character.name,
+                                characterAvatarUrl: character.avatarUrl
+                            )
+                            showCreateSheet = false
+                        }
+                    }
+                }
+                .navigationDestination(item: $destination) { destination in
+                    switch destination {
+                    case let .detail(character):
+                        CharacterDetailView(
+                            character: character,
+                            client: appState.client,
+                            onSessionExpired: { appState.noteSessionExpired() },
+                            onEdited: { _ in Task { await store?.refresh() } },
+                            onDeleted: {
+                                store?.noteDeleted(characterId: character.id)
+                                self.destination = nil
+                            }
+                        )
+                    }
+                }
+                .navigationDestination(item: $chatTarget) { target in
+                    ChatView(
+                        target: target,
+                        onCharacterDeleted: {
+                            chatTarget = nil
+                            Task { await store?.refresh() }
+                        }
+                    )
+                }
+                .bbToast(Binding(
+                    get: { store?.toast },
+                    set: { store?.toast = $0 }
+                ))
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch store?.phase ?? .loading {
+        case .loading:
+            VStack(spacing: 0) {
+                ForEach(0 ..< 4, id: \.self) { _ in
+                    ConversationSkeletonRow()
+                        .padding(.horizontal, 16)
+                }
+                Spacer()
+            }
+            .padding(.top, 8)
+        case .failed:
+            VStack {
+                Spacer()
+                Button {
+                    Task { await store?.refresh() }
+                } label: {
+                    Label("没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+        case .loaded:
+            if let store, !store.items.isEmpty {
+                characterList(store)
+            } else {
+                emptyState
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 0) {
+            BBEmptyState(
+                title: "这里还空着,TA 在等你",
+                message: "创建你的第一个伙伴,开始一段对话"
+            )
+            BBPrimaryButton("创建你的第一个伙伴") {
+                showCreateSheet = true
+            }
+            .padding(.horizontal, 48)
+            .padding(.bottom, 72)
+        }
+    }
+
+    private func characterList(_ store: CharacterListStore) -> some View {
+        VStack(spacing: 0) {
+            if store.isShowingStaleCache {
+                Text("内容可能不是最新")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            List(store.items) { character in
+                Button {
+                    destination = .detail(character)
+                } label: {
+                    HStack(spacing: 12) {
+                        CharacterAvatarView(name: character.name, avatarUrl: character.avatarUrl, size: 44)
+                        Text(character.name)
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                            .lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+    }
+
+    private func prepareAndLoad() async {
+        if store == nil {
+            store = CharacterListStore(
+                client: appState.client,
+                container: appState.modelContainer,
+                onSessionExpired: { appState.noteSessionExpired() }
+            )
+        }
+        await store?.load()
+    }
+
+    /// 创建伙伴成功(F3 落点):关掉表单后直接进聊天页占位。
+    private func openPendingChat() {
+        guard let pendingChatTarget else { return }
+        chatTarget = pendingChatTarget
+        self.pendingChatTarget = nil
+        Task { await store?.refresh() }
+    }
+}
+
+#Preview("浅色") {
+    CharacterListView()
+        .environment(AppState())
+        .environment(AppState().avatarImages)
+        .preferredColorScheme(.light)
+}
+
+#Preview("深色") {
+    CharacterListView()
+        .environment(AppState())
+        .environment(AppState().avatarImages)
+        .preferredColorScheme(.dark)
+}

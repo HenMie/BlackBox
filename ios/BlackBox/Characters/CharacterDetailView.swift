@@ -1,0 +1,265 @@
+import SwiftUI
+import Networking
+import DesignSystem
+
+/// P6 伙伴主页(替换波 1-3 的占位页)。
+/// 资料卡(大头像 / 名字 / "共同记忆 X 条 · 相识于 <日期>")+ [和 TA 聊天] 主行动
+/// + 🧠 TA 的记忆预览(3 条 + "查看全部" ›);右上角铅笔进 P5 编辑页。
+/// 记忆区三态独立:空 / 骨架 / "记忆暂时不可用"只影响该区块,不影响聊天入口(F8)。
+/// 📔 日记 / 🖼 相册二期再出现,一期不放占位。
+struct CharacterDetailView: View {
+    /// 编辑保存后同步给上层列表刷新。
+    var onEdited: (CharacterSummary) -> Void = { _ in }
+    /// 伙伴被删除(编辑页内二次确认后):上层负责把本页弹出导航栈。
+    var onDeleted: () -> Void = {}
+
+    @State private var store: CharacterDetailStore
+    @State private var editTarget: CharacterSummary?
+    @State private var showMemoryList = false
+    @State private var chatTarget: ChatTarget?
+    @State private var toast: BBToastMessage?
+
+    init(
+        character: CharacterSummary,
+        client: BlackBoxClient,
+        onSessionExpired: @escaping () -> Void,
+        onEdited: @escaping (CharacterSummary) -> Void = { _ in },
+        onDeleted: @escaping () -> Void = {}
+    ) {
+        self.onEdited = onEdited
+        self.onDeleted = onDeleted
+        _store = State(initialValue: CharacterDetailStore(
+            character: character,
+            client: client,
+            onSessionExpired: onSessionExpired
+        ))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                profileCard
+                    .padding(.top, 28)
+                BBPrimaryButton("和 TA 聊天", isLoading: store.isStartingChat) {
+                    Task { await openChat() }
+                }
+                .padding(.horizontal, 48)
+                memorySection
+                    .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 32)
+        }
+        .background(Color.bbBackground)
+        .navigationTitle(store.character.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    editTarget = store.character
+                } label: {
+                    Image(systemName: "pencil")
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                .accessibilityLabel("编辑资料")
+            }
+        }
+        .task { await prepareAndLoad() }
+        .navigationDestination(item: $editTarget) { character in
+            CharacterFormView(
+                mode: .edit(character),
+                onSaved: { updated in
+                    store.noteEdited(updated)
+                    onEdited(updated)
+                },
+                onDeleted: {
+                    editTarget = nil
+                    onDeleted()
+                }
+            )
+        }
+        .navigationDestination(isPresented: $showMemoryList) {
+            MemoryListView(character: store.character)
+        }
+        .navigationDestination(item: $chatTarget) { target in
+            ChatView(target: target)
+        }
+        .bbToast($toast)
+    }
+
+    // MARK: - 资料卡
+
+    private var profileCard: some View {
+        VStack(spacing: 10) {
+            CharacterAvatarView(
+                name: store.character.name,
+                avatarUrl: store.character.avatarUrl,
+                size: 96
+            )
+            Text(store.character.name)
+                .font(.bbLargeTitle)
+                .foregroundStyle(Color.bbInk)
+            Text(subtitle)
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbSubtext)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "共同记忆 X 条 · 相识于 <创建日期>";记忆区不可用时只保留相识日期(不撒谎)。
+    private var subtitle: String {
+        let met = store.character.createdAt.formatted(.dateTime.year().month().day())
+        if store.memories.phase == .loaded, !store.memories.isMemoryDisabled {
+            return "共同记忆 \(store.memories.totalCount) 条 · 相识于 \(met)"
+        }
+        return "相识于 \(met)"
+    }
+
+    // MARK: - 🧠 记忆预览
+
+    private var memorySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("🧠 TA 的记忆")
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                Spacer()
+                if store.memories.phase == .loaded, !store.memories.items.isEmpty {
+                    Button {
+                        showMemoryList = true
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("查看全部")
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                        }
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            switch store.memories.phase {
+            case .loading:
+                memorySkeleton
+            case .unavailable:
+                // F8:记忆服务单独故障,只影响该区块,聊天入口照常。
+                memoryMessage("记忆暂时不可用", systemImage: "exclamationmark.triangle")
+            case .loaded:
+                if store.memories.isMemoryDisabled {
+                    memoryMessage("记忆已关闭,可以在编辑里重新打开", systemImage: "moon.zzz")
+                } else if store.memories.items.isEmpty {
+                    memoryMessage("TA 还没有记住什么,多聊聊吧", systemImage: nil)
+                } else {
+                    memoryPreviewRows
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var memorySkeleton: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(0 ..< 3, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.bbSeparator)
+                    .frame(height: 15)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func memoryMessage(_ text: String, systemImage: String?) -> some View {
+        HStack(spacing: 6) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.footnote)
+            }
+            Text(text)
+        }
+        .font(.bbCaption)
+        .foregroundStyle(Color.bbSubtext)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+    }
+
+    private var memoryPreviewRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(store.memories.items) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.text)
+                        .font(.bbMessage)
+                        .foregroundStyle(Color.bbInk)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let formedAt = item.formedAt {
+                        Text(formedAt, format: .dateTime.year().month().day())
+                            .font(.bbCaption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                }
+                .padding(.vertical, 8)
+                if item.id != store.memories.items.last?.id {
+                    Divider().overlay(Color.bbSeparator)
+                }
+            }
+        }
+    }
+
+    // MARK: - 动作
+
+    private func prepareAndLoad() async {
+        await store.memories.load()
+    }
+
+    private func openChat() async {
+        if let target = await store.openChat() {
+            chatTarget = target
+        } else {
+            toast = BBToastMessage("没进去,稍后再试", isError: true)
+        }
+    }
+}
+
+#Preview("浅色") {
+    NavigationStack {
+        CharacterDetailView(
+            character: CharacterSummary(
+                id: "b3f6c8d2-0000-4000-8000-000000000003",
+                name: "小满",
+                avatarUrl: nil,
+                memoryEnabled: true,
+                createdAt: .now
+            ),
+            client: AppState().client,
+            onSessionExpired: {}
+        )
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.light)
+}
+
+#Preview("深色") {
+    NavigationStack {
+        CharacterDetailView(
+            character: CharacterSummary(
+                id: "b3f6c8d2-0000-4000-8000-000000000003",
+                name: "小满",
+                avatarUrl: nil,
+                memoryEnabled: true,
+                createdAt: .now
+            ),
+            client: AppState().client,
+            onSessionExpired: {}
+        )
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.dark)
+}

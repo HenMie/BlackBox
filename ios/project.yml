@@ -1,0 +1,83 @@
+name: BlackBox
+options:
+  bundleIdPrefix: com.blackbox
+  createIntermediateGroups: true
+
+configs:
+  Dev: debug
+  Prod: release
+
+configFiles:
+  Dev: Configs/Dev.xcconfig
+  Prod: Configs/Prod.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+
+packages:
+  DesignSystem:
+    path: Packages/DesignSystem
+  Networking:
+    path: Packages/Networking
+  Persistence:
+    path: Packages/Persistence
+
+targets:
+  BlackBox:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: BlackBox
+    info:
+      path: BlackBox/Info.plist
+      properties:
+        CFBundleDisplayName: BlackBox
+        API_BASE_URL: $(API_BASE_URL)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # 脚手架阶段:统一允许本地 http。Prod 上线前应移除并走 https。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.blackbox.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - package: DesignSystem
+      - package: Networking
+      - package: Persistence
+
+schemes:
+  BlackBox-Dev:
+    build:
+      targets:
+        BlackBox: all
+    run:
+      config: Dev
+    test:
+      config: Dev
+    profile:
+      config: Dev
+    analyze:
+      config: Dev
+    archive:
+      config: Dev
+  BlackBox-Prod:
+    build:
+      targets:
+        BlackBox: all
+    run:
+      config: Prod
+    test:
+      config: Prod
+    profile:
+      config: Prod
+    analyze:
+      config: Prod
+    archive:
+      config: Prod

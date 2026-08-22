@@ -1,0 +1,175 @@
+import SwiftUI
+import DesignSystem
+
+/// P7 记忆列表页(F5 信任闭环:记忆永远可见、可删)。
+/// 每条:内容全文 + 形成时间;左滑 / 长按 → 删除(二次确认:"删除后 TA 将不再记得这件事")。
+/// 三态:骨架 / 空态("TA 还没有记住什么" + 返回聊天引导)/ "记忆服务暂时不可用"(F8 单独故障)。
+struct MemoryListView: View {
+    let character: CharacterSummary
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var store: MemoryListStore?
+    @State private var deleteTarget: MemoryItem?
+
+    var body: some View {
+        content
+            .background(Color.bbBackground)
+            .navigationTitle("TA 的记忆")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await prepareAndLoad() }
+            .alert("删除这条记忆?", isPresented: Binding(
+                get: { deleteTarget != nil },
+                set: { if !$0 { deleteTarget = nil } }
+            )) {
+                Button("删除", role: .destructive) {
+                    if let deleteTarget {
+                        Task { await store?.delete(deleteTarget) }
+                    }
+                    deleteTarget = nil
+                }
+                Button("取消", role: .cancel) { deleteTarget = nil }
+            } message: {
+                Text("删除后 TA 将不再记得这件事")
+            }
+            .bbToast(Binding(
+                get: { store?.toast },
+                set: { store?.toast = $0 }
+            ))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch store?.phase ?? .loading {
+        case .loading:
+            skeleton
+        case .unavailable:
+            // F8:记忆是独立服务,可单独故障;错误态给重试,不弹窗。
+            VStack {
+                Spacer()
+                BBEmptyState(
+                    title: "记忆服务暂时不可用",
+                    message: "稍后再试",
+                    actionTitle: "重试"
+                ) { Task { await store?.load() } }
+                Spacer()
+            }
+        case .loaded:
+            if let store, store.isMemoryDisabled {
+                BBEmptyState(
+                    title: "TA 的记忆已关闭",
+                    message: "可以在编辑伙伴里重新打开"
+                )
+            } else if let store, !store.items.isEmpty {
+                memoryList(store)
+            } else {
+                // 空态 + 返回聊天的引导(P7)。
+                BBEmptyState(
+                    title: "TA 还没有记住什么",
+                    message: "多聊聊,TA 会慢慢记住你们的事",
+                    actionTitle: "回到聊天"
+                ) { dismiss() }
+            }
+        }
+    }
+
+    /// 加载态:骨架行 4 条。
+    private var skeleton: some View {
+        VStack(spacing: 14) {
+            ForEach(0 ..< 4, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.bbSeparator)
+                        .frame(height: 16)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.bbSeparator)
+                        .frame(width: 120, height: 12)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+            }
+            Spacer()
+        }
+        .padding(.top, 20)
+        .accessibilityHidden(true)
+    }
+
+    private func memoryList(_ store: MemoryListStore) -> some View {
+        List(store.items) { item in
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.text)
+                    .bbMessageTextStyle()
+                    .foregroundStyle(Color.bbInk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let formedAt = item.formedAt {
+                    Text(formedAt, format: .dateTime.year().month().day())
+                        .font(.bbCaption)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.bbSubtext)
+                }
+            }
+            .padding(.vertical, 6)
+            // observation 是派生印象,上游不允许作废(PATCH 400),不给删除入口。
+            .swipeActions(edge: .trailing) {
+                if !item.isObservation {
+                    Button(role: .destructive) { deleteTarget = item } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                    .tint(Color.bbDanger)
+                }
+            }
+            .contextMenu {
+                if !item.isObservation {
+                    Button(role: .destructive) { deleteTarget = item } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .refreshable { await store.load() }
+    }
+
+    private func prepareAndLoad() async {
+        if store == nil {
+            store = MemoryListStore(
+                client: appState.client,
+                characterId: character.id,
+                onSessionExpired: { appState.noteSessionExpired() }
+            )
+        }
+        await store?.load()
+    }
+}
+
+#Preview("浅色") {
+    NavigationStack {
+        MemoryListView(character: CharacterSummary(
+            id: "b3f6c8d2-0000-4000-8000-000000000003",
+            name: "小满",
+            avatarUrl: nil,
+            memoryEnabled: true,
+            createdAt: .now
+        ))
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.light)
+}
+
+#Preview("深色") {
+    NavigationStack {
+        MemoryListView(character: CharacterSummary(
+            id: "b3f6c8d2-0000-4000-8000-000000000003",
+            name: "小满",
+            avatarUrl: nil,
+            memoryEnabled: true,
+            createdAt: .now
+        ))
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.dark)
+}

@@ -1,0 +1,173 @@
+import Foundation
+import SwiftData
+import Networking
+import Persistence
+import DesignSystem
+
+/// 伙伴摘要:列表 / 编辑表单 / 占位主页共用的值类型。
+/// 字段对齐 openapi.json `CharacterResponse` 的一期所需子集。
+struct CharacterSummary: Identifiable, Equatable, Hashable {
+    let id: String
+    let name: String
+    let avatarUrl: String?
+    let memoryEnabled: Bool
+    let createdAt: Date
+
+    init(_ response: Components.Schemas.CharacterResponse) {
+        id = response.id
+        name = response.name
+        avatarUrl = response.avatarUrl
+        memoryEnabled = response.memoryEnabled
+        createdAt = response.createdAt
+    }
+
+    init(_ cached: CachedCharacter) {
+        id = cached.id
+        name = cached.name
+        avatarUrl = cached.avatarUrl
+        memoryEnabled = cached.memoryEnabled
+        createdAt = cached.createdAt
+    }
+
+    init(id: String, name: String, avatarUrl: String?, memoryEnabled: Bool, createdAt: Date) {
+        self.id = id
+        self.name = name
+        self.avatarUrl = avatarUrl
+        self.memoryEnabled = memoryEnabled
+        self.createdAt = createdAt
+    }
+}
+
+/// 伙伴 Tab 数据层:网络为先,成功写缓存;失败 / 离线读缓存(与会话列表同策略)。
+@Observable
+@MainActor
+final class CharacterListStore {
+    enum Phase: Equatable {
+        case loading
+        case loaded
+        case failed
+    }
+
+    private let client: BlackBoxClient
+    private let container: ModelContainer?
+    private let onSessionExpired: () -> Void
+
+    private(set) var phase: Phase = .loading
+    private(set) var items: [CharacterSummary] = []
+    private(set) var isShowingStaleCache = false
+    var toast: BBToastMessage?
+
+    init(
+        client: BlackBoxClient,
+        container: ModelContainer?,
+        onSessionExpired: @escaping () -> Void
+    ) {
+        self.client = client
+        self.container = container
+        self.onSessionExpired = onSessionExpired
+    }
+
+    func load() async {
+        if items.isEmpty {
+            loadFromCache()
+            if items.isEmpty { phase = .loading }
+        }
+        await refresh()
+    }
+
+    func refresh() async {
+        do {
+            let characters = try await client.listCharacters()
+            writeCache(characters)
+            items = characters.map(CharacterSummary.init)
+            phase = .loaded
+            isShowingStaleCache = false
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            if items.isEmpty { loadFromCache() }
+            isShowingStaleCache = !items.isEmpty
+            phase = items.isEmpty ? .failed : .loaded
+        }
+    }
+
+    /// 删除伙伴(P5 二次确认后的执行):连带删除 TA 的全部记忆与所有会话,
+    /// 本地同时清掉角色缓存与其会话缓存。
+    func delete(_ character: CharacterSummary) async {
+        do {
+            try await client.deleteCharacter(id: character.id)
+            noteDeleted(characterId: character.id)
+            toast = BBToastMessage("已删除")
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+        }
+    }
+
+    /// 删除已在别处完成(编辑表单内)时的本地收尾:清缓存 + 移出列表。
+    func noteDeleted(characterId: String) {
+        removeFromCache(characterId: characterId)
+        items.removeAll { $0.id == characterId }
+        toast = BBToastMessage("已删除")
+    }
+
+    // MARK: - Cache
+
+    private func loadFromCache() {
+        guard let container else { return }
+        let context = ModelContext(container)
+        let cached = (try? context.fetch(FetchDescriptor<CachedCharacter>(
+            sortBy: [SortDescriptor(\.createdAt)]
+        ))) ?? []
+        items = cached.map(CharacterSummary.init)
+        if !cached.isEmpty { phase = .loaded }
+    }
+
+    private func writeCache(_ characters: [Components.Schemas.CharacterResponse]) {
+        guard let container else { return }
+        let context = ModelContext(container)
+        let cached = (try? context.fetch(FetchDescriptor<CachedCharacter>())) ?? []
+        let byId = Dictionary(uniqueKeysWithValues: cached.map { ($0.id, $0) })
+        let liveIds = Set(characters.map(\.id))
+        for character in characters {
+            if let existing = byId[character.id] {
+                existing.name = character.name
+                existing.avatarUrl = character.avatarUrl
+                existing.isDefault = character.isDefault
+                existing.memoryEnabled = character.memoryEnabled
+                existing.createdAt = character.createdAt
+                existing.updatedAt = character.updatedAt
+            } else {
+                context.insert(CachedCharacter(
+                    id: character.id,
+                    name: character.name,
+                    avatarUrl: character.avatarUrl,
+                    isDefault: character.isDefault,
+                    memoryEnabled: character.memoryEnabled,
+                    createdAt: character.createdAt,
+                    updatedAt: character.updatedAt
+                ))
+            }
+        }
+        for stale in cached where !liveIds.contains(stale.id) {
+            context.delete(stale)
+        }
+        try? context.save()
+    }
+
+    private func removeFromCache(characterId: String) {
+        guard let container else { return }
+        let context = ModelContext(container)
+        let characters = (try? context.fetch(FetchDescriptor<CachedCharacter>(
+            predicate: #Predicate { $0.id == characterId }
+        ))) ?? []
+        characters.forEach(context.delete)
+        // 会话级联删除:本地缓存同步清掉该伙伴的会话(后端已连带删除)。
+        let conversations = (try? context.fetch(FetchDescriptor<CachedConversation>(
+            predicate: #Predicate { $0.characterId == characterId }
+        ))) ?? []
+        conversations.forEach(context.delete)
+        try? context.save()
+    }
+}

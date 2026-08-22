@@ -1,0 +1,4 @@
+// Dev 环境:本地 Rust 后端
+// 配合 Info.plist 的 NSAllowsLocalNetworking 允许 http/localhost。
+// 注意:xcconfig 中 // 会被当作注释,用 $(/) 转义斜杠。
+API_BASE_URL = http:/$(/)/127.0.0.1:8080

@@ -1,0 +1,79 @@
+import Foundation
+import SwiftData
+import Networking
+import Persistence
+
+/// App 级状态:启动分流(F0)与登录失效处理(F8)。
+/// 只持有一个 BlackBoxClient 实例,全 App 共享(内部含 token 生命周期与 SSE 重连)。
+@Observable
+@MainActor
+final class AppState {
+    enum AuthState: Equatable {
+        /// 启动检查中(显示启动页)。
+        case checking
+        /// 未登录;sessionExpired = true 表示"登录已过期被退回"(F8),登录页顶部要多一行说明。
+        case unauthenticated(sessionExpired: Bool)
+        case authenticated
+    }
+
+    private(set) var authState: AuthState = .checking
+    let client: BlackBoxClient
+    /// SwiftData 容器(会话/角色本地缓存);创建失败时退化为内存容器,缓存失效不阻断使用。
+    let modelContainer: ModelContainer?
+    /// 鉴权头像加载与内存缓存(媒体端点需 token)。
+    let avatarImages: AvatarImageStore
+
+    /// 登录成功记住邮箱(下次预填,密码不记,P1 边界)。
+    private static let lastEmailKey = "bb.lastLoginEmail"
+    var lastLoginEmail: String? {
+        UserDefaults.standard.string(forKey: Self.lastEmailKey)
+    }
+
+    init() {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String
+        let baseURL = raw.flatMap(URL.init(string:)) ?? URL(string: "http://127.0.0.1:8080")!
+        let client = BlackBoxClient(baseURL: baseURL)
+        self.client = client
+        self.avatarImages = AvatarImageStore(client: client)
+        self.modelContainer = (try? PersistenceModelContainer.makeContainer())
+            ?? (try? PersistenceModelContainer.makeContainer(inMemory: true))
+    }
+
+    /// F0 启动分流:refresh token 存在则静默续期(access token 只在内存,
+    /// 冷启动必然为空,需经 refresh 恢复会话);失败按 F8 异常路径处理。
+    /// 不做人造延迟,检查完成即分流(P0 ≤1s 指无网络异常的正常路径)。
+    func start() async {
+        guard await client.session.tokenStore.currentRefreshToken() != nil else {
+            authState = .unauthenticated(sessionExpired: false)
+            return
+        }
+        do {
+            try await client.session.refreshNow()
+            authState = .authenticated
+        } catch APIError.unauthenticated {
+            // F8:refresh 被吊销,静默退回登录页 + 一行说明;本地缓存不清,重登后回来。
+            authState = .unauthenticated(sessionExpired: true)
+        } catch {
+            // 网络等瞬时错误:不退登,按已登录进入(离线容忍),后续请求各自报错/重试。
+            authState = .authenticated
+        }
+    }
+
+    /// 登录 / 注册成功(注册成功即登录,F1)。
+    func didLogin(email: String) {
+        UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
+        authState = .authenticated
+    }
+
+    /// F8:任意已认证请求拿到 APIError.unauthenticated(refresh 链路已失败)时,
+    /// 各数据层调用此入口静默退回登录页(本地数据不清)。
+    func noteSessionExpired() {
+        authState = .unauthenticated(sessionExpired: true)
+    }
+
+    /// 登出(吊销 refresh token)。设置页 P8 调用。
+    func signOut() async {
+        try? await client.logout()
+        authState = .unauthenticated(sessionExpired: false)
+    }
+}
