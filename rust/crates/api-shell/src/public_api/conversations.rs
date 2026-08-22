@@ -25,6 +25,11 @@ use super::idempotency::{
     Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
     complete as complete_idempotency, request_hash, required_key,
 };
+use super::prompts::{
+    RenderPreviewBlock, RenderPreviewInputBlock, build_preview_system_context,
+    chat_recent_messages_count, load_profile_user_context, render_preview_input_block_from_pg,
+    render_preview_prep_response,
+};
 use super::{
     error::{ApiError, ErrorBody},
     middleware::AuthUser,
@@ -38,6 +43,7 @@ use crate::{
     hindsight::{HindsightError, memory_bank_id},
     preflight_conversation_chat_import, preflight_conversation_create,
     preflight_conversation_delete, preflight_conversation_update,
+    prompt_variable_catalog_contracts,
 };
 
 #[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
@@ -248,6 +254,9 @@ struct ConversationStreamContext {
     generation_max_tokens: i32,
     reasoning_effort: Option<String>,
     thinking_mode: String,
+    user_timezone: String,
+    chat_scheme_id: Option<Uuid>,
+    prompt_template_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -467,8 +476,11 @@ fn conversation_stream_context_query() -> &'static str {
        COALESCE(ch.memory_enabled, FALSE) AS memory_enabled, \
        mp.id AS model_preset_id, c.temperature AS generation_temperature, \
        c.top_p AS generation_top_p, c.max_tokens AS generation_max_tokens, \
-       c.reasoning_effort AS reasoning_effort, c.thinking_mode \
+       c.reasoning_effort AS reasoning_effort, c.thinking_mode, \
+       u.timezone AS user_timezone, \
+       ch.chat_scheme_id, ch.prompt_template_id \
      FROM conversations c \
+     JOIN users u ON u.id = c.user_id \
      LEFT JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id \
      LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
      LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
@@ -1956,6 +1968,9 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         generation_max_tokens: row.get("generation_max_tokens"),
         reasoning_effort: row.get("reasoning_effort"),
         thinking_mode: row.get("thinking_mode"),
+        user_timezone: row.get("user_timezone"),
+        chat_scheme_id: row.get("chat_scheme_id"),
+        prompt_template_id: row.get("prompt_template_id"),
     }
 }
 
@@ -2004,12 +2019,20 @@ fn compose_chat_generation_prompt(
     history: &[MessagePromptRow],
     recall_context: Option<&str>,
     latest_user_sent_media: bool,
+    template: Option<&ChatTemplateSections>,
 ) -> ChatGenerationPrompt {
-    let system = [
-        "Continue the conversation as the assistant.",
-        "Preserve the established tone and respond to the latest user turn.",
-    ]
-    .join("\n");
+    // With no resolved template the hardcoded preamble is kept verbatim so
+    // unbound users see zero behavior change.
+    let system = template
+        .filter(|template| !template.system.is_empty())
+        .map(|template| template.system.join("\n\n"))
+        .unwrap_or_else(|| {
+            [
+                "Continue the conversation as the assistant.",
+                "Preserve the established tone and respond to the latest user turn.",
+            ]
+            .join("\n")
+        });
     let mut messages = Vec::new();
     if let Some(recall_context) = recall_context
         .map(str::trim)
@@ -2030,6 +2053,18 @@ fn compose_chat_generation_prompt(
     if latest_user_sent_media {
         messages.push("[latest_user_input] User sent media or a sticker attachment.".to_string());
     }
+    // Non-system template blocks (e.g. a `user` block carrying
+    // {{chat.current_input}}) are appended after the conversation as sections
+    // headed by their role, preserving template order. The provider gateway
+    // consumes a single flattened prompt string, so role blocks cannot become
+    // separate chat messages here.
+    if let Some(template) = template {
+        for (role, content) in &template.role_blocks {
+            messages.push(String::new());
+            messages.push(format!("[{role}]"));
+            messages.push(content.clone());
+        }
+    }
 
     let messages = messages.join("\n").trim().to_string();
     let rendered = format!("{system}\n\n{messages}");
@@ -2047,8 +2082,179 @@ fn compose_chat_generation_prompt(
     }
 }
 
+/// Rendered prompt-template blocks split for single-string composition:
+/// `system` holds the rendered system-role blocks in `order_no` order;
+/// `role_blocks` holds the remaining blocks as `(role, content)` pairs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChatTemplateSections {
+    system: Vec<String>,
+    role_blocks: Vec<(String, String)>,
+}
+
+fn chat_template_sections_from_rendered(
+    rendered_blocks: Vec<RenderPreviewBlock>,
+) -> ChatTemplateSections {
+    let mut system = Vec::new();
+    let mut role_blocks = Vec::new();
+    for block in rendered_blocks {
+        let content = block.content.trim().to_string();
+        if content.is_empty() {
+            continue;
+        }
+        if block.role == "system" {
+            system.push(content);
+        } else {
+            role_blocks.push((block.role, content));
+        }
+    }
+    ChatTemplateSections {
+        system,
+        role_blocks,
+    }
+}
+
+/// Seeds every catalog variable declared for the `chat` scope with an empty
+/// value so known-but-unsupplied variables (e.g. `memory.structured_hits`,
+/// which the Rust chat path cannot load yet) render as empty strings instead
+/// of leaking raw `{{...}}` placeholders into the prompt. Unknown variables
+/// still pass through untouched, matching preview semantics.
+fn seed_chat_scope_variables() -> HashMap<String, HashMap<String, String>> {
+    let mut context: HashMap<String, HashMap<String, String>> = HashMap::new();
+    for namespace in prompt_variable_catalog_contracts().namespaces {
+        let values = context.entry(namespace.namespace).or_default();
+        for variable in namespace.variables {
+            if variable.scopes.iter().any(|scope| scope == "chat") {
+                values.entry(variable.key).or_default();
+            }
+        }
+    }
+    context
+}
+
+/// Pure part of the runtime variable context: merges the preloaded
+/// `system`/`user` namespaces with the runtime-supplied chat and memory
+/// variables. `chat.recent_messages` is built from the already-loaded history
+/// (whose tail is the current user message), honoring the template's
+/// `count` parameter; `memory.chat_hits` carries the recall result.
+fn chat_template_variable_context(
+    character_name: &str,
+    system: HashMap<String, String>,
+    user: HashMap<String, String>,
+    blocks: &[RenderPreviewInputBlock],
+    history: &[MessagePromptRow],
+    current_input: &str,
+    recall_context: Option<&str>,
+) -> HashMap<String, HashMap<String, String>> {
+    let mut context = seed_chat_scope_variables();
+    let system_values = context.entry("system".to_string()).or_default();
+    system_values.extend(system);
+    system_values.insert("character_name".to_string(), character_name.to_string());
+    context.entry("user".to_string()).or_default().extend(user);
+
+    let chat_values = context.entry("chat".to_string()).or_default();
+    chat_values.insert("current_input".to_string(), current_input.to_string());
+    let count = chat_recent_messages_count(blocks);
+    let recent: Vec<String> = history
+        .iter()
+        .filter_map(|message| {
+            let content = message.content.trim();
+            (!content.is_empty()).then(|| format!("[{}] {}", message.role, content))
+        })
+        .collect();
+    let start = recent.len().saturating_sub(count);
+    chat_values.insert("recent_messages".to_string(), recent[start..].join("\n"));
+
+    if let Some(recall_context) = recall_context
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        context
+            .entry("memory".to_string())
+            .or_default()
+            .insert("chat_hits".to_string(), recall_context.to_string());
+    }
+    context
+}
+
+async fn build_chat_template_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    blocks: &[RenderPreviewInputBlock],
+    history: &[MessagePromptRow],
+    parent_message: &ChatGenerationMessage,
+    recall_context: Option<&str>,
+) -> Result<HashMap<String, HashMap<String, String>>, ApiError> {
+    let system = build_preview_system_context(pool, &context.user_timezone).await?;
+    // `user.*` must follow the identity bound to the conversation, not the
+    // account default profile.
+    let user = load_profile_user_context(pool, user_id, context.user_profile_id).await?;
+    let current_input = parent_message.content.as_deref().unwrap_or("").trim();
+    Ok(chat_template_variable_context(
+        &context.character_name,
+        system,
+        user,
+        blocks,
+        history,
+        current_input,
+        recall_context,
+    ))
+}
+
+/// Resolves the chat-scope template for a run. Precedence:
+/// `character.chat_scheme_id` → its scheme's template, then the legacy
+/// `character.prompt_template_id`, then the user's default chat scheme, then
+/// the user's default chat template. The outer `prompt_templates` filter
+/// enforces ownership and `scope = 'chat'` for every candidate; when nothing
+/// resolves, the caller keeps the hardcoded prompt preamble.
+fn chat_prompt_template_resolution_query() -> &'static str {
+    "SELECT t.id FROM prompt_templates t \
+     WHERE t.user_id = $2 AND t.scope = 'chat' AND t.id = COALESCE( \
+       (SELECT s.template_id FROM prompt_schemes s \
+         WHERE s.id = $1 AND s.user_id = $2 AND s.scope = 'chat'), \
+       $3, \
+       (SELECT d.template_id FROM prompt_schemes d \
+         WHERE d.user_id = $2 AND d.scope = 'chat' AND d.is_default LIMIT 1), \
+       (SELECT dt.id FROM prompt_templates dt \
+         WHERE dt.user_id = $2 AND dt.scope = 'chat' AND dt.is_default LIMIT 1)) \
+     LIMIT 1"
+}
+
+async fn resolve_chat_prompt_template_id(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+) -> Result<Option<Uuid>, ApiError> {
+    sqlx::query_scalar(chat_prompt_template_resolution_query())
+        .bind(context.chat_scheme_id)
+        .bind(user_id)
+        .bind(context.prompt_template_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to resolve chat prompt template"))
+}
+
+async fn load_chat_template_blocks(
+    pool: &PgPool,
+    template_id: Uuid,
+) -> Result<Vec<RenderPreviewInputBlock>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load chat prompt blocks"))?;
+    Ok(rows
+        .into_iter()
+        .map(render_preview_input_block_from_pg)
+        .collect())
+}
+
 async fn build_chat_generation_prompt(
     pool: &PgPool,
+    user_id: Uuid,
     context: &ConversationStreamContext,
     parent_message: &ChatGenerationMessage,
     recall_context: Option<&str>,
@@ -2058,10 +2264,33 @@ async fn build_chat_generation_prompt(
     let latest_user_sent_media =
         parent_content.is_empty() && count_message_media(pool, parent_message.id).await? > 0;
 
+    let template = match resolve_chat_prompt_template_id(pool, user_id, context).await? {
+        Some(template_id) => {
+            let blocks = load_chat_template_blocks(pool, template_id).await?;
+            let variable_context = build_chat_template_context(
+                pool,
+                user_id,
+                context,
+                &blocks,
+                &history,
+                parent_message,
+                recall_context,
+            )
+            .await?;
+            // Reuse the preview renderer so runtime substitution stays in
+            // lockstep with what the template editor shows.
+            let rendered =
+                render_preview_prep_response(blocks, variable_context, &HashMap::new());
+            Some(chat_template_sections_from_rendered(rendered.rendered_blocks))
+        }
+        None => None,
+    };
+
     Ok(compose_chat_generation_prompt(
         &history,
         recall_context,
         latest_user_sent_media,
+        template.as_ref(),
     ))
 }
 
@@ -2344,6 +2573,11 @@ async fn replace_hindsight_conversation_document_with_operation_id(
         generation_max_tokens: 1,
         reasoning_effort: None,
         thinking_mode: "auto".to_string(),
+        // Prompt-template binding fields are unused on the memory-document
+        // replacement path; it never composes a generation prompt.
+        user_timezone: "UTC".to_string(),
+        chat_scheme_id: None,
+        prompt_template_id: None,
     };
     let messages = sqlx::query(
         "WITH RECURSIVE active_chain AS (
@@ -2675,6 +2909,12 @@ fn prompt_inspect_event(
     generation: &crate::BackendTextGenerateResponse,
 ) -> Value {
     let token_estimate = prompt.context_usage.total_prompt_tokens;
+    // NOTE: the gateway consumes one flattened prompt string, so the event
+    // reports a single `template_messages` section (the key is part of the
+    // frontend prompt-inspector contract). When a prompt template is bound,
+    // its rendered blocks are already baked into `prompt.rendered`; splitting
+    // the event into per-block sections is left for the multi-message gateway
+    // contract follow-up.
     json!({
         "message_id": assistant_message_id.to_string(),
         "model_info": {
@@ -2859,9 +3099,14 @@ async fn produce_chat_sse(
         None
     };
 
-    let prompt =
-        build_chat_generation_prompt(pool, &context, &parent_message, recall_context.as_deref())
-            .await?;
+    let prompt = build_chat_generation_prompt(
+        pool,
+        user_id,
+        &context,
+        &parent_message,
+        recall_context.as_deref(),
+    )
+    .await?;
     let model_preset_id = context.model_preset_id.ok_or_else(|| {
         ApiError::conflict("Conversation model is not configured; select an available model")
     })?;
@@ -3317,7 +3562,8 @@ mod tests {
         chat_import_branch_siblings_query, chat_import_existing_active_messages_query,
         chat_import_insert_message_query, chat_import_update_head_query,
         chat_import_update_parent_query, chat_memory_recall_request,
-        compose_chat_generation_prompt, conversation_create_fields,
+        chat_prompt_template_resolution_query, chat_template_sections_from_rendered,
+        chat_template_variable_context, compose_chat_generation_prompt, conversation_create_fields,
         conversation_delete_inventory_query, conversation_detail_query, conversation_update_fields,
         create_conversation, create_conversation_query, delete_conversation,
         delete_conversation_query, delete_relationship_mental_model, expected_import_extension,
@@ -3333,6 +3579,7 @@ mod tests {
         conversation_read_contracts,
         hindsight::{HindsightError, HindsightPort},
         public_api::middleware::AuthUser,
+        public_api::prompts::{RenderPreviewInputBlock, render_preview_prep_response},
     };
     use async_trait::async_trait;
     use std::sync::{Arc, Mutex};
@@ -3438,6 +3685,7 @@ mod tests {
             }],
             Some("Alice likes tea"),
             true,
+            None,
         );
 
         assert_eq!(
@@ -3482,11 +3730,177 @@ mod tests {
             generation_max_tokens: 128,
             reasoning_effort: None,
             thinking_mode: "auto".to_string(),
+            user_timezone: "UTC".to_string(),
+            chat_scheme_id: None,
+            prompt_template_id: None,
         });
 
         assert_eq!(request["id"], format!("relationship-{profile_id}"));
         assert_eq!(request["tags"], json!([format!("profile:{profile_id}")]));
         assert_eq!(request["trigger"]["refresh_after_consolidation"], true);
+    }
+
+    fn template_block(
+        role: &str,
+        content: &str,
+        enabled: bool,
+        order_no: i32,
+    ) -> RenderPreviewInputBlock {
+        RenderPreviewInputBlock {
+            block_id: Uuid::new_v4(),
+            role: role.to_string(),
+            title: format!("{role} block"),
+            content: content.to_string(),
+            enabled,
+            order_no,
+        }
+    }
+
+    #[test]
+    fn chat_prompt_uses_bound_template_blocks_with_substituted_variables() {
+        let history = [
+            MessagePromptRow {
+                role: "user".to_string(),
+                content: "hi".to_string(),
+            },
+            MessagePromptRow {
+                role: "assistant".to_string(),
+                content: "hello there".to_string(),
+            },
+        ];
+        let blocks = vec![
+            template_block(
+                "system",
+                "You are {{system.character_name}} talking to {{user.username}}.",
+                true,
+                0,
+            ),
+            template_block("system", "disabled block must not render", false, 1),
+            template_block("user", "Current input: {{chat.current_input}}", true, 2),
+        ];
+        let variable_context = chat_template_variable_context(
+            "Magi",
+            std::collections::HashMap::from([("date".to_string(), "2026-08-22".to_string())]),
+            std::collections::HashMap::from([("username".to_string(), "alice".to_string())]),
+            &blocks,
+            &history,
+            "how are you?",
+            Some("Alice likes tea"),
+        );
+        let rendered =
+            render_preview_prep_response(blocks, variable_context, &std::collections::HashMap::new());
+        let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
+
+        let prompt =
+            compose_chat_generation_prompt(&history, Some("Alice likes tea"), false, Some(&sections));
+
+        assert_eq!(
+            prompt.rendered,
+            "You are Magi talking to alice.\n\n[Related Memories]\nAlice likes tea\n\n[Conversation]\n[user] hi\n[assistant] hello there\n\n[user]\nCurrent input: how are you?"
+        );
+        assert!(!prompt.rendered.contains("Continue the conversation"));
+        assert!(!prompt.rendered.contains("disabled block"));
+        assert_eq!(
+            prompt.context_usage.total_prompt_tokens,
+            prompt.rendered.split_whitespace().count()
+        );
+    }
+
+    #[test]
+    fn chat_prompt_falls_back_to_hardcoded_system_when_template_has_no_system_blocks() {
+        let history = [MessagePromptRow {
+            role: "user".to_string(),
+            content: "hi".to_string(),
+        }];
+        let blocks = vec![template_block(
+            "user",
+            "Current input: {{chat.current_input}}",
+            true,
+            0,
+        )];
+        let variable_context = chat_template_variable_context(
+            "Magi",
+            std::collections::HashMap::new(),
+            std::collections::HashMap::new(),
+            &blocks,
+            &history,
+            "hi",
+            None,
+        );
+        let rendered =
+            render_preview_prep_response(blocks, variable_context, &std::collections::HashMap::new());
+        let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
+
+        let prompt = compose_chat_generation_prompt(&history, None, false, Some(&sections));
+
+        assert!(
+            prompt.rendered.starts_with(
+                "Continue the conversation as the assistant.\nPreserve the established tone and respond to the latest user turn."
+            )
+        );
+        assert!(prompt.rendered.contains("\n\n[user]\nCurrent input: hi"));
+    }
+
+    #[test]
+    fn chat_template_context_supplies_runtime_variables() {
+        let history = [
+            MessagePromptRow {
+                role: "user".to_string(),
+                content: "one".to_string(),
+            },
+            MessagePromptRow {
+                role: "assistant".to_string(),
+                content: "two".to_string(),
+            },
+            MessagePromptRow {
+                role: "user".to_string(),
+                content: "three".to_string(),
+            },
+        ];
+        let blocks = vec![template_block(
+            "system",
+            "Recent: {{chat.recent_messages(count=2)}}",
+            true,
+            0,
+        )];
+
+        let context = chat_template_variable_context(
+            "Magi",
+            std::collections::HashMap::from([("date".to_string(), "2026-08-22".to_string())]),
+            std::collections::HashMap::from([("username".to_string(), "alice".to_string())]),
+            &blocks,
+            &history,
+            "three",
+            Some("Alice likes tea"),
+        );
+
+        assert_eq!(context["system"]["character_name"], "Magi");
+        assert_eq!(context["system"]["date"], "2026-08-22");
+        assert_eq!(context["user"]["username"], "alice");
+        assert_eq!(context["chat"]["current_input"], "three");
+        assert_eq!(
+            context["chat"]["recent_messages"],
+            "[assistant] two\n[user] three"
+        );
+        assert_eq!(context["memory"]["chat_hits"], "Alice likes tea");
+        // Catalog variables the runtime cannot supply yet are seeded empty so
+        // they render as "" instead of leaking raw placeholders.
+        assert_eq!(context["memory"]["structured_hits"], "");
+        assert_eq!(context["chat"]["recent_summary"], "");
+    }
+
+    #[test]
+    fn chat_template_resolution_query_encodes_binding_fallback_chain() {
+        let query = chat_prompt_template_resolution_query();
+
+        assert!(query.contains("FROM prompt_templates t"));
+        assert!(query.contains("t.user_id = $2 AND t.scope = 'chat'"));
+        assert!(query.contains("FROM prompt_schemes s"));
+        assert!(query.contains("s.id = $1"));
+        assert!(query.contains("$3"));
+        assert!(query.contains("d.is_default"));
+        assert!(query.contains("dt.is_default"));
+        assert!(query.contains("COALESCE"));
     }
 
     fn ts(value: &str) -> DateTime<Utc> {

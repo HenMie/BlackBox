@@ -824,7 +824,9 @@ fn block_row_from_pg(row: sqlx::postgres::PgRow) -> PromptBlockRow {
     }
 }
 
-fn render_preview_input_block_from_pg(row: sqlx::postgres::PgRow) -> RenderPreviewInputBlock {
+pub(crate) fn render_preview_input_block_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> RenderPreviewInputBlock {
     RenderPreviewInputBlock {
         block_id: row.get("id"),
         role: row.get("role"),
@@ -1900,7 +1902,7 @@ fn user_profile_context_row_from_pg(row: sqlx::postgres::PgRow) -> UserProfileCo
     }
 }
 
-async fn build_preview_system_context(
+pub(crate) async fn build_preview_system_context(
     pool: &PgPool,
     timezone: &str,
 ) -> Result<HashMap<String, String>, ApiError> {
@@ -1971,6 +1973,52 @@ async fn load_preview_user_context(
         ("persona".to_string(), String::new()),
         ("signature".to_string(), String::new()),
         ("birthday".to_string(), String::new()),
+    ]))
+}
+
+/// Runtime variant of `load_preview_user_context`: resolves the `user.*`
+/// namespace from a specific user profile (the identity bound to the
+/// conversation) instead of the default profile. Preview behavior is
+/// unchanged. A missing profile row yields empty values — the conversation
+/// foreign key makes this an edge case, and generation must not fail on it.
+pub(crate) async fn load_profile_user_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    profile_id: Uuid,
+) -> Result<HashMap<String, String>, ApiError> {
+    let row = sqlx::query(
+        "SELECT username, persona, signature, birthday \
+         FROM user_profiles WHERE user_id = $1 AND id = $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(profile_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load conversation user profile"))?;
+
+    let Some(row) = row else {
+        return Ok(HashMap::from([
+            ("username".to_string(), String::new()),
+            ("persona".to_string(), String::new()),
+            ("signature".to_string(), String::new()),
+            ("birthday".to_string(), String::new()),
+        ]));
+    };
+    let profile = user_profile_context_row_from_pg(row);
+    Ok(HashMap::from([
+        ("username".to_string(), profile.username),
+        ("persona".to_string(), profile.persona.unwrap_or_default()),
+        (
+            "signature".to_string(),
+            profile.signature.unwrap_or_default(),
+        ),
+        (
+            "birthday".to_string(),
+            profile
+                .birthday
+                .map(|birthday| birthday.to_string())
+                .unwrap_or_default(),
+        ),
     ]))
 }
 
@@ -2073,7 +2121,10 @@ fn is_preview_identifier(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|ch| ch == '_' || ch.is_alphanumeric())
 }
 
-fn parse_preview_variable_placeholder(text: &str, start: usize) -> Option<(usize, String, String)> {
+fn parse_preview_variable_placeholder(
+    text: &str,
+    start: usize,
+) -> Option<(usize, String, String, String)> {
     let rest = text.get(start..)?;
     if !rest.starts_with("{{") {
         return None;
@@ -2088,16 +2139,63 @@ fn parse_preview_variable_placeholder(text: &str, start: usize) -> Option<(usize
     if !is_preview_identifier(namespace) || !is_preview_identifier(key) {
         return None;
     }
+    let mut inner_params = "";
     if !params.is_empty() {
         if !params.starts_with('(') || !params.ends_with(')') {
             return None;
         }
-        let inner_params = &params[1..params.len() - 1];
+        inner_params = &params[1..params.len() - 1];
         if inner_params.contains(')') {
             return None;
         }
     }
-    Some((close + 2, namespace.to_string(), key.to_string()))
+    Some((
+        close + 2,
+        namespace.to_string(),
+        key.to_string(),
+        inner_params.to_string(),
+    ))
+}
+
+/// Default and clamp bounds for the `count` parameter of
+/// `chat.recent_messages`, mirroring the `prompt_variable_catalog` contract.
+const DEFAULT_RECENT_MESSAGES_COUNT: usize = 10;
+const MAX_RECENT_MESSAGES_COUNT: usize = 100;
+
+fn parse_recent_messages_count_param(params: &str) -> Option<usize> {
+    params.split(',').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        if name.trim() != "count" {
+            return None;
+        }
+        value.trim().parse::<usize>().ok()
+    })
+}
+
+/// Collects the `count` parameter of `chat.recent_messages(count=N)`
+/// placeholders across enabled blocks so the runtime can supply the matching
+/// history slice. Later occurrences override earlier ones; the result is
+/// clamped to the catalog contract range.
+pub(crate) fn chat_recent_messages_count(blocks: &[RenderPreviewInputBlock]) -> usize {
+    let mut count = DEFAULT_RECENT_MESSAGES_COUNT;
+    for block in blocks.iter().filter(|block| block.enabled) {
+        let mut search_at = 0;
+        while let Some(relative_start) = block.content[search_at..].find("{{") {
+            let start = search_at + relative_start;
+            match parse_preview_variable_placeholder(&block.content, start) {
+                Some((end, namespace, key, params)) => {
+                    if namespace == "chat" && key == "recent_messages"
+                        && let Some(parsed) = parse_recent_messages_count_param(&params)
+                    {
+                        count = parsed;
+                    }
+                    search_at = end;
+                }
+                None => search_at = start + 2,
+            }
+        }
+    }
+    count.clamp(1, MAX_RECENT_MESSAGES_COUNT)
 }
 
 fn render_preview_segments(
@@ -2111,7 +2209,8 @@ fn render_preview_segments(
 
     while let Some(relative_start) = text[search_at..].find("{{") {
         let start = search_at + relative_start;
-        if let Some((end, namespace, key)) = parse_preview_variable_placeholder(text, start) {
+        if let Some((end, namespace, key, _params)) = parse_preview_variable_placeholder(text, start)
+        {
             if start > cursor {
                 let plain = &text[cursor..start];
                 rendered.push_str(plain);
@@ -4014,7 +4113,8 @@ mod tests {
         RenderPreviewInputBlock, RenderPreviewRequest, SettingsGenerationConfig,
         SettingsModelProfileRow, SettingsModelUpdateRequest, SettingsModelsPath,
         UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
-        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
+        chat_recent_messages_count, count_scheme_bindings_from_rows,
+        count_template_bindings_from_rows, create_block,
         create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
         default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
         get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
@@ -4826,6 +4926,72 @@ mod tests {
         assert_eq!(
             response.rendered_blocks[0].segments[1].full_key.as_deref(),
             Some("chat.recent_messages")
+        );
+    }
+
+    fn recent_messages_block(content: &str, enabled: bool) -> RenderPreviewInputBlock {
+        RenderPreviewInputBlock {
+            block_id: Uuid::new_v4(),
+            role: "system".to_string(),
+            title: "recent".to_string(),
+            content: content.to_string(),
+            enabled,
+            order_no: 0,
+        }
+    }
+
+    #[test]
+    fn chat_recent_messages_count_defaults_parses_and_clamps() {
+        assert_eq!(chat_recent_messages_count(&[]), 10);
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block("{{chat.recent_messages}}", true)]),
+            10
+        );
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=3)}}",
+                true
+            )]),
+            3
+        );
+        // Disabled blocks do not contribute parameters.
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=3)}}",
+                false
+            )]),
+            10
+        );
+        // Later occurrences override earlier ones.
+        assert_eq!(
+            chat_recent_messages_count(&[
+                recent_messages_block("{{chat.recent_messages(count=3)}}", true),
+                recent_messages_block("{{chat.recent_messages(count=7)}}", true),
+            ]),
+            7
+        );
+        // Invalid values fall back to the default; huge values clamp to the
+        // catalog contract maximum.
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=abc)}}",
+                true
+            )]),
+            10
+        );
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=9999)}}",
+                true
+            )]),
+            100
+        );
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=0)}}",
+                true
+            )]),
+            1
         );
     }
 
