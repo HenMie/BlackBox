@@ -9,6 +9,7 @@ use blackbox_provider_gateway::{
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Utc};
+use redis::AsyncCommands;
 use reqwest::{Client, Method as ReqwestMethod};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,10 +17,19 @@ use sqlx::{PgPool, Row};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser, model_config::resolve_task_generation_config};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+    model_config::resolve_task_generation_config,
+};
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
+    moments_diary_worker_contracts::{
+        build_moment_ai_reply_worker_message_plan, build_moments_diary_reliable_queue_enqueue_plan,
+        build_moments_diary_reliable_queue_message,
+    },
+    reliable_queue_redis::RedisReliableQueueEnqueuePlan,
 };
 
 const DEFAULT_MOMENTS_LIMIT: i64 = 20;
@@ -38,7 +48,7 @@ pub struct MomentsFeedQuery {
     pub limit: Option<i64>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct MomentInteractionResponse {
     pub id: Uuid,
     pub moment_id: Uuid,
@@ -46,17 +56,23 @@ pub struct MomentInteractionResponse {
     pub interaction_type: String,
     pub content: Option<String>,
     pub actor_type: String,
+    /// 评论者的身份 id;仅用户评论(actor_type = "user")可能带值,
+    /// 身份被删除后为 null(评论保留,归因清空)。
+    pub user_profile_id: Option<Uuid>,
+    /// 评论者身份的 username,用于 iOS 显示「以某身份」小标;
+    /// AI 回复与已删除身份为 null。
+    pub user_profile_username: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct MomentMediaResponse {
     pub id: Uuid,
     pub media_asset_id: Uuid,
     pub display_order: i32,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct MomentResponse {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -72,7 +88,7 @@ pub struct MomentResponse {
     pub user_liked: bool,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct MomentFeedResponse {
     pub moments: Vec<MomentResponse>,
     pub next_cursor: Option<String>,
@@ -85,12 +101,15 @@ struct MomentFeedCursor {
     id: Uuid,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct MomentCommentCreate {
     pub content: String,
+    /// 评论者身份,必填且必须属于当前用户;服务端校验归属(不属于返回 404),
+    /// 评论成功后触发 AI 以该身份为对象的回复。
+    pub user_profile_id: Uuid,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct MomentGenerateRequest {
     pub character_id: Uuid,
     #[serde(default = "default_moment_trigger_type")]
@@ -106,7 +125,7 @@ pub struct MomentAiReplyCloseoutRequest {
     pub user_comment: String,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct LikeMomentResponse {
     pub liked: bool,
 }
@@ -138,6 +157,8 @@ struct MomentInteractionRow {
     interaction_type: String,
     content: Option<String>,
     actor_type: String,
+    user_profile_id: Option<Uuid>,
+    user_profile_username: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -154,9 +175,11 @@ fn default_moment_trigger_type() -> String {
 
 fn validate_moment_trigger_type(trigger_type: &str) -> Result<(), ApiError> {
     match trigger_type {
-        "manual" | "random" | "event" => Ok(()),
+        // scheduled = cron 调度器按 moment_auto_rule 自动发布(worker 侧
+        // generate_moment_closeout 复用同一入口,必须放行,否则 422)。
+        "manual" | "random" | "event" | "scheduled" => Ok(()),
         _ => Err(ApiError::unprocessable(
-            "trigger_type must match ^(manual|random|event)$",
+            "trigger_type must match ^(manual|random|event|scheduled)$",
         )),
     }
 }
@@ -166,6 +189,134 @@ fn validate_moments_limit(limit: i64) -> Result<(), ApiError> {
         return Err(ApiError::unprocessable("limit must be between 1 and 50"));
     }
     Ok(())
+}
+
+/// ai_characters.moment_auto_rule 的调度语义(migration 0001 默认结构):
+/// mode = fixed_time(每天定点)/ probability(周期掷骰)/ random_window(窗口内散布);
+/// daily_max_posts 为当日发布硬上限(所有 mode 共用)。解析宽容:字段缺失按
+/// migration 默认值回退,时间形如 "HH:MM" 且按 UTC 对齐(cron 的 target_minute
+/// 即 UTC 文本;用户本地时区个性化归后续波次)。
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MomentAutoRule {
+    pub mode: String,
+    /// fixed_time 模式的当天分钟序号("20:00" → 1200);解析失败为 None(不发布)。
+    pub fixed_time_minute: Option<i64>,
+    pub probability: f64,
+    pub interval_minutes: i64,
+    pub window_start_minute: Option<i64>,
+    pub window_end_minute: Option<i64>,
+    pub posts_per_day: i64,
+    pub daily_max_posts: i64,
+}
+
+/// 解析 jsonb rule;结构完全读不出(非对象等)返回 None,调度器跳过该角色
+/// 而不是 crash 整个 tick。
+pub(crate) fn parse_moment_auto_rule(raw: &serde_json::Value) -> Option<MomentAutoRule> {
+    let obj = raw.as_object()?;
+    let mode = obj
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("fixed_time")
+        .to_string();
+    let fixed_time_minute = obj
+        .get("fixed_time")
+        .and_then(|node| node.get("time"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(parse_hhmm_minute);
+    let probability = obj
+        .get("probability")
+        .and_then(|node| node.get("probability"))
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.3)
+        .clamp(0.0, 1.0);
+    let interval_minutes = obj
+        .get("probability")
+        .and_then(|node| node.get("interval_minutes"))
+        .and_then(serde_json::Value::as_i64)
+        .filter(|minutes| *minutes > 0)
+        .unwrap_or(60);
+    let window = obj.get("random_window");
+    let window_start_minute = window
+        .and_then(|node| node.get("start_time"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(parse_hhmm_minute);
+    let window_end_minute = window
+        .and_then(|node| node.get("end_time"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(parse_hhmm_minute);
+    let posts_per_day = window
+        .and_then(|node| node.get("posts_per_day"))
+        .and_then(serde_json::Value::as_i64)
+        .filter(|count| *count > 0)
+        .unwrap_or(1);
+    let daily_max_posts = obj
+        .get("daily_max_posts")
+        .and_then(serde_json::Value::as_i64)
+        .filter(|count| *count > 0)
+        .unwrap_or(1);
+    Some(MomentAutoRule {
+        mode,
+        fixed_time_minute,
+        probability,
+        interval_minutes,
+        window_start_minute,
+        window_end_minute,
+        posts_per_day,
+        daily_max_posts,
+    })
+}
+
+/// 本 tick 是否应发布:`target_minute` 形如 "2026-08-23T06:04Z"(UTC);
+/// `roll` ∈ [0,1) 由调用方掷一次(rand),判定本身是纯逻辑可单测。
+/// 未知 mode / 坏 rule 一律不发布(安全默认)。
+pub(crate) fn moment_should_publish_now(
+    rule: &MomentAutoRule,
+    target_minute: &str,
+    published_today: i64,
+    roll: f64,
+) -> bool {
+    if published_today >= rule.daily_max_posts {
+        return false;
+    }
+    let Some(now) = minute_of_day(target_minute) else {
+        return false;
+    };
+    match rule.mode.as_str() {
+        "fixed_time" => rule.fixed_time_minute.is_some_and(|minute| minute == now),
+        "probability" => {
+            rule.interval_minutes > 0 && now % rule.interval_minutes == 0 && roll < rule.probability
+        }
+        "random_window" => {
+            let (Some(start), Some(end)) = (rule.window_start_minute, rule.window_end_minute) else {
+                return false;
+            };
+            if !(start <= now && now < end) {
+                return false;
+            }
+            // 每个 tick 以 posts_per_day / 窗口分钟数 的概率入选,
+            // 期望≈posts_per_day,由 daily_max_posts 硬封顶兜底。
+            let window_minutes = (end - start).max(1);
+            roll < (rule.posts_per_day as f64 / window_minutes as f64).clamp(0.0, 1.0)
+        }
+        _ => false,
+    }
+}
+
+/// "HH:MM" → 当天分钟序号;格式/范围非法返回 None。
+fn parse_hhmm_minute(text: &str) -> Option<i64> {
+    let (hour, minute) = text.split_once(':')?;
+    let hour: i64 = hour.trim().parse().ok()?;
+    let minute: i64 = minute.trim().parse().ok()?;
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) {
+        return None;
+    }
+    Some(hour * 60 + minute)
+}
+
+/// "2026-08-23T06:04Z" → 6*60+4;宽容无零填充与尾缀差异。
+fn minute_of_day(target_minute: &str) -> Option<i64> {
+    let time = target_minute.split('T').nth(1)?;
+    parse_hhmm_minute(time.trim_end_matches('Z'))
 }
 
 fn parse_cursor(cursor: Option<&str>) -> Result<Option<MomentFeedCursor>, ApiError> {
@@ -210,6 +361,9 @@ fn interaction_row_from_pg(row: sqlx::postgres::PgRow) -> MomentInteractionRow {
         interaction_type: row.get("interaction_type"),
         content: row.get("content"),
         actor_type: row.get("actor_type"),
+        user_profile_id: row.get("user_profile_id"),
+        // 写入路径的 RETURNING 不带 join 列,读路径的 join 查询才有 username。
+        user_profile_username: row.try_get("user_profile_username").ok().flatten(),
         created_at: row.get("created_at"),
     }
 }
@@ -222,6 +376,8 @@ fn response_from_interaction(row: MomentInteractionRow) -> MomentInteractionResp
         interaction_type: row.interaction_type,
         content: row.content,
         actor_type: row.actor_type,
+        user_profile_id: row.user_profile_id,
+        user_profile_username: row.user_profile_username,
         created_at: row.created_at,
     }
 }
@@ -267,14 +423,25 @@ fn owned_moment_query() -> &'static str {
     "SELECT id FROM ai_moments WHERE id = $1 AND user_id = $2 LIMIT 1"
 }
 
+fn owned_moment_detail_query() -> &'static str {
+    "SELECT id, character_id, content FROM ai_moments WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
 fn owned_character_moment_query() -> &'static str {
     "SELECT id FROM ai_moments \
      WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
 }
 
+fn owned_profile_username_query() -> &'static str {
+    "SELECT username FROM user_profiles WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
 fn moment_interactions_query() -> &'static str {
-    "SELECT id, moment_id, user_id, interaction_type, content, actor_type, created_at \
-     FROM ai_moment_interactions WHERE moment_id = $1 ORDER BY created_at"
+    "SELECT i.id, i.moment_id, i.user_id, i.interaction_type, i.content, i.actor_type, \
+     i.user_profile_id, p.username AS user_profile_username, i.created_at \
+     FROM ai_moment_interactions i \
+     LEFT JOIN user_profiles p ON p.id = i.user_profile_id \
+     WHERE i.moment_id = $1 ORDER BY i.created_at"
 }
 
 fn user_like_query() -> &'static str {
@@ -295,15 +462,18 @@ fn insert_like_query() -> &'static str {
 
 fn insert_comment_query() -> &'static str {
     "INSERT INTO ai_moment_interactions \
-     (id, moment_id, user_id, interaction_type, content, actor_type) \
-     VALUES ($1, $2, $3, 'comment', $4, 'user') \
-     RETURNING id, moment_id, user_id, interaction_type, content, actor_type, created_at"
+     (id, moment_id, user_id, interaction_type, content, actor_type, user_profile_id) \
+     VALUES ($1, $2, $3, 'comment', $4, 'user', $5) \
+     RETURNING id, moment_id, user_id, interaction_type, content, actor_type, \
+     user_profile_id, created_at"
 }
 
 fn source_user_comment_query() -> &'static str {
-    "SELECT id FROM ai_moment_interactions \
-     WHERE id = $1 AND moment_id = $2 AND user_id = $3 \
-       AND interaction_type = 'comment' AND actor_type = 'user' \
+    "SELECT i.id, p.username AS user_profile_username \
+     FROM ai_moment_interactions i \
+     LEFT JOIN user_profiles p ON p.id = i.user_profile_id \
+     WHERE i.id = $1 AND i.moment_id = $2 AND i.user_id = $3 \
+       AND i.interaction_type = 'comment' AND i.actor_type = 'user' \
      LIMIT 1"
 }
 
@@ -312,7 +482,8 @@ fn insert_ai_reply_query() -> &'static str {
      (id, moment_id, user_id, interaction_type, content, actor_type) \
      VALUES ($1, $2, $3, 'comment', $4, 'ai') \
      ON CONFLICT (id) DO UPDATE SET content = ai_moment_interactions.content \
-     RETURNING id, moment_id, user_id, interaction_type, content, actor_type, created_at"
+     RETURNING id, moment_id, user_id, interaction_type, content, actor_type, \
+     user_profile_id, created_at"
 }
 
 fn ensure_character_owned_query() -> &'static str {
@@ -451,10 +622,16 @@ fn build_moment_generation_prompt(memory_text: &str) -> String {
     format!("系统：{DEFAULT_MOMENT_PROMPT}\n\n用户：{user_prompt}")
 }
 
-fn build_moment_ai_reply_prompt(moment_content: &str, user_comment: &str) -> String {
-    format!(
-        "系统：{DEFAULT_REPLY_PROMPT}\n\n用户：你的朋友圈内容：{moment_content}\n\n用户的评论：{user_comment}"
-    )
+fn build_moment_ai_reply_prompt(
+    moment_content: &str,
+    user_comment: &str,
+    commenter_name: Option<&str>,
+) -> String {
+    let comment_line = match commenter_name {
+        Some(name) => format!("{name}的评论：{user_comment}"),
+        None => format!("用户的评论：{user_comment}"),
+    };
+    format!("系统：{DEFAULT_REPLY_PROMPT}\n\n用户：你的朋友圈内容：{moment_content}\n\n{comment_line}")
 }
 
 fn deterministic_ai_reply_id(source_interaction_id: Uuid) -> Uuid {
@@ -683,6 +860,20 @@ fn enrich_moment_rows(
         .collect()
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/moments/generate",
+    tag = "moments",
+    request_body = MomentGenerateRequest,
+    responses(
+        (status = 200, description = "Moment generated and published", body = MomentResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Moment model resolution or configuration failed", body = ErrorBody),
+        (status = 422, description = "Invalid trigger_type", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn generate_moment(
     State(state): State<AppState>,
     user: AuthUser,
@@ -765,24 +956,28 @@ async fn get_owned_character_moment_exists(
     Ok(())
 }
 
-async fn get_source_user_comment_exists(
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SourceUserComment {
+    user_profile_username: Option<String>,
+}
+
+async fn get_source_user_comment(
     pool: &PgPool,
     interaction_id: Uuid,
     moment_id: Uuid,
     user_id: Uuid,
-) -> Result<(), ApiError> {
-    let exists = sqlx::query(source_user_comment_query())
+) -> Result<SourceUserComment, ApiError> {
+    let row = sqlx::query(source_user_comment_query())
         .bind(interaction_id)
         .bind(moment_id)
         .bind(user_id)
         .fetch_optional(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to load moment interaction"))?
-        .is_some();
-    if !exists {
-        return Err(ApiError::not_found("Moment comment not found"));
-    }
-    Ok(())
+        .ok_or_else(|| ApiError::not_found("Moment comment not found"))?;
+    Ok(SourceUserComment {
+        user_profile_username: row.get("user_profile_username"),
+    })
 }
 
 pub async fn generate_moment_ai_reply_closeout(
@@ -799,9 +994,14 @@ pub async fn generate_moment_ai_reply_closeout(
     let pool = db_pool(state)?;
     ensure_character_owned(pool, body.character_id, user.id).await?;
     get_owned_character_moment_exists(pool, body.moment_id, user.id, body.character_id).await?;
-    get_source_user_comment_exists(pool, body.interaction_id, body.moment_id, user.id).await?;
+    let source_comment =
+        get_source_user_comment(pool, body.interaction_id, body.moment_id, user.id).await?;
 
-    let prompt = build_moment_ai_reply_prompt(&body.moment_content, &body.user_comment);
+    let prompt = build_moment_ai_reply_prompt(
+        &body.moment_content,
+        &body.user_comment,
+        source_comment.user_profile_username.as_deref(),
+    );
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
     insert_token_usage(pool, &usage).await?;
@@ -843,8 +1043,11 @@ async fn load_moment_interactions(
         return Ok(Vec::new());
     }
     let rows = sqlx::query(
-        "SELECT id, moment_id, user_id, interaction_type, content, actor_type, created_at \
-         FROM ai_moment_interactions WHERE moment_id = ANY($1) ORDER BY created_at",
+        "SELECT i.id, i.moment_id, i.user_id, i.interaction_type, i.content, i.actor_type, \
+         i.user_profile_id, p.username AS user_profile_username, i.created_at \
+         FROM ai_moment_interactions i \
+         LEFT JOIN user_profiles p ON p.id = i.user_profile_id \
+         WHERE i.moment_id = ANY($1) ORDER BY i.created_at",
     )
     .bind(moment_ids)
     .fetch_all(pool)
@@ -853,6 +1056,95 @@ async fn load_moment_interactions(
     Ok(rows.into_iter().map(interaction_row_from_pg).collect())
 }
 
+async fn get_owned_moment_detail(
+    pool: &PgPool,
+    moment_id: Uuid,
+    user_id: Uuid,
+) -> Result<(Uuid, String), ApiError> {
+    let row = sqlx::query(owned_moment_detail_query())
+        .bind(moment_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load moment"))?
+        .ok_or_else(|| ApiError::not_found("Ai Moment not found"))?;
+    Ok((row.get("character_id"), row.get("content")))
+}
+
+async fn get_owned_profile_username(
+    pool: &PgPool,
+    user_profile_id: Uuid,
+    user_id: Uuid,
+) -> Result<String, ApiError> {
+    sqlx::query(owned_profile_username_query())
+        .bind(user_profile_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to validate user profile"))?
+        .map(|row| row.get("username"))
+        .ok_or_else(|| ApiError::not_found("User profile not found"))
+}
+
+fn build_moment_ai_reply_enqueue_plan(
+    user_id: Uuid,
+    character_id: Uuid,
+    moment_id: Uuid,
+    interaction_id: Uuid,
+    moment_content: &str,
+    user_comment: &str,
+) -> Result<RedisReliableQueueEnqueuePlan, ApiError> {
+    let plan = build_moment_ai_reply_worker_message_plan(
+        user_id,
+        character_id,
+        moment_id,
+        interaction_id,
+        moment_content,
+        user_comment,
+    )
+    .map_err(|_| ApiError::internal("Failed to build moment AI reply task"))?;
+    let message = build_moments_diary_reliable_queue_message(&plan, Utc::now().timestamp_millis())
+        .map_err(|_| ApiError::internal("Failed to build moment AI reply task"))?;
+    build_moments_diary_reliable_queue_enqueue_plan(&plan, &message)
+        .map_err(|_| ApiError::internal("Failed to build moment AI reply task"))
+}
+
+async fn enqueue_moment_ai_reply(
+    state: &AppState,
+    enqueue_plan: RedisReliableQueueEnqueuePlan,
+) -> Result<(), ApiError> {
+    let redis_client = state
+        .redis_client
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("redis not configured"))?;
+    let mut conn = redis_client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| ApiError::internal("Failed to enqueue moment AI reply"))?;
+    let _: i64 = conn
+        .lpush(&state.moments_queue_name, enqueue_plan.serialized_message)
+        .await
+        .map_err(|_| ApiError::internal("Failed to enqueue moment AI reply"))?;
+    Ok(())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/moments/feed",
+    tag = "moments",
+    params(
+        ("character_id" = Option<Uuid>, Query, description = "Filter by character id"),
+        ("cursor" = Option<String>, Query, description = "Opaque cursor from the previous page's next_cursor"),
+        ("limit" = Option<i64>, Query, description = "Page size (1-50, default 20)"),
+    ),
+    responses(
+        (status = 200, description = "Moments feed page, newest first, with media and interactions (comments carry user_profile_id/user_profile_username attribution)", body = MomentFeedResponse),
+        (status = 400, description = "Invalid cursor format", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid limit", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_moments_feed(
     Query(query): Query<MomentsFeedQuery>,
     State(state): State<AppState>,
@@ -930,6 +1222,20 @@ pub async fn get_moments_feed(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/moments/{moment_id}/interactions",
+    tag = "moments",
+    params(
+        ("moment_id" = Uuid, Path, description = "Moment id"),
+    ),
+    responses(
+        (status = 200, description = "Interactions of the moment ordered by created_at asc; user comments carry user_profile_id/user_profile_username attribution", body = [MomentInteractionResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Moment not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_interactions(
     Path(moment_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -950,6 +1256,20 @@ pub async fn list_interactions(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/moments/{moment_id}/like",
+    tag = "moments",
+    params(
+        ("moment_id" = Uuid, Path, description = "Moment id"),
+    ),
+    responses(
+        (status = 201, description = "Like toggled; liked reflects the new state", body = LikeMomentResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Moment not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn like_moment(
     Path(moment_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -991,6 +1311,22 @@ pub async fn like_moment(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/moments/{moment_id}/comment",
+    tag = "moments",
+    params(
+        ("moment_id" = Uuid, Path, description = "Moment id"),
+    ),
+    request_body = MomentCommentCreate,
+    responses(
+        (status = 201, description = "Comment created; an AI reply task is enqueued", body = MomentInteractionResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Moment or user profile not found", body = ErrorBody),
+        (status = 422, description = "Invalid comment content", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn comment_on_moment(
     Path(moment_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -999,20 +1335,37 @@ pub async fn comment_on_moment(
 ) -> Result<(StatusCode, Json<MomentInteractionResponse>), ApiError> {
     validate_comment_content(&body.content)?;
     let pool = db_pool(&state)?;
-    get_owned_moment_exists(pool, moment_id, user.id).await?;
+    let (character_id, moment_content) =
+        get_owned_moment_detail(pool, moment_id, user.id).await?;
+    let profile_username =
+        get_owned_profile_username(pool, body.user_profile_id, user.id).await?;
 
+    let comment_id = Uuid::new_v4();
     let row = sqlx::query(insert_comment_query())
-        .bind(Uuid::new_v4())
+        .bind(comment_id)
         .bind(moment_id)
         .bind(user.id)
-        .bind(body.content)
+        .bind(&body.content)
+        .bind(body.user_profile_id)
         .fetch_one(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to comment on moment"))?;
+    let mut interaction = interaction_row_from_pg(row);
+    interaction.user_profile_username = Some(profile_username);
+
+    let enqueue_plan = build_moment_ai_reply_enqueue_plan(
+        user.id,
+        character_id,
+        moment_id,
+        comment_id,
+        &moment_content,
+        &body.content,
+    )?;
+    enqueue_moment_ai_reply(&state, enqueue_plan).await?;
 
     Ok((
         StatusCode::CREATED,
-        Json(response_from_interaction(interaction_row_from_pg(row))),
+        Json(response_from_interaction(interaction)),
     ))
 }
 
@@ -1024,21 +1377,26 @@ mod tests {
         http::StatusCode,
     };
     use chrono::{DateTime, Utc};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use uuid::Uuid;
 
     use super::{
         DEFAULT_MOMENT_PROMPT, DEFAULT_REPLY_PROMPT, MomentFeedCursor, MomentGenerateRequest,
         MomentInteractionRow, MomentMediaRow, MomentRow, MomentsFeedQuery,
-        build_moment_ai_reply_prompt, build_moment_generation_prompt,
-        character_moments_feed_after_cursor_query, character_moments_feed_query, comment_on_moment,
-        delete_like_query, deterministic_ai_reply_id, enrich_moment_rows,
-        ensure_character_owned_query, generate_moment, get_moments_feed, insert_ai_reply_query,
-        insert_comment_query, insert_like_query, insert_moment_query, like_moment,
-        list_interactions, moment_interactions_query, moments_feed_after_cursor_query,
-        moments_feed_query, owned_character_moment_query, owned_moment_query, parse_cursor,
-        serialize_cursor, source_user_comment_query, user_like_query, validate_comment_content,
-        validate_moment_trigger_type, validate_moments_limit,
+        build_moment_ai_reply_enqueue_plan, build_moment_ai_reply_prompt,
+        build_moment_generation_prompt, character_moments_feed_after_cursor_query,
+        character_moments_feed_query, comment_on_moment, delete_like_query,
+        deterministic_ai_reply_id, enrich_moment_rows, ensure_character_owned_query,
+        generate_moment, get_moments_feed, insert_ai_reply_query, insert_comment_query,
+        insert_like_query, insert_moment_query, like_moment, list_interactions,
+        moment_interactions_query, moments_feed_after_cursor_query, moments_feed_query,
+        moment_should_publish_now, owned_character_moment_query, owned_moment_detail_query,
+        owned_moment_query, owned_profile_username_query, parse_cursor, parse_moment_auto_rule,
+        response_from_interaction, serialize_cursor, source_user_comment_query, user_like_query,
+        validate_comment_content, validate_moment_trigger_type, validate_moments_limit,
+    };
+    use crate::moments_diary_worker_contracts::{
+        MOMENT_AI_REPLY_EXECUTE_TASK_NAME, MomentsDiaryWorkerExecuteTask,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
 
@@ -1075,6 +1433,28 @@ mod tests {
         }
     }
 
+    fn sample_interaction(
+        id: &str,
+        moment_id: Uuid,
+        user_id: Uuid,
+        interaction_type: &str,
+        content: Option<&str>,
+        actor_type: &str,
+        created_at: &str,
+    ) -> MomentInteractionRow {
+        MomentInteractionRow {
+            id: Uuid::parse_str(id).expect("uuid should parse"),
+            moment_id,
+            user_id,
+            interaction_type: interaction_type.to_string(),
+            content: content.map(str::to_string),
+            actor_type: actor_type.to_string(),
+            user_profile_id: None,
+            user_profile_username: None,
+            created_at: ts(created_at),
+        }
+    }
+
     #[test]
     fn moments_public_handler_prep_enriches_feed_like_current() {
         let moment = sample_moment("00000000-0000-0000-0000-000000001013");
@@ -1088,25 +1468,30 @@ mod tests {
             display_order: 0,
         }];
         let interaction_rows = vec![
-            MomentInteractionRow {
-                id: Uuid::parse_str("00000000-0000-0000-0000-000000001016")
-                    .expect("uuid should parse"),
+            sample_interaction(
+                "00000000-0000-0000-0000-000000001016",
                 moment_id,
                 user_id,
-                interaction_type: "like".to_string(),
-                content: None,
-                actor_type: "user".to_string(),
-                created_at: ts("2026-02-09T13:00:00Z"),
-            },
+                "like",
+                None,
+                "user",
+                "2026-02-09T13:00:00Z",
+            ),
             MomentInteractionRow {
-                id: Uuid::parse_str("00000000-0000-0000-0000-000000001017")
-                    .expect("uuid should parse"),
-                moment_id,
-                user_id,
-                interaction_type: "comment".to_string(),
-                content: Some("Nice!".to_string()),
-                actor_type: "user".to_string(),
-                created_at: ts("2026-02-09T14:00:00Z"),
+                user_profile_id: Some(
+                    Uuid::parse_str("00000000-0000-0000-0000-000000001018")
+                        .expect("uuid should parse"),
+                ),
+                user_profile_username: Some("李四".to_string()),
+                ..sample_interaction(
+                    "00000000-0000-0000-0000-000000001017",
+                    moment_id,
+                    user_id,
+                    "comment",
+                    Some("Nice!"),
+                    "user",
+                    "2026-02-09T14:00:00Z",
+                )
             },
         ];
 
@@ -1203,17 +1588,144 @@ mod tests {
 
         assert!(joined.contains("FROM ai_moments"));
         assert!(joined.contains("WHERE id = $1 AND user_id = $2"));
-        assert!(joined.contains("FROM ai_moment_interactions"));
-        assert!(joined.contains("WHERE moment_id = $1"));
-        assert!(joined.contains("ORDER BY created_at"));
+        assert!(joined.contains("FROM ai_moment_interactions i"));
+        assert!(joined.contains("LEFT JOIN user_profiles p ON p.id = i.user_profile_id"));
+        assert!(joined.contains("WHERE i.moment_id = $1"));
+        assert!(joined.contains("ORDER BY i.created_at"));
         assert!(joined.contains("interaction_type = 'like'"));
         assert!(joined.contains("actor_type = 'user'"));
         assert!(joined.contains("DELETE FROM ai_moment_interactions WHERE id = $1"));
         assert!(joined.contains("INSERT INTO ai_moment_interactions"));
         assert!(joined.contains("'comment'"));
+        assert!(joined.contains("user_profile_id"));
         assert!(joined.contains("RETURNING id, moment_id, user_id"));
         assert!(!joined.contains("SELECT *"));
         assert!(!joined.contains("UPDATE"));
+    }
+
+    #[test]
+    fn moments_comment_profile_attribution_queries_scope_profile_to_current_user() {
+        assert!(
+            owned_profile_username_query()
+                .contains("FROM user_profiles WHERE id = $1 AND user_id = $2")
+        );
+        assert!(owned_moment_detail_query().contains("WHERE id = $1 AND user_id = $2"));
+        assert!(owned_moment_detail_query().contains("character_id"));
+        assert!(owned_moment_detail_query().contains("content"));
+        assert!(insert_comment_query().contains("(id, moment_id, user_id, interaction_type, content, actor_type, user_profile_id)"));
+        assert!(insert_comment_query().contains("VALUES ($1, $2, $3, 'comment', $4, 'user', $5)"));
+    }
+
+    #[test]
+    fn moments_interaction_response_carries_profile_attribution_shape() {
+        let moment_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse");
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001011").expect("uuid should parse");
+        let profile_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001018").expect("uuid should parse");
+        let user_comment = MomentInteractionRow {
+            user_profile_id: Some(profile_id),
+            user_profile_username: Some("李四".to_string()),
+            ..sample_interaction(
+                "00000000-0000-0000-0000-000000001017",
+                moment_id,
+                user_id,
+                "comment",
+                Some("听起来很开心！"),
+                "user",
+                "2026-02-09T14:00:00Z",
+            )
+        };
+        let ai_reply = sample_interaction(
+            "00000000-0000-0000-0000-000000001019",
+            moment_id,
+            user_id,
+            "comment",
+            Some("是呀，下次一起去。"),
+            "ai",
+            "2026-02-09T14:01:00Z",
+        );
+
+        let user_value =
+            serde_json::to_value(response_from_interaction(user_comment)).expect("serialize");
+        assert_eq!(
+            user_value.get("user_profile_id").and_then(Value::as_str),
+            Some("00000000-0000-0000-0000-000000001018")
+        );
+        assert_eq!(
+            user_value
+                .get("user_profile_username")
+                .and_then(Value::as_str),
+            Some("李四")
+        );
+
+        let ai_value =
+            serde_json::to_value(response_from_interaction(ai_reply)).expect("serialize");
+        assert_eq!(
+            ai_value.get("user_profile_id"),
+            Some(&Value::Null),
+            "AI reply must not carry a user profile attribution"
+        );
+        assert_eq!(ai_value.get("user_profile_username"), Some(&Value::Null));
+    }
+
+    #[test]
+    fn moments_comment_enqueues_ai_reply_task_for_worker() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001011").expect("uuid should parse");
+        let character_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001012").expect("uuid should parse");
+        let moment_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse");
+        let interaction_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000001017").expect("uuid should parse");
+
+        let plan = build_moment_ai_reply_enqueue_plan(
+            user_id,
+            character_id,
+            moment_id,
+            interaction_id,
+            "今天在海边散步。",
+            "听起来很开心！",
+        )
+        .expect("enqueue plan should build");
+
+        assert_eq!(plan.message.task_name, MOMENT_AI_REPLY_EXECUTE_TASK_NAME);
+        assert_eq!(
+            plan.message.idempotency_key,
+            format!("moment_ai_reply:{interaction_id}")
+        );
+        match serde_json::from_value::<MomentsDiaryWorkerExecuteTask>(
+            plan.message.payload.clone(),
+        )
+        .expect("payload should decode")
+        {
+            MomentsDiaryWorkerExecuteTask::MomentAiReply {
+                user_id: payload_user_id,
+                character_id: payload_character_id,
+                moment_id: payload_moment_id,
+                interaction_id: payload_interaction_id,
+                moment_content,
+                user_comment,
+            } => {
+                assert_eq!(payload_user_id, user_id);
+                assert_eq!(payload_character_id, character_id);
+                assert_eq!(payload_moment_id, moment_id);
+                assert_eq!(payload_interaction_id, interaction_id);
+                assert_eq!(moment_content, "今天在海边散步。");
+                assert_eq!(user_comment, "听起来很开心！");
+            }
+            other => panic!("unexpected worker payload: {other:?}"),
+        }
+        // 队列名以 AppState 配置为准;默认与 moments worker 约定的 ready 队列一致。
+        assert_eq!(plan.queue_name, crate::config::DEFAULT_MOMENTS_QUEUE_NAME);
+        let serialized: Value =
+            serde_json::from_str(&plan.serialized_message).expect("message should serialize");
+        assert_eq!(
+            serialized.get("task_name").and_then(Value::as_str),
+            Some(MOMENT_AI_REPLY_EXECUTE_TASK_NAME)
+        );
     }
 
     #[test]
@@ -1235,13 +1747,108 @@ mod tests {
         validate_moment_trigger_type("manual").expect("manual should pass");
         validate_moment_trigger_type("random").expect("random should pass");
         validate_moment_trigger_type("event").expect("event should pass");
+        // cron 调度器派发的 trigger_type 必须放行,否则 worker closeout 被 422 拒。
+        validate_moment_trigger_type("scheduled").expect("scheduled should pass");
 
         let err = validate_moment_trigger_type("cron").expect_err("bad trigger should fail");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             err.detail,
-            "trigger_type must match ^(manual|random|event)$"
+            "trigger_type must match ^(manual|random|event|scheduled)$"
         );
+    }
+
+    #[test]
+    fn moments_auto_rule_parses_migration_default_shape() {
+        let rule = parse_moment_auto_rule(&serde_json::json!({
+            "mode": "fixed_time",
+            "fixed_time": {"time": "20:00"},
+            "probability": {"probability": 0.3, "interval_minutes": 60},
+            "random_window": {"start_time": "09:00", "end_time": "22:00", "posts_per_day": 1},
+            "daily_max_posts": 1
+        }))
+        .expect("default rule should parse");
+        assert_eq!(rule.mode, "fixed_time");
+        assert_eq!(rule.fixed_time_minute, Some(20 * 60));
+        assert_eq!(rule.probability, 0.3);
+        assert_eq!(rule.interval_minutes, 60);
+        assert_eq!(rule.window_start_minute, Some(9 * 60));
+        assert_eq!(rule.window_end_minute, Some(22 * 60));
+        assert_eq!(rule.posts_per_day, 1);
+        assert_eq!(rule.daily_max_posts, 1);
+    }
+
+    #[test]
+    fn moments_auto_rule_falls_back_and_rejects_bad_shapes() {
+        // 非对象 → None(调度器跳过该角色)。
+        assert!(parse_moment_auto_rule(&serde_json::json!("fixed_time")).is_none());
+        // 空对象:字段缺失按 migration 默认回退,时间解析失败为 None。
+        let fallback = parse_moment_auto_rule(&serde_json::json!({})).expect("empty object parses");
+        assert_eq!(fallback.mode, "fixed_time");
+        assert_eq!(fallback.fixed_time_minute, None);
+        assert_eq!(fallback.probability, 0.3);
+        assert_eq!(fallback.interval_minutes, 60);
+        assert_eq!(fallback.daily_max_posts, 1);
+        // 非法时间("25:00"/"9am")→ None。
+        let bad_time = parse_moment_auto_rule(&serde_json::json!({
+            "mode": "fixed_time",
+            "fixed_time": {"time": "25:00"},
+        }))
+        .expect("still parses");
+        assert_eq!(bad_time.fixed_time_minute, None);
+    }
+
+    #[test]
+    fn moments_auto_rule_fixed_time_only_fires_on_exact_minute() {
+        let rule = parse_moment_auto_rule(&serde_json::json!({
+            "mode": "fixed_time",
+            "fixed_time": {"time": "20:00"},
+            "daily_max_posts": 1
+        }))
+        .expect("rule parses");
+        assert!(moment_should_publish_now(&rule, "2026-08-23T20:00Z", 0, 0.99));
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T20:01Z", 0, 0.0));
+        // 日上限封顶:当日已发 1 条,定点也不再发。
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T20:00Z", 1, 0.0));
+    }
+
+    #[test]
+    fn moments_auto_rule_probability_gates_on_interval_and_roll() {
+        let rule = parse_moment_auto_rule(&serde_json::json!({
+            "mode": "probability",
+            "probability": {"probability": 0.5, "interval_minutes": 30},
+            "daily_max_posts": 3
+        }))
+        .expect("rule parses");
+        // 非整周期分钟:无论 roll 都不发。
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T10:07Z", 0, 0.0));
+        // 整周期分钟 + roll < 0.5 → 发。
+        assert!(moment_should_publish_now(&rule, "2026-08-23T10:30Z", 0, 0.49));
+        // 整周期分钟 + roll >= 0.5 → 不发。
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T10:30Z", 0, 0.5));
+    }
+
+    #[test]
+    fn moments_auto_rule_random_window_scatters_within_bounds() {
+        let rule = parse_moment_auto_rule(&serde_json::json!({
+            "mode": "random_window",
+            "random_window": {"start_time": "09:00", "end_time": "21:00", "posts_per_day": 6},
+            "daily_max_posts": 6
+        }))
+        .expect("rule parses");
+        // 窗口外(09:00 前 / 21:00 起):不发。
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T08:59Z", 0, 0.0));
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T21:00Z", 0, 0.0));
+        // 窗口 12h、posts_per_day=6 → 每 tick 概率 6/720 ≈ 0.00833。
+        assert!(moment_should_publish_now(&rule, "2026-08-23T12:00Z", 0, 0.008));
+        assert!(!moment_should_publish_now(&rule, "2026-08-23T12:00Z", 0, 0.009));
+        // 坏窗口(缺 end_time)→ 一律不发。
+        let broken = parse_moment_auto_rule(&serde_json::json!({
+            "mode": "random_window",
+            "random_window": {"start_time": "09:00", "posts_per_day": 2}
+        }))
+        .expect("rule parses");
+        assert!(!moment_should_publish_now(&broken, "2026-08-23T10:00Z", 0, 0.0));
     }
 
     #[test]
@@ -1257,13 +1864,18 @@ mod tests {
 
     #[test]
     fn moments_ai_reply_prompt_matches_current_reply_semantics() {
-        let prompt = build_moment_ai_reply_prompt("今天在海边散步。", "听起来很开心！");
-
+        let anonymous = build_moment_ai_reply_prompt("今天在海边散步。", "听起来很开心！", None);
         assert!(DEFAULT_REPLY_PROMPT.contains("用户在你的朋友圈动态下发了评论"));
-        assert!(prompt.contains("系统："));
-        assert!(prompt.contains(DEFAULT_REPLY_PROMPT));
-        assert!(prompt.contains("用户：你的朋友圈内容：今天在海边散步。"));
-        assert!(prompt.contains("用户的评论：听起来很开心！"));
+        assert!(anonymous.contains("系统："));
+        assert!(anonymous.contains(DEFAULT_REPLY_PROMPT));
+        assert!(anonymous.contains("用户：你的朋友圈内容：今天在海边散步。"));
+        assert!(anonymous.contains("用户的评论：听起来很开心！"));
+
+        // 评论带身份归因时,回复 prompt 注入评论者身份名,让 TA 知道在回谁。
+        let attributed =
+            build_moment_ai_reply_prompt("今天在海边散步。", "听起来很开心！", Some("李四"));
+        assert!(attributed.contains("李四的评论：听起来很开心！"));
+        assert!(!attributed.contains("用户的评论："));
     }
 
     #[test]
@@ -1278,7 +1890,9 @@ mod tests {
         assert!(joined.contains("ai_moments"));
         assert!(joined.contains("character_id = $3"));
         assert!(joined.contains("ai_moment_interactions"));
-        assert!(joined.contains("interaction_type = 'comment' AND actor_type = 'user'"));
+        // 源评论经 LEFT JOIN user_profiles 取评论者身份名,注入回复 prompt。
+        assert!(joined.contains("LEFT JOIN user_profiles p ON p.id = i.user_profile_id"));
+        assert!(joined.contains("i.interaction_type = 'comment' AND i.actor_type = 'user'"));
         assert!(joined.contains("VALUES ($1, $2, $3, 'comment', $4, 'ai')"));
         assert!(joined.contains("ON CONFLICT (id) DO UPDATE"));
         assert!(joined.contains("RETURNING id, moment_id, user_id"));
@@ -1363,7 +1977,7 @@ mod tests {
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             err.detail,
-            "trigger_type must match ^(manual|random|event)$"
+            "trigger_type must match ^(manual|random|event|scheduled)$"
         );
     }
 
@@ -1427,6 +2041,8 @@ mod tests {
             sample_user(),
             Json(super::MomentCommentCreate {
                 content: String::new(),
+                user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000001018")
+                    .expect("uuid should parse"),
             }),
         )
         .await
@@ -1446,6 +2062,8 @@ mod tests {
             sample_user(),
             Json(super::MomentCommentCreate {
                 content: "Nice moment".to_string(),
+                user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000001018")
+                    .expect("uuid should parse"),
             }),
         )
         .await

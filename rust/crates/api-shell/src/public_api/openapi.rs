@@ -1,7 +1,7 @@
 //! OpenAPI contract for the public HTTP API.
 //!
 //! Scope covers the phase-1 MVP surface plus the phase-2 feature domains
-//! (diary, token usage, data backup/export, prompt templates/blocks/schemes,
+//! (diary, moments, token usage, data backup/export, prompt templates/blocks/schemes,
 //! model presets) consumed by the iOS client. SSE streaming semantics and the
 //! event catalog for `POST /api/v1/conversations/{id}/runs` are documented in
 //! `docs/backend-rust/openapi-mvp.md` because OpenAPI cannot type per-event
@@ -11,7 +11,7 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use super::{
-    auth, backup, characters, conversations, diary, error_reports, media, memory, prompts,
+    auth, backup, characters, conversations, diary, error_reports, media, memory, moments, prompts,
     structured_messages, token_usage, user_profiles,
 };
 
@@ -20,7 +20,7 @@ use super::{
     info(
         title = "BlackBox Public API",
         version = "0.1.0",
-        description = "Contract for the iOS client (phase 1 MVP + phase 2 domains: diary, usage, data backup/export, prompts, model presets). Authenticated endpoints expect `Authorization: Bearer <access_token>`. Cursor pagination uses `?cursor=&limit=` and returns `next_cursor`/`has_more`; the usage history endpoint uses `?offset=&limit=` instead. Export/backup/restore run as async jobs: start via POST, poll `GET /api/v1/data/jobs/{job_id}`. Mutating endpoints listed in docs/backend-rust/openapi-mvp.md require an `Idempotency-Key` header."
+        description = "Contract for the iOS client (phase 1 MVP + phase 2 domains: diary, moments, usage, data backup/export, prompts, model presets). Authenticated endpoints expect `Authorization: Bearer <access_token>`. Cursor pagination uses `?cursor=&limit=` and returns `next_cursor`/`has_more`; the usage history endpoint uses `?offset=&limit=` instead. Export/backup/restore run as async jobs: start via POST, poll `GET /api/v1/data/jobs/{job_id}`. Mutating endpoints listed in docs/backend-rust/openapi-mvp.md require an `Idempotency-Key` header. Moment comments require `user_profile_id` (identity attribution); each user comment enqueues an AI reply delivered via the feed/interactions endpoints."
     ),
     paths(
         auth::register,
@@ -64,6 +64,11 @@ use super::{
         diary::list_diary_entries,
         diary::list_diary_dates,
         diary::generate_diary,
+        moments::generate_moment,
+        moments::get_moments_feed,
+        moments::like_moment,
+        moments::comment_on_moment,
+        moments::list_interactions,
         token_usage::token_history,
         token_usage::token_summary,
         token_usage::trigger_aggregate,

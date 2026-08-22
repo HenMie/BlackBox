@@ -72,7 +72,7 @@ use crate::public_api::error::ApiError;
 use crate::public_api::middleware::load_user_by_id;
 use crate::public_api::moments::{
     MomentAiReplyCloseoutRequest, MomentGenerateRequest, generate_moment_ai_reply_closeout,
-    generate_moment_closeout,
+    generate_moment_closeout, moment_should_publish_now, parse_moment_auto_rule,
 };
 use crate::reliable_queue::{ReliableQueueAck, ReliableQueueMessage};
 use crate::reliable_queue_redis::{
@@ -5783,7 +5783,11 @@ async fn load_moments_cron_candidates(
     target_minute: &str,
 ) -> Result<Vec<MomentsCronCandidate>, BackendRuntimeError> {
     let rows = sqlx::query(
-        "SELECT users.id AS user_id, ai_characters.id AS character_id \
+        "SELECT users.id AS user_id, ai_characters.id AS character_id, \
+         ai_characters.moment_auto_rule, \
+         (SELECT COUNT(*) FROM ai_moments m \
+          WHERE m.user_id = users.id AND m.character_id = ai_characters.id \
+            AND m.created_at >= date_trunc('day', now())) AS published_today \
          FROM users \
          JOIN ai_characters ON ai_characters.user_id = users.id \
          WHERE users.status = 'active' AND ai_characters.moment_enabled = TRUE \
@@ -5792,17 +5796,40 @@ async fn load_moments_cron_candidates(
     .fetch_all(pool)
     .await?;
 
-    rows.into_iter()
-        .map(|row| {
-            Ok(MomentsCronCandidate {
-                user_id: row.try_get::<Uuid, _>("user_id")?,
-                character_id: row.try_get::<Uuid, _>("character_id")?,
-                local_minute: target_minute.to_string(),
-                trigger_kind: "scheduler_preview".to_string(),
-            })
-        })
-        .collect::<Result<Vec<_>, sqlx::Error>>()
-        .map_err(BackendRuntimeError::Database)
+    // moment_auto_rule 三种 mode(fixed_time / probability / random_window)在
+    // 这里裁决是否本 tick 发布;daily_max_posts 用 UTC 日界已发布数硬封顶。
+    // rule 解析失败的角色跳过(不 crash 整个 tick)。掷骰用全局 rand,
+    // 每个候选独立一次;trigger_kind 走 closeout 合法枚举 "scheduled"。
+    let mut candidates = Vec::new();
+    for row in rows {
+        let user_id: Uuid = row.try_get("user_id").map_err(BackendRuntimeError::Database)?;
+        let character_id: Uuid =
+            row.try_get("character_id").map_err(BackendRuntimeError::Database)?;
+        let rule_raw: serde_json::Value = row
+            .try_get("moment_auto_rule")
+            .map_err(BackendRuntimeError::Database)?;
+        let published_today: i64 = row
+            .try_get("published_today")
+            .map_err(BackendRuntimeError::Database)?;
+        let Some(rule) = parse_moment_auto_rule(&rule_raw) else {
+            continue;
+        };
+        if !moment_should_publish_now(
+            &rule,
+            target_minute,
+            published_today,
+            rand::random::<f64>(),
+        ) {
+            continue;
+        }
+        candidates.push(MomentsCronCandidate {
+            user_id,
+            character_id,
+            local_minute: target_minute.to_string(),
+            trigger_kind: "scheduled".to_string(),
+        });
+    }
+    Ok(candidates)
 }
 
 async fn load_diary_cron_candidates(

@@ -336,7 +336,40 @@ data: <单行 JSON>
   access / refresh token 按各自 TTL 自然过期，refresh token 被使用后即作废
   （见第 3 节）。
 
-## 17. 再生成方式
+## 17. Moments（动态，二期，iOS 接入前置）
+
+- `GET /moments/feed?character_id=&cursor=&limit=`：游标分页（见 §4），按
+  `published_at` 降序；`limit` 1–50（默认 20）。每条 `MomentResponse` 内嵌
+  `media[]`、`interactions[]` 及 `like_count` / `comment_count` / `user_liked`。
+- `POST /moments/generate`：为指定 `character_id` 触发 TA 发一条动态，
+  200 返回 `MomentResponse`；`trigger_type` 缺省 `manual`，限
+  `manual|random|event`，否则 422。
+- `POST /moments/{moment_id}/like`：点赞切换（toggle），201 返回
+  `LikeMomentResponse { liked }`，`liked` 为操作后的状态。
+- `POST /moments/{moment_id}/comment`：发表评论，201 返回
+  `MomentInteractionResponse`。请求体
+  `MomentCommentCreate { content, user_profile_id }`：`content` 1–2000 字符，
+  否则 422；`user_profile_id` **必填**且必须属于当前用户，否则 404
+  （detail `User profile not found`，与 memory 域的 profile 归属校验语义一致）。
+- `GET /moments/{moment_id}/interactions`：单条动态的互动列表，按
+  `created_at` 升序。
+
+**身份归因约定**：
+
+- 用户评论（`actor_type = "user"`）带 `user_profile_id` 与
+  `user_profile_username`（join 自 `user_profiles`），iOS 据此显示
+  「以某某的身份」小标；AI 回复（`actor_type = "ai"`）两个字段均为 `null`。
+- 身份被删除后评论保留，但归因字段回落为 `null`（FK `ON DELETE SET NULL`），
+  客户端需对 `user_profile_username = null` 做降级显示。
+
+**AI 回复约定**：
+
+- 用户评论成功后服务端 enqueue `rust.moments.ai_reply.execute` 到 Redis 可靠
+  队列，worker 异步生成 TA 的回复（回复 id 由源评论 id 派生，天然幂等）；
+  回复不在评论响应里同步返回，客户端通过刷新 feed / interactions 获取。
+- 回复生成的 prompt 会注入评论者身份名，TA 的回复会自然称呼对方。
+
+## 18. 再生成方式
 
 ```bash
 cd rust && cargo run -p blackbox-api-shell --bin dump-openapi ../docs/backend-rust/openapi-mvp.json
