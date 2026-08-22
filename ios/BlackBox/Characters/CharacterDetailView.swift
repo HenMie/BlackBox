@@ -15,6 +15,8 @@ struct CharacterDetailView: View {
     /// 伙伴被删除(编辑页内二次确认后):上层负责把本页弹出导航栈。
     var onDeleted: () -> Void = {}
 
+    @Environment(AppState.self) private var appState
+
     @State private var store: CharacterDetailStore
     @State private var editTarget: CharacterSummary?
     @State private var showMemoryList = false
@@ -23,6 +25,8 @@ struct CharacterDetailView: View {
     @State private var chatTarget: ChatTarget?
     /// A4:人格模板详情(块编辑器)导航目标。
     @State private var templateTarget: PromptTemplateSummary?
+    /// 「换个身份聊」sheet(仅多身份时出现入口,§5)。
+    @State private var showIdentitySheet = false
     @State private var toast: BBToastMessage?
 
     init(
@@ -50,6 +54,12 @@ struct CharacterDetailView: View {
                     Task { await openChat() }
                 }
                 .padding(.horizontal, 48)
+                // §5「换个身份聊」:仅多身份用户可见(单身份零噪音)。
+                if appState.identity.showsIdentityUI {
+                    Button("换个身份聊") { showIdentitySheet = true }
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                }
                 personaSection
                     .padding(.horizontal, 16)
                 memorySection
@@ -100,6 +110,17 @@ struct CharacterDetailView: View {
         }
         .navigationDestination(item: $chatTarget) { target in
             ChatView(target: target)
+        }
+        .sheet(isPresented: $showIdentitySheet) {
+            IdentitySwitcherSheet(
+                title: "换个身份聊",
+                identities: appState.identity.identities.filter { $0.id != appState.identity.current?.id },
+                currentId: nil
+            ) { identity in
+                showIdentitySheet = false
+                chatAsIdentity(identity)
+            }
+            .presentationDetents([.medium])
         }
         .navigationDestination(item: $templateTarget) { template in
             PromptTemplateDetailView(store: PromptTemplateDetailStore(
@@ -384,10 +405,27 @@ struct CharacterDetailView: View {
     }
 
     private func openChat() async {
-        if let target = await store.openChat() {
+        if let target = await store.openChat(profileId: appState.identity.current?.id) {
             chatTarget = target
         } else {
             toast = BBToastMessage("没进去,稍后再试", isError: true)
+        }
+    }
+
+    /// §5「换个身份聊」:全局切到选中身份(旧身份的聊天页由各列表弹回,流式后台继续),
+    /// 再找/建(伙伴 × 新身份)会话,交给对话 Tab 推进聊天页。
+    private func chatAsIdentity(_ identity: IdentityStore.Identity) {
+        appState.identity.switchTo(identity)
+        Task {
+            do {
+                let target = try await store.chatTarget(for: identity.id)
+                appState.pendingChatOpen = target
+                appState.selectedTab = .conversations
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+            } catch {
+                toast = BBToastMessage("没进去,稍后再试", isError: true)
+            }
         }
     }
 }

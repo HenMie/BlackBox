@@ -41,6 +41,12 @@ struct CharacterListView: View {
                 }
                 .refreshable { await store?.refresh() }
                 .task { await prepareAndLoad() }
+                .onChange(of: appState.identity.current?.id) { old, new in
+                    // 身份切换(§5):本 Tab 栈里的聊天页(可能正在流式)一并弹回列表,
+                    // 流式任务后台继续(波 3 已保证不随页面取消)。
+                    guard old != nil, new != nil, old != new else { return }
+                    chatTarget = nil
+                }
                 .sheet(isPresented: $showCreateSheet, onDismiss: openPendingChat) {
                     NavigationStack {
                         CharacterFormView(mode: .create) { character, conversationId in

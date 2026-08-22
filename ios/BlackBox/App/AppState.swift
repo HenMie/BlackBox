@@ -22,6 +22,19 @@ final class AppState {
     let modelContainer: ModelContainer?
     /// 鉴权头像加载与内存缓存(媒体端点需 token)。
     let avatarImages: AvatarImageStore
+    /// 全局身份状态(身份 × 伙伴 × 会话):当前身份 / 身份列表 / 按 user id 隔离持久化。
+    let identity: IdentityStore
+
+    /// 主 Tab 选择(空态"去伙伴页" / "换个身份聊"跳对话 Tab 用)。
+    enum MainTab: Hashable {
+        case conversations
+        case characters
+        case moments
+        case profile
+    }
+    var selectedTab: MainTab = .conversations
+    /// 「换个身份聊」落点:身份切换 + 会话找/建完成后,由对话 Tab 捡起并推进聊天页。
+    var pendingChatOpen: ChatTarget?
 
     /// 登录成功记住邮箱(下次预填,密码不记,P1 边界)。
     private static let lastEmailKey = "bb.lastLoginEmail"
@@ -37,6 +50,8 @@ final class AppState {
         self.avatarImages = AvatarImageStore(client: client)
         self.modelContainer = (try? PersistenceModelContainer.makeContainer())
             ?? (try? PersistenceModelContainer.makeContainer(inMemory: true))
+        self.identity = IdentityStore(client: client)
+        identity.onSessionExpired = { [weak self] in self?.noteSessionExpired() }
     }
 
     /// F0 启动分流:refresh token 存在则静默续期(access token 只在内存,
@@ -57,12 +72,16 @@ final class AppState {
             // 网络等瞬时错误:不退登,按已登录进入(离线容忍),后续请求各自报错/重试。
             authState = .authenticated
         }
+        if authState == .authenticated {
+            await identity.load()
+        }
     }
 
     /// 登录 / 注册成功(注册成功即登录,F1)。
     func didLogin(email: String) {
         UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
         authState = .authenticated
+        Task { await identity.load() }
     }
 
     /// F8:任意已认证请求拿到 APIError.unauthenticated(refresh 链路已失败)时,
@@ -73,6 +92,8 @@ final class AppState {
 
     /// 登出(吊销 refresh token)。设置页 P8 调用。
     func signOut() async {
+        // 只清当前用户的身份状态(其他用户的持久化隔离保留)。
+        identity.clear()
         try? await client.logout()
         authState = .unauthenticated(sessionExpired: false)
     }

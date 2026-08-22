@@ -2,7 +2,8 @@ import SwiftUI
 import DesignSystem
 
 /// P7 记忆列表页(F5 信任闭环:记忆永远可见、可删)。
-/// 每条:内容全文 + 形成时间;左滑 / 长按 → 删除(二次确认:"删除后 TA 将不再记得这件事")。
+/// 每条:内容全文 + 形成时间;多身份用户另见来源身份小标(§6,tags `profile:{id}` 宽容解析)。
+/// 左滑 / 长按 → 删除(二次确认:"删除后 TA 将不再记得这件事")。
 /// 三态:骨架 / 空态("TA 还没有记住什么" + 返回聊天引导)/ "记忆服务暂时不可用"(F8 单独故障)。
 struct MemoryListView: View {
     let character: CharacterSummary
@@ -98,33 +99,52 @@ struct MemoryListView: View {
     }
 
     private func memoryList(_ store: MemoryListStore) -> some View {
-        List(store.items) { item in
-            VStack(alignment: .leading, spacing: 6) {
-                Text(item.text)
-                    .bbMessageTextStyle()
-                    .foregroundStyle(Color.bbInk)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let formedAt = item.formedAt {
-                    Text(formedAt, format: .dateTime.year().month().day())
-                        .font(.bbCaption)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.bbSubtext)
-                }
+        List {
+            // §6:多身份用户顶部说明(单身份零噪音不出现)。
+            if appState.identity.showsIdentityUI {
+                Text("TA 记得与你所有身份的共同经历")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .listRowSeparator(.hidden)
             }
-            .padding(.vertical, 6)
-            // observation 是派生印象,上游不允许作废(PATCH 400),不给删除入口。
-            .swipeActions(edge: .trailing) {
-                if !item.isObservation {
-                    Button(role: .destructive) { deleteTarget = item } label: {
-                        Label("删除", systemImage: "trash")
+            ForEach(store.items) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.text)
+                        .bbMessageTextStyle()
+                        .foregroundStyle(Color.bbInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        // 来源身份归因小标(§6):tag 解析不到 / 身份已删则不显示。
+                        if appState.identity.showsIdentityUI,
+                           let profileId = item.profileId,
+                           let source = appState.identity.identities.first(where: { $0.id == profileId }) {
+                            Text("来自 \(source.username)")
+                                .font(.caption2)
+                                .foregroundStyle(Color.bbSubtext)
+                        }
+                        if let formedAt = item.formedAt {
+                            Text(formedAt, format: .dateTime.year().month().day())
+                                .font(.bbCaption)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.bbSubtext)
+                        }
                     }
-                    .tint(Color.bbDanger)
                 }
-            }
-            .contextMenu {
-                if !item.isObservation {
-                    Button(role: .destructive) { deleteTarget = item } label: {
-                        Label("删除", systemImage: "trash")
+                .padding(.vertical, 6)
+                // observation 是派生印象,上游不允许作废(PATCH 400),不给删除入口。
+                .swipeActions(edge: .trailing) {
+                    if !item.isObservation {
+                        Button(role: .destructive) { deleteTarget = item } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                        .tint(Color.bbDanger)
+                    }
+                }
+                .contextMenu {
+                    if !item.isObservation {
+                        Button(role: .destructive) { deleteTarget = item } label: {
+                            Label("删除", systemImage: "trash")
+                        }
                     }
                 }
             }

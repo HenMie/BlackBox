@@ -240,17 +240,23 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 创建会话(幂等):`userProfileId` 传当前身份;nil = 后端回落默认身份。
+    /// 同(伙伴×身份)已有 active 会话时后端返回 200 + 既有会话,不新建。
     @discardableResult
     public func createConversation(
         characterId: String,
         title: String? = nil,
+        userProfileId: String? = nil,
         idempotencyKey: String = IdempotencyKey.make()
     ) async throws -> Components.Schemas.ConversationResponse {
         let output = try await client.createConversation(.init(
             headers: .init(idempotencyKey: idempotencyKey),
-            body: .json(.init(characterId: characterId, title: title))
+            body: .json(.init(characterId: characterId, title: title, userProfileId: userProfileId))
         ))
         switch output {
+        // 200 = 幂等命中:同(伙伴×身份)已有 active 会话,返回既有会话;
+        // 201 = 新建成功。两者响应体同为 ConversationResponse。
+        case let .ok(ok): return try ok.body.json
         case let .created(created): return try created.body.json
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
@@ -993,6 +999,77 @@ public struct BlackBoxClient: Sendable {
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 新建身份(身份体系波 B,设置页「身份管理」)。新建的身份永远不是默认
+    /// (后端固定 is_default=false);要默认就走 setDefaultUserProfile。
+    /// `persona` 为该身份注入 prompt 的自我介绍(契约字段,可选)。
+    @discardableResult
+    public func createUserProfile(
+        username: String,
+        avatarUrl: String? = nil,
+        persona: String? = nil
+    ) async throws -> Components.Schemas.UserProfileResponse {
+        let output = try await client.createProfile(.init(body: .json(.init(
+            avatarUrl: avatarUrl,
+            persona: persona,
+            username: username
+        ))))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 编辑身份(改名 / 换头像 / persona)。未传的字段保持原值;与
+    /// updateCharacter 同一限制:生成代码对可空字段用 encodeIfPresent,
+    /// nil = 缺失而非 null,暂不支持显式置空头像 / persona。
+    @discardableResult
+    public func updateUserProfile(
+        id: String,
+        username: String? = nil,
+        avatarUrl: String? = nil,
+        persona: String? = nil
+    ) async throws -> Components.Schemas.UserProfileResponse {
+        let output = try await client.updateProfile(.init(
+            path: .init(profileId: id),
+            body: .json(.init(avatarUrl: avatarUrl, persona: persona, username: username))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除身份(不做级联,§7)。409 = 默认身份 / 最后一个身份 / 仍绑会话,
+    /// UI 侧在发起前已按同规则禁用按钮并引导逐个删会话,409 只作兜底。
+    public func deleteUserProfile(id: String) async throws {
+        let output = try await client.deleteProfile(.init(path: .init(profileId: id)))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 设为默认身份(同事务内把旧默认降级)。仅服务端兜底语义:
+    /// 「当前身份」仍是客户端状态(IdentityStore),不随默认身份变化。
+    @discardableResult
+    public func setDefaultUserProfile(id: String) async throws -> Components.Schemas.UserProfileResponse {
+        let output = try await client.setDefault(.init(path: .init(profileId: id)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }

@@ -2,7 +2,7 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// P8 设置页(一期范围):账号(资料展示 / 编辑 / 退出登录)、
+/// P8 设置页(一期范围):账号(资料展示 / 编辑 / 身份管理〔仅多身份可见〕/ 退出登录)、
 /// 通用(深色模式三档 + 显示消耗开关)、模型(当前模型只读)、
 /// 关于(版本号 / 意见反馈 / 开发者调试〔仅 DEBUG 构建〕)。
 struct SettingsView: View {
@@ -17,6 +17,7 @@ struct SettingsView: View {
     @AppStorage("bb.showTokenUsage") private var showTokenUsage = false
 
     @State private var showEditProfile = false
+    @State private var showIdentityManagement = false
     @State private var showFeedback = false
     @State private var showDebug = false
     @State private var showLogoutConfirm = false
@@ -46,6 +47,9 @@ struct SettingsView: View {
         .task { await loadModel() }
         .navigationDestination(isPresented: $showEditProfile) {
             ProfileEditView(store: profile)
+        }
+        .navigationDestination(isPresented: $showIdentityManagement) {
+            IdentityManagementView()
         }
         .navigationDestination(isPresented: $showFeedback) {
             FeedbackFormView { toast = BBToastMessage("已提交,感谢反馈") }
@@ -91,6 +95,13 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // §3:身份管理入口仅多身份用户可见(单身份用户零噪音)。
+                if appState.identity.showsIdentityUI {
+                    BBRowDivider()
+                    BBSettingsRow(title: "身份管理", systemImage: "person.2", showsChevron: true) {
+                        showIdentityManagement = true
+                    }
+                }
                 BBRowDivider()
                 BBSettingsRow(
                     title: isSigningOut ? "正在退出…" : "退出登录",

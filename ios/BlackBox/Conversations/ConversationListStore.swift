@@ -6,6 +6,7 @@ import DesignSystem
 
 /// P3 会话列表数据层:网络为先,成功写 SwiftData 缓存;失败 / 离线读缓存。
 /// 置顶与已读标记本地存储(ConversationPinStore / ConversationReadMarkStore)。
+/// 身份体系:拉全量后按当前身份过滤,同伙伴防御性聚合取最近活跃一条(§4)。
 @Observable
 @MainActor
 final class ConversationListStore {
@@ -22,6 +23,9 @@ final class ConversationListStore {
         let characterId: String
         let characterName: String
         let characterAvatarUrl: String?
+        /// 会话绑定身份(身份过滤 / 调试追溯用;列表行不展示身份徽章,§4)。
+        let userProfileId: String
+        let userProfileName: String
         let title: String?
         let lastMessage: String?
         let updatedAt: Date
@@ -38,15 +42,22 @@ final class ConversationListStore {
 
     private let client: BlackBoxClient
     private let container: ModelContainer?
+    private let identity: IdentityStore
     private let onSessionExpired: () -> Void
     private let pins: ConversationPinStore
     private let readMarks: ConversationReadMarkStore
 
     private(set) var phase: Phase = .loading
     private(set) var items: [Item] = []
+    /// 有伙伴但当前身份无会话 → 新身份空态(§4);完全没有伙伴才走"创建第一个伙伴"。
+    private(set) var hasCharacters = false
     /// 正在展示缓存而刷新失败:顶部一行"内容可能不是最新"(P3 错误态)。
     private(set) var isShowingStaleCache = false
     var toast: BBToastMessage?
+
+    /// 最近一次拼装源(网络 / 缓存快照):身份切换后本地重过滤,不必等网络。
+    private var sourceConversations: [ConversationSnapshot] = []
+    private var sourceCharacters: [CharacterSnapshot] = []
 
     /// 流式中的会话 id 集合(由聊天页 SSE 状态写入,驱动列表呼吸圆点)。
     var streamingConversationIds: Set<String> = []
@@ -54,12 +65,14 @@ final class ConversationListStore {
     init(
         client: BlackBoxClient,
         container: ModelContainer?,
+        identity: IdentityStore,
         pins: ConversationPinStore,
         readMarks: ConversationReadMarkStore,
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
         self.container = container
+        self.identity = identity
         self.pins = pins
         self.readMarks = readMarks
         self.onSessionExpired = onSessionExpired
@@ -76,6 +89,12 @@ final class ConversationListStore {
 
     /// 下拉刷新。
     func refresh() async {
+        await refreshFromNetwork()
+    }
+
+    /// 身份切换:先用内存源按新身份重过滤(立即响应),再网络刷新。
+    func identityDidChange() async {
+        assemble(conversations: sourceConversations, characters: sourceCharacters)
         await refreshFromNetwork()
     }
 
@@ -133,6 +152,7 @@ final class ConversationListStore {
             async let charactersTask = client.listCharacters()
             let (conversations, characters) = try await (conversationsTask, charactersTask)
             writeCache(conversations: conversations, characters: characters)
+            hasCharacters = !characters.isEmpty
             assemble(conversations: conversations.map(ConversationSnapshot.init), characters: characters.map(CharacterSnapshot.init))
             phase = .loaded
             isShowingStaleCache = false
@@ -166,6 +186,7 @@ final class ConversationListStore {
         let context = ModelContext(container)
         let conversations = (try? context.fetch(FetchDescriptor<CachedConversation>())) ?? []
         let characters = (try? context.fetch(FetchDescriptor<CachedCharacter>())) ?? []
+        hasCharacters = !characters.isEmpty
         assemble(conversations: conversations.map(ConversationSnapshot.init), characters: characters.map(CharacterSnapshot.init))
         if !conversations.isEmpty { phase = .loaded }
     }
@@ -178,6 +199,8 @@ final class ConversationListStore {
                 characterId: item.characterId,
                 characterName: item.characterName,
                 characterAvatarUrl: item.characterAvatarUrl,
+                userProfileId: item.userProfileId,
+                userProfileName: item.userProfileName,
                 title: item.title,
                 lastMessage: item.lastMessage,
                 updatedAt: item.updatedAt,
@@ -258,6 +281,8 @@ final class ConversationListStore {
     private struct ConversationSnapshot {
         let id: String
         let characterId: String
+        let userProfileId: String
+        let userProfileName: String
         let title: String?
         let lastMessage: String?
         let messageCount: Int
@@ -266,6 +291,8 @@ final class ConversationListStore {
         init(_ response: Components.Schemas.ConversationResponse) {
             id = response.id
             characterId = response.characterId
+            userProfileId = response.userProfileId
+            userProfileName = response.userProfileName
             title = response.title
             lastMessage = response.lastMessageContent
             messageCount = Int(response.messageCount)
@@ -275,6 +302,8 @@ final class ConversationListStore {
         init(_ cached: CachedConversation) {
             id = cached.id
             characterId = cached.characterId
+            userProfileId = cached.userProfileId
+            userProfileName = cached.userProfileName
             title = cached.title
             lastMessage = cached.lastMessageContent
             messageCount = cached.messageCount
@@ -301,14 +330,18 @@ final class ConversationListStore {
     }
 
     private func assemble(conversations: [ConversationSnapshot], characters: [CharacterSnapshot]) {
+        sourceConversations = conversations
+        sourceCharacters = characters
         let characterById = Dictionary(uniqueKeysWithValues: characters.map { ($0.id, $0) })
-        items = Self.sorted(conversations.map { conversation in
+        items = Self.sorted(Self.filteredForCurrentIdentity(conversations, profileId: identity.current?.id).map { conversation in
             let character = characterById[conversation.characterId]
             return Item(
                 id: conversation.id,
                 characterId: conversation.characterId,
                 characterName: character?.name ?? "",
                 characterAvatarUrl: character?.avatarUrl,
+                userProfileId: conversation.userProfileId,
+                userProfileName: conversation.userProfileName,
                 title: conversation.title,
                 lastMessage: conversation.lastMessage,
                 updatedAt: conversation.updatedAt,
@@ -318,6 +351,26 @@ final class ConversationListStore {
                 isStreaming: streamingConversationIds.contains(conversation.id)
             )
         })
+    }
+
+    /// §4:按当前身份过滤(身份未加载时不过滤,维持一期行为);
+    /// 同伙伴防御性聚合取最近活跃一条(挡存量 / Web 端遗留的多会话数据)。
+    private static func filteredForCurrentIdentity(
+        _ conversations: [ConversationSnapshot],
+        profileId: String?
+    ) -> [ConversationSnapshot] {
+        let scoped = profileId.map { id in conversations.filter { $0.userProfileId == id } } ?? conversations
+        var latestByCharacter: [String: ConversationSnapshot] = [:]
+        for conversation in scoped {
+            if let existing = latestByCharacter[conversation.characterId] {
+                if conversation.updatedAt > existing.updatedAt {
+                    latestByCharacter[conversation.characterId] = conversation
+                }
+            } else {
+                latestByCharacter[conversation.characterId] = conversation
+            }
+        }
+        return Array(latestByCharacter.values)
     }
 
     /// P3 排序:置顶层在上(按置顶时间倒序),其余按最近活跃倒序。

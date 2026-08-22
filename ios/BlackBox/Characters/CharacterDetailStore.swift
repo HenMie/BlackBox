@@ -74,33 +74,60 @@ final class CharacterDetailStore {
         }
     }
 
-    /// 主行动:已有会话进会话;没有则 createConversation 再进。
+    /// 主行动:当前身份下已有会话进会话;没有则 createConversation 绑当前身份再进(§5)。
     /// 返回 nil 表示失败(调用方 toast)。
-    func openChat() async -> ChatTarget? {
+    func openChat(profileId: String?) async -> ChatTarget? {
         guard !isStartingChat else { return nil }
         isStartingChat = true
         defer { isStartingChat = false }
         do {
-            let page = try await client.listConversations(characterId: character.id, limit: 1)
-            let existing = page.items.first
-            let conversationId: String
-            if let existing {
-                conversationId = existing.id
-            } else {
-                conversationId = try await client.createConversation(characterId: character.id).id
-            }
-            return ChatTarget(
-                conversationId: conversationId,
-                characterId: character.id,
-                characterName: character.name,
-                characterAvatarUrl: character.avatarUrl,
-                messageCount: existing.map { Int($0.messageCount) }
-            )
+            return try await chatTarget(for: profileId)
         } catch APIError.unauthenticated {
             onSessionExpired()
             return nil
         } catch {
             return nil
         }
+    }
+
+    /// 找/建(伙伴 × 身份)会话:先拉该伙伴全部会话本地过滤指定身份,
+    /// 有则取最近活跃一条;无则建(绑该身份,后端幂等:同(伙伴×身份)有 active 会话返回它)。
+    /// `profileId` 为 nil(身份尚未加载)时维持一期行为:取最近一条 / 建时走后端默认身份兜底。
+    func chatTarget(for profileId: String?) async throws -> ChatTarget {
+        let conversation: Components.Schemas.ConversationResponse
+        let existing: Components.Schemas.ConversationResponse?
+        if let profileId {
+            let all = try await fetchAllConversations()
+            existing = all
+                .filter { $0.userProfileId == profileId }
+                .max(by: { $0.updatedAt < $1.updatedAt })
+        } else {
+            existing = try await client.listConversations(characterId: character.id, limit: 1).items.first
+        }
+        if let existing {
+            conversation = existing
+        } else {
+            conversation = try await client.createConversation(characterId: character.id, userProfileId: profileId)
+        }
+        return ChatTarget(
+            conversationId: conversation.id,
+            characterId: character.id,
+            characterName: character.name,
+            characterAvatarUrl: character.avatarUrl,
+            messageCount: Int(conversation.messageCount)
+        )
+    }
+
+    /// 拉该伙伴全部会话(游标分页,封顶 10 页防御,与会话列表同款)。
+    private func fetchAllConversations() async throws -> [Components.Schemas.ConversationResponse] {
+        var all: [Components.Schemas.ConversationResponse] = []
+        var cursor: String?
+        for _ in 0 ..< 10 {
+            let page = try await client.listConversations(characterId: character.id, cursor: cursor, limit: 50)
+            all.append(contentsOf: page.items)
+            guard page.hasMore, let next = page.nextCursor else { break }
+            cursor = next
+        }
+        return all
     }
 }

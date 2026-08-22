@@ -4,7 +4,9 @@ iOS 客户端。第一波(设计系统 + App 骨架 + 登录/注册)、第二波
 (会话列表 P3 + 伙伴列表 + 创建/编辑伙伴 P5)、第三波(聊天页 P4)与
 二期第一波(A5 聊天页模型选择器 + A2 用量统计 + B1/B2/B4 backlog)、
 二期第二波(A1 日记只读 + A3 数据备份/导出闭环 + B5 消息真·倒序分页)、
-二期第三波(A4 prompt 模板:查看 + 切换 + 块编辑器)已落地;
+二期第三波(A4 prompt 模板:查看 + 切换 + 块编辑器)、
+身份体系波 A(IdentityStore 全局身份状态 + 会话列表按身份过滤聚合 +
+建会话绑当前身份 + 我的页身份卡切换 + 伙伴主页「换个身份聊」)已落地;
 `Debug/DebugView.swift` 为临时调试界面,已从主流程摘掉,保留文件待后续从设置页进入。
 
 ## 环境要求
@@ -25,9 +27,11 @@ ios/
   BlackBox/              # app target(SwiftUI,@main,iOS 26 only)
     BlackBoxApp.swift
     App/                 # RootView 启动分流(F0)、SplashView(P0)、AppState(登录态/F8/ModelContainer/头像缓存)
+                         #   + IdentityStore(全局身份:当前身份按 user id 隔离持久化,冷启动恢复/回落默认)
     Auth/                # 登录页(P1)、注册页(P2)、表单样式与错误文案映射
-    Main/                # MainTabView 4 Tab 骨架(对话/伙伴/动态/我的)
+    Main/                # MainTabView 4 Tab 骨架(对话/伙伴/动态/我的,selection 绑 AppState.selectedTab)
     Conversations/       # 会话列表页(P3):网络为先 + SwiftData 缓存、本地置顶/已读、行/骨架/时间格式化
+                         #   + 按当前身份过滤、同伙伴防御性聚合、新身份空态(身份体系波 A)
     Characters/          # 伙伴 Tab 列表、创建/编辑伙伴(P5)、伙伴主页占位(波 4 替换)
     Chat/                # 聊天页(P4):ChatStore(B5 desc 倒序分页历史/流式/排队/分支状态机)+ ChatTree(分支装配)
                          #   + ChatView/MessageRowView/ChatInputBar/ChatSheets
@@ -36,9 +40,11 @@ ios/
     Diary/               # 日记(A1 只读):伙伴主页预览 → 列表(倒序卡片流)→ 详情(MarkdownUI 渲染)
     Prompts/             # 人格模板(A4):列表(按 scope)+ 详情(块编辑器:增删改/开关/拖拽排序)
                          #   + 块编辑 sheet(变量插入)+ render-preview 预览 + 伙伴模板切换器
-    Profile/             # 我的 Tab(P9):ProfileHomeView + 设置/编辑资料 + UsageView(A2 用量统计总览)
+    Profile/             # 我的 Tab(P9):ProfileHomeView(身份卡:当前身份 + 多身份切换 sheet)
+                         #   + 设置/编辑资料 + UsageView(A2 用量统计总览)
                          #   + BackupManagementView/BackupStore(A3 备份/导出闭环)
     Shared/              # 置顶/已读 UserDefaults 存储、鉴权头像加载(AvatarImageStore/CharacterAvatarView)
+                         #   + IdentitySwitcherSheet(身份选择 sheet:我的页切换 / 伙伴主页「换个身份聊」共用)
     Debug/DebugView.swift  # 临时调试界面,非正式 UI,已从主流程摘掉
     Info.plist           # 由 XcodeGen 生成,API_BASE_URL 经 $(API_BASE_URL) 注入
   BlackBoxTests/         # app target 单测(B4):ChatTree / 流式分段器 / ConversationTimeFormatter
@@ -198,6 +204,14 @@ delete / delete-from / branches/head)补上了 `#[utoipa::path]` 注解与请求
 从最新往回翻,cursor 编码不变);utoipa 的 IntoParams 不会自动把 query 枚举注册进
 components,在 `public_api/openapi.rs` 显式加了 `components(schemas(MessageHistoryOrder))`。
 契约由 dump-openapi 再生成后同步。
+
+身份体系第二波回源(波 B):`user_profiles.rs` 的四个写 handler(create / update /
+delete / set-default)补上了 `#[utoipa::path]` 注解,`UserProfileCreate` /
+`UserProfileUpdate` 补 `ToSchema` derive(改动在 `BlackBox-backend-rust-only`
+worktree,未 commit);`UserProfileUpdate` 的可空补丁字段(`Option<Option<T>>`)
+沿用 `#[schema(value_type = Option<T>, required = false)]` 写法。删除语义写进
+契约描述:不级联;默认身份 / 最后一个身份 / 仍绑会话返回 409。契约由
+dump-openapi 再生成后同步(纯增量:新增 3 条 path + 2 个 schema)。
 
 ## 数据安全决策(A3)
 

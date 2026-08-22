@@ -34,6 +34,20 @@ struct ConversationListView: View {
                 .navigationTitle("对话")
                 .refreshable { await store?.refresh() }
                 .task { await prepareAndLoad() }
+                .onChange(of: appState.identity.current?.id) { old, new in
+                    // 身份切换(§5):流式中也先弹回列表(流式任务后台继续,波 3 已保证),
+                    // 列表按新身份重过滤 + 刷新。初次加载(nil → 身份)不算切换。
+                    guard old != nil, new != nil, old != new else { return }
+                    chatTarget = nil
+                    Task { await store?.identityDidChange() }
+                }
+                .onChange(of: appState.pendingChatOpen) { _, pending in
+                    // 「换个身份聊」落点:身份已切换、会话已找/建好,这里推进聊天页。
+                    guard let pending else { return }
+                    appState.pendingChatOpen = nil
+                    chatTarget = pending
+                    Task { await store?.refresh() }
+                }
                 .sheet(isPresented: $showCreateSheet, onDismiss: openPendingChat) {
                     NavigationStack {
                         CharacterFormView(mode: .create) { character, conversationId in
@@ -95,8 +109,10 @@ struct ConversationListView: View {
         case .loaded:
             if let store, !store.items.isEmpty {
                 conversationList(store)
+            } else if let store {
+                emptyState(store)
             } else {
-                emptyState
+                emptyState(nil)
             }
         }
     }
@@ -131,18 +147,36 @@ struct ConversationListView: View {
     }
 
     /// P3 空态 + F3 轻引导:[创建你的第一个伙伴] 大按钮。
-    private var emptyState: some View {
-        VStack(spacing: 0) {
-            BBEmptyState(
-                title: "这里还空着,TA 在等你",
-                message: "创建伙伴后,TA 会一直在这里陪你"
+    /// §4 新身份空态:有伙伴但当前身份无会话 → 引导去伙伴页,不引导创建伙伴。
+    private func emptyState(_ store: ConversationListStore?) -> some View {
+        if let store, store.hasCharacters, let identityName = appState.identity.current?.username {
+            return AnyView(
+                VStack(spacing: 0) {
+                    BBEmptyState(
+                        title: "以 \(identityName) 的身份,去认识 TA 们吧",
+                        message: "伙伴们都还在,去伙伴页找 TA 开始聊天"
+                    )
+                    BBPrimaryButton("去伙伴页") {
+                        appState.selectedTab = .characters
+                    }
+                    .padding(.horizontal, 48)
+                    .padding(.bottom, 72)
+                }
             )
-            BBPrimaryButton("创建你的第一个伙伴") {
-                showCreateSheet = true
-            }
-            .padding(.horizontal, 48)
-            .padding(.bottom, 72)
         }
+        return AnyView(
+            VStack(spacing: 0) {
+                BBEmptyState(
+                    title: "这里还空着,TA 在等你",
+                    message: "创建伙伴后,TA 会一直在这里陪你"
+                )
+                BBPrimaryButton("创建你的第一个伙伴") {
+                    showCreateSheet = true
+                }
+                .padding(.horizontal, 48)
+                .padding(.bottom, 72)
+            }
+        )
     }
 
     private func conversationList(_ store: ConversationListStore) -> some View {
@@ -192,6 +226,7 @@ struct ConversationListView: View {
             store = ConversationListStore(
                 client: appState.client,
                 container: appState.modelContainer,
+                identity: appState.identity,
                 pins: pins,
                 readMarks: readMarks,
                 onSessionExpired: { appState.noteSessionExpired() }

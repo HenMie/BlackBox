@@ -5,6 +5,7 @@ import DesignSystem
 /// 记忆条目(P7):Hindsight 代理透传,字段宽容解析(契约回源时已核实:
 /// 上游无硬删除,"删除"= PATCH 置 invalidated,由客户端过滤;observation
 /// 派生记忆上游不允许作废,删除会被 400 拒绝)。
+/// 身份归因(§6):写入时后端打 `profile:{id}` tag,宽容解析;解析不到就不显示。
 struct MemoryItem: Identifiable, Equatable {
     let id: String
     let text: String
@@ -12,6 +13,8 @@ struct MemoryItem: Identifiable, Equatable {
     let formedAt: Date?
     /// 派生印象(observation):删除会被上游拒绝,UI 不展示删除入口。
     let isObservation: Bool
+    /// 来源身份 id(tags 里的 `profile:{id}`);缺 tag / 解析不到为 nil。
+    let profileId: String?
 
     init?(_ raw: Components.Schemas.MemoryListItem) {
         guard let id = raw.id, !id.isEmpty else { return nil }
@@ -25,13 +28,23 @@ struct MemoryItem: Identifiable, Equatable {
             ?? Self.parseDate(raw.updatedAt)
             ?? Self.parseDate(raw.mentionedAt)
         self.isObservation = raw.factType == "observation"
+        self.profileId = Self.parseProfileId(from: raw.tags)
     }
 
-    init(id: String, text: String, formedAt: Date?, isObservation: Bool = false) {
+    init(id: String, text: String, formedAt: Date?, isObservation: Bool = false, profileId: String? = nil) {
         self.id = id
         self.text = text
         self.formedAt = formedAt
         self.isObservation = isObservation
+        self.profileId = profileId
+    }
+
+    /// 取 tags 里第一个 `profile:{id}`(后端记忆写入的归因 tag)。
+    private static func parseProfileId(from tags: [String]?) -> String? {
+        guard let raw = tags?.first(where: { $0.hasPrefix("profile:") })?
+            .dropFirst("profile:".count),
+            !raw.isEmpty else { return nil }
+        return String(raw)
     }
 
     /// 上游时间字段保持字符串形态(RFC3339,可能带小数秒/时区偏移),宽容解析。

@@ -2,7 +2,8 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// P4 聊天页(核心页)。顶部栏(头像+名字+流式中"正在输入…"+ⓘ 伙伴主页)、
+/// P4 聊天页(核心页)。顶部栏(头像+名字+状态行〔流式中"正在输入…";非默认身份
+/// 时轮换显示防呆小字"以 X 的身份",§3.3〕+ⓘ 伙伴主页)、
 /// 消息流(BBBubble + 时间标 + 分支 ‹ i/n › + 流式逐段淡入)、
 /// 玻璃输入栏 + A5 模型选择药丸(输入栏上方,按会话切换)、
 /// 破冰空态、骨架/错误三态、断线横幅(F8)、✦ 一次性教学(F4)。
@@ -381,8 +382,15 @@ struct ChatView: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Color.bbInk)
                         .lineLimit(1)
+                    // 状态行只有一行,轮换显示:流式中「正在输入…」优先;
+                    // 非默认身份时否则显示防呆小字「以 X 的身份」(§3.3),
+                    // 默认身份不显示(单身份 / 默认身份零噪音)。
                     if store?.isStreaming == true {
                         Text("正在输入…")
+                            .font(.caption)
+                            .foregroundStyle(Color.bbSubtext)
+                    } else if let current = appState.identity.current, !current.isDefault {
+                        Text("以 \(current.username) 的身份")
                             .font(.caption)
                             .foregroundStyle(Color.bbSubtext)
                     }

@@ -1,0 +1,226 @@
+import SwiftUI
+import Networking
+import DesignSystem
+
+/// 新建 / 编辑身份(身份体系波 B,设置页「身份管理」)。
+/// 名字必填 + 头像可选(复用伙伴头像的上传模式)+ persona 可选多行
+/// (契约字段:该身份注入 prompt 的自我介绍)。
+/// 失败统一 toast + 停留表单,已填内容不丢(与伙伴表单同一错误态约定)。
+struct IdentityFormView: View {
+    enum Mode {
+        case create
+        case edit(IdentityStore.Identity)
+
+        var isEditing: Bool {
+            if case .edit = self { return true }
+            return false
+        }
+    }
+
+    let mode: Mode
+    /// 保存成功(新建 / 编辑统一):父级弹 toast。
+    var onSaved: (String) -> Void
+    /// 删除按钮禁用原因(编辑模式;nil = 可删)。与后端 409 对齐:默认身份 / 最后一个身份。
+    var deleteDisabledReason: String? = nil
+    /// 删除身份请求(编辑模式):父级负责预查绑定会话并走二次确认 / 引导页(§7)。
+    var onDeleteRequest: (() -> Void)? = nil
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name: String
+    @State private var persona: String
+    @State private var hasEditedName = false
+    @State private var pickedImageData: Data?
+    @State private var isSaving = false
+    @State private var toast: BBToastMessage?
+
+    private let existingAvatarUrl: String?
+
+    init(
+        mode: Mode,
+        onSaved: @escaping (String) -> Void,
+        deleteDisabledReason: String? = nil,
+        onDeleteRequest: (() -> Void)? = nil
+    ) {
+        self.mode = mode
+        self.onSaved = onSaved
+        self.deleteDisabledReason = deleteDisabledReason
+        self.onDeleteRequest = onDeleteRequest
+        if case let .edit(identity) = mode {
+            existingAvatarUrl = identity.avatarUrl
+            _name = State(initialValue: identity.username)
+            _persona = State(initialValue: identity.persona ?? "")
+        } else {
+            existingAvatarUrl = nil
+            _name = State(initialValue: "")
+            _persona = State(initialValue: "")
+        }
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedPersona: String {
+        persona.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 后端校验:1-100 字符。
+    private var isNameValid: Bool {
+        !trimmedName.isEmpty && trimmedName.count <= 100
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                AvatarPickerSection(
+                    pickedImageData: $pickedImageData,
+                    name: name,
+                    existingAvatarUrl: existingAvatarUrl
+                )
+                .padding(.top, 24)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("身份名字", text: $name)
+                        .bbAuthField()
+                        .onChange(of: name) { _, _ in hasEditedName = true }
+                    if hasEditedName && !isNameValid {
+                        Text(trimmedName.isEmpty ? "名字不能为空" : "名字最长 100 字")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbDanger)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("自我介绍(可选)")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    TextEditor(text: $persona)
+                        .frame(minHeight: 120)
+                        .padding(12)
+                        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(alignment: .topLeading) {
+                            if persona.isEmpty {
+                                Text("以这个身份聊天时,TA 会这样认识你")
+                                    .font(.bbMessage)
+                                    .foregroundStyle(Color.bbSubtext)
+                                    .padding(.horizontal, 17)
+                                    .padding(.vertical, 20)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                }
+
+                BBPrimaryButton("完成", isLoading: isSaving, isDisabled: !isNameValid) {
+                    Task { await save() }
+                }
+
+                if mode.isEditing, let onDeleteRequest {
+                    deleteSection(onDeleteRequest: onDeleteRequest)
+                }
+            }
+            .padding(20)
+        }
+        .background(Color.bbBackground.ignoresSafeArea())
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(mode.isEditing ? "编辑身份" : "新身份")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }
+                    .foregroundStyle(Color.bbSubtext)
+            }
+        }
+        .bbToast($toast)
+    }
+
+    /// 删除身份入口(编辑模式):可删时走父级预查;不可删(默认 / 最后一个)
+    /// 时禁用并说明原因,与后端 409 语义对齐。
+    private func deleteSection(onDeleteRequest: @escaping () -> Void) -> some View {
+        VStack(spacing: 8) {
+            Button(role: .destructive) {
+                onDeleteRequest()
+            } label: {
+                Text("删除身份")
+                    .font(.bbListTitle)
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(deleteDisabledReason != nil)
+            if let deleteDisabledReason {
+                Text(deleteDisabledReason)
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+            } else {
+                Text("删除前会先检查这个身份下的会话窗口")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    /// 选了新头像才上传;编辑模式不改头像时传 nil(保持原值)。
+    private func uploadAvatarIfNeeded() async throws -> String? {
+        guard let pickedImageData else { return nil }
+        let asset = try await appState.client.uploadFile(data: pickedImageData, filename: "avatar.jpg")
+        return appState.client.mediaURL(forMediaId: asset.id).absoluteString
+    }
+
+    private func save() async {
+        guard !isSaving, isNameValid else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let avatarUrl = try await uploadAvatarIfNeeded()
+            switch mode {
+            case .create:
+                _ = try await appState.identity.createIdentity(
+                    username: trimmedName,
+                    avatarUrl: avatarUrl,
+                    persona: trimmedPersona.isEmpty ? nil : trimmedPersona
+                )
+                onSaved("身份已创建")
+            case let .edit(identity):
+                let nameChanged = trimmedName != identity.username
+                let personaChanged = trimmedPersona != (identity.persona ?? "")
+                guard nameChanged || personaChanged || avatarUrl != nil else {
+                    dismiss()
+                    return
+                }
+                _ = try await appState.identity.updateIdentity(
+                    id: identity.id,
+                    username: nameChanged ? trimmedName : nil,
+                    avatarUrl: avatarUrl,
+                    persona: personaChanged ? trimmedPersona : nil
+                )
+                onSaved("已保存")
+            }
+            dismiss()
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            toast = BBToastMessage("没保存成功,稍后再试", isError: true)
+        }
+    }
+}
+
+#Preview("浅色-新建") {
+    NavigationStack {
+        IdentityFormView(mode: .create) { _ in }
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.light)
+}
+
+#Preview("深色-编辑") {
+    NavigationStack {
+        IdentityFormView(mode: .edit(IdentityStore.Identity(
+            id: "a", username: "安安", avatarUrl: nil, persona: "我是安安", isDefault: true
+        ))) { _ in }
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.dark)
+}

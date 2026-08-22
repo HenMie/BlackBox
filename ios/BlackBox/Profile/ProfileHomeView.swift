@@ -1,7 +1,7 @@
 import SwiftUI
 import DesignSystem
 
-/// P9 我的 Tab 主页:资料卡(头像 + 用户名 + 邮箱,点进个人资料编辑)
+/// P9 我的 Tab 主页:身份卡(当前身份头像 + 名字 + 邮箱;多身份可点出切换 sheet,§3)
 /// + 列表(设置 / 用量统计 / 数据备份 / 帮助与反馈 / 关于)。列表很短,接受它短,不硬凑。
 struct ProfileHomeView: View {
     enum Destination: Hashable {
@@ -11,13 +11,13 @@ struct ProfileHomeView: View {
         case promptTemplates
         case feedback
         case about
-        case editProfile
     }
 
     @Environment(AppState.self) private var appState
 
     @State private var store: ProfileStore?
     @State private var destination: Destination?
+    @State private var showIdentitySheet = false
     @State private var toast: BBToastMessage?
 
     var body: some View {
@@ -50,9 +50,18 @@ struct ProfileHomeView: View {
                         FeedbackFormView { toast = BBToastMessage("已提交,感谢反馈") }
                     case .about:
                         AboutView()
-                    case .editProfile:
-                        if let store { ProfileEditView(store: store) }
                     }
+                }
+                .sheet(isPresented: $showIdentitySheet) {
+                    IdentitySwitcherSheet(
+                        title: "切换身份",
+                        identities: appState.identity.identities,
+                        currentId: appState.identity.current?.id
+                    ) { identity in
+                        showIdentitySheet = false
+                        switchIdentity(to: identity)
+                    }
+                    .presentationDetents([.medium])
                 }
                 .bbToast($toast)
         }
@@ -96,29 +105,9 @@ struct ProfileHomeView: View {
     private func loaded(_ store: ProfileStore) -> some View {
         ScrollView {
             VStack(spacing: 20) {
-                // 资料卡:头像 + 用户名 + 邮箱,点进个人资料编辑。
-                Button { destination = .editProfile } label: {
-                    HStack(spacing: 14) {
-                        CharacterAvatarView(name: store.username, avatarUrl: store.avatarUrl, size: 56)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(store.username)
-                                .font(.bbListTitle)
-                                .foregroundStyle(Color.bbInk)
-                            Text(store.email)
-                                .font(.bbCaption)
-                                .foregroundStyle(Color.bbSubtext)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.bbSubtext)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 14)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                // 身份卡(§3):展示当前身份(头像/名字来自 IdentityStore);
+                // 多身份可点出切换 sheet,单身份不可点、无切换(零噪音)。
+                identityCard(store)
 
                 BBCardSection {
                     BBSettingsRow(title: "设置", systemImage: "gearshape", showsChevron: true) {
@@ -149,6 +138,55 @@ struct ProfileHomeView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
+    }
+
+    /// 身份卡(§3):当前身份的头像/名字 + 邮箱。身份未加载时退化为一期资料(账号名 + 默认头像)。
+    @ViewBuilder
+    private func identityCard(_ store: ProfileStore) -> some View {
+        let current = appState.identity.current
+        let name = current?.username ?? store.username
+        let avatarUrl = current?.avatarUrl ?? store.avatarUrl
+        let card = HStack(spacing: 14) {
+            CharacterAvatarView(name: name, avatarUrl: avatarUrl, size: 56)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                Text(store.email)
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            Spacer()
+            if appState.identity.showsIdentityUI {
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        if appState.identity.showsIdentityUI {
+            Button {
+                // 打开前重拉身份列表(Web 端可能增删过),失败则沿用现有列表。
+                Task { await appState.identity.load() }
+                showIdentitySheet = true
+            } label: {
+                card.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("当前身份 \(name),点按切换")
+        } else {
+            card
+        }
+    }
+
+    /// 选中即全局切换(§3):会话列表/建会话全部跟随;流式中的聊天页由各列表弹回。
+    private func switchIdentity(to identity: IdentityStore.Identity) {
+        guard identity.id != appState.identity.current?.id else { return }
+        appState.identity.switchTo(identity)
+        toast = BBToastMessage("已切换到 \(identity.username)")
     }
 
     private func prepareAndLoad() async {

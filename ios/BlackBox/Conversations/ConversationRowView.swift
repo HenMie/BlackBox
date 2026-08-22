@@ -160,6 +160,8 @@ extension ConversationListStore.Item {
             characterId: UUID().uuidString,
             characterName: name,
             characterAvatarUrl: nil,
+            userProfileId: UUID().uuidString,
+            userProfileName: "身份",
             title: nil,
             lastMessage: "周末去的那家茶馆,下次一起去吧",
             updatedAt: .now,
