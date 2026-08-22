@@ -4,7 +4,7 @@ use axum::{
     Json,
     body::Body,
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::Response,
 };
 use serde::Deserialize;
@@ -368,6 +368,8 @@ pub async fn download_export(
     Path(job_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
+    method: Method,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let service = backup_job_status_lookup_service(&state)?;
     let job = service
@@ -414,13 +416,16 @@ pub async fn download_export(
         .ok_or_else(|| ApiError::internal("Failed to resolve export filename"))?
         .to_string();
 
+    // Forward the client method and headers so ServeFile can honor
+    // Range / conditional request semantics (206, 304, ...).
+    let mut serve_request = axum::http::Request::builder()
+        .method(method)
+        .uri("/api/v1/data/export/download")
+        .body(Body::empty())
+        .expect("request");
+    *serve_request.headers_mut() = headers;
     let response = ServeFile::new(&file_path)
-        .oneshot(
-            axum::http::Request::builder()
-                .uri("/api/v1/data/export/download")
-                .body(Body::empty())
-                .expect("request"),
-        )
+        .oneshot(serve_request)
         .await
         .map_err(|_| ApiError::internal("Failed to serve export file"))?;
 
@@ -482,7 +487,7 @@ mod tests {
         Json,
         body::{Body, to_bytes},
         extract::{Path, Query, State},
-        http::{Request, StatusCode, header},
+        http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
     };
     use chrono::Utc;
     use serde_json::json;
@@ -1131,6 +1136,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect("download should succeed");
@@ -1159,6 +1166,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn public_export_download_handler_forwards_range_header_to_serve_file() {
+        let temp_dir = std::env::temp_dir().join(format!("blackbox-export-range-{}", Uuid::new_v4()));
+        let user = sample_user();
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let export_dir = temp_dir.join("exports").join(user.id.to_string());
+        std::fs::create_dir_all(&export_dir).expect("export dir should exist");
+        let archive_path = export_dir.join(format!("{job_id}.tar.gz"));
+        std::fs::write(&archive_path, b"archive-bytes").expect("archive should be written");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-9"));
+        let response = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                temp_dir.to_str().expect("utf8 path"),
+            )),
+            user,
+            Method::GET,
+            headers,
+        )
+        .await
+        .expect("range download should succeed");
+
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok()),
+            Some("bytes 0-9/13")
+        );
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        assert_eq!(body.as_ref(), b"archive-by");
+
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
     async fn public_export_download_handler_maps_missing_file_to_contract() {
         let job_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
@@ -1168,6 +1216,8 @@ mod tests {
                 "/tmp/nonexistent-blackbox-export-storage",
             )),
             sample_user(),
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("missing file should fail");
@@ -1202,6 +1252,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("symlinked archive leaf should not be served");
@@ -1249,6 +1301,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("symlinked export parent should not be served");
@@ -1298,6 +1352,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("symlinked user export dir should not be served");
@@ -1325,6 +1381,8 @@ mod tests {
             ),
             State(state_with_backup_public_read_ports()),
             sample_user(),
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("non-completed export should fail");

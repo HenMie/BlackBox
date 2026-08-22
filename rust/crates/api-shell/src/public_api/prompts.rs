@@ -12,7 +12,11 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
-use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser};
+use super::{
+    characters::CharacterResponse,
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::{
     PromptVariableCatalogContracts, app::AppState, expected_preset_type_for_task,
     prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
@@ -52,7 +56,7 @@ pub struct SettingsModelUpdateRequest {
     pub generation_config: SettingsGenerationConfig,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct SettingsGenerationConfig {
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
@@ -372,7 +376,7 @@ pub struct ModelPresetUpdateRequest {
     pub output_price_per_million: Option<f64>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct SettingsModelResponse {
     pub id: Option<Uuid>,
     pub task_type: String,
@@ -3580,6 +3584,18 @@ pub async fn list_settings_models(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/settings/models/{task_type}",
+    tag = "settings",
+    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment")),
+    responses(
+        (status = 200, description = "Effective model assignment for the task; model is null when nothing usable is configured", body = SettingsModelResponse),
+        (status = 400, description = "Unknown task_type", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_settings_model(
     Path(path): Path<SettingsModelsPath>,
     State(state): State<AppState>,

@@ -3,12 +3,15 @@ use axum::{
     extract::{Path, Query, State},
 };
 use reqwest::Method as ReqwestMethod;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
@@ -53,6 +56,82 @@ pub struct ListQuery {
     detail: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
+}
+
+// MARK: - OpenAPI 契约类型(iOS 客户端消费)
+
+/// 记忆库概览的计数组(Hindsight 代理;记忆是独立服务,可单独故障)。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct MemoryOverviewCounts {
+    pub memories: u64,
+    pub documents: u64,
+    pub mental_models: u64,
+    pub operations: u64,
+}
+
+/// `GET /memory/{character_id}/overview` 响应。
+/// `memory_enabled = false` 时 `status = "disabled"` 且计数全 0(不触达上游)。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct MemoryOverviewResponse {
+    /// `healthy` / `disabled` / 上游健康状态透传。
+    pub status: String,
+    pub memory_enabled: bool,
+    pub counts: MemoryOverviewCounts,
+}
+
+/// 单条记忆(Hindsight `memories/list` 透传项的常用子集)。
+/// 上游是第三方服务,字段全部按可选建模,客户端对缺失/多余字段保持宽容;
+/// 时间字段保持字符串形态(RFC3339,可能带小数秒),由客户端宽容解析。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MemoryListItem {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub context: Option<String>,
+    /// `world` / `experience` / `observation`。
+    #[serde(default)]
+    pub fact_type: Option<String>,
+    /// `valid` / `invalidated`("删除"= PATCH 置 `invalidated`,见 `update_memory`)。
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub mentioned_at: Option<String>,
+    #[serde(default)]
+    pub occurred_start: Option<String>,
+    #[serde(default)]
+    pub occurred_end: Option<String>,
+}
+
+/// `GET /memory/{character_id}/memories` 响应信封(与上游一致)。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct MemoryListResponse {
+    pub items: Vec<MemoryListItem>,
+    pub total: u64,
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
+/// `PATCH /memory/{character_id}/memories/{resource_id}` 请求体(Hindsight curate 子集)。
+/// 记忆是 append-only 设计,没有硬删除:"删除" = `state: "invalidated"`
+/// (从召回/图谱中移除但保留审计轨迹);`text` 用于纠正内容。
+/// 注意:observation 类记忆是派生物,PATCH 会被上游以 400 拒绝。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MemoryUpdateRequest {
+    /// `valid`(恢复)/ `invalidated`(作废,即用户视角的删除)。
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 fn db_pool(state: &AppState) -> Result<&sqlx::PgPool, ApiError> {
@@ -225,6 +304,19 @@ async fn proxy(
     Ok(sanitized(response))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/memory/{character_id}/overview",
+    tag = "memory",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    responses(
+        (status = 200, description = "Memory bank overview; status \"disabled\" (zero counts) when memory is switched off for this character", body = MemoryOverviewResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn overview(
     Path(CharacterPath { character_id }): Path<CharacterPath>,
     State(state): State<AppState>,
@@ -344,6 +436,24 @@ pub async fn query_memory(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/memory/{character_id}/memories",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("limit" = Option<u32>, Query, description = "Page size (clamped to 1-100 upstream)"),
+        ("offset" = Option<u32>, Query, description = "Page offset"),
+    ),
+    responses(
+        (status = 200, description = "Memory units; invalidated rows may be included (filter client-side via item state)", body = MemoryListResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_memories(
     Path(CharacterPath { character_id }): Path<CharacterPath>,
     Query(query): Query<ListQuery>,
@@ -381,6 +491,25 @@ pub async fn get_memory(
     .await
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/memory/{character_id}/memories/{resource_id}",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("resource_id" = String, Path, description = "Memory unit id"),
+    ),
+    request_body = MemoryUpdateRequest,
+    responses(
+        (status = 200, description = "Memory curated upstream; body is the raw upstream payload", body = Value),
+        (status = 400, description = "Cannot curate this unit (e.g. derived observation)", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_memory(
     Path(path): Path<ResourcePath>,
     State(state): State<AppState>,

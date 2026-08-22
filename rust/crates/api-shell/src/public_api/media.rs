@@ -2,7 +2,7 @@ use axum::{
     Json,
     body::Body,
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::Response,
 };
 use chrono::{DateTime, Utc};
@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
 use super::{
-    error::ApiError,
+    error::{ApiError, ErrorBody},
     idempotency::{
         Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
         complete as complete_idempotency, request_hash, required_key,
@@ -44,7 +44,7 @@ use crate::media_upload::{
     detect_image_dimensions_from_bytes, resolve_media_upload_public_route_mime_type,
 };
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct MediaAssetResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -54,6 +54,14 @@ pub struct MediaAssetResponse {
     pub checksum: String,
     pub width: Option<i32>,
     pub height: Option<i32>,
+}
+
+/// Multipart form payload for [`upload_file`]: a single `file` part.
+#[derive(Debug, utoipa::ToSchema)]
+pub struct MediaUploadForm {
+    #[schema(format = Binary)]
+    #[allow(dead_code)]
+    file: String,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -324,10 +332,25 @@ pub async fn lookup_media_asset(
     Ok(Json(response_from_row(row_from_pg(row))))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/media/{media_id}",
+    tag = "media",
+    params(("media_id" = Uuid, Path, description = "Media asset id")),
+    responses(
+        (status = 200, description = "Raw file bytes; Content-Type matches the asset `mime_type`", content_type = "application/octet-stream"),
+        (status = 206, description = "Partial content when the request carries a satisfiable `Range` header", content_type = "application/octet-stream"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Media asset or file not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn serve_media_file(
     Path(asset_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
+    method: Method,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     validate_media_asset_lookup_request(&MediaAssetLookupRequest { asset_id })
         .map_err(map_media_asset_error)?;
@@ -362,13 +385,16 @@ pub async fn serve_media_file(
         return Err(ApiError::not_found("File not found on disk"));
     };
 
+    // Forward the client method and headers so ServeFile can honor
+    // Range / conditional request semantics (206, 304, ...).
+    let mut serve_request = axum::http::Request::builder()
+        .method(method)
+        .uri("/api/v1/media/file")
+        .body(Body::empty())
+        .expect("request");
+    *serve_request.headers_mut() = headers;
     let response = ServeFile::new(&file_path)
-        .oneshot(
-            axum::http::Request::builder()
-                .uri("/api/v1/media/file")
-                .body(Body::empty())
-                .expect("request"),
-        )
+        .oneshot(serve_request)
         .await
         .map_err(|_| ApiError::internal("Failed to serve media file"))?;
 
@@ -607,6 +633,23 @@ fn response_from_upload_contract(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/media/upload",
+    tag = "media",
+    params(
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to the upload; replays return the stored response for 24h"),
+    ),
+    request_body(content = MediaUploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 201, description = "Media asset created", body = MediaAssetResponse),
+        (status = 400, description = "Missing or invalid Idempotency-Key, or invalid upload", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 413, description = "Upload exceeds the configured size limit", body = ErrorBody),
+        (status = 409, description = "Idempotency-Key replay conflict", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn upload_file(
     State(state): State<AppState>,
     user: AuthUser,
@@ -778,7 +821,7 @@ mod tests {
     use axum::{
         body::Body,
         extract::{Path, Request, State},
-        http::{HeaderMap, HeaderValue, StatusCode},
+        http::{HeaderMap, HeaderValue, Method, StatusCode},
     };
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
@@ -1169,6 +1212,8 @@ mod tests {
             ),
             State(AppState::test_stub()),
             sample_user(),
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
@@ -1183,6 +1228,8 @@ mod tests {
             Path(Uuid::nil()),
             State(AppState::test_stub()),
             sample_user(),
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("nil asset_id should reject before DB pool boundary");

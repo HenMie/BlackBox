@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -31,7 +34,7 @@ pub struct UserProfileUpdate {
     pub birthday: Option<Option<NaiveDate>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct UserProfileResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -188,6 +191,16 @@ pub async fn create_profile(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/user-profiles",
+    tag = "user-profiles",
+    responses(
+        (status = 200, description = "User profiles ordered by created_at", body = Vec<UserProfileResponse>),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_profiles(
     State(state): State<AppState>,
     user: AuthUser,

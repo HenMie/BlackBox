@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
 use super::{
-    error::ApiError,
+    error::{ApiError, ErrorBody},
     idempotency::{
         Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
         complete as complete_idempotency, request_hash, required_key,
@@ -24,7 +24,7 @@ use crate::app::AppState;
 
 const MESSAGE_FORMAT_VERSION: i32 = 1;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum MessagePart {
     #[serde(rename = "text")]
@@ -84,14 +84,14 @@ pub enum MessagePart {
     },
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceType {
     Url,
     Document,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ToolCallStatus {
     Running,
@@ -100,7 +100,7 @@ pub enum ToolCallStatus {
     RequiresAction,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageRole {
     User,
@@ -118,7 +118,7 @@ impl MessageRole {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageStatus {
     Complete,
@@ -140,7 +140,7 @@ impl MessageStatus {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MessageUpsertRequest {
     #[serde(default)]
@@ -153,13 +153,13 @@ pub struct MessageUpsertRequest {
     pub format_version: i32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchHeadUpdateRequest {
     pub message_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MessagePartsPatchRequest {
     pub parts: Vec<MessagePart>,
@@ -167,13 +167,13 @@ pub struct MessagePartsPatchRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteFromRequest {
     pub message_id: Uuid,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunCreateRequest {
     #[serde(default)]
@@ -192,7 +192,7 @@ struct StoredRunResponse {
     frames: String,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DeleteFromResponse {
     pub deleted_count: u64,
 }
@@ -241,7 +241,7 @@ impl<'r> FromRow<'r, PgRow> for StoredMessageRow {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 pub struct StoredMessageResponse {
     pub id: Uuid,
     pub conversation_id: Uuid,
@@ -255,7 +255,7 @@ pub struct StoredMessageResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct MessageHistoryResponse {
     pub head_id: Option<Uuid>,
     pub messages: Vec<StoredMessageResponse>,
@@ -263,7 +263,8 @@ pub struct MessageHistoryResponse {
     pub has_more: bool,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct MessageHistoryQuery {
     pub cursor: Option<String>,
     pub limit: Option<u32>,
@@ -524,6 +525,22 @@ fn run_requires_memory_replace(
         )
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}/messages",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        MessageHistoryQuery
+    ),
+    responses(
+        (status = 200, description = "Messages of the conversation ordered by created_at asc", body = MessageHistoryResponse),
+        (status = 400, description = "Invalid cursor or limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_messages(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<MessageHistoryQuery>,
@@ -590,6 +607,30 @@ pub async fn list_messages(
     }))
 }
 
+/// Creates or replaces a message by id (idempotent upsert).
+///
+/// Used by clients to materialize a locally-created branch message before
+/// starting a run on it. Role and parent_id cannot change across replays.
+#[utoipa::path(
+    put,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id (client-generated for inserts)"),
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to this message upsert"),
+    ),
+    request_body = MessageUpsertRequest,
+    responses(
+        (status = 200, description = "Message created or replaced", body = StoredMessageResponse),
+        (status = 400, description = "Missing or invalid Idempotency-Key, or parent message not found", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 409, description = "Message id belongs to another conversation, role/parent_id changed on replay, or idempotency conflict", body = ErrorBody),
+        (status = 422, description = "Validation failed (unsupported format_version, invalid parts or metadata)", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn upsert_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -706,6 +747,27 @@ pub async fn upsert_message(
     Ok(Json(response))
 }
 
+/// Moves the active branch head of the conversation.
+///
+/// Pass the leaf message id of the branch the user switched to; `null` clears
+/// the head (empty conversation). Switching branches replaces the memory
+/// document for the conversation.
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/branches/head",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+    ),
+    request_body = BranchHeadUpdateRequest,
+    responses(
+        (status = 204, description = "Branch head updated"),
+        (status = 400, description = "message_id not found in this conversation", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_branch_head(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -754,6 +816,31 @@ pub async fn update_branch_head(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Starts an assistant generation run.
+///
+/// The response is an SSE stream (`text/event-stream`) of framed events; the
+/// event catalog and frame format are documented in
+/// `docs/backend-rust/openapi-mvp.md`. Replays of a completed run with the
+/// same `Idempotency-Key` return the stored frame transcript.
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/runs",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to the run; replays return the stored SSE transcript for 24h"),
+    ),
+    request_body = RunCreateRequest,
+    responses(
+        (status = 200, description = "SSE stream of assistant generation events (`id:`/`event:`/`data:` frames, protocol_version 1); see docs/backend-rust/openapi-mvp.md", content_type = "text/event-stream"),
+        (status = 400, description = "Missing or invalid Idempotency-Key", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 409, description = "Run parent_id conflicts with the active branch, or idempotency replay conflict", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_run(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -923,6 +1010,27 @@ pub async fn create_run(
     }
 }
 
+/// Replaces a message's parts (and optionally metadata) in place.
+///
+/// Used by "edit and regenerate": patch the user message, then start a run
+/// with the same user_message_id to grow a new assistant sibling branch.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id"),
+    ),
+    request_body = MessagePartsPatchRequest,
+    responses(
+        (status = 200, description = "Message parts replaced", body = StoredMessageResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+        (status = 422, description = "Validation failed (invalid parts or metadata)", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn edit_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -969,6 +1077,23 @@ pub async fn edit_message(
     Ok(Json(response_from_row(row)?))
 }
 
+/// Soft-deletes a single message; its live children are re-parented to the
+/// deleted message's parent, and the branch head moves up if it pointed here.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id"),
+    ),
+    responses(
+        (status = 204, description = "Message deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -1019,6 +1144,23 @@ pub async fn delete_message(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Soft-deletes a message and its entire descendant subtree, then moves the
+/// branch head to the message's parent.
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/messages/delete-from",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+    ),
+    request_body = DeleteFromRequest,
+    responses(
+        (status = 200, description = "Messages deleted", body = DeleteFromResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_messages_from(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,

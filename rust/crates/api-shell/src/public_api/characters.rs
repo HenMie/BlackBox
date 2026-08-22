@@ -10,14 +10,18 @@ use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser, prompts::ensure_default_prompt_schemes};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+    prompts::ensure_default_prompt_schemes,
+};
 use crate::{
     app::AppState,
     character_write_defaults::build_character_create_write_defaults_payload,
     hindsight::{HindsightError, memory_bank_id},
 };
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct CharacterResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -39,7 +43,7 @@ pub struct CharacterResponse {
     pub festivals_enabled: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
 pub struct CharacterCreateRequest {
     pub name: String,
     #[serde(default)]
@@ -56,47 +60,73 @@ pub struct CharacterCreateRequest {
     pub diary_scheme_id: Option<Uuid>,
     #[serde(default)]
     pub moment_scheme_id: Option<Uuid>,
+    /// Defaults to `true` when omitted.
     #[serde(default = "default_true")]
+    #[schema(required = false)]
     pub memory_enabled: bool,
+    /// Defaults to `true` when omitted.
     #[serde(default = "default_true")]
+    #[schema(required = false)]
     pub diary_enabled: bool,
     #[serde(default)]
     pub diary_auto_rule: Option<Value>,
+    /// Defaults to `true` when omitted.
     #[serde(default = "default_true")]
+    #[schema(required = false)]
     pub moment_enabled: bool,
     #[serde(default)]
     pub moment_auto_rule: Option<Value>,
+    /// Defaults to `true` when omitted.
     #[serde(default = "default_true")]
+    #[schema(required = false)]
     pub festivals_enabled: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default, utoipa::ToSchema)]
 pub struct CharacterUpdateRequest {
     #[serde(default)]
     pub name: Option<String>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub avatar_url: NullablePatchField<String>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub prompt_template_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub diary_template_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub moment_template_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub chat_scheme_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub diary_scheme_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub moment_scheme_id: NullablePatchField<Uuid>,
     #[serde(default)]
     pub memory_enabled: Option<bool>,
     #[serde(default)]
     pub diary_enabled: Option<bool>,
+    /// Omit to keep; `null` resets to the default rule; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Value>, required = false)]
     pub diary_auto_rule: NullablePatchField<Value>,
     #[serde(default)]
     pub moment_enabled: Option<bool>,
+    /// Omit to keep; `null` resets to the default rule; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Value>, required = false)]
     pub moment_auto_rule: NullablePatchField<Value>,
     #[serde(default)]
     pub festivals_enabled: Option<bool>,
@@ -276,6 +306,18 @@ fn patch_uuid(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/characters",
+    tag = "characters",
+    request_body = CharacterCreateRequest,
+    responses(
+        (status = 201, description = "Character created", body = CharacterResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_character(
     State(state): State<AppState>,
     user: AuthUser,
@@ -405,6 +447,20 @@ pub async fn create_character(
     Ok((StatusCode::CREATED, Json(response_from_row(row))))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/characters/{character_id}",
+    tag = "characters",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    request_body = CharacterUpdateRequest,
+    responses(
+        (status = 200, description = "Character updated", body = CharacterResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_character(
     Path(character_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -565,6 +621,16 @@ fn uuid_value(field: &NullablePatchField<Uuid>) -> Option<Uuid> {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/characters",
+    tag = "characters",
+    responses(
+        (status = 200, description = "Characters owned by the current user ordered by created_at asc", body = [CharacterResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_characters(
     State(state): State<AppState>,
     user: AuthUser,
@@ -580,6 +646,18 @@ pub async fn list_characters(
     Ok(Json(rows.into_iter().map(response_from_row).collect()))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/characters/{character_id}",
+    tag = "characters",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    responses(
+        (status = 200, description = "Character detail", body = CharacterResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_character(
     Path(character_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -598,6 +676,18 @@ pub async fn get_character(
     Ok(Json(response_from_row(row)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/characters/{character_id}",
+    tag = "characters",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    responses(
+        (status = 204, description = "Character deleted (cascades memory bank and conversations)"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_character(
     Path(character_id): Path<Uuid>,
     State(state): State<AppState>,

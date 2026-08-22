@@ -25,7 +25,10 @@ use super::idempotency::{
     Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
     complete as complete_idempotency, request_hash, required_key,
 };
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::{
     BackendMessageContentRequest, BackendTextGenerateRequest, ConversationChatImportPreflightError,
     ConversationChatImportPreflightRequest, ConversationCreatePreflightRequest,
@@ -37,38 +40,53 @@ use crate::{
     preflight_conversation_delete, preflight_conversation_update,
 };
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ConversationsQuery {
+    /// `active` (default) or `archived`.
     pub status_filter: Option<String>,
     pub character_id: Option<Uuid>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
 pub struct ConversationCreateRequest {
     pub character_id: Uuid,
+    /// Omit to leave unset; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub title: NullablePatchField<String>,
+    /// Omit to use the default user profile.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub user_profile_id: NullablePatchField<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct ConversationUpdateRequest {
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub title: NullablePatchField<String>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub status: NullablePatchField<String>,
+    /// Omit to keep; `null` is rejected; a value rebinds the profile.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub user_profile_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` is rejected; a value changes the model preset
+    /// and requires `generation_config` in the same request.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub model_preset_id: NullablePatchField<Uuid>,
     #[serde(default)]
     pub generation_config: Option<GenerationConfigRequest>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct GenerationConfigRequest {
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
@@ -247,7 +265,7 @@ struct ChatGenerationPrompt {
     context_usage: PromptContextUsage,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct ConversationResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -268,7 +286,7 @@ pub struct ConversationResponse {
     pub model_available: bool,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct ConversationPageResponse {
     pub items: Vec<ConversationResponse>,
     pub next_cursor: Option<String>,
@@ -1369,6 +1387,18 @@ async fn resolve_user_profile_for_conversation(
     Ok(profile_binding_from_pg(row))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations",
+    tag = "conversations",
+    params(ConversationsQuery),
+    responses(
+        (status = 200, description = "Page of conversations ordered by updated_at desc", body = ConversationPageResponse),
+        (status = 400, description = "Invalid cursor or limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_conversations(
     Query(query): Query<ConversationsQuery>,
     State(state): State<AppState>,
@@ -1440,6 +1470,18 @@ pub async fn list_conversations(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}",
+    tag = "conversations",
+    params(("conversation_id" = Uuid, Path, description = "Conversation id")),
+    responses(
+        (status = 200, description = "Conversation detail", body = ConversationResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_conversation(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1458,6 +1500,24 @@ pub async fn get_conversation(
     response_from_conversation_row(conversation_row_from_pg(row)).map(Json)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations",
+    tag = "conversations",
+    params(
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to conversation.create; replays return the stored response for 24h"),
+    ),
+    request_body = ConversationCreateRequest,
+    responses(
+        (status = 201, description = "Conversation created", body = ConversationResponse),
+        (status = 400, description = "Missing or invalid Idempotency-Key", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Idempotency-Key replay conflict", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_conversation(
     State(state): State<AppState>,
     user: AuthUser,
@@ -1542,6 +1602,22 @@ pub async fn create_conversation(
     Ok((StatusCode::CREATED, Json(response)).into_response())
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/conversations/{conversation_id}",
+    tag = "conversations",
+    params(("conversation_id" = Uuid, Path, description = "Conversation id")),
+    request_body = ConversationUpdateRequest,
+    responses(
+        (status = 200, description = "Conversation updated", body = ConversationResponse),
+        (status = 400, description = "Invalid field combination (e.g. null user_profile_id)", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 409, description = "Conversation model is not configured", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_conversation(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1740,6 +1816,18 @@ async fn load_conversation_delete_inventory(
     Ok((character_id, message_ids))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/conversations/{conversation_id}",
+    tag = "conversations",
+    params(("conversation_id" = Uuid, Path, description = "Conversation id")),
+    responses(
+        (status = 204, description = "Conversation deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_conversation(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,

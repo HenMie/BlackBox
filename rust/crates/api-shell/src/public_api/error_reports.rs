@@ -7,13 +7,16 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 
 const DEFAULT_LEVEL: ErrorLevel = ErrorLevel::Error;
 const FRONTEND_SOURCE: &str = "frontend";
 
-#[derive(Debug, Deserialize, Clone, Copy)]
+#[derive(Debug, Deserialize, Clone, Copy, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ErrorLevel {
     Debug,
@@ -39,18 +42,21 @@ fn default_level() -> ErrorLevel {
     DEFAULT_LEVEL
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ErrorReportCreate {
+    /// Defaults to `error` when omitted.
     #[serde(default = "default_level")]
+    #[schema(required = false)]
     pub level: ErrorLevel,
     pub message: String,
     pub stack_trace: Option<String>,
     pub path: Option<String>,
+    /// Free-form object, e.g. app version / OS / device metadata.
     pub context: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ErrorReportResponse {
     pub status: &'static str,
 }
@@ -122,6 +128,18 @@ fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
         .ok_or_else(|| ApiError::internal("database pool not configured"))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/error-reports",
+    tag = "error-reports",
+    request_body = ErrorReportCreate,
+    responses(
+        (status = 201, description = "Report persisted (x-request-id header echoes the report id)", body = ErrorReportResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed (message > 2000 chars, non-object context, ...)", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_error_report(
     State(state): State<AppState>,
     user: AuthUser,
