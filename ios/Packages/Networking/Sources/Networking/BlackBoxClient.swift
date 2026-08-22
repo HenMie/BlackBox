@@ -1098,6 +1098,90 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    // MARK: - Moments(三期,动态 feed)
+
+    /// 动态信息流(cursor 分页,newest first;`characterId` 过滤单伙伴,
+    /// 伙伴主页复用同一列表)。互动数据(评论 / 计数 / user_liked)由 feed
+    /// 内嵌返回;TA 的回复异步生成,评论后用 listMomentInteractions 补拉。
+    public func momentsFeed(
+        characterId: String? = nil,
+        cursor: String? = nil,
+        limit: Int64? = nil
+    ) async throws -> Components.Schemas.MomentFeedResponse {
+        let output = try await client.getMomentsFeed(.init(query: .init(characterId: characterId, cursor: cursor, limit: limit)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 「让 TA 发条动态」(手动催更):同步生成,服务端跑一次 LLM,可能要
+    /// 等几秒到几十秒。`triggerType` 契约仅接受 manual|random|event,手动
+    /// 固定传 "manual"。409 = 动态模型未配置 / 解析失败。
+    @discardableResult
+    public func generateMoment(
+        characterId: String,
+        triggerType: String = "manual"
+    ) async throws -> Components.Schemas.MomentResponse {
+        let output = try await client.generateMoment(.init(body: .json(.init(characterId: characterId, triggerType: triggerType))))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 评论一条动态,归因当前身份(`userProfileId` 契约必填)。201 返回落库
+    /// 的评论;TA 的回复由 worker 异步生成,延迟后 listMomentInteractions 刷新。
+    @discardableResult
+    public func commentOnMoment(
+        momentId: String,
+        content: String,
+        userProfileId: String
+    ) async throws -> Components.Schemas.MomentInteractionResponse {
+        let output = try await client.commentOnMoment(.init(
+            path: .init(momentId: momentId),
+            body: .json(.init(content: content, userProfileId: userProfileId))
+        ))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 单条动态的互动列表(评论 + 点赞记录;调用方自行过滤 comment)。
+    /// 评论后延迟补拉 TA 的回复用。
+    public func listMomentInteractions(momentId: String) async throws -> [Components.Schemas.MomentInteractionResponse] {
+        let output = try await client.listInteractions(.init(path: .init(momentId: momentId)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 点赞 / 取消点赞(toggle 语义):返回操作后的 liked 状态。
+    @discardableResult
+    public func likeMoment(momentId: String) async throws -> Bool {
+        let output = try await client.likeMoment(.init(path: .init(momentId: momentId)))
+        switch output {
+        case let .created(ok): return try ok.body.json.liked
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Error reports(意见反馈,P8)
 
     /// 提交意见反馈(问题描述 + 自动附版本/系统信息,经 context 上送)。

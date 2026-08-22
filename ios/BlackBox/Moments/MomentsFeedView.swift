@@ -1,0 +1,171 @@
+import SwiftUI
+import DesignSystem
+
+/// 动态 feed 页(三期):动态 Tab(全部伙伴混合流)与伙伴主页「查看全部」
+/// (单伙伴过滤流)复用同一页面。卡片内展开评论/互动,无详情页层级;
+/// 下拉刷新兜底 TA 的异步回复,滚到底加载下一页。
+struct MomentsFeedView: View {
+    /// nil = 动态 Tab 混合流;伙伴 id = 主页单伙伴流。
+    var characterFilter: String? = nil
+    /// 单伙伴流由调用方(伙伴主页)直接传入,卡片名册不必额外拉取。
+    var character: CharacterSummary? = nil
+    /// 伙伴主页推入时的二级页语义(隐藏 Tab 栏);Tab 场景保持 Tab 栏。
+    var hidesTabBar = false
+    var title = "动态"
+
+    @Environment(AppState.self) private var appState
+
+    @State private var store: MomentsFeedStore?
+    @State private var toast: BBToastMessage?
+
+    var body: some View {
+        content
+            .background(Color.bbBackground)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
+            .task { await prepareAndLoad() }
+            .refreshable { await store?.load() }
+            .bbToast($toast)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch store?.phase ?? .loading {
+        case .loading:
+            skeleton
+        case .failed:
+            BBEmptyState(
+                title: "动态没加载出来",
+                message: "稍后再试",
+                actionTitle: "重试"
+            ) { Task { await store?.load() } }
+        case .loaded:
+            if store?.items.isEmpty ?? true {
+                emptyState
+            } else {
+                feedList
+            }
+        }
+    }
+
+    /// 空态分流:混合流引导去伙伴主页催更;单伙伴流提示回主页发。
+    @ViewBuilder
+    private var emptyState: some View {
+        if characterFilter == nil {
+            BBEmptyState(
+                symbol: "✨",
+                title: "还没有动态",
+                message: "去伙伴主页,让 TA 发一条动态吧",
+                actionTitle: "去伙伴页"
+            ) {
+                appState.selectedTab = .characters
+            }
+        } else {
+            BBEmptyState(
+                symbol: "✨",
+                title: "TA 还没有发过动态",
+                message: "回到 TA 的主页,让 TA 发一条吧"
+            )
+        }
+    }
+
+    private var feedList: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                ForEach(Array(store!.items.enumerated()), id: \.element.id) { index, card in
+                    MomentCardView(
+                        card: card,
+                        character: character(for: card),
+                        showsIdentityUI: appState.identity.showsIdentityUI,
+                        onError: { message in toast = BBToastMessage(message, isError: true) },
+                        onLike: { await store?.toggleLike(card) },
+                        onComment: { text in
+                            await submitComment(card, text: text)
+                        }
+                    )
+                    .onAppear {
+                        // 滚到最后一卡预取下一页。
+                        if index == store!.items.count - 1 {
+                            Task { await store?.loadMoreIfAvailable() }
+                        }
+                    }
+                }
+                if store?.isLoadingMore == true {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(.vertical, 8)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 20)
+        }
+    }
+
+    private var skeleton: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                ForEach(0 ..< 3, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(Color.bbSeparator)
+                                .frame(width: 40, height: 40)
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.bbSeparator)
+                                .frame(width: 88, height: 13)
+                        }
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.bbSeparator)
+                            .frame(height: 15)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.bbSeparator)
+                            .frame(width: 160, height: 15)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 20)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func character(for card: MomentCard) -> CharacterSummary? {
+        if let character { return character }
+        return store?.characters[card.characterId]
+    }
+
+    private func prepareAndLoad() async {
+        if store == nil {
+            store = MomentsFeedStore(
+                client: appState.client,
+                characterFilter: characterFilter,
+                onSessionExpired: { appState.noteSessionExpired() }
+            )
+        }
+        await store?.load()
+        // 进入 feed 即视为已读(Tab 红点清除)。
+        if characterFilter == nil {
+            appState.markMomentsSeen()
+        }
+    }
+
+    private func submitComment(_ card: MomentCard, text: String) async -> Bool {
+        guard let profileId = appState.identity.current?.id else {
+            toast = BBToastMessage("身份还没准备好,稍后再试", isError: true)
+            return false
+        }
+        return await store?.submitComment(momentId: card.id, content: text, profileId: profileId) ?? false
+    }
+}
+
+#Preview("浅色") {
+    NavigationStack {
+        MomentsFeedView()
+    }
+    .environment(AppState())
+    .preferredColorScheme(.light)
+}

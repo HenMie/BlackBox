@@ -17,7 +17,11 @@ final class CharacterDetailStore {
     let memories: MemoryListStore
     /// 日记区数据(A1 只读,三态 + diaryEnabled 由它承载)。
     let diary: DiaryStore
+    /// 动态区数据(三期):单伙伴过滤流,主页预览只拉一小页。
+    let moments: MomentsFeedStore
     private(set) var isStartingChat = false
+    /// 「让 TA 发条动态」进行中(同步 LLM 生成,可持续数秒到数十秒)。
+    private(set) var isGeneratingMoment = false
 
     /// 🧩 人格模板区(A4 查看层):当前生效模板名,点行进模板详情。
     enum PersonaPhase: Equatable {
@@ -48,6 +52,12 @@ final class CharacterDetailStore {
             diaryEnabled: character.diaryEnabled,
             onSessionExpired: onSessionExpired
         )
+        self.moments = MomentsFeedStore(
+            client: client,
+            characterFilter: character.id,
+            pageSize: 3,
+            onSessionExpired: onSessionExpired
+        )
     }
 
     func noteEdited(_ updated: CharacterSummary) {
@@ -71,6 +81,25 @@ final class CharacterDetailStore {
             onSessionExpired()
         } catch {
             personaPhase = .failed
+        }
+    }
+
+    /// 「让 TA 发条动态」(手动催更,三期):同步生成 + 发布,成功后刷新
+    /// 主页动态预览。返回是否成功(失败由调用方 toast)。
+    @discardableResult
+    func generateMoment() async -> Bool {
+        guard !isGeneratingMoment else { return false }
+        isGeneratingMoment = true
+        defer { isGeneratingMoment = false }
+        do {
+            _ = try await client.generateMoment(characterId: character.id, triggerType: "manual")
+            await moments.load()
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch {
+            return false
         }
     }
 

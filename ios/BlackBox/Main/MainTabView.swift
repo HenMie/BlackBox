@@ -2,7 +2,8 @@ import SwiftUI
 import DesignSystem
 
 /// 主界面骨架:4 Tab(对话 / 伙伴 / 动态 / 我的),SF Symbols regular 字重。
-/// 对话 = 会话列表(P3),伙伴 = 伙伴列表(P5/P6),动态"三期见",我的 = P9 资料卡 + 设置入口。
+/// 对话 = 会话列表(P3),伙伴 = 伙伴列表(P5/P6),动态 = 三期朋友圈式混合流,
+/// 我的 = P9 资料卡 + 设置入口。
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
 
@@ -16,15 +17,19 @@ struct MainTabView: View {
                 CharacterListView()
             }
             Tab("动态", systemImage: "newspaper", value: .moments) {
-                NavigationStack {
-                    BBEmptyState(title: "三期见", message: "动态功能三期开放")
-                }
+                MomentsFeedView()
             }
+            .badge(appState.momentsHasNew ? Text("•") : nil)
             Tab("我的", systemImage: "person.crop.circle", value: .profile) {
                 ProfileHomeView()
             }
         }
         .tint(Color.bbAccent)
+        .onChange(of: appState.selectedTab) { _, tab in
+            if tab == .moments {
+                appState.markMomentsSeen()
+            }
+        }
     }
 }
 

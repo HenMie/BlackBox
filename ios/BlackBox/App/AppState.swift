@@ -35,6 +35,9 @@ final class AppState {
     var selectedTab: MainTab = .conversations
     /// 「换个身份聊」落点:身份切换 + 会话找/建完成后,由对话 Tab 捡起并推进聊天页。
     var pendingChatOpen: ChatTarget?
+    /// 动态 Tab 红点(轻量已读标记,不做精确未读数):feed 最新发布时间
+    /// 晚于本地 last_seen 时亮;进动态 Tab 即清除。按 user id 隔离。
+    private(set) var momentsHasNew = false
 
     /// 登录成功记住邮箱(下次预填,密码不记,P1 边界)。
     private static let lastEmailKey = "bb.lastLoginEmail"
@@ -74,6 +77,7 @@ final class AppState {
         }
         if authState == .authenticated {
             await identity.load()
+            await checkMomentsUnread()
         }
     }
 
@@ -81,13 +85,45 @@ final class AppState {
     func didLogin(email: String) {
         UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
         authState = .authenticated
-        Task { await identity.load() }
+        Task {
+            await identity.load()
+            await checkMomentsUnread()
+        }
     }
 
     /// F8:任意已认证请求拿到 APIError.unauthenticated(refresh 链路已失败)时,
     /// 各数据层调用此入口静默退回登录页(本地数据不清)。
     func noteSessionExpired() {
         authState = .unauthenticated(sessionExpired: true)
+    }
+
+    /// 红点探针(静默,失败不亮):拉 feed 首条对比本地 last_seen。
+    func checkMomentsUnread() async {
+        guard let userId = identity.userId else { return }
+        do {
+            let page = try await client.momentsFeed(limit: 1)
+            momentsHasNew = MomentsReadMarker.hasNew(
+                lastSeen: MomentsReadMarker.lastSeen(userId: userId),
+                newestPublished: page.moments.first?.publishedAt
+            )
+        } catch {
+            // 网络/服务异常:红点不亮,下次启动再探。
+        }
+    }
+
+    /// 进动态 Tab / 打开 feed 时调用:记已读时间并熄灭红点。
+    func markMomentsSeen() {
+        if let userId = identity.userId {
+            MomentsReadMarker.markSeen(userId: userId)
+        }
+        momentsHasNew = false
+    }
+
+    /// 催更成功后:人不在动态 Tab 时点亮红点,引导回来看。
+    func noteMomentsGenerated() {
+        if selectedTab != .moments {
+            momentsHasNew = true
+        }
     }
 
     /// 登出(吊销 refresh token)。设置页 P8 调用。

@@ -21,6 +21,7 @@ struct CharacterDetailView: View {
     @State private var editTarget: CharacterSummary?
     @State private var showMemoryList = false
     @State private var showDiaryList = false
+    @State private var showMomentsList = false
     @State private var diaryDetailTarget: DiaryEntrySummary?
     @State private var chatTarget: ChatTarget?
     /// A4:人格模板详情(块编辑器)导航目标。
@@ -66,6 +67,8 @@ struct CharacterDetailView: View {
                     .padding(.horizontal, 16)
                 diarySection
                     .padding(.horizontal, 16)
+                momentsSection
+                    .padding(.horizontal, 16)
             }
             .padding(.bottom, 32)
         }
@@ -104,6 +107,14 @@ struct CharacterDetailView: View {
         }
         .navigationDestination(isPresented: $showDiaryList) {
             DiaryListView(character: store.character)
+        }
+        .navigationDestination(isPresented: $showMomentsList) {
+            MomentsFeedView(
+                characterFilter: store.character.id,
+                character: store.character,
+                hidesTabBar: true,
+                title: "TA 的动态"
+            )
         }
         .navigationDestination(item: $diaryDetailTarget) { entry in
             DiaryDetailView(entry: entry, characterName: store.character.name)
@@ -395,13 +406,128 @@ struct CharacterDetailView: View {
         }
     }
 
+    // MARK: - ✨ 动态预览(三期)
+
+    /// 动态区块:header 右侧「让 TA 发一条」轻催更入口(不抢戏);
+    /// 正文预览最新 2 条 + 「查看全部」进单伙伴 feed。
+    private var momentsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("✨ TA 的动态")
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                Spacer()
+                askButton
+            }
+
+            switch store.moments.phase {
+            case .loading:
+                memorySkeleton
+            case .failed:
+                // 行内错误重试,只影响该区块。
+                Button {
+                    Task { await store.moments.load() }
+                } label: {
+                    memoryMessage("动态没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
+                }
+                .buttonStyle(.plain)
+            case .loaded:
+                if store.moments.items.isEmpty {
+                    memoryMessage("TA 还没发过动态,让 TA 发一条吧", systemImage: nil)
+                } else {
+                    momentPreviewRows
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// 催更按钮:同步 LLM 生成,进行中显示"TA 正在想…"(按钮禁用防重复)。
+    private var askButton: some View {
+        Button {
+            Task { await askForMoment() }
+        } label: {
+            HStack(spacing: 4) {
+                if store.isGeneratingMoment {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("TA 正在想…")
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.caption2)
+                    Text("让 TA 发一条")
+                }
+            }
+            .font(.bbCaption)
+            .foregroundStyle(store.isGeneratingMoment ? Color.bbSubtext : Color.bbAccent)
+        }
+        .buttonStyle(.plain)
+        .disabled(store.isGeneratingMoment)
+        .accessibilityLabel(store.isGeneratingMoment ? "正在生成动态" : "让 TA 发一条动态")
+    }
+
+    private var momentPreviewRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(store.moments.items.prefix(2)) { moment in
+                Button {
+                    showMomentsList = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(moment.content)
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(MomentTimeText.string(for: moment.publishedAt))
+                            .font(.bbCaption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Button {
+                showMomentsList = true
+            } label: {
+                HStack(spacing: 2) {
+                    Text("查看全部")
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                }
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbAccent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// 催更成功:刷新预览 + 点亮动态 Tab 红点(人在主页,不在动态 Tab);
+    /// 失败 toast。409(动态模型未配置)等错误统一走"没发出来"文案,
+    /// 不把模型配置细节漏给用户。
+    private func askForMoment() async {
+        if await store.generateMoment() {
+            appState.noteMomentsGenerated()
+            toast = BBToastMessage("TA 发了一条新动态")
+        } else {
+            toast = BBToastMessage("没发出来,稍后再试", isError: true)
+        }
+    }
+
     // MARK: - 动作
 
     private func prepareAndLoad() async {
         async let memories: () = store.memories.load()
         async let diary: () = store.diary.load()
         async let persona: () = store.loadPersonaTemplate()
-        _ = await (memories, diary, persona)
+        async let moments: () = store.moments.load()
+        _ = await (memories, diary, persona, moments)
     }
 
     private func openChat() async {
