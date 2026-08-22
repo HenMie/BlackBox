@@ -51,6 +51,7 @@ use super::{
         media::serve_media_file,
         memory::overview,
         memory::list_memories,
+        memory::create_manual_memory,
         memory::update_memory,
         error_reports::create_error_report,
         prompts::get_settings_model,

@@ -1,7 +1,9 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::StatusCode,
 };
+use chrono::{DateTime, Utc};
 use reqwest::Method as ReqwestMethod;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -134,6 +136,27 @@ pub struct MemoryUpdateRequest {
     pub text: Option<String>,
 }
 
+/// 手动记忆内容上限(字符数)。
+const MANUAL_MEMORY_MAX_CONTENT_CHARS: usize = 4000;
+
+/// `POST /memory/{character_id}/memories` 请求体(「告诉 TA 要记住的事」)。
+/// 手动写入的记忆不绑定任何会话:不带 `document_id` / `conversation_id`,
+/// 删除会话窗口不会清理它;归因靠 `profile:{uuid}` tag 与 metadata。
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct ManualMemoryRequest {
+    /// 要记住的内容;trim 后非空,上限 4000 字符。
+    pub content: String,
+    /// 来源用户身份 id,必须是当前用户的 profile。
+    pub user_profile_id: Uuid,
+}
+
+/// `POST /memory/{character_id}/memories` 响应(202)。
+/// retain 是异步的;`operation_id` 可经 `GET .../operations/{resource_id}` 轮询进度。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct ManualMemoryResponse {
+    pub operation_id: String,
+}
+
 fn db_pool(state: &AppState) -> Result<&sqlx::PgPool, ApiError> {
     state
         .db_pool
@@ -206,6 +229,69 @@ async fn verify_profile(state: &AppState, user_id: Uuid, profile_id: Uuid) -> Re
         return Err(ApiError::not_found("User profile not found"));
     }
     Ok(())
+}
+
+/// 校验 profile 属于当前用户并取回显示名(归属校验与取名合并为一次查询,
+/// 语义与 `verify_profile` 一致:不属于当前用户返回 404)。
+async fn owned_profile_name(
+    state: &AppState,
+    user_id: Uuid,
+    profile_id: Uuid,
+) -> Result<String, ApiError> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT username FROM user_profiles WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(profile_id)
+    .bind(user_id)
+    .fetch_optional(db_pool(state)?)
+    .await
+    .map_err(|_| ApiError::internal("Failed to validate user profile"))?
+    .ok_or_else(|| ApiError::not_found("User profile not found"))
+}
+
+fn normalize_manual_memory_content(content: &str) -> Result<String, ApiError> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::unprocessable("content cannot be empty"));
+    }
+    if trimmed.chars().count() > MANUAL_MEMORY_MAX_CONTENT_CHARS {
+        return Err(ApiError::unprocessable(format!(
+            "content cannot exceed {MANUAL_MEMORY_MAX_CONTENT_CHARS} characters"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 手动记忆的 Hindsight retain 请求体,形状对齐聊天回合写入
+/// (`retain_hindsight_chat_turn`),但不带 `document_id` / 会话 tag:
+/// 手动记忆不绑定任何会话,删除会话窗口不应清掉它。
+fn manual_memory_retain_body(
+    content: &str,
+    profile_id: Uuid,
+    profile_name: &str,
+    operation_id: Uuid,
+    timestamp: DateTime<Utc>,
+) -> Value {
+    let profile_tag = format!("profile:{profile_id}");
+    json!({
+        "async": true,
+        "operation_id": operation_id,
+        "items": [{
+            "content": content,
+            "timestamp": timestamp.to_rfc3339(),
+            "context": format!(
+                "User profile {profile_name} explicitly asked the character to remember this"
+            ),
+            "metadata": {
+                "source": "manual",
+                "profile_id": profile_id.to_string(),
+                "profile_name": profile_name
+            },
+            "tags": [profile_tag.clone(), "source:manual"],
+            "observation_scopes": [[profile_tag]],
+            "update_mode": "append"
+        }]
+    })
 }
 
 async fn ensure_bank(
@@ -472,6 +558,60 @@ pub async fn list_memories(
         None,
     )
     .await
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/memory/{character_id}/memories",
+    tag = "memory",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    request_body = ManualMemoryRequest,
+    responses(
+        (status = 202, description = "Manual memory accepted for asynchronous retain; poll GET .../operations/{resource_id} with the returned operation_id for completion", body = ManualMemoryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or user profile not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "content is blank or too long", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn create_manual_memory(
+    Path(CharacterPath { character_id }): Path<CharacterPath>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(request): Json<ManualMemoryRequest>,
+) -> Result<(StatusCode, Json<ManualMemoryResponse>), ApiError> {
+    let content = normalize_manual_memory_content(&request.content)?;
+    let (bank_id, _) = bank_for_request(&state, user.id, character_id).await?;
+    let profile_name = owned_profile_name(&state, user.id, request.user_profile_id).await?;
+    let requested_operation_id = Uuid::new_v4();
+    let response = state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::POST,
+            &bank_id,
+            &["memories"],
+            &[],
+            Some(manual_memory_retain_body(
+                &content,
+                request.user_profile_id,
+                &profile_name,
+                requested_operation_id,
+                Utc::now(),
+            )),
+        )
+        .await
+        .map_err(map_hindsight_error)?;
+    let operation_id = response
+        .get("operation_id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| ApiError::internal("Hindsight retain response is missing operation_id"))?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(ManualMemoryResponse { operation_id }),
+    ))
 }
 
 pub async fn get_memory(
@@ -882,9 +1022,27 @@ pub async fn cancel_operation(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use std::sync::{Arc, Mutex};
 
-    use super::sanitize_hindsight_response;
+    use async_trait::async_trait;
+    use axum::{
+        Json,
+        extract::{Path, State},
+        http::StatusCode,
+    };
+    use chrono::Utc;
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::{
+        CharacterPath, ManualMemoryRequest, create_manual_memory,
+        manual_memory_retain_body, normalize_manual_memory_content, sanitize_hindsight_response,
+    };
+    use crate::{
+        app::AppState,
+        hindsight::{HindsightError, HindsightPort},
+        public_api::middleware::AuthUser,
+    };
 
     #[test]
     fn upstream_bank_ids_are_never_exposed() {
@@ -894,5 +1052,185 @@ mod tests {
         });
         sanitize_hindsight_response(&mut value);
         assert_eq!(value, json!({"items": [{"content": "hello"}]}));
+    }
+
+    fn sample_user() -> AuthUser {
+        AuthUser {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000004011").expect("uuid should parse"),
+            email: "memory@example.com".to_string(),
+            username: "memory".to_string(),
+            timezone: "Asia/Shanghai".to_string(),
+            display_settings: json!({}),
+            status: "active".to_string(),
+            role: "user".to_string(),
+            last_online_at: Some(Utc::now()),
+        }
+    }
+
+    #[test]
+    fn manual_memory_content_must_be_non_blank_and_bounded() {
+        let blank = normalize_manual_memory_content("   \n\t ").expect_err("blank rejected");
+        assert_eq!(blank.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let oversized = normalize_manual_memory_content(&"a".repeat(4001))
+            .expect_err("oversized rejected");
+        assert_eq!(oversized.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let normalized = normalize_manual_memory_content("  她怕打雷  ").expect("valid content");
+        assert_eq!(normalized, "她怕打雷");
+        assert_eq!(
+            normalize_manual_memory_content(&"a".repeat(4000)).expect("boundary accepted"),
+            "a".repeat(4000)
+        );
+    }
+
+    #[test]
+    fn manual_memory_retain_body_carries_manual_attribution_without_conversation_binding() {
+        let profile_id = Uuid::parse_str("00000000-0000-0000-0000-000000004013").expect("uuid");
+        let operation_id = Uuid::parse_str("00000000-0000-0000-0000-000000004014").expect("uuid");
+        let timestamp = Utc::now();
+        let body = manual_memory_retain_body(
+            "她怕打雷",
+            profile_id,
+            "小安",
+            operation_id,
+            timestamp,
+        );
+
+        assert_eq!(body["async"], true);
+        assert_eq!(body["operation_id"], operation_id.to_string());
+        let item = &body["items"][0];
+        assert_eq!(item["content"], "她怕打雷");
+        assert_eq!(item["timestamp"], timestamp.to_rfc3339());
+        assert_eq!(
+            item["context"],
+            "User profile 小安 explicitly asked the character to remember this"
+        );
+        assert_eq!(
+            item["tags"],
+            json!([format!("profile:{profile_id}"), "source:manual"])
+        );
+        assert_eq!(
+            item["metadata"],
+            json!({
+                "source": "manual",
+                "profile_id": profile_id.to_string(),
+                "profile_name": "小安"
+            })
+        );
+        assert_eq!(
+            item["observation_scopes"],
+            json!([[format!("profile:{profile_id}")]])
+        );
+        assert_eq!(item["update_mode"], "append");
+        // 手动记忆不绑定任何会话:没有 document_id,也没有 conversation:* tag。
+        assert!(item.get("document_id").is_none());
+        assert!(
+            !item["tags"]
+                .as_array()
+                .expect("tags array")
+                .iter()
+                .any(|tag| tag.as_str().is_some_and(|tag| tag.starts_with("conversation:")))
+        );
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct RecordedHindsightRequest {
+        method: String,
+        bank_id: String,
+        path: Vec<String>,
+    }
+
+    struct ScriptedHindsight {
+        requests: Arc<Mutex<Vec<RecordedHindsightRequest>>>,
+    }
+
+    impl ScriptedHindsight {
+        fn recording() -> (Self, Arc<Mutex<Vec<RecordedHindsightRequest>>>) {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    requests: Arc::clone(&requests),
+                },
+                requests,
+            )
+        }
+    }
+
+    #[async_trait]
+    impl HindsightPort for ScriptedHindsight {
+        async fn health_ready(&self) -> Result<Value, HindsightError> {
+            Ok(json!({"status": "healthy"}))
+        }
+
+        async fn bank_request(
+            &self,
+            method: reqwest::Method,
+            bank_id: &str,
+            path: &[&str],
+            _query: &[(String, String)],
+            _body: Option<Value>,
+        ) -> Result<Value, HindsightError> {
+            self.requests
+                .lock()
+                .expect("requests lock")
+                .push(RecordedHindsightRequest {
+                    method: method.to_string(),
+                    bank_id: bank_id.to_string(),
+                    path: path.iter().map(ToString::to_string).collect(),
+                });
+            Ok(json!({"operation_id": Uuid::new_v4().to_string()}))
+        }
+    }
+
+    fn manual_memory_request(content: &str) -> ManualMemoryRequest {
+        ManualMemoryRequest {
+            content: content.to_string(),
+            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000004013")
+                .expect("uuid"),
+        }
+    }
+
+    #[tokio::test]
+    async fn create_manual_memory_rejects_blank_content_before_touching_state() {
+        let state = AppState::test_stub();
+
+        let error = create_manual_memory(
+            Path(CharacterPath {
+                character_id: Uuid::new_v4(),
+            }),
+            State(state),
+            sample_user(),
+            Json(manual_memory_request("   ")),
+        )
+        .await
+        .expect_err("blank content must be rejected");
+
+        assert_eq!(error.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn create_manual_memory_verifies_ownership_before_any_hindsight_write() {
+        let (stub, requests) = ScriptedHindsight::recording();
+        let mut state = AppState::test_stub();
+        state.hindsight = Arc::new(stub);
+        // test_stub 没有 db pool:归属校验(character/profile)必然失败,
+        // 关键是任何归属失败都不能产生 Hindsight 写入。
+        let error = create_manual_memory(
+            Path(CharacterPath {
+                character_id: Uuid::new_v4(),
+            }),
+            State(state),
+            sample_user(),
+            Json(manual_memory_request("她怕打雷")),
+        )
+        .await
+        .expect_err("ownership check must fail without a readable database");
+
+        assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            requests.lock().expect("requests lock").is_empty(),
+            "no Hindsight request may be issued when ownership cannot be verified"
+        );
     }
 }

@@ -186,7 +186,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/memory/{character_id}/memories",
-            get(memory::list_memories),
+            get(memory::list_memories).post(memory::create_manual_memory),
         )
         .route(
             "/api/v1/memory/{character_id}/memories/{resource_id}",
@@ -294,6 +294,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(admin::read_admin_user)
                 .patch(admin::update_admin_user)
                 .delete(admin::delete_admin_user),
+        )
+        .route(
+            "/api/v1/admin/users/{user_id}/reset-password",
+            post(admin::reset_admin_user_password),
         )
         .route(
             "/api/v1/admin/model-presets",

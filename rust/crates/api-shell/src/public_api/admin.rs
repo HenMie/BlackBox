@@ -241,6 +241,11 @@ pub struct AdminUserUpdateRequest {
     pub username: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct AdminUserPasswordResetRequest {
+    pub password: String,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminModelPresetQuery {
     pub preset_type: Option<String>,
@@ -613,6 +618,12 @@ fn admin_user_update_query() -> &'static str {
 
 fn admin_user_delete_query() -> &'static str {
     "DELETE FROM users WHERE id = $1"
+}
+
+fn admin_user_password_reset_query() -> &'static str {
+    "UPDATE users \
+     SET password_hash = $1, updated_at = NOW() \
+     WHERE id = $2"
 }
 
 fn admin_user_character_banks_query() -> &'static str {
@@ -1207,6 +1218,12 @@ fn validate_admin_user_update(body: &AdminUserUpdateRequest) -> Result<(), ApiEr
     Ok(())
 }
 
+fn validate_admin_user_password_reset(
+    body: &AdminUserPasswordResetRequest,
+) -> Result<(), ApiError> {
+    validate_len(&body.password, "password", 8, None)
+}
+
 fn validate_nonnegative_price(value: f64, field: &str) -> Result<(), ApiError> {
     if value < 0.0 {
         return Err(ApiError::unprocessable(format!(
@@ -1235,6 +1252,13 @@ fn admin_user_delete_audit_detail(user: &AdminUserRow) -> Value {
     serde_json::json!({
         "email": user.email,
         "role": user.role,
+    })
+}
+
+fn admin_user_password_reset_audit_detail(user: &AdminUserRow) -> Value {
+    serde_json::json!({
+        "email": user.email,
+        "username": user.username,
     })
 }
 
@@ -2486,6 +2510,49 @@ pub async fn update_admin_user(
     Ok(Json(response))
 }
 
+pub async fn reset_admin_user_password(
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminUserPasswordResetRequest>,
+) -> Result<StatusCode, ApiError> {
+    validate_admin_user_password_reset(&body)?;
+    let pool = db_pool(&state)?;
+    let current = load_admin_user_row(pool, user_id).await?;
+    let password_hash = hash_password(&body.password, state.bcrypt_cost)
+        .map_err(|_| ApiError::internal("Failed to hash admin user password"))?;
+
+    // Session invalidation is intentionally skipped: refresh tokens are
+    // stateless JWTs revoked per-jti in Redis on use/logout (see
+    // public_api::auth), so there is no per-user session or refresh-token
+    // table to purge. Outstanding tokens expire on their own TTL.
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+    sqlx::query(admin_user_password_reset_query())
+        .bind(&password_hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+    audit_admin_user_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "user.password_reset",
+        user_id,
+        &admin_user_password_reset_audit_detail(&current),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn delete_admin_user(
     Path(user_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3256,7 +3323,8 @@ mod tests {
         AdminModelPresetUpdateRequest, AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserCreateRequest,
-        AdminUserListQuery, AdminUserListResponse, AdminUserResponse, AdminUserRow,
+        AdminUserListQuery, AdminUserListResponse, AdminUserPasswordResetRequest,
+        AdminUserResponse, AdminUserRow,
         AdminUserUpdateChanges, AdminUserUpdateRequest, ErrorLogCleanupRequest,
         ErrorLogCleanupResponse, ErrorLogDeleteRequest, ErrorLogDeleteResponse,
         ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse,
@@ -3274,7 +3342,8 @@ mod tests {
         admin_stats_response_from_row, admin_user_admin_count_query, admin_user_audit_insert_query,
         admin_user_count_query, admin_user_create_audit_detail, admin_user_create_query,
         admin_user_delete_audit_detail, admin_user_delete_query, admin_user_detail_query,
-        admin_user_list_query, admin_user_response_from_row, admin_user_update_changes,
+        admin_user_list_query, admin_user_password_reset_audit_detail,
+        admin_user_password_reset_query, admin_user_response_from_row, admin_user_update_changes,
         admin_user_update_query, build_admin_model_preset_update_plan, cleanup_error_logs,
         create_admin_model_preset, create_admin_user, decrypt_admin_model_preset_key,
         default_display_settings, delete_admin_model_preset, delete_admin_user, delete_error_logs,
@@ -3292,7 +3361,8 @@ mod tests {
         update_system_settings, validate_admin_model_preset, validate_admin_model_preset_create,
         validate_admin_model_preset_update, validate_admin_model_task_default_preset,
         validate_admin_model_task_default_preset_availability, validate_admin_user_create,
-        validate_admin_user_update, validate_error_log_cleanup_retention_days,
+        validate_admin_user_password_reset, validate_admin_user_update,
+        validate_error_log_cleanup_retention_days,
     };
     use crate::{
         app::AppState,
@@ -3892,6 +3962,39 @@ mod tests {
         assert!(audit_query.contains("INSERT INTO admin_audit_logs"));
         assert!(audit_query.contains("'user'"));
         assert!(audit_query.contains("ip_address"));
+    }
+
+    #[test]
+    fn admin_user_password_reset_public_handler_prep_matches_validation_sql_and_audit() {
+        let body = AdminUserPasswordResetRequest {
+            password: "newpassword123".to_string(),
+        };
+        validate_admin_user_password_reset(&body).expect("valid reset body should pass");
+
+        let short = AdminUserPasswordResetRequest {
+            password: "short".to_string(),
+        };
+        let err = validate_admin_user_password_reset(&short)
+            .expect_err("short password should match current min_length=8");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "password must be at least 8 character(s)");
+
+        let query = admin_user_password_reset_query();
+        assert!(query.contains("UPDATE users"));
+        assert!(query.contains("SET password_hash = $1"));
+        assert!(query.contains("updated_at = NOW()"));
+        assert!(query.contains("WHERE id = $2"));
+
+        // The audit detail must never carry the new password, plain or hashed.
+        let detail = admin_user_password_reset_audit_detail(&sample_admin_user_row());
+        assert_eq!(
+            detail,
+            json!({
+                "email": "user@example.com",
+                "username": "User",
+            })
+        );
+        assert!(!detail.to_string().contains("password"));
     }
 
     #[test]

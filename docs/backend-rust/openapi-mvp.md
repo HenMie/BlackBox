@@ -305,7 +305,38 @@ data: <单行 JSON>
     204 响应，404（模型不存在）视为成功。客户端文案可按「TA 会忘掉这段经历」
     表述，心智模型清理失败属边缘情况，无需单独提示。
 
-## 15. 再生成方式
+## 15. Memory:手动写入记忆(「告诉 TA 要记住的事」)
+
+- `POST /memory/{character_id}/memories`:用户手动向指定伙伴的记忆库写入一条
+  记忆。请求体 `ManualMemoryRequest { content, user_profile_id }`:
+  `content` trim 后非空、上限 4000 字符,否则 422;`user_profile_id` 必须是
+  当前用户的身份,否则 404(角色不属于当前用户同样 404)。
+- retain 是异步的:成功返回 **202** `ManualMemoryResponse { operation_id }`,
+  客户端可经 `GET /memory/{character_id}/operations/{resource_id}` 轮询进度。
+- 归因约定:记忆带 `profile:{user_profile_id}` 与 `source:manual` 两个 tag,
+  metadata 含 `source: "manual"` / `profile_id` / `profile_name`;
+  **不绑定任何会话**(无 `document_id` / `conversation:*` tag),删除会话窗口
+  不会清掉手动记忆。
+- 角色的 `memory_enabled = false` 时返回 409。
+
+## 16. Admin：重置用户密码（服务端管理端点，非 iOS 契约）
+
+以下端点属于管理员后台，不在 iOS 客户端契约（`openapi-mvp.json`）范围内，
+此处仅作记录：
+
+- `POST /api/v1/admin/users/{user_id}/reset-password`：管理员重置指定用户密码。
+  请求体 `{ "password": "..." }`，密码最少 8 个字符（与创建用户规则一致），
+  否则 422；目标用户不存在返回 404。要求 admin 鉴权，非管理员 401/403。
+- 成功返回 **204**，无响应体。密码由服务端 bcrypt 哈希后写入 `password_hash`，
+  整个更新与审计写入包在一个事务里。允许管理员重置自己的密码。
+- 审计：`admin_audit_logs` 记录 `user.password_reset`，detail 只含目标用户的
+  `email` / `username`，**不写入新密码**（明文或哈希）。
+- 会话失效：refresh token 是无状态 JWT，按 jti 在 Redis 做一次性使用登记，
+  不存在可按用户撤销的会话表，因此重置密码后不做会话清理；已签发的
+  access / refresh token 按各自 TTL 自然过期，refresh token 被使用后即作废
+  （见第 3 节）。
+
+## 17. 再生成方式
 
 ```bash
 cd rust && cargo run -p blackbox-api-shell --bin dump-openapi ../docs/backend-rust/openapi-mvp.json
