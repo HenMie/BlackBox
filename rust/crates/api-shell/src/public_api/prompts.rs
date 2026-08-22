@@ -2286,6 +2286,157 @@ pub fn render_preview_prep_response(
     }
 }
 
+// ─── scope 模板接通助手(diary / moment 生成路径共用;chat 在
+// conversations.rs 有自己的内联实现,刻意不动)───
+
+/// scope 参数化的模板解析,与 chat 的 resolution query 同构:
+/// 角色 scheme → 角色直绑模板 → 用户默认 scheme → 用户默认模板。
+/// 候选一律限制在 (user, scope) 内;无解析结果返回 None,调用方保留
+/// 硬编码 prompt(未绑定用户零行为变化)。
+pub(crate) fn scope_prompt_template_resolution_query() -> &'static str {
+    "SELECT t.id FROM prompt_templates t \
+     WHERE t.user_id = $3 AND t.scope = $4 AND t.id = COALESCE( \
+       (SELECT s.template_id FROM prompt_schemes s \
+         WHERE s.id = $1 AND s.user_id = $3 AND s.scope = $4), \
+       $2, \
+       (SELECT d.template_id FROM prompt_schemes d \
+         WHERE d.user_id = $3 AND d.scope = $4 AND d.is_default LIMIT 1), \
+       (SELECT dt.id FROM prompt_templates dt \
+         WHERE dt.user_id = $3 AND dt.scope = $4 AND dt.is_default LIMIT 1)) \
+     LIMIT 1"
+}
+
+pub(crate) async fn resolve_scope_prompt_template_id(
+    pool: &PgPool,
+    scheme_id: Option<Uuid>,
+    template_id: Option<Uuid>,
+    user_id: Uuid,
+    scope: &str,
+) -> Result<Option<Uuid>, ApiError> {
+    sqlx::query_scalar(scope_prompt_template_resolution_query())
+        .bind(scheme_id)
+        .bind(template_id)
+        .bind(user_id)
+        .bind(scope)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to resolve scoped prompt template"))
+}
+
+pub(crate) async fn load_scope_template_blocks(
+    pool: &PgPool,
+    template_id: Uuid,
+) -> Result<Vec<RenderPreviewInputBlock>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load scoped prompt blocks"))?;
+    Ok(rows
+        .into_iter()
+        .map(render_preview_input_block_from_pg)
+        .collect())
+}
+
+/// 渲染后的模板分段,与 chat 的 ChatTemplateSections 同构:system 块按
+/// order_no 拼前导,其余块作为 (role, content) 追加段。独立成版是为了
+/// 不动已经接通的 chat 路径。
+pub(crate) struct RenderedTemplateSections {
+    pub system: Vec<String>,
+    pub role_blocks: Vec<(String, String)>,
+}
+
+pub(crate) fn rendered_template_sections(blocks: Vec<RenderPreviewBlock>) -> RenderedTemplateSections {
+    let mut system = Vec::new();
+    let mut role_blocks = Vec::new();
+    for block in blocks {
+        let content = block.content.trim().to_string();
+        if content.is_empty() {
+            continue;
+        }
+        if block.role == "system" {
+            system.push(content);
+        } else {
+            role_blocks.push((block.role, content));
+        }
+    }
+    RenderedTemplateSections {
+        system,
+        role_blocks,
+    }
+}
+
+/// 把目录里声明了该 scope 的变量全部 seed 为空:未供给的已知变量
+/// (如 diary/moment 场景下的 `chat.current_input`)渲染成空串而不是
+/// 泄漏原始 `{{...}}`;未知变量按 preview 语义透传。
+pub(crate) fn seed_scope_variables(scope: &str) -> HashMap<String, HashMap<String, String>> {
+    let mut context: HashMap<String, HashMap<String, String>> = HashMap::new();
+    for namespace in prompt_variable_catalog_contracts().namespaces {
+        let values = context.entry(namespace.namespace).or_default();
+        for variable in namespace.variables {
+            if variable.scopes.iter().any(|candidate| candidate == scope) {
+                values.entry(variable.key).or_default();
+            }
+        }
+    }
+    context
+}
+
+/// diary / moment 生成时的变量上下文:system.*(按用户时区)+ 默认身份的
+/// user.* + system.character_name + memory.chat_hits(召回文本)。这两个
+/// 场景没有"当前输入/最近消息",对应变量保持 seed 的空值。
+/// system/user 上下文加载失败按 F8 降级为空——模板变量缺供给不阻断生成。
+pub(crate) async fn build_scope_generation_variable_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    scope: &str,
+    character_name: &str,
+    timezone: &str,
+    memory_text: &str,
+) -> HashMap<String, HashMap<String, String>> {
+    let mut context = seed_scope_variables(scope);
+    let system = build_preview_system_context(pool, timezone)
+        .await
+        .unwrap_or_default();
+    let system_values = context.entry("system".to_string()).or_default();
+    system_values.extend(system);
+    system_values.insert("character_name".to_string(), character_name.to_string());
+    let user = load_default_profile_user_context(pool, user_id).await;
+    context.entry("user".to_string()).or_default().extend(user);
+    if !memory_text.trim().is_empty() {
+        context
+            .entry("memory".to_string())
+            .or_default()
+            .insert("chat_hits".to_string(), memory_text.to_string());
+    }
+    context
+}
+
+/// 默认身份的 user.* 上下文:diary/moment 生成不绑会话,身份语义取账号
+/// 默认身份;没有身份(理论不该发生)时给空映射,变量渲染为空。
+async fn load_default_profile_user_context(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> HashMap<String, String> {
+    let profile_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM user_profiles WHERE user_id = $1 AND is_default LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    match profile_id {
+        Some(profile_id) => load_profile_user_context(pool, user_id, profile_id)
+            .await
+            .unwrap_or_default(),
+        None => HashMap::new(),
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/api/v1/prompts/render-preview",
@@ -4102,6 +4253,66 @@ mod tests {
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 
+    #[test]
+    fn scope_template_resolution_query_encodes_binding_fallback_chain() {
+        let query = scope_prompt_template_resolution_query();
+        // 与 chat 版同构,但 scope 走 $4 参数(diary / moment / 未来扩展)。
+        assert!(query.contains("FROM prompt_templates t"));
+        assert!(query.contains("t.user_id = $3 AND t.scope = $4"));
+        assert!(query.contains("FROM prompt_schemes s"));
+        assert!(query.contains("s.id = $1"));
+        assert!(query.contains("$2"));
+        assert!(query.contains("d.is_default"));
+        assert!(query.contains("dt.is_default"));
+        assert!(query.contains("COALESCE"));
+    }
+
+    #[test]
+    fn seed_scope_variables_blanks_declared_variables_for_scope() {
+        let context = seed_scope_variables("moment");
+        // 目录声明了 moment scope 的已知变量全部置空(渲染为空串而非 {{...}})。
+        assert_eq!(context["system"].get("date"), Some(&String::new()));
+        assert_eq!(context["user"].get("username"), Some(&String::new()));
+        assert_eq!(context["memory"].get("chat_hits"), Some(&String::new()));
+        assert_eq!(context["chat"].get("current_input"), Some(&String::new()));
+        // diary scope 同样覆盖(unified scopes)。
+        let diary = seed_scope_variables("diary");
+        assert_eq!(diary["memory"].get("chat_hits"), Some(&String::new()));
+    }
+
+    #[test]
+    fn rendered_template_sections_splits_and_skips_empty() {
+        let blocks = vec![
+            RenderPreviewBlock {
+                block_id: Uuid::new_v4(),
+                role: "system".to_string(),
+                title: "a".to_string(),
+                content: "你是发朋友圈的伙伴。".to_string(),
+                segments: vec![],
+            },
+            RenderPreviewBlock {
+                block_id: Uuid::new_v4(),
+                role: "system".to_string(),
+                title: "blank".to_string(),
+                content: "   ".to_string(),
+                segments: vec![],
+            },
+            RenderPreviewBlock {
+                block_id: Uuid::new_v4(),
+                role: "user".to_string(),
+                title: "b".to_string(),
+                content: "口吻:轻快".to_string(),
+                segments: vec![],
+            },
+        ];
+        let sections = rendered_template_sections(blocks);
+        assert_eq!(sections.system, vec!["你是发朋友圈的伙伴。".to_string()]);
+        assert_eq!(
+            sections.role_blocks,
+            vec![("user".to_string(), "口吻:轻快".to_string())]
+        );
+    }
+
     use super::{
         ACCESSIBLE_MODEL_PRESET_SQL, AdminModelTaskDefaultRow, BoundCharacterRow,
         CREATE_PROMPT_TEMPLATE_SQL, CharacterTemplateBindingRow, ModelPresetCreateRequest,
@@ -4110,18 +4321,19 @@ mod tests {
         PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
         PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
-        RenderPreviewInputBlock, RenderPreviewRequest, SettingsGenerationConfig,
-        SettingsModelProfileRow, SettingsModelUpdateRequest, SettingsModelsPath,
-        UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
+        RenderPreviewBlock, RenderPreviewInputBlock, RenderPreviewRequest,
+        SettingsGenerationConfig, SettingsModelProfileRow, SettingsModelUpdateRequest,
+        SettingsModelsPath, UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
         chat_recent_messages_count, count_scheme_bindings_from_rows,
         count_template_bindings_from_rows, create_block,
         create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
         default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
         get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
         list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
-        render_preview, render_preview_prep_response, response_from_block,
-        response_from_bound_character, response_from_model_preset, response_from_scheme,
-        response_from_settings_model, response_from_template, scheme_scope_field,
+        render_preview, render_preview_prep_response, rendered_template_sections,
+        response_from_block, response_from_bound_character, response_from_model_preset,
+        response_from_scheme, response_from_settings_model, response_from_template,
+        scheme_scope_field, scope_prompt_template_resolution_query, seed_scope_variables,
         select_bound_character_columns, update_block, update_model_preset, update_scheme,
         update_settings_model, update_template, validate_default_template_update,
         validate_model_preset, validate_model_preset_create, validate_model_preset_key,

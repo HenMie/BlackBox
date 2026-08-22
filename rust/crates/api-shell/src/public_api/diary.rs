@@ -18,6 +18,11 @@ use super::{
     error::{ApiError, ErrorBody},
     middleware::AuthUser,
     model_config::resolve_task_generation_config,
+    prompts::{
+        build_scope_generation_variable_context, load_scope_template_blocks,
+        render_preview_prep_response, rendered_template_sections,
+        resolve_scope_prompt_template_id,
+    },
 };
 use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
 use crate::{
@@ -309,12 +314,90 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
 }
 
 fn build_diary_generation_prompt(target_date: NaiveDate, memory_text: &str) -> String {
-    let user_prompt = if memory_text.trim().is_empty() {
+    compose_diary_generation_prompt(target_date, memory_text, None)
+}
+
+/// prompt 拼接的纯逻辑(可单测):模板 system 块非空时接管前导,否则保留
+/// 硬编码 DEFAULT_DIARY_PROMPT;非 system 块按 [role] 段落追加到用户段。
+fn compose_diary_generation_prompt(
+    target_date: NaiveDate,
+    memory_text: &str,
+    sections: Option<&crate::public_api::prompts::RenderedTemplateSections>,
+) -> String {
+    let system = sections
+        .filter(|sections| !sections.system.is_empty())
+        .map(|sections| sections.system.join("\n\n"))
+        .unwrap_or_else(|| DEFAULT_DIARY_PROMPT.to_string());
+    let mut user_prompt = if memory_text.trim().is_empty() {
         format!("日期：{target_date}\n\n（今天没有特别的记忆记录，写一篇平淡但温馨的日记）")
     } else {
         format!("日期：{target_date}\n\n记忆上下文：\n{memory_text}")
     };
-    format!("系统：{DEFAULT_DIARY_PROMPT}\n\n用户：{user_prompt}")
+    if let Some(sections) = sections {
+        for (role, content) in &sections.role_blocks {
+            user_prompt.push_str(&format!("\n\n[{role}]\n{content}"));
+        }
+    }
+    format!("系统：{system}\n\n用户：{user_prompt}")
+}
+
+/// diary scope 的角色绑定 + 名字(直绑模板 / scheme 一次取回)。
+fn diary_template_binding_query() -> &'static str {
+    "SELECT name, diary_scheme_id, diary_template_id \
+     FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
+/// 生成 prompt 组装(模板接通,三期):解析 diary scope 模板
+/// (角色 scheme → 直绑模板 → 用户默认 scheme → 用户默认模板),命中时
+/// system 前导换成渲染后的模板 system 块(经 preview 渲染器,与模板编辑器
+/// 预览同源),非 system 块以 [role] 段落追加;未绑定 / 无 system 块时保留
+/// 硬编码 DEFAULT_DIARY_PROMPT(未绑定用户零行为变化)。日期/记忆段不变。
+async fn build_diary_generation_prompt_with_template(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    timezone: &str,
+    target_date: NaiveDate,
+    memory_text: &str,
+) -> Result<String, ApiError> {
+    use std::collections::HashMap;
+
+    let fallback = || Ok(build_diary_generation_prompt(target_date, memory_text));
+    let Some(binding) = sqlx::query(diary_template_binding_query())
+        .bind(character_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load diary template binding"))?
+    else {
+        return fallback();
+    };
+    let character_name: String = binding.get("name");
+    let scheme_id: Option<Uuid> = binding.get("diary_scheme_id");
+    let bound_template_id: Option<Uuid> = binding.get("diary_template_id");
+    let Some(template_id) =
+        resolve_scope_prompt_template_id(pool, scheme_id, bound_template_id, user_id, "diary")
+            .await?
+    else {
+        return fallback();
+    };
+    let blocks = load_scope_template_blocks(pool, template_id).await?;
+    let context = build_scope_generation_variable_context(
+        pool,
+        user_id,
+        "diary",
+        &character_name,
+        timezone,
+        memory_text,
+    )
+    .await;
+    let rendered = render_preview_prep_response(blocks, context, &HashMap::new());
+    let sections = rendered_template_sections(rendered.rendered_blocks);
+    Ok(compose_diary_generation_prompt(
+        target_date,
+        memory_text,
+        Some(&sections),
+    ))
 }
 
 async fn ensure_character_owned(
@@ -681,7 +764,15 @@ pub async fn generate_diary_closeout(
     let memory_text =
         load_recent_memory_context(state, pool, user.id, body.character_id, body.target_date)
             .await?;
-    let prompt = build_diary_generation_prompt(body.target_date, &memory_text);
+    let prompt = build_diary_generation_prompt_with_template(
+        pool,
+        user.id,
+        body.character_id,
+        &user.timezone,
+        body.target_date,
+        &memory_text,
+    )
+    .await?;
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
     insert_token_usage(pool, &usage).await?;
@@ -719,11 +810,12 @@ mod tests {
 
     use super::{
         DEFAULT_DIARY_PROMPT, DiaryEntryRow, DiaryGenerateRequest, DiaryListQuery,
-        build_diary_generation_prompt, diary_dates_query, diary_entries_range_query,
-        diary_entry_by_date_query, diary_exists_query, diary_interactions_query,
-        ensure_character_owned_query, generate_diary, get_diary_by_date, insert_diary_entry_query,
-        last_day_of_month, list_diary_dates, list_diary_entries, response_from_entry,
-        validate_diary_list_range, validate_diary_month,
+        build_diary_generation_prompt, compose_diary_generation_prompt, diary_dates_query,
+        diary_entries_range_query, diary_entry_by_date_query, diary_exists_query,
+        diary_interactions_query, ensure_character_owned_query, generate_diary,
+        get_diary_by_date, insert_diary_entry_query, last_day_of_month, list_diary_dates,
+        list_diary_entries, response_from_entry, validate_diary_list_range,
+        validate_diary_month,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
 
@@ -800,6 +892,33 @@ mod tests {
         let memory_prompt = build_diary_generation_prompt(date, "昨天一起做饭。");
         assert!(memory_prompt.contains("记忆上下文"));
         assert!(memory_prompt.contains("昨天一起做饭。"));
+    }
+
+    #[test]
+    fn diary_generation_prompt_uses_bound_template_sections() {
+        let date = NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date");
+        let sections = crate::public_api::prompts::RenderedTemplateSections {
+            system: vec!["你是 Alice 的伙伴,在写今天的私人日记。".to_string()],
+            role_blocks: vec![("user".to_string(), "视角:第一人称".to_string())],
+        };
+        let prompt = compose_diary_generation_prompt(date, "昨天一起做饭。", Some(&sections));
+        assert!(prompt.starts_with("系统：你是 Alice 的伙伴"));
+        assert!(!prompt.contains(DEFAULT_DIARY_PROMPT), "绑定模板的 system 块应接管硬编码前导");
+        assert!(prompt.contains("日期：2026-02-09"), "日期段拼接行为不变");
+        assert!(prompt.contains("记忆上下文：\n昨天一起做饭。"));
+        assert!(prompt.contains("[user]\n视角:第一人称"), "非 system 块按 [role] 段落追加");
+    }
+
+    #[test]
+    fn diary_generation_prompt_keeps_hardcoded_lead_without_system_blocks() {
+        let date = NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date");
+        let sections = crate::public_api::prompts::RenderedTemplateSections {
+            system: vec![],
+            role_blocks: vec![("user".to_string(), "补充段".to_string())],
+        };
+        let prompt = compose_diary_generation_prompt(date, "", Some(&sections));
+        assert!(prompt.contains(DEFAULT_DIARY_PROMPT), "无 system 块时保留硬编码前导");
+        assert!(prompt.contains("[user]\n补充段"), "role 块仍然追加");
     }
 
     #[test]

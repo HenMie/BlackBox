@@ -21,6 +21,11 @@ use super::{
     error::{ApiError, ErrorBody},
     middleware::AuthUser,
     model_config::resolve_task_generation_config,
+    prompts::{
+        build_scope_generation_variable_context, load_scope_template_blocks,
+        render_preview_prep_response, rendered_template_sections,
+        resolve_scope_prompt_template_id,
+    },
 };
 use crate::{
     app::AppState,
@@ -614,12 +619,82 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
 }
 
 fn build_moment_generation_prompt(memory_text: &str) -> String {
-    let user_prompt = if memory_text.trim().is_empty() {
+    compose_moment_generation_prompt(memory_text, None)
+}
+
+/// prompt 拼接的纯逻辑(可单测):模板 system 块非空时接管前导,否则保留
+/// 硬编码 DEFAULT_MOMENT_PROMPT;非 system 块按 [role] 段落追加到用户段。
+fn compose_moment_generation_prompt(
+    memory_text: &str,
+    sections: Option<&crate::public_api::prompts::RenderedTemplateSections>,
+) -> String {
+    let system = sections
+        .filter(|sections| !sections.system.is_empty())
+        .map(|sections| sections.system.join("\n\n"))
+        .unwrap_or_else(|| DEFAULT_MOMENT_PROMPT.to_string());
+    let mut user_prompt = if memory_text.trim().is_empty() {
         "（没有特别的记忆记录，发一条日常的朋友圈）".to_string()
     } else {
         format!("记忆上下文：\n{memory_text}")
     };
-    format!("系统：{DEFAULT_MOMENT_PROMPT}\n\n用户：{user_prompt}")
+    if let Some(sections) = sections {
+        for (role, content) in &sections.role_blocks {
+            user_prompt.push_str(&format!("\n\n[{role}]\n{content}"));
+        }
+    }
+    format!("系统：{system}\n\n用户：{user_prompt}")
+}
+
+/// moment scope 的角色绑定 + 名字(直绑模板 / scheme 一次取回)。
+fn moment_template_binding_query() -> &'static str {
+    "SELECT name, moment_scheme_id, moment_template_id \
+     FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
+/// 生成 prompt 组装(模板接通,三期):解析 moment scope 模板
+/// (角色 scheme → 直绑模板 → 用户默认 scheme → 用户默认模板),命中时
+/// system 前导换成渲染后的模板 system 块(经 preview 渲染器,与模板编辑器
+/// 预览同源),非 system 块以 [role] 段落追加;未绑定 / 无 system 块时保留
+/// 硬编码 DEFAULT_MOMENT_PROMPT(未绑定用户零行为变化)。记忆段拼接不变。
+async fn build_moment_generation_prompt_with_template(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    timezone: &str,
+    memory_text: &str,
+) -> Result<String, ApiError> {
+    let fallback = || Ok(build_moment_generation_prompt(memory_text));
+    let Some(binding) = sqlx::query(moment_template_binding_query())
+        .bind(character_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load moment template binding"))?
+    else {
+        return fallback();
+    };
+    let character_name: String = binding.get("name");
+    let scheme_id: Option<Uuid> = binding.get("moment_scheme_id");
+    let bound_template_id: Option<Uuid> = binding.get("moment_template_id");
+    let Some(template_id) =
+        resolve_scope_prompt_template_id(pool, scheme_id, bound_template_id, user_id, "moment")
+            .await?
+    else {
+        return fallback();
+    };
+    let blocks = load_scope_template_blocks(pool, template_id).await?;
+    let context = build_scope_generation_variable_context(
+        pool,
+        user_id,
+        "moment",
+        &character_name,
+        timezone,
+        memory_text,
+    )
+    .await;
+    let rendered = render_preview_prep_response(blocks, context, &HashMap::new());
+    let sections = rendered_template_sections(rendered.rendered_blocks);
+    Ok(compose_moment_generation_prompt(memory_text, Some(&sections)))
 }
 
 fn build_moment_ai_reply_prompt(
@@ -690,38 +765,60 @@ async fn load_recent_memory_context(
         return Ok(String::new());
     }
     let bank_id = memory_bank_id(user_id, character_id);
-    state
-        .hindsight
-        .bank_request(
-            ReqwestMethod::PUT,
-            &bank_id,
-            &[],
-            &[],
-            Some(json!({"name": character.get::<String, _>("name")})),
-        )
-        .await
-        .map_err(map_hindsight_error)?;
-    let response = state.hindsight.bank_request(
-        ReqwestMethod::POST, &bank_id, &["memories", "recall"], &[],
-        Some(json!({
-            "query": "What recent events, feelings, and relationship details could inspire a natural social post?",
-            "budget": "mid",
-            "max_tokens": 1536,
-            "prefer_observations": true
-        })),
-    ).await.map_err(map_hindsight_error)?;
-    let results = response
-        .get("results")
-        .and_then(Value::as_array)
-        .ok_or_else(|| ApiError::internal("Hindsight recall response is missing results"))?;
-    Ok(results
-        .iter()
-        .filter_map(|item| item.get("text").and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(|text| format!("- {text}"))
-        .collect::<Vec<_>>()
-        .join("\n"))
+    let character_name = character.get::<String, _>("name");
+    // F8 降级:记忆是独立服务,单独故障时动态照发(没有记忆上下文),
+    // 不向用户冒 5xx——与聊天页对记忆召回的容错语义一致。
+    let recall = async {
+        state
+            .hindsight
+            .bank_request(
+                ReqwestMethod::PUT,
+                &bank_id,
+                &[],
+                &[],
+                Some(json!({"name": character_name})),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        let response = state
+            .hindsight
+            .bank_request(
+                ReqwestMethod::POST,
+                &bank_id,
+                &["memories", "recall"],
+                &[],
+                Some(json!({
+                    "query": "What recent events, feelings, and relationship details could inspire a natural social post?",
+                    "budget": "mid",
+                    "max_tokens": 1536,
+                    "prefer_observations": true
+                })),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        let text = response
+            .get("results")
+            .and_then(Value::as_array)
+            .map(|results| {
+                results
+                    .iter()
+                    .filter_map(|item| item.get("text").and_then(Value::as_str))
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .map(|text| format!("- {text}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        Ok::<String, String>(text)
+    };
+    match recall.await {
+        Ok(text) => Ok(text),
+        Err(error) => {
+            eprintln!("moment memory recall degraded (Hindsight failure): {error}");
+            Ok(String::new())
+        }
+    }
 }
 
 async fn retain_moment_memory(
@@ -893,7 +990,14 @@ pub async fn generate_moment_closeout(
     let pool = db_pool(state)?;
     ensure_character_owned(pool, body.character_id, user.id).await?;
     let memory_text = load_recent_memory_context(state, pool, user.id, body.character_id).await?;
-    let prompt = build_moment_generation_prompt(&memory_text);
+    let prompt = build_moment_generation_prompt_with_template(
+        pool,
+        user.id,
+        body.character_id,
+        &user.timezone,
+        &memory_text,
+    )
+    .await?;
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
     insert_token_usage(pool, &usage).await?;
@@ -908,7 +1012,11 @@ pub async fn generate_moment_closeout(
         .await
         .map_err(|_| ApiError::internal("Failed to publish moment"))?;
     let moment = moment_row_from_pg(row);
-    retain_moment_memory(state, user.id, &moment).await?;
+    // F8 降级:动态此刻已发布,记忆留存失败不能让请求 500(否则用户看到
+    // "没发出来"但 feed 里其实有了)。留不住就留不住,下次召回自然缺失。
+    if let Err(error) = retain_moment_memory(state, user.id, &moment).await {
+        eprintln!("moment memory retain failed (moment already published): {error:?}");
+    }
 
     let media_rows = load_moment_media(pool, &[moment.id]).await?;
     let interaction_rows = load_moment_interactions(pool, &[moment.id]).await?;
@@ -1385,6 +1493,7 @@ mod tests {
         MomentInteractionRow, MomentMediaRow, MomentRow, MomentsFeedQuery,
         build_moment_ai_reply_enqueue_plan, build_moment_ai_reply_prompt,
         build_moment_generation_prompt, character_moments_feed_after_cursor_query,
+        compose_moment_generation_prompt,
         character_moments_feed_query, comment_on_moment, delete_like_query,
         deterministic_ai_reply_id, enrich_moment_rows, ensure_character_owned_query,
         generate_moment, get_moments_feed, insert_ai_reply_query, insert_comment_query,
@@ -1860,6 +1969,31 @@ mod tests {
         let memory_prompt = build_moment_generation_prompt("用户今天去了海边。");
         assert!(memory_prompt.contains("记忆上下文"));
         assert!(memory_prompt.contains("用户今天去了海边。"));
+    }
+
+    #[test]
+    fn moments_generation_prompt_uses_bound_template_sections() {
+        let sections = crate::public_api::prompts::RenderedTemplateSections {
+            system: vec!["你是在为 Alice 记录日常的伙伴。".to_string()],
+            role_blocks: vec![("user".to_string(), "口吻：轻快、简短".to_string())],
+        };
+        let prompt = compose_moment_generation_prompt("- 一起喝了茶", Some(&sections));
+        assert!(prompt.starts_with("系统：你是在为 Alice 记录日常的伙伴。"));
+        assert!(!prompt.contains(DEFAULT_MOMENT_PROMPT), "绑定模板的 system 块应接管硬编码前导");
+        assert!(prompt.contains("记忆上下文：\n- 一起喝了茶"), "记忆段拼接行为不变");
+        assert!(prompt.contains("[user]\n口吻：轻快、简短"), "非 system 块按 [role] 段落追加");
+    }
+
+    #[test]
+    fn moments_generation_prompt_keeps_hardcoded_lead_without_system_blocks() {
+        let sections = crate::public_api::prompts::RenderedTemplateSections {
+            system: vec![],
+            role_blocks: vec![("user".to_string(), "补充段".to_string())],
+        };
+        let prompt = compose_moment_generation_prompt("", Some(&sections));
+        assert!(prompt.contains(DEFAULT_MOMENT_PROMPT), "无 system 块时保留硬编码前导");
+        assert!(prompt.contains("发一条日常的朋友圈"));
+        assert!(prompt.contains("[user]\n补充段"), "role 块仍然追加");
     }
 
     #[test]
