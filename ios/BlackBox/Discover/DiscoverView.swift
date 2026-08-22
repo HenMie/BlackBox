@@ -1,0 +1,133 @@
+import SwiftUI
+import Networking
+import DesignSystem
+
+/// 发现页(三期):功能聚合入口,底部 Tab 保持 4 个不随功能膨胀。
+/// 现有:动态(全部伙伴混合流,带新内容红点)+ 日记(单伙伴直进,
+/// 多伙伴弹选择 sheet)。后续新功能(贴纸 / 日历 / 相册等)也落这里。
+/// 入口图标一律 SF Symbols,不用 emoji 当文案。
+struct DiscoverView: View {
+    @Environment(AppState.self) private var appState
+
+    @State private var showMoments = false
+    @State private var diaryTarget: CharacterSummary?
+    @State private var showCharacterPicker = false
+    @State private var characters: [CharacterSummary] = []
+    @State private var toast: BBToastMessage?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    VStack(spacing: 0) {
+                        entryRow(
+                            title: "动态",
+                            systemImage: "newspaper",
+                            showDot: appState.momentsHasNew
+                        ) {
+                            showMoments = true
+                        }
+                        Divider()
+                            .overlay(Color.bbSeparator)
+                            .padding(.leading, 54)
+                        entryRow(title: "日记", systemImage: "book") {
+                            openDiary()
+                        }
+                    }
+                    .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
+            }
+            .background(Color.bbBackground)
+            .navigationTitle("发现")
+            .navigationDestination(isPresented: $showMoments) {
+                MomentsFeedView(hidesTabBar: true)
+            }
+            .navigationDestination(item: $diaryTarget) { character in
+                DiaryListView(character: character)
+            }
+            .sheet(isPresented: $showCharacterPicker) {
+                CharacterPickerSheet(title: "看谁的日记", characters: characters) { character in
+                    showCharacterPicker = false
+                    diaryTarget = character
+                }
+            }
+            .bbToast($toast)
+        }
+        .task { await loadCharacters() }
+    }
+
+    // MARK: - 入口行
+
+    private func entryRow(
+        title: String,
+        systemImage: String,
+        showDot: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.bbMessage)
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(width: 28)
+                Text(title)
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                if showDot {
+                    // 新内容红点(轻量语义,不做精确未读数):形状 + 位置双通道。
+                    Circle()
+                        .fill(Color.bbDanger)
+                        .frame(width: 7, height: 7)
+                        .accessibilityLabel("有新动态")
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 动作
+
+    /// 日记入口:单伙伴直进(个人产品常态),多伙伴弹选择,没有伙伴给引导。
+    private func openDiary() {
+        switch characters.count {
+        case 0:
+            toast = BBToastMessage("先去伙伴页创建一个伙伴吧")
+        case 1:
+            diaryTarget = characters[0]
+        default:
+            showCharacterPicker = true
+        }
+    }
+
+    private func loadCharacters() async {
+        do {
+            characters = try await appState.client.listCharacters().map(CharacterSummary.init)
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            // 网络等瞬时错误:按无伙伴处理,点日记给引导 toast,下次进来重拉。
+            characters = []
+        }
+    }
+}
+
+#Preview("浅色") {
+    DiscoverView()
+        .environment(AppState())
+        .preferredColorScheme(.light)
+}
+
+#Preview("深色") {
+    DiscoverView()
+        .environment(AppState())
+        .preferredColorScheme(.dark)
+}

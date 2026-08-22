@@ -6,7 +6,9 @@ iOS 客户端。第一波(设计系统 + App 骨架 + 登录/注册)、第二波
 二期第二波(A1 日记只读 + A3 数据备份/导出闭环 + B5 消息真·倒序分页)、
 二期第三波(A4 prompt 模板:查看 + 切换 + 块编辑器)、
 身份体系波 A(IdentityStore 全局身份状态 + 会话列表按身份过滤聚合 +
-建会话绑当前身份 + 我的页身份卡切换 + 伙伴主页「换个身份聊」)已落地;
+建会话绑当前身份 + 我的页身份卡切换 + 伙伴主页「换个身份聊」)、三期动态
+(动态 Tab 后改为「发现」页聚合:动态混合流 + 点赞评论 + TA 回复 + 伙伴主页
+催更 + Tab 红点;diary/moment 生成路径消费 prompt 模板)已落地;
 `Debug/DebugView.swift` 为临时调试界面,已从主流程摘掉,保留文件待后续从设置页进入。
 
 ## 环境要求
@@ -29,7 +31,8 @@ ios/
     App/                 # RootView 启动分流(F0)、SplashView(P0)、AppState(登录态/F8/ModelContainer/头像缓存)
                          #   + IdentityStore(全局身份:当前身份按 user id 隔离持久化,冷启动恢复/回落默认)
     Auth/                # 登录页(P1)、注册页(P2)、表单样式与错误文案映射
-    Main/                # MainTabView 4 Tab 骨架(对话/伙伴/动态/我的,selection 绑 AppState.selectedTab)
+    Main/                # MainTabView 4 Tab 骨架(对话/伙伴/发现/我的,selection 绑 AppState.selectedTab)
+    Discover/            # 发现页(功能聚合入口:动态 / 日记 / 后续新功能;多伙伴入口弹 CharacterPickerSheet)
     Conversations/       # 会话列表页(P3):网络为先 + SwiftData 缓存、本地置顶/已读、行/骨架/时间格式化
                          #   + 按当前身份过滤、同伙伴防御性聚合、新身份空态(身份体系波 A)
     Characters/          # 伙伴 Tab 列表、创建/编辑伙伴(P5)、伙伴主页占位(波 4 替换)
@@ -45,6 +48,7 @@ ios/
                          #   + BackupManagementView/BackupStore(A3 备份/导出闭环)
     Shared/              # 置顶/已读 UserDefaults 存储、鉴权头像加载(AvatarImageStore/CharacterAvatarView)
                          #   + IdentitySwitcherSheet(身份选择 sheet:我的页切换 / 伙伴主页「换个身份聊」共用)
+                         #   + CharacterPickerSheet(伙伴选择 sheet:发现页多伙伴入口共用)
     Debug/DebugView.swift  # 临时调试界面,非正式 UI,已从主流程摘掉
     Info.plist           # 由 XcodeGen 生成,API_BASE_URL 经 $(API_BASE_URL) 注入
   BlackBoxTests/         # app target 单测(B4):ChatTree / 流式分段器 / ConversationTimeFormatter

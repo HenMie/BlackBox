@@ -1,9 +1,9 @@
 import SwiftUI
 import DesignSystem
 
-/// 主界面骨架:4 Tab(对话 / 伙伴 / 动态 / 我的),SF Symbols regular 字重。
-/// 对话 = 会话列表(P3),伙伴 = 伙伴列表(P5/P6),动态 = 三期朋友圈式混合流,
-/// 我的 = P9 资料卡 + 设置入口。
+/// 主界面骨架:4 Tab(对话 / 伙伴 / 发现 / 我的),SF Symbols regular 字重。
+/// 对话 = 会话列表(P3),伙伴 = 伙伴列表(P5/P6),发现 = 功能聚合入口
+/// (动态 / 日记 / 后续新功能),我的 = P9 资料卡 + 设置入口。
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
 
@@ -16,8 +16,8 @@ struct MainTabView: View {
             Tab("伙伴", systemImage: "person.2", value: .characters) {
                 CharacterListView()
             }
-            Tab("动态", systemImage: "newspaper", value: .moments) {
-                MomentsFeedView()
+            Tab("发现", systemImage: "safari", value: .discover) {
+                DiscoverView()
             }
             .badge(appState.momentsHasNew ? Text("•") : nil)
             Tab("我的", systemImage: "person.crop.circle", value: .profile) {
@@ -26,7 +26,8 @@ struct MainTabView: View {
         }
         .tint(Color.bbAccent)
         .onChange(of: appState.selectedTab) { _, tab in
-            if tab == .moments {
+            if tab == .discover {
+                // 进发现页即视为已读(动态行红点 + Tab badge 一起熄灭)。
                 appState.markMomentsSeen()
             }
         }

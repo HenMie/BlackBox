@@ -54,7 +54,7 @@ struct MomentsFeedView: View {
     private var emptyState: some View {
         if characterFilter == nil {
             BBEmptyState(
-                symbol: "✨",
+                symbol: "newspaper",
                 title: "还没有动态",
                 message: "去伙伴主页,让 TA 发一条动态吧",
                 actionTitle: "去伙伴页"
@@ -63,7 +63,7 @@ struct MomentsFeedView: View {
             }
         } else {
             BBEmptyState(
-                symbol: "✨",
+                symbol: "newspaper",
                 title: "TA 还没有发过动态",
                 message: "回到 TA 的主页,让 TA 发一条吧"
             )

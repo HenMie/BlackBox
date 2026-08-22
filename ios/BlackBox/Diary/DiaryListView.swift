@@ -40,9 +40,9 @@ struct DiaryListView: View {
             ) { Task { await store?.load() } }
         case .loaded:
             if let store, !store.diaryEnabled {
-                BBEmptyState(symbol: "📔", title: "日记已关闭", message: "可以在编辑里打开")
+                BBEmptyState(symbol: "book.closed", title: "日记已关闭", message: "可以在编辑里打开")
             } else if store?.entries.isEmpty ?? true {
-                BBEmptyState(symbol: "📔", title: "TA 还没有写日记", message: "聊过几天后,TA 会开始记下你们的事")
+                BBEmptyState(symbol: "book.closed", title: "TA 还没有写日记", message: "聊过几天后,TA 会开始记下你们的事")
             } else {
                 entryList(store!)
             }

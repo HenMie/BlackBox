@@ -23,7 +23,7 @@ final class CharacterDetailStore {
     /// 「让 TA 发条动态」进行中(同步 LLM 生成,可持续数秒到数十秒)。
     private(set) var isGeneratingMoment = false
 
-    /// 🧩 人格模板区(A4 查看层):当前生效模板名,点行进模板详情。
+    /// 人格模板区(A4 查看层):当前生效模板名,点行进模板详情。
     enum PersonaPhase: Equatable {
         case loading
         case loaded
@@ -66,7 +66,7 @@ final class CharacterDetailStore {
         Task { await loadPersonaTemplate() }
     }
 
-    /// 🧩 人格模板:解析当前生效模板(直绑 > 默认),失败只影响该行。
+    /// 人格模板:解析当前生效模板(直绑 > 默认),失败只影响该行。
     func loadPersonaTemplate() async {
         personaPhase = .loading
         do {

@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 空状态(设计基调 §6/§8):极淡 ✦ 占位(后续换细线条插画)+ 一句话文案
-/// + 可选行动按钮。✦ 浓度纪律:透明度 ≤20%,尺寸小,不做主视觉。
+/// 空状态(设计基调 §6/§8):SF Symbol 图标(默认 sparkles,后续换细线条插画)
+/// + 一句话文案 + 可选行动按钮。图标浓度纪律沿用 ✦ 签名位:透明度 ≤20%,
+/// 尺寸小,不做主视觉。禁止用 emoji 当页面文案。
 public struct BBEmptyState: View {
+    /// SF Symbol 名称(不是 emoji / 文本符号)。
     let symbol: String
     let title: String
     let message: String?
@@ -10,7 +12,7 @@ public struct BBEmptyState: View {
     let action: (() -> Void)?
 
     public init(
-        symbol: String = "✦",
+        symbol: String = "sparkles",
         title: String,
         message: String? = nil,
         actionTitle: String? = nil,
@@ -25,8 +27,8 @@ public struct BBEmptyState: View {
 
     public var body: some View {
         VStack(spacing: 14) {
-            Text(symbol)
-                .font(.system(size: 30))
+            Image(systemName: symbol)
+                .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Color.bbAccent.opacity(0.18))
             Text(title)
                 .font(.bbListTitle)

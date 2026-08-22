@@ -4,11 +4,12 @@ import DesignSystem
 
 /// P6 伙伴主页(替换波 1-3 的占位页)。
 /// 资料卡(大头像 / 名字 / "共同记忆 X 条 · 相识于 <日期>")+ [和 TA 聊天] 主行动
-/// + 🧠 TA 的记忆预览(3 条 + "查看全部" ›)+ 📔 TA 的日记预览(A1,最新 2-3 条 + 查看全部);
-/// 右上角铅笔进 P5 编辑页。
+/// + 人格模板行 + 记忆预览(3 条 + "查看全部" ›)+ 日记预览(A1,最新 2-3 条 + 查看全部)
+/// + 动态预览(三期);右上角铅笔进 P5 编辑页。
+/// 区块标题一律 SF Symbols 图标,不用 emoji 当文案。
 /// 记忆区三态独立:空 / 骨架 / "记忆暂时不可用"只影响该区块,不影响聊天入口(F8)。
 /// 日记区同款独立三态;diary_enabled=false 显示"日记已关闭"提示(编辑页日记开关
-/// 一期没做,这里只做提示,不做跳转)。🖼 相册二期后波次再出现。
+/// 一期没做,这里只做提示,不做跳转)。相册二期后波次再出现。
 struct CharacterDetailView: View {
     /// 编辑保存后同步给上层列表刷新。
     var onEdited: (CharacterSummary) -> Void = { _ in }
@@ -173,15 +174,27 @@ struct CharacterDetailView: View {
         return "相识于 \(met)"
     }
 
-    // MARK: - 🧩 人格模板(A4 查看层)
+    // MARK: - 区块标题(SF Symbols,禁止 emoji 文案)
+
+    private func sectionHeader(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbSubtext)
+            Text(title)
+                .font(.bbListTitle)
+                .foregroundStyle(Color.bbInk)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - 人格模板(A4 查看层)
 
     /// 资料卡下的人格模板行:显示当前生效模板名(直绑 > 默认),
     /// 点行进模板详情(块编辑器;默认模板内只读,可复制副本再改)。
     private var personaSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("🧩 人格模板")
-                .font(.bbListTitle)
-                .foregroundStyle(Color.bbInk)
+            sectionHeader("人格模板", systemImage: "puzzlepiece")
 
             switch store.personaPhase {
             case .loading:
@@ -229,14 +242,12 @@ struct CharacterDetailView: View {
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    // MARK: - 🧠 记忆预览
+    // MARK: - 记忆预览
 
     private var memorySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("🧠 TA 的记忆")
-                    .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
+                sectionHeader("TA 的记忆", systemImage: "brain")
                 Spacer()
                 if store.memories.phase == .loaded, !store.memories.items.isEmpty {
                     Button {
@@ -324,14 +335,12 @@ struct CharacterDetailView: View {
         }
     }
 
-    // MARK: - 📔 日记预览(A1 只读)
+    // MARK: - 日记预览(A1 只读)
 
     private var diarySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("📔 TA 的日记")
-                    .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
+                sectionHeader("TA 的日记", systemImage: "book")
                 Spacer()
                 if store.diary.phase == .loaded, !store.diary.entries.isEmpty {
                     Button {
@@ -406,16 +415,14 @@ struct CharacterDetailView: View {
         }
     }
 
-    // MARK: - ✨ 动态预览(三期)
+    // MARK: - 动态预览(三期)
 
     /// 动态区块:header 右侧「让 TA 发一条」轻催更入口(不抢戏);
     /// 正文预览最新 2 条 + 「查看全部」进单伙伴 feed。
     private var momentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("✨ TA 的动态")
-                    .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
+                sectionHeader("TA 的动态", systemImage: "newspaper")
                 Spacer()
                 askButton
             }

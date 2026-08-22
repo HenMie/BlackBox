@@ -29,14 +29,15 @@ final class AppState {
     enum MainTab: Hashable {
         case conversations
         case characters
-        case moments
+        /// 发现页(功能聚合:动态 / 日记 / 后续新功能)。
+        case discover
         case profile
     }
     var selectedTab: MainTab = .conversations
     /// 「换个身份聊」落点:身份切换 + 会话找/建完成后,由对话 Tab 捡起并推进聊天页。
     var pendingChatOpen: ChatTarget?
-    /// 动态 Tab 红点(轻量已读标记,不做精确未读数):feed 最新发布时间
-    /// 晚于本地 last_seen 时亮;进动态 Tab 即清除。按 user id 隔离。
+    /// 动态新内容红点(轻量已读标记,不做精确未读数):feed 最新发布时间
+    /// 晚于本地 last_seen 时亮;进发现页 / 打开 feed 即清除。按 user id 隔离。
     private(set) var momentsHasNew = false
 
     /// 登录成功记住邮箱(下次预填,密码不记,P1 边界)。
@@ -111,7 +112,7 @@ final class AppState {
         }
     }
 
-    /// 进动态 Tab / 打开 feed 时调用:记已读时间并熄灭红点。
+    /// 进发现页 / 打开 feed 时调用:记已读时间并熄灭红点。
     func markMomentsSeen() {
         if let userId = identity.userId {
             MomentsReadMarker.markSeen(userId: userId)
@@ -119,9 +120,9 @@ final class AppState {
         momentsHasNew = false
     }
 
-    /// 催更成功后:人不在动态 Tab 时点亮红点,引导回来看。
+    /// 催更成功后:人不在发现页时点亮红点,引导回来看。
     func noteMomentsGenerated() {
-        if selectedTab != .moments {
+        if selectedTab != .discover {
             momentsHasNew = true
         }
     }
