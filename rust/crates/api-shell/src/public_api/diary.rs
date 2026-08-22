@@ -14,7 +14,11 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser, model_config::resolve_task_generation_config};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+    model_config::resolve_task_generation_config,
+};
 use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
 use crate::{
     app::AppState,
@@ -49,13 +53,13 @@ pub struct DiaryDatesQuery {
     pub month: u32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct DiaryGenerateRequest {
     pub character_id: Uuid,
     pub target_date: NaiveDate,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryEntryResponse {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -66,13 +70,13 @@ pub struct DiaryEntryResponse {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryListResponse {
     pub entries: Vec<DiaryEntryResponse>,
     pub total: usize,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryDateListResponse {
     pub dates: Vec<NaiveDate>,
 }
@@ -514,6 +518,21 @@ async fn execute_main_chat_text_runtime(
     .map_err(|error| ApiError::internal(format!("Diary generation failed: {error}")))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/diary",
+    tag = "diary",
+    params(
+        ("character_id" = Uuid, Query, description = "Character id"),
+        ("date" = NaiveDate, Query, description = "Entry date (YYYY-MM-DD)"),
+    ),
+    responses(
+        (status = 200, description = "Diary entry for the date", body = DiaryEntryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "No diary entry for this date", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_diary_by_date(
     Query(query): Query<DiaryByDateQuery>,
     State(state): State<AppState>,
@@ -532,6 +551,22 @@ pub async fn get_diary_by_date(
     Ok(Json(response_from_entry(row_to_diary_entry(row))))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/diary/list",
+    tag = "diary",
+    params(
+        ("character_id" = Uuid, Query, description = "Character id"),
+        ("from" = NaiveDate, Query, description = "Range start date (YYYY-MM-DD, inclusive)"),
+        ("to" = NaiveDate, Query, description = "Range end date (YYYY-MM-DD, inclusive)"),
+    ),
+    responses(
+        (status = 200, description = "Diary entries in the date range, newest first", body = DiaryListResponse),
+        (status = 400, description = "'from' must be <= 'to'", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_diary_entries(
     Query(query): Query<DiaryListQuery>,
     State(state): State<AppState>,
@@ -558,6 +593,22 @@ pub async fn list_diary_entries(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/diary/dates",
+    tag = "diary",
+    params(
+        ("character_id" = Uuid, Query, description = "Character id"),
+        ("year" = i32, Query, description = "Calendar year (1900-2100)"),
+        ("month" = u32, Query, description = "Calendar month (1-12)"),
+    ),
+    responses(
+        (status = 200, description = "Dates in the month that have a diary entry, ascending", body = DiaryDateListResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid year or month", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_diary_dates(
     Query(query): Query<DiaryDatesQuery>,
     State(state): State<AppState>,
@@ -581,6 +632,19 @@ pub async fn list_diary_dates(
     Ok(Json(DiaryDateListResponse { dates }))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/diary/generate",
+    tag = "diary",
+    request_body = DiaryGenerateRequest,
+    responses(
+        (status = 200, description = "Diary entry generated for the target date", body = DiaryEntryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Generation skipped: entry already exists or the date had no interactions", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn generate_diary(
     State(state): State<AppState>,
     user: AuthUser,

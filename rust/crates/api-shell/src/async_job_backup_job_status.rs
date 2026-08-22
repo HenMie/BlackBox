@@ -16,7 +16,7 @@ pub struct AsyncJobBackupStatusJobContract {
     pub export_file_exists: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AsyncJobBackupStatusResponseContract {
     pub id: String,
     pub job_type: String,

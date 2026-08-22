@@ -82,7 +82,13 @@ pub struct ConversationUpdateRequest {
     #[serde(default)]
     #[schema(value_type = Option<Uuid>, required = false)]
     pub model_preset_id: NullablePatchField<Uuid>,
+    /// Omit to keep; a value replaces the generation config. Required in the
+    /// same request when `model_preset_id` changes the model preset.
+    // `value_type` keeps this a plain `$ref` in the spec: the `oneOf [null, …]`
+    // form that utoipa derives for `Option<T>` is not representable for the
+    // Swift OpenAPI generator (property would be skipped entirely).
     #[serde(default)]
+    #[schema(value_type = GenerationConfigRequest, required = false)]
     pub generation_config: Option<GenerationConfigRequest>,
 }
 

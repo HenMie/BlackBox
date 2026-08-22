@@ -1,8 +1,9 @@
-# BlackBox Rust 后端 MVP OpenAPI 契约手册（iOS 客户端）
+# BlackBox Rust 后端 OpenAPI 契约手册（iOS 客户端，一期 MVP + 二期功能域）
 
 本文档与 `docs/backend-rust/openapi-mvp.json` 配套使用。JSON 由
 `cargo run -p blackbox-api-shell --bin dump-openapi`（可带一个输出路径参数）
-从代码注解生成，覆盖 MVP 端点；本文档补充 OpenAPI 表达不了的流式协议、
+从代码注解生成，覆盖一期 MVP 端点与二期功能域（diary、usage、data 备份/导出、
+prompts、model-presets）；本文档补充 OpenAPI 表达不了的流式协议、
 重连语义与客户端约束。**字段名、事件名以代码为准**，本手册已与
 `rust/crates/api-shell/src/public_api/` 及 `rust/fixtures/` 交叉核对。
 
@@ -54,10 +55,10 @@
   `/auth/refresh` 一律 401。token 无效或过期返回 401；Redis 不可用返回 503。
   客户端在拿到 204 或 401 后都应丢弃本地 token 对。
 
-## 4. Cursor 分页
+## 4. 分页：cursor 与 offset
 
 适用于 `GET /conversations`、`GET /conversations/{id}/messages`
-（以及 `GET /media`，未纳入 MVP JSON 但行为一致）。
+（以及 `GET /media`，未纳入 JSON 但行为一致）的 **cursor 分页**：
 
 - 请求参数：`?cursor=<opaque string>&limit=<1..100>`。
 - `limit` 省略默认 50；为 0 或超过 100 返回 400。
@@ -67,6 +68,15 @@
 - **cursor 非法（无法解码、前后有空白等）返回 400 `Invalid pagination cursor`**，
   客户端应丢弃该 cursor 并从头拉取。
 - 排序：会话列表按 `updated_at desc`；消息列表按 `created_at asc`。
+- **消息列表翻页方向（二期 B5）**：`GET /conversations/{id}/messages` 额外支持
+  `?order=desc`（省略默认 `asc`，行为完全不变）。`desc` 时按
+  `created_at desc, id desc` 从最新一页开始返回，`next_cursor` 指向本页最旧一条，
+  续传取严格更早的消息；cursor 编码不变，`order` 只接受 `asc`/`desc`，
+  其他取值按参数校验失败处理。
+
+**offset 分页**（二期）：`GET /usage/tokens/history` 不用 cursor，而是
+`?offset=<n>&limit=<1..500>`（limit 默认 100），响应为纯数组、无
+`next_cursor`/`has_more`，客户端按「返回数量 < limit 即到底」判断。
 
 ## 5. 幂等（Idempotency-Key）
 
@@ -189,7 +199,96 @@ data: <单行 JSON>
   `moment_auto_rule`（JSON 对象）。建会话 `POST /conversations` 的
   `character_id` 取这里的 `id`。
 
-## 9. 再生成方式
+## 9. Diary（二期，只读为主）
+
+- `GET /diary?character_id=&date=`：按日期取单条日记，200 返回
+  `DiaryEntryResponse`；无记录返回 404。
+- `GET /diary/list?character_id=&from=&to=`：日期区间（闭区间）列表，
+  按 `entry_date` 降序，响应 `DiaryListResponse { entries, total }`，不分页。
+  `from > to` 返回 400。
+- `GET /diary/dates?character_id=&year=&month=`：当月有日记的日期列表（升序），
+  用于月历打点；year 限 1900–2100、month 限 1–12，否则 422。
+- `POST /diary/generate`：为指定 `target_date` 触发生成。已存在或当日无互动时
+  返回 409（detail 分别为 `... already_exists` / `... no_interactions`），
+  客户端应把 409 视为「已生成/无需生成」而非错误。
+- iOS 二期只消费只读端点；generate 已一并入档备用。
+
+## 10. Usage（token 消耗统计，二期）
+
+- `GET /usage/tokens/history`：明细流水，**offset 分页**（见 §4），按
+  `created_at` 降序；可按 `from_date`/`to_date`（YYYY-MM-DD，闭区间）与
+  `task_type`（如 `main_chat`、`diary`、`moment`）过滤。
+- `GET /usage/tokens/summary`：按 日 × task_type 的汇总（`TokenUsageSummary`
+  数组，按日期降序），合并每日聚合表与尚未聚合的当日流水，无需客户端去重。
+- `POST /usage/tokens/aggregate?target_date=`：手动触发当前用户的每日聚合
+  （缺省聚合昨天 UTC），返回 `{ rows_aggregated }`。通常由服务端定时任务完成，
+  客户端一般不需要调用。
+
+## 11. Data 备份 / 导出（二期）
+
+**异步 job 模式**：`POST /data/export`、`POST /data/backup`、`POST /data/restore`
+都只是启动 job，返回 `{ job_id, status: "pending", message, ... }`；客户端轮询
+`GET /data/jobs/{job_id}` 直到 `status` 为 `completed` / `failed`（job 的
+`result` 字段为 job 类型相关的自由 JSON）。job 串行冲突返回 409。
+
+- `POST /data/export`：启动导出；完成后
+  `GET /data/export/{job_id}/download` 下载 `.tar.gz`（支持 `Range`，
+  206 断点续传；job 未完成返回 400，文件缺失返回 404）。
+- `GET /data/exports`：导出历史，`download_ready=true` 才可下载。
+- `GET /data/backups`：可恢复的备份列表（按文件名即日期降序）。
+- `POST /data/backup { target_date }`：启动指定日期的备份 job。
+- `POST /data/restore { filename }`：**破坏性**——用命名备份归档替换当前数据，
+  恢复期间数据只读；filename 必须在 `/data/backups` 列表中，否则 404。
+- `POST /data/import?mode=replace`：**破坏性**——multipart 上传 `.tar.gz`/`.tgz`
+  归档（单 `file` 字段，上限 500MB），**同步执行**（非 job），成功返回
+  `ImportSuccessResponseContract`；仅支持 `replace` 模式。非法归档 / 超限
+  返回 400，缺 file 字段或 mode 不支持返回 422。
+
+## 12. Prompts：模板 / 块 / 方案（二期）
+
+层级关系：**方案（scheme）→ 模板（template）→ 块（block）**。scheme 按
+`scope`（`chat`/`diary`/`moment`）引用一个同 scope 的 template；角色通过
+`chat_scheme_id`/`diary_scheme_id`/`moment_scheme_id` 绑定 scheme（或旧式直接
+绑定 `*_template_id`）。block 属于 template，按 `order_no` 排序渲染。
+
+- 模板：`GET/POST /prompts/templates`，`GET/PATCH/DELETE
+  /prompts/templates/{id}`，`POST /prompts/templates/{id}/duplicate`，
+  `GET /prompts/templates/{id}/bound-characters`。
+- 块：`GET/POST /prompts/templates/{id}/blocks`，`PATCH/DELETE
+  /prompts/blocks/{id}`，`POST /prompts/templates/{id}/blocks/reorder`
+  （`block_ids` 全量按新顺序提交，返回重排后的完整列表）。
+- 方案：`GET/POST /prompt-schemes`，`GET/PATCH/DELETE /prompt-schemes/{id}`，
+  `GET /prompt-schemes/{id}/bound-characters`。
+- `GET /prompts/variables`：统一变量目录（`scope` 参数仅为提示，不改变返回）。
+- `POST /prompts/render-preview`：渲染预览；`total_token_estimate` 是
+  字符数 / 4 的确定性启发估算，仅在有可用 model preset 上下文时给出
+  （`token_estimate_available` 标记），不要当作精确 token 数。
+
+关键语义：
+
+- 首次 list 会自动补齐每个 scope 的默认模板/方案（`is_default=true`）。
+- **默认模板/方案受保护**：改受保护字段或删除返回 403；默认模板的块不可
+  增删改（403）；要自定义请先 duplicate。
+- 删除仍被角色绑定的方案返回 409。
+- `PATCH` 模板/方案的 `character_id`/`template_id` 是三态字段：省略保持、
+  `null` 清除、传值设置（schema 上表现为可空 UUID）。
+- create/update 请求体 `deny_unknown_fields`，多传字段返回 422。
+
+## 13. Model Presets（二期，聊天页模型选择器）
+
+- `GET /model-presets`：全局（非用户私有）、已启用且校验通过的 preset 列表，
+  按 `created_at` 升序；`?preset_type=` 过滤（取值 `text` /
+  `image_generation`，其他值 400）。
+- `GET /model-presets/{id}`：单个 preset；已禁用、校验失败或目录下架的
+  preset 返回 404。
+- 响应含定价（`*_price_per_million`）、`context_window`、`capabilities`
+  （自由 JSON）等，供选择器展示与估算；不含任何密钥明文（只有 `key_hint`）。
+- 按会话切换模型：`PATCH /conversations/{id}`，body 带 `model_preset_id`
+  + `generation_config`（改 preset 时必须同请求携带；客户端从
+  `GET /conversations/{id}` 响应的 `generation_config` 原样回带即可）。
+  会话当前模型读 `ConversationResponse.model_preset_id` / `preset_name`。
+
+## 14. 再生成方式
 
 ```bash
 cd rust && cargo run -p blackbox-api-shell --bin dump-openapi ../docs/backend-rust/openapi-mvp.json

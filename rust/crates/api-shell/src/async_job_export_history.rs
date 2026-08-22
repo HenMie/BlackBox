@@ -13,7 +13,7 @@ pub struct ExportHistoryJobContract {
     pub export_file_exists: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ExportHistoryRecordContract {
     pub job_id: String,
     pub status: String,
@@ -25,7 +25,7 @@ pub struct ExportHistoryRecordContract {
     pub download_ready: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ExportHistoryResponseContract {
     pub exports: Vec<ExportHistoryRecordContract>,
 }

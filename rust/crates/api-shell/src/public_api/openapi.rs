@@ -1,16 +1,18 @@
 //! OpenAPI contract for the public HTTP API.
 //!
-//! Scope is the MVP surface consumed by the iOS client. SSE streaming
-//! semantics and the event catalog for `POST /api/v1/conversations/{id}/runs`
-//! are documented in `docs/backend-rust/openapi-mvp.md` because OpenAPI cannot
-//! type per-event SSE frames.
+//! Scope covers the phase-1 MVP surface plus the phase-2 feature domains
+//! (diary, token usage, data backup/export, prompt templates/blocks/schemes,
+//! model presets) consumed by the iOS client. SSE streaming semantics and the
+//! event catalog for `POST /api/v1/conversations/{id}/runs` are documented in
+//! `docs/backend-rust/openapi-mvp.md` because OpenAPI cannot type per-event
+//! SSE frames.
 
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use super::{
-    auth, characters, conversations, error_reports, media, memory, prompts, structured_messages,
-    user_profiles,
+    auth, backup, characters, conversations, diary, error_reports, media, memory, prompts,
+    structured_messages, token_usage, user_profiles,
 };
 
 #[derive(OpenApi)]
@@ -18,7 +20,7 @@ use super::{
     info(
         title = "BlackBox Public API",
         version = "0.1.0",
-        description = "MVP contract for the iOS client. Authenticated endpoints expect `Authorization: Bearer <access_token>`. Cursor pagination uses `?cursor=&limit=` and returns `next_cursor`/`has_more`. Mutating endpoints listed in docs/backend-rust/openapi-mvp.md require an `Idempotency-Key` header."
+        description = "Contract for the iOS client (phase 1 MVP + phase 2 domains: diary, usage, data backup/export, prompts, model presets). Authenticated endpoints expect `Authorization: Bearer <access_token>`. Cursor pagination uses `?cursor=&limit=` and returns `next_cursor`/`has_more`; the usage history endpoint uses `?offset=&limit=` instead. Export/backup/restore run as async jobs: start via POST, poll `GET /api/v1/data/jobs/{job_id}`. Mutating endpoints listed in docs/backend-rust/openapi-mvp.md require an `Idempotency-Key` header."
     ),
     paths(
         auth::register,
@@ -53,6 +55,46 @@ use super::{
         error_reports::create_error_report,
         prompts::get_settings_model,
         user_profiles::list_profiles,
+        diary::get_diary_by_date,
+        diary::list_diary_entries,
+        diary::list_diary_dates,
+        diary::generate_diary,
+        token_usage::token_history,
+        token_usage::token_summary,
+        token_usage::trigger_aggregate,
+        backup::trigger_backup,
+        backup::trigger_export,
+        backup::trigger_restore,
+        backup::trigger_import,
+        backup::download_export,
+        backup::get_backup_list,
+        backup::get_export_history,
+        backup::get_job_status,
+        prompts::list_variables,
+        prompts::render_preview,
+        prompts::list_templates,
+        prompts::create_template,
+        prompts::get_template,
+        prompts::update_template,
+        prompts::delete_template,
+        prompts::duplicate_template,
+        prompts::list_template_blocks,
+        prompts::create_block,
+        prompts::update_block,
+        prompts::delete_block,
+        prompts::reorder_blocks,
+        prompts::get_template_bound_characters,
+        prompts::list_schemes,
+        prompts::create_scheme,
+        prompts::get_scheme,
+        prompts::update_scheme,
+        prompts::delete_scheme,
+        prompts::get_scheme_bound_characters,
+        prompts::list_model_presets,
+        prompts::get_model_preset,
+    ),
+    components(
+        schemas(structured_messages::MessageHistoryOrder)
     ),
     modifiers(&SecurityAddon)
 )]

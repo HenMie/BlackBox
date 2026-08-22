@@ -268,6 +268,37 @@ pub struct MessageHistoryResponse {
 pub struct MessageHistoryQuery {
     pub cursor: Option<String>,
     pub limit: Option<u32>,
+    pub order: Option<MessageHistoryOrder>,
+}
+
+/// Pagination direction for `GET /conversations/{id}/messages`.
+///
+/// `asc` (default, unchanged behavior): oldest-first, the cursor walks forward.
+/// `desc`: newest-first (chat-style history), the cursor walks backward from
+/// the newest page; `next_cursor` resumes strictly before the oldest message
+/// of the returned page.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageHistoryOrder {
+    #[default]
+    Asc,
+    Desc,
+}
+
+impl MessageHistoryOrder {
+    fn keyset_operator(self) -> &'static str {
+        match self {
+            Self::Asc => ">",
+            Self::Desc => "<",
+        }
+    }
+
+    fn order_clause(self) -> &'static str {
+        match self {
+            Self::Asc => " ORDER BY created_at ASC, id ASC",
+            Self::Desc => " ORDER BY created_at DESC, id DESC",
+        }
+    }
 }
 
 fn empty_object() -> Value {
@@ -534,7 +565,7 @@ fn run_requires_memory_replace(
         MessageHistoryQuery
     ),
     responses(
-        (status = 200, description = "Messages of the conversation ordered by created_at asc", body = MessageHistoryResponse),
+        (status = 200, description = "Messages of the conversation, ordered by created_at ascending (default) or descending when `order=desc`", body = MessageHistoryResponse),
         (status = 400, description = "Invalid cursor or limit", body = ErrorBody),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Conversation not found", body = ErrorBody),
@@ -549,6 +580,7 @@ pub async fn list_messages(
 ) -> Result<Json<MessageHistoryResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let limit = page_size(query.limit)?;
+    let order = query.order.unwrap_or_default();
     let cursor = decode_cursor(query.cursor.as_deref())?;
     let head_id = sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2",
@@ -566,14 +598,17 @@ pub async fn list_messages(
         .push(" AND deleted_at IS NULL");
     if let Some(cursor) = cursor {
         builder
-            .push(" AND (created_at, id) > (")
+            .push(" AND (created_at, id) ")
+            .push(order.keyset_operator())
+            .push(" (")
             .push_bind(cursor.timestamp)
             .push(", ")
             .push_bind(cursor.id)
             .push(")");
     }
     builder
-        .push(" ORDER BY created_at ASC, id ASC LIMIT ")
+        .push(order.order_clause())
+        .push(" LIMIT ")
         .push_bind(i64::from(limit) + 1);
     let mut rows = builder
         .build_query_as::<StoredMessageRow>()
@@ -1216,6 +1251,56 @@ pub async fn delete_messages_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_order_defaults_to_asc_and_parses_desc() {
+        let empty: MessageHistoryQuery =
+            serde_json::from_str("{}").expect("empty query must deserialize");
+        assert_eq!(empty.order.unwrap_or_default(), MessageHistoryOrder::Asc);
+
+        let desc: MessageHistoryQuery = serde_json::from_value(serde_json::json!({
+            "cursor": null,
+            "limit": 30,
+            "order": "desc"
+        }))
+        .expect("desc query must deserialize");
+        assert_eq!(desc.order, Some(MessageHistoryOrder::Desc));
+
+        let invalid = serde_json::from_value::<MessageHistoryQuery>(serde_json::json!({
+            "order": "sideways"
+        }));
+        assert!(invalid.is_err());
+    }
+
+    #[test]
+    fn history_order_maps_to_keyset_and_sort_fragments() {
+        assert_eq!(MessageHistoryOrder::Asc.keyset_operator(), ">");
+        assert_eq!(
+            MessageHistoryOrder::Asc.order_clause(),
+            " ORDER BY created_at ASC, id ASC"
+        );
+        assert_eq!(MessageHistoryOrder::Desc.keyset_operator(), "<");
+        assert_eq!(
+            MessageHistoryOrder::Desc.order_clause(),
+            " ORDER BY created_at DESC, id DESC"
+        );
+    }
+
+    #[test]
+    fn list_messages_handler_wires_order_into_keyset_and_sort() {
+        let source = include_str!("structured_messages.rs");
+        let handler_start = source
+            .find("pub async fn list_messages")
+            .expect("list_messages handler must exist");
+        let handler_end = source[handler_start..]
+            .find("pub async fn upsert_message")
+            .map(|offset| handler_start + offset)
+            .expect("upsert_message handler must follow list_messages");
+        let handler = &source[handler_start..handler_end];
+        assert!(handler.contains("let order = query.order.unwrap_or_default();"));
+        assert!(handler.contains("order.keyset_operator()"));
+        assert!(handler.contains("order.order_clause()"));
+    }
 
     #[test]
     fn rejects_unknown_message_part_types() {

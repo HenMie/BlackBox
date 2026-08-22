@@ -12,7 +12,10 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 use crate::backend_runtime::{
     RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, is_restore_archive_filename,
@@ -23,7 +26,8 @@ use crate::{
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusResponseContract,
     AsyncJobExportHistoryLookupPort, BackendExportStartRequest, BackendImportExecuteRequest,
     BackendRestoreStartRequest, BackendRuntimeError, BackendRuntimePort, BackupListLookupPort,
-    BackupListLookupRequest, BackupListResponseContract, ExportDownloadMaterializedDetailContract,
+    BackupListLookupRequest, BackupListResponseContract, BackupStartResponseContract,
+    ExportDownloadMaterializedDetailContract,
     ExportDownloadMissingFileMaterializedDetailContract, ExportHistoryLookupError,
     ExportHistoryLookupRequest, ExportHistoryResponseContract, ExportStartResponseContract,
     ImportSuccessResponseContract, RestoreStartResponseContract,
@@ -199,6 +203,17 @@ fn map_backend_runtime_error(err: BackendRuntimeError, internal_detail: &'static
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/export",
+    tag = "data",
+    responses(
+        (status = 200, description = "Export job started asynchronously; poll GET /api/v1/data/jobs/{job_id} until status is completed, then download via GET /api/v1/data/export/{job_id}/download", body = ExportStartResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "An export job is already running", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_export(
     State(state): State<AppState>,
     user: AuthUser,
@@ -211,12 +226,12 @@ pub async fn trigger_export(
     Ok(Json(materialize_export_start_response(&response.job_id)))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct BackupStartPublicRequest {
     pub target_date: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RestoreStartPublicRequest {
     pub filename: String,
 }
@@ -231,6 +246,28 @@ pub struct ImportPublicQuery {
     pub mode: String,
 }
 
+/// Multipart form payload for [`trigger_import`]: a single `file` part
+/// carrying a `.tar.gz` / `.tgz` export archive.
+#[derive(Debug, utoipa::ToSchema)]
+pub struct ImportUploadForm {
+    #[schema(format = Binary)]
+    #[allow(dead_code)]
+    file: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/backup",
+    tag = "data",
+    request_body = BackupStartPublicRequest,
+    responses(
+        (status = 200, description = "Backup job started asynchronously for the target date; poll GET /api/v1/data/jobs/{job_id}", body = BackupStartResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "A backup job is already running", body = ErrorBody),
+        (status = 422, description = "Invalid target_date", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_backup(
     State(state): State<AppState>,
     user: AuthUser,
@@ -250,6 +287,20 @@ pub async fn trigger_backup(
     )))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/restore",
+    tag = "data",
+    request_body = RestoreStartPublicRequest,
+    responses(
+        (status = 200, description = "Restore job started asynchronously. Destructive: replaces the user's current data from the named backup archive; data is read-only during restore. Poll GET /api/v1/data/jobs/{job_id}", body = RestoreStartResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Backup archive not found", body = ErrorBody),
+        (status = 409, description = "A restore job is already running", body = ErrorBody),
+        (status = 422, description = "Invalid archive filename", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_restore(
     State(state): State<AppState>,
     user: AuthUser,
@@ -289,6 +340,22 @@ pub async fn trigger_restore(
     Ok(Json(materialize_restore_start_response(&response.job_id)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/import",
+    tag = "data",
+    params(
+        ("mode" = Option<String>, Query, description = "Import mode; only \"replace\" (the default) is supported"),
+    ),
+    request_body(content = ImportUploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 200, description = "Import executed synchronously. Destructive: replace mode overwrites the user's current data with the uploaded archive", body = ImportSuccessResponseContract),
+        (status = 400, description = "Malformed multipart body, invalid archive (must be .tar.gz/.tgz), or archive exceeds the 500 MB limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Missing file field or unsupported import mode", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_import(
     State(state): State<AppState>,
     Query(query): Query<ImportPublicQuery>,
@@ -364,6 +431,20 @@ fn map_export_download_missing_file_error(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/export/{job_id}/download",
+    tag = "data",
+    params(("job_id" = Uuid, Path, description = "Export job id")),
+    responses(
+        (status = 200, description = "Export archive bytes; honors Range/conditional headers", content_type = "application/gzip"),
+        (status = 206, description = "Partial content when the request carries a satisfiable `Range` header", content_type = "application/gzip"),
+        (status = 400, description = "Export not ready (job not completed yet)", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Job not found, not an export job, or export file missing on disk", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn download_export(
     Path(job_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -438,6 +519,16 @@ pub async fn download_export(
     Ok(Response::from_parts(parts, Body::new(body)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/backups",
+    tag = "data",
+    responses(
+        (status = 200, description = "Backup archives available for restore, newest first", body = BackupListResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_backup_list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -450,6 +541,16 @@ pub async fn get_backup_list(
     Ok(Json(materialize_backup_list_response(&backups)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/exports",
+    tag = "data",
+    responses(
+        (status = 200, description = "Export job history; download_ready marks archives that can be downloaded", body = ExportHistoryResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_export_history(
     State(state): State<AppState>,
     user: AuthUser,
@@ -462,6 +563,18 @@ pub async fn get_export_history(
     Ok(Json(materialize_export_history_response(&exports)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/jobs/{job_id}",
+    tag = "data",
+    params(("job_id" = Uuid, Path, description = "Async job id (export, backup, or restore)")),
+    responses(
+        (status = 200, description = "Async job status; `result` is job-type-specific free-form metadata", body = AsyncJobBackupStatusResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Async Job not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_job_status(
     Path(job_id): Path<Uuid>,
     State(state): State<AppState>,

@@ -285,7 +285,7 @@ struct BoundCharacterRow {
     festivals_enabled: bool,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct PromptTemplateResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -298,7 +298,7 @@ pub struct PromptTemplateResponse {
     pub bound_character_count: i32,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct PromptSchemeResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -311,7 +311,7 @@ pub struct PromptSchemeResponse {
     pub bound_character_count: i32,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct ModelPresetResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -394,7 +394,7 @@ pub struct SettingsModelResponse {
     pub generation_config: SettingsGenerationConfig,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct PromptBlockResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -407,44 +407,54 @@ pub struct PromptBlockResponse {
     pub order_no: i32,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct PromptTemplateDetailResponse {
     #[serde(flatten)]
     pub template: PromptTemplateResponse,
     pub blocks: Vec<PromptBlockResponse>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTemplateCreateRequest {
     pub name: String,
+    /// Defaults to "chat" when omitted.
     #[serde(default = "default_prompt_scope")]
+    #[schema(required = false)]
     pub scope: String,
     pub character_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTemplateUpdateRequest {
     pub name: Option<String>,
     pub scope: Option<String>,
+    /// Omit to keep; `null` clears the character binding; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     character_id: NullablePatchField<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct PromptBlockCreateRequest {
+    /// Defaults to "system" when omitted.
     #[serde(default = "default_prompt_block_role")]
+    #[schema(required = false)]
     pub role: String,
     pub title: String,
     pub content: String,
+    /// Defaults to `true` when omitted.
     #[serde(default = "default_true")]
+    #[schema(required = false)]
     pub enabled: bool,
+    /// Defaults to 0 when omitted.
     #[serde(default)]
+    #[schema(required = false)]
     pub order_no: i32,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
 pub struct PromptBlockUpdateRequest {
     pub role: Option<String>,
     pub title: Option<String>,
@@ -453,37 +463,41 @@ pub struct PromptBlockUpdateRequest {
     pub order_no: Option<i32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct PromptBlockReorderRequest {
     pub block_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptSchemeCreateRequest {
     pub name: String,
+    /// Defaults to "chat" when omitted.
     #[serde(default = "default_prompt_scope")]
+    #[schema(required = false)]
     pub scope: String,
     pub template_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptSchemeUpdateRequest {
     pub name: Option<String>,
     pub scope: Option<String>,
+    /// Omit to keep; `null` clears the template binding; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     template_id: NullablePatchField<Uuid>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct RenderPreviewSegment {
     pub text: String,
     pub kind: String,
     pub full_key: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct RenderPreviewBlock {
     pub block_id: Uuid,
     pub role: String,
@@ -508,7 +522,7 @@ pub struct RenderPreviewPrepResponse {
     pub total_chars: usize,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RenderPreviewRequest {
     pub template_id: Uuid,
     pub character_id: Option<Uuid>,
@@ -517,7 +531,7 @@ pub struct RenderPreviewRequest {
     pub variables: HashMap<String, String>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct RenderPreviewResponse {
     pub rendered_blocks: Vec<RenderPreviewBlock>,
     pub total_chars: usize,
@@ -2173,6 +2187,18 @@ pub fn render_preview_prep_response(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/render-preview",
+    tag = "prompts",
+    request_body = RenderPreviewRequest,
+    responses(
+        (status = 200, description = "Rendered prompt blocks with variable substitution; total_token_estimate is a deterministic chars/4 heuristic, present only when a usable model preset context exists", body = RenderPreviewResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template or model preset not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn render_preview(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2674,6 +2700,19 @@ async fn load_settings_model_context(
     Ok((profiles_by_task, defaults_by_task, presets_by_id))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/variables",
+    tag = "prompts",
+    params(
+        ("scope" = Option<String>, Query, description = "Optional task hint (chat, diary, moment); the unified catalog is always returned"),
+    ),
+    responses(
+        (status = 200, description = "Unified prompt variable catalog grouped by namespace", body = PromptVariableCatalogContracts),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_variables(
     Query(query): Query<PromptVariablesQuery>,
     _user: AuthUser,
@@ -2684,6 +2723,19 @@ pub async fn list_variables(
     Json(prompt_variable_catalog_contracts())
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates",
+    tag = "prompts",
+    request_body = PromptTemplateCreateRequest,
+    responses(
+        (status = 201, description = "Prompt template created", body = PromptTemplateResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Bound character not found", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_template(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2711,6 +2763,20 @@ pub async fn create_template(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates",
+    tag = "prompts",
+    params(
+        ("scope" = Option<String>, Query, description = "Filter by scope (chat, diary, moment)"),
+        ("character_id" = Option<Uuid>, Query, description = "Filter by bound character id"),
+    ),
+    responses(
+        (status = 200, description = "Prompt templates owned by the current user (defaults auto-provisioned), ordered by created_at asc", body = [PromptTemplateResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_templates(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2745,6 +2811,18 @@ pub async fn list_templates(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates/{template_id}",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 200, description = "Template detail with its blocks ordered by order_no", body = PromptTemplateDetailResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2782,6 +2860,21 @@ pub async fn get_template(
     }))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/prompts/templates/{template_id}",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    request_body = PromptTemplateUpdateRequest,
+    responses(
+        (status = 200, description = "Template updated", body = PromptTemplateResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify protected fields of a default template", body = ErrorBody),
+        (status = 404, description = "Template or bound character not found", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2814,6 +2907,19 @@ pub async fn update_template(
     )))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/prompts/templates/{template_id}",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 204, description = "Template deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot delete a default template", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2831,6 +2937,18 @@ pub async fn delete_template(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates/{template_id}/duplicate",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 201, description = "Template duplicated with all its blocks; the copy is named \"<name> (副本)\" and is not a default", body = PromptTemplateDetailResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn duplicate_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2902,6 +3020,18 @@ pub async fn duplicate_template(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates/{template_id}/blocks",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 200, description = "Blocks of the template ordered by order_no", body = [PromptBlockResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_template_blocks(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2933,6 +3063,21 @@ pub async fn list_template_blocks(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates/{template_id}/blocks",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    request_body = PromptBlockCreateRequest,
+    responses(
+        (status = 201, description = "Block created", body = PromptBlockResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+        (status = 422, description = "Invalid role, title, content, or order_no", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_block(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2964,6 +3109,21 @@ pub async fn create_block(
     ))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/prompts/blocks/{block_id}",
+    tag = "prompts",
+    params(("block_id" = Uuid, Path, description = "Block id")),
+    request_body = PromptBlockUpdateRequest,
+    responses(
+        (status = 200, description = "Block updated", body = PromptBlockResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Block not found", body = ErrorBody),
+        (status = 422, description = "Invalid role, title, or order_no", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_block(
     Path(block_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2993,6 +3153,19 @@ pub async fn update_block(
     Ok(Json(response_from_block(block_row_from_pg(row))))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/prompts/blocks/{block_id}",
+    tag = "prompts",
+    params(("block_id" = Uuid, Path, description = "Block id")),
+    responses(
+        (status = 204, description = "Block deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Block not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_block(
     Path(block_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3012,6 +3185,22 @@ pub async fn delete_block(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates/{template_id}/blocks/reorder",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    request_body = PromptBlockReorderRequest,
+    responses(
+        (status = 200, description = "Blocks reordered; returns the full block list in the new order", body = [PromptBlockResponse]),
+        (status = 400, description = "A block id does not belong to this template", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+        (status = 422, description = "block_ids must contain at least 1 item", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn reorder_blocks(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3066,6 +3255,18 @@ pub async fn reorder_blocks(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates/{template_id}/bound-characters",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 200, description = "Characters bound to this template directly or via a scheme", body = [CharacterResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_template_bound_characters(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3119,6 +3320,19 @@ pub async fn get_template_bound_characters(
     Ok(Json(bound))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompt-schemes",
+    tag = "prompts",
+    request_body = PromptSchemeCreateRequest,
+    responses(
+        (status = 201, description = "Prompt scheme created", body = PromptSchemeResponse),
+        (status = 400, description = "template_id does not reference a template of the same scope", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_scheme(
     State(state): State<AppState>,
     user: AuthUser,
@@ -3151,6 +3365,19 @@ pub async fn create_scheme(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompt-schemes",
+    tag = "prompts",
+    params(
+        ("scope" = Option<String>, Query, description = "Filter by scope (chat, diary, moment)"),
+    ),
+    responses(
+        (status = 200, description = "Prompt schemes owned by the current user (defaults auto-provisioned), ordered by created_at asc", body = [PromptSchemeResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_schemes(
     State(state): State<AppState>,
     user: AuthUser,
@@ -3182,6 +3409,18 @@ pub async fn list_schemes(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompt-schemes/{scheme_id}",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    responses(
+        (status = 200, description = "Prompt scheme detail", body = PromptSchemeResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_scheme(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3206,6 +3445,22 @@ pub async fn get_scheme(
     )))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/prompt-schemes/{scheme_id}",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    request_body = PromptSchemeUpdateRequest,
+    responses(
+        (status = 200, description = "Scheme updated", body = PromptSchemeResponse),
+        (status = 400, description = "template_id does not reference a template of the same scope", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default scheme", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_scheme(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3244,6 +3499,20 @@ pub async fn update_scheme(
     )))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/prompt-schemes/{scheme_id}",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    responses(
+        (status = 204, description = "Scheme deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot delete a default scheme", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+        (status = 409, description = "Scheme is still bound to one or more characters", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_scheme(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3271,6 +3540,18 @@ fn scheme_scope_field(scope: &str) -> Result<&'static str, ApiError> {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompt-schemes/{scheme_id}/bound-characters",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    responses(
+        (status = 200, description = "Characters bound to this scheme in its scope slot", body = [CharacterResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_scheme_bound_characters(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3305,6 +3586,20 @@ pub async fn get_scheme_bound_characters(
         .map(Json)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/model-presets",
+    tag = "model-presets",
+    params(
+        ("preset_type" = Option<String>, Query, description = "Filter by preset type (one of: text, image_generation)"),
+    ),
+    responses(
+        (status = 200, description = "Global, enabled and valid model presets ordered by created_at asc; for the chat model picker", body = [ModelPresetResponse]),
+        (status = 400, description = "Unknown preset_type", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_model_presets(
     State(state): State<AppState>,
     _user: AuthUser,
@@ -3348,6 +3643,18 @@ pub async fn list_model_presets(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/model-presets/{preset_id}",
+    tag = "model-presets",
+    params(("preset_id" = Uuid, Path, description = "Model preset id")),
+    responses(
+        (status = 200, description = "Model preset detail", body = ModelPresetResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Model preset not found, disabled, or invalid", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_model_preset(
     Path(preset_id): Path<Uuid>,
     State(state): State<AppState>,
