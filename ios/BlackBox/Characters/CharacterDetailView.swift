@@ -4,9 +4,11 @@ import DesignSystem
 
 /// P6 伙伴主页(替换波 1-3 的占位页)。
 /// 资料卡(大头像 / 名字 / "共同记忆 X 条 · 相识于 <日期>")+ [和 TA 聊天] 主行动
-/// + 🧠 TA 的记忆预览(3 条 + "查看全部" ›);右上角铅笔进 P5 编辑页。
+/// + 🧠 TA 的记忆预览(3 条 + "查看全部" ›)+ 📔 TA 的日记预览(A1,最新 2-3 条 + 查看全部);
+/// 右上角铅笔进 P5 编辑页。
 /// 记忆区三态独立:空 / 骨架 / "记忆暂时不可用"只影响该区块,不影响聊天入口(F8)。
-/// 📔 日记 / 🖼 相册二期再出现,一期不放占位。
+/// 日记区同款独立三态;diary_enabled=false 显示"日记已关闭"提示(编辑页日记开关
+/// 一期没做,这里只做提示,不做跳转)。🖼 相册二期后波次再出现。
 struct CharacterDetailView: View {
     /// 编辑保存后同步给上层列表刷新。
     var onEdited: (CharacterSummary) -> Void = { _ in }
@@ -16,7 +18,11 @@ struct CharacterDetailView: View {
     @State private var store: CharacterDetailStore
     @State private var editTarget: CharacterSummary?
     @State private var showMemoryList = false
+    @State private var showDiaryList = false
+    @State private var diaryDetailTarget: DiaryEntrySummary?
     @State private var chatTarget: ChatTarget?
+    /// A4:人格模板详情(块编辑器)导航目标。
+    @State private var templateTarget: PromptTemplateSummary?
     @State private var toast: BBToastMessage?
 
     init(
@@ -44,7 +50,11 @@ struct CharacterDetailView: View {
                     Task { await openChat() }
                 }
                 .padding(.horizontal, 48)
+                personaSection
+                    .padding(.horizontal, 16)
                 memorySection
+                    .padding(.horizontal, 16)
+                diarySection
                     .padding(.horizontal, 16)
             }
             .padding(.bottom, 32)
@@ -52,6 +62,8 @@ struct CharacterDetailView: View {
         .background(Color.bbBackground)
         .navigationTitle(store.character.name)
         .navigationBarTitleDisplayMode(.inline)
+        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -80,8 +92,21 @@ struct CharacterDetailView: View {
         .navigationDestination(isPresented: $showMemoryList) {
             MemoryListView(character: store.character)
         }
+        .navigationDestination(isPresented: $showDiaryList) {
+            DiaryListView(character: store.character)
+        }
+        .navigationDestination(item: $diaryDetailTarget) { entry in
+            DiaryDetailView(entry: entry, characterName: store.character.name)
+        }
         .navigationDestination(item: $chatTarget) { target in
             ChatView(target: target)
+        }
+        .navigationDestination(item: $templateTarget) { template in
+            PromptTemplateDetailView(store: PromptTemplateDetailStore(
+                templateId: template.id,
+                client: store.client,
+                onSessionExpired: store.onSessionExpired
+            ))
         }
         .bbToast($toast)
     }
@@ -114,6 +139,62 @@ struct CharacterDetailView: View {
             return "共同记忆 \(store.memories.totalCount) 条 · 相识于 \(met)"
         }
         return "相识于 \(met)"
+    }
+
+    // MARK: - 🧩 人格模板(A4 查看层)
+
+    /// 资料卡下的人格模板行:显示当前生效模板名(直绑 > 默认),
+    /// 点行进模板详情(块编辑器;默认模板内只读,可复制副本再改)。
+    private var personaSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("🧩 人格模板")
+                .font(.bbListTitle)
+                .foregroundStyle(Color.bbInk)
+
+            switch store.personaPhase {
+            case .loading:
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.bbSeparator)
+                    .frame(height: 15)
+                    .accessibilityHidden(true)
+            case .failed:
+                Button {
+                    Task { await store.loadPersonaTemplate() }
+                } label: {
+                    memoryMessage("模板没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
+                }
+                .buttonStyle(.plain)
+            case .loaded:
+                if let template = store.personaTemplate {
+                    Button {
+                        templateTarget = template
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(template.name)
+                                .font(.bbMessage)
+                                .foregroundStyle(Color.bbInk)
+                            if template.isDefault {
+                                Text("默认")
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.bbSubtext)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(Color.bbSubtext)
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    memoryMessage("跟随默认模板", systemImage: nil)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - 🧠 记忆预览
@@ -211,10 +292,95 @@ struct CharacterDetailView: View {
         }
     }
 
+    // MARK: - 📔 日记预览(A1 只读)
+
+    private var diarySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("📔 TA 的日记")
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                Spacer()
+                if store.diary.phase == .loaded, !store.diary.entries.isEmpty {
+                    Button {
+                        showDiaryList = true
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("查看全部")
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                        }
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            switch store.diary.phase {
+            case .loading:
+                memorySkeleton
+            case .failed:
+                // 行内错误重试,只影响该区块。
+                Button {
+                    Task { await store.diary.load() }
+                } label: {
+                    memoryMessage("日记没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
+                }
+                .buttonStyle(.plain)
+            case .loaded:
+                if !store.diary.diaryEnabled {
+                    // 编辑页日记开关一期没做,这里只提示,不做跳转。
+                    memoryMessage("日记已关闭,可以在编辑里打开", systemImage: "moon.zzz")
+                } else if store.diary.entries.isEmpty {
+                    memoryMessage("TA 还没有写日记", systemImage: nil)
+                } else {
+                    diaryPreviewRows
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// 最新 3 条预览:日期 + 开头几行,点行进详情。
+    private var diaryPreviewRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(store.diary.entries.prefix(3)) { entry in
+                Button {
+                    diaryDetailTarget = entry
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.displayDate)
+                            .font(.bbCaption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.bbSubtext)
+                        Text(entry.excerpt)
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if entry.id != store.diary.entries.prefix(3).last?.id {
+                    Divider().overlay(Color.bbSeparator)
+                }
+            }
+        }
+    }
+
     // MARK: - 动作
 
     private func prepareAndLoad() async {
-        await store.memories.load()
+        async let memories: () = store.memories.load()
+        async let diary: () = store.diary.load()
+        async let persona: () = store.loadPersonaTemplate()
+        _ = await (memories, diary, persona)
     }
 
     private func openChat() async {

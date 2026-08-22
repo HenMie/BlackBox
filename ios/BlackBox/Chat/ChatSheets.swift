@@ -121,13 +121,16 @@ struct EditMessageSheet: View {
     }
 }
 
-/// 长按"查看设定与消耗"(P4 简版弹层):模型名 + 消耗 + prompt 摘要(若有)。
-/// 数据来源:本次 run 的 SSE 事件(token_usage / prompt_inspect)+
-/// 历史消息 metadata.prompt_inspect;都没有就如实说没有。
+/// 长按"查看设定与消耗"(P4 弹层,A4 升级为完整 prompt 查看):
+/// 模型 + 消耗(SSE / 消息 metadata)+ 本次对话生效的人格模板
+/// (模板名 + 块列表含启用状态 + 内容摘要 + 估算字符数,只读)。
+/// prompt 区独立三态,加载失败只影响该区,模型/消耗照常。
 struct MessageDetailSheet: View {
     let isMine: Bool
     let promptInspect: PromptInspectSummary?
     let tokenUsage: (prompt: Int, completion: Int)?
+    /// A4:本次对话的 prompt 上下文( nil = 无伙伴上下文,不显示该区)。
+    var promptContext: ConversationPromptStore? = nil
 
     var body: some View {
         NavigationStack {
@@ -156,7 +159,10 @@ struct MessageDetailSheet: View {
                         LabeledContent("prompt 估算", value: "\(estimate) tokens")
                     }
                 }
-                if promptInspect == nil, tokenUsage == nil {
+                if let promptContext {
+                    promptSection(promptContext)
+                }
+                if promptInspect == nil, tokenUsage == nil, promptContext == nil {
                     Text(isMine ? "我的消息没有生成设定;TA 的回复才有模型与消耗信息。" : "这条消息没有留下设定与消耗信息。")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
@@ -165,7 +171,78 @@ struct MessageDetailSheet: View {
             .navigationTitle("设定与消耗")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+        .task { await promptContext?.loadIfNeeded() }
+    }
+
+    // MARK: - 本次对话的 Prompt(A4)
+
+    @ViewBuilder
+    private func promptSection(_ store: ConversationPromptStore) -> some View {
+        Section {
+            switch store.phase {
+            case .idle, .loading:
+                ForEach(0 ..< 3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.bbSeparator)
+                        .frame(height: 15)
+                }
+            case .failed:
+                Button {
+                    Task { await store.load() }
+                } label: {
+                    Label("prompt 没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                .buttonStyle(.plain)
+            case .loaded:
+                if store.templateName.isEmpty {
+                    Text("没有找到可用的模板")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                } else {
+                    ForEach(store.blocks) { block in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(block.title)
+                                    .font(.bbCaption.weight(.medium))
+                                    .foregroundStyle(block.enabled ? Color.bbInk : Color.bbSubtext)
+                                if !block.enabled {
+                                    Text("已停用")
+                                        .font(.caption2)
+                                        .foregroundStyle(Color.bbSubtext)
+                                }
+                                Spacer()
+                            }
+                            if !block.contentExcerpt.isEmpty {
+                                Text(block.contentExcerpt)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.bbSubtext)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    if let totalChars = store.totalChars {
+                        Text("合计约 \(totalChars) 字符")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    if let estimate = store.tokenEstimate {
+                        Text("prompt 估算 \(estimate) tokens")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                }
+            }
+        } header: {
+            Text(store.templateName.isEmpty
+                 ? "本次对话的 Prompt"
+                 : "本次对话的 Prompt · \(store.templateName)\(store.isDefaultTemplate ? "(默认)" : "")")
+        }
     }
 }
 

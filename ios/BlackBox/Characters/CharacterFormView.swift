@@ -38,6 +38,10 @@ struct CharacterFormView: View {
     @State private var isDeleting = false
     @State private var showDeleteConfirm = false
     @State private var toast: BBToastMessage?
+    /// A4 人格模板行(编辑模式):当前生效模板名;点开切换器弹层。
+    @State private var personaTemplateName: String?
+    @State private var personaTemplateFailed = false
+    @State private var pickerStore: PromptTemplatePickerStore?
 
     private let existingAvatarUrl: String?
 
@@ -97,6 +101,8 @@ struct CharacterFormView: View {
                         Color.bbCard,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                     )
+
+                    personaTemplateRow
                 }
 
                 BBPrimaryButton("完成", isLoading: isSaving, isDisabled: !isNameValid) {
@@ -126,6 +132,9 @@ struct CharacterFormView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mode.isEditing ? "编辑伙伴" : "创建伙伴")
         .navigationBarTitleDisplayMode(.inline)
+        // 编辑模式是 push 进来的二级页:隐藏底部 Tab 栏;
+        // 创建模式是 sheet 呈现,此修饰符在 sheet 里没有 Tab 栏可作用,为无操作。
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if !mode.isEditing {
                 ToolbarItem(placement: .cancellationAction) {
@@ -142,8 +151,105 @@ struct CharacterFormView: View {
         } message: {
             Text("删除伙伴将删除 TA 的全部记忆和所有会话")
         }
+        .task {
+            if mode.isEditing { await loadPersonaTemplateName() }
+        }
+        .sheet(isPresented: Binding(
+            get: { pickerStore != nil },
+            set: { if !$0 { pickerStore = nil } }
+        )) {
+            if let pickerStore {
+                PromptTemplatePickerSheet(store: pickerStore) { updated in
+                    // 切换成功:行内名字立即更新,并同步上层(伙伴主页"人格模板"行会重载)。
+                    personaTemplateName = pickerStore.templates
+                        .first(where: { $0.id == pickerStore.currentTemplateID })?.name
+                    onSaved?(updated)
+                }
+            }
+        }
         .bbToast($toast)
         .interactiveDismissDisabled(isSaving || isDeleting)
+    }
+
+    // MARK: - A4 人格模板(切换)
+
+    /// 编辑模式的"人格模板"行:显示当前生效模板名(直绑 > 默认),
+    /// 点开切换器弹层(chat scope 模板列表,选中即 PATCH 直绑)。
+    private var personaTemplateRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                guard case let .edit(character) = mode else { return }
+                pickerStore = PromptTemplatePickerStore(
+                    character: character,
+                    client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() }
+                )
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("人格模板")
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                        Text("决定 TA 怎么思考和说话")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    Spacer()
+                    if personaTemplateFailed {
+                        Text("没加载出来")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbDanger)
+                    } else if let personaTemplateName {
+                        Text(personaTemplateName)
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                            .lineLimit(1)
+                    } else {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(personaTemplateFailed)
+            if personaTemplateFailed {
+                Button {
+                    Task { await loadPersonaTemplateName() }
+                } label: {
+                    Text("点这里重试")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            Color.bbCard,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+    private func loadPersonaTemplateName() async {
+        guard case let .edit(character) = mode else { return }
+        personaTemplateFailed = false
+        do {
+            let templates = try await appState.client.listPromptTemplates(scope: "chat")
+                .map(PromptTemplateSummary.init)
+            let currentId = PromptTemplateLogic.currentTemplateID(
+                promptTemplateID: character.promptTemplateId,
+                templates: templates
+            )
+            personaTemplateName = templates.first(where: { $0.id == currentId })?.name ?? "跟随默认"
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            personaTemplateFailed = true
+        }
     }
 
     // MARK: - 头像

@@ -1,0 +1,207 @@
+import Foundation
+import Networking
+import DesignSystem
+
+/// A4 模板详情(编辑器本体)数据层:模板 + 块列表(按 order_no)。
+/// 默认模板只读(块增删改排序都会被 403):视图层禁用操作并给"复制副本"出口。
+/// 块的开关 / 排序 / 删除都做乐观更新,失败回滚 + toast 并重拉。
+@Observable
+@MainActor
+final class PromptTemplateDetailStore {
+    enum Phase: Equatable {
+        case loading
+        case loaded
+        case failed
+    }
+
+    enum PreviewPhase: Equatable {
+        case idle
+        case loading
+        case loaded
+        case failed
+    }
+
+    private let client: BlackBoxClient
+    private let onSessionExpired: () -> Void
+
+    private(set) var templateId: String
+    private(set) var phase: Phase = .loading
+    private(set) var template: PromptTemplateSummary?
+    private(set) var blocks: [PromptBlockSummary] = []
+
+    private(set) var previewPhase: PreviewPhase = .idle
+    private(set) var preview: RenderedPromptPreview?
+
+    /// 变量目录(块编辑器"插入变量";懒加载,失败不阻塞编辑)。
+    private(set) var variableGroups: [PromptVariableGroup] = []
+    private(set) var variablesLoaded = false
+    private(set) var variablesFailed = false
+
+    var toast: BBToastMessage?
+
+    /// 默认模板只读(契约 §12:改受保护字段 / 动块都 403)。
+    var isReadOnly: Bool { template?.isDefault == true }
+
+    init(templateId: String, client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
+        self.templateId = templateId
+        self.client = client
+        self.onSessionExpired = onSessionExpired
+    }
+
+    func load() async {
+        do {
+            let detail = try await client.getPromptTemplate(id: templateId)
+            template = PromptTemplateSummary(detail)
+            blocks = detail.value2.blocks.map(PromptBlockSummary.init).sorted { $0.orderNo < $1.orderNo }
+            phase = .loaded
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            phase = template == nil ? .failed : .loaded
+        }
+    }
+
+    /// 开关块(即时生效):乐观更新,失败回滚。
+    func setEnabled(_ block: PromptBlockSummary, _ enabled: Bool) async {
+        guard let index = blocks.firstIndex(where: { $0.id == block.id }) else { return }
+        blocks[index].enabled = enabled
+        do {
+            _ = try await client.updatePromptBlock(id: block.id, enabled: enabled)
+        } catch APIError.unauthenticated {
+            blocks[index].enabled = !enabled
+            onSessionExpired()
+        } catch {
+            blocks[index].enabled = !enabled
+            toast = BBToastMessage(
+                isReadOnly ? "默认模板的块不可修改,先复制一份" : "没改成功,稍后再试",
+                isError: true
+            )
+        }
+    }
+
+    /// 排序(排序模式拖拽):乐观重排 + 全量提交,失败回滚重拉。
+    func moveBlocks(from source: IndexSet, to destination: Int) async {
+        let previous = blocks
+        let newIDs = PromptTemplateLogic.movedBlockIDs(ids: blocks.map(\.id), from: source, to: destination)
+        blocks = newIDs.compactMap { id in previous.first(where: { $0.id == id }) }
+        do {
+            let reordered = try await client.reorderPromptBlocks(templateId: templateId, blockIds: newIDs)
+            blocks = reordered.map(PromptBlockSummary.init).sorted { $0.orderNo < $1.orderNo }
+        } catch APIError.unauthenticated {
+            blocks = previous
+            onSessionExpired()
+        } catch {
+            blocks = previous
+            toast = BBToastMessage("没排成功,稍后再试", isError: true)
+        }
+    }
+
+    /// 删除块(视图层已二次确认):乐观移除,失败回滚。
+    func delete(_ block: PromptBlockSummary) async {
+        let previous = blocks
+        blocks.removeAll { $0.id == block.id }
+        do {
+            try await client.deletePromptBlock(id: block.id)
+        } catch APIError.unauthenticated {
+            blocks = previous
+            onSessionExpired()
+        } catch {
+            blocks = previous
+            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+        }
+    }
+
+    /// 保存块(editing = nil 新建,否则更新 title/role/content)。
+    /// 新建排到末尾(order_no = 现有最大值 + 1)。
+    @discardableResult
+    func saveBlock(
+        editing: PromptBlockSummary?,
+        title: String,
+        role: String,
+        content: String
+    ) async -> Bool {
+        do {
+            if let editing {
+                let updated = try await client.updatePromptBlock(
+                    id: editing.id, title: title, content: content, role: role
+                )
+                if let index = blocks.firstIndex(where: { $0.id == editing.id }) {
+                    blocks[index] = PromptBlockSummary(updated)
+                }
+            } else {
+                let nextOrderNo = (blocks.map(\.orderNo).max() ?? 0) + 1
+                let created = try await client.createPromptBlock(
+                    templateId: templateId,
+                    title: title,
+                    content: content,
+                    role: role,
+                    orderNo: nextOrderNo
+                )
+                blocks.append(PromptBlockSummary(created))
+                blocks.sort { $0.orderNo < $1.orderNo }
+            }
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch {
+            toast = BBToastMessage("没保存成功,稍后再试", isError: true)
+            return false
+        }
+    }
+
+    /// 复制当前模板为副本(默认模板的"想改先复制"出口)。成功返回副本 id 并
+    /// 把本页切到副本继续编辑。
+    @discardableResult
+    func duplicateAndSwitch() async -> Bool {
+        do {
+            let copy = try await client.duplicatePromptTemplate(id: templateId)
+            templateId = copy.value1.id
+            toast = BBToastMessage("已复制为「\(copy.value1.name)」,现在可以改了")
+            phase = .loading
+            await load()
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch {
+            toast = BBToastMessage("没复制成功,稍后再试", isError: true)
+            return false
+        }
+    }
+
+    /// 渲染预览(编辑器"预览"按钮;变量用服务端上下文代换)。
+    func loadPreview() async {
+        previewPhase = .loading
+        do {
+            preview = RenderedPromptPreview(try await client.renderPromptPreview(templateId: templateId))
+            previewPhase = .loaded
+        } catch APIError.unauthenticated {
+            previewPhase = .idle
+            onSessionExpired()
+        } catch {
+            previewPhase = .failed
+        }
+    }
+
+    /// 变量目录懒加载(进块编辑 sheet 时调;失败给行内提示,可重试)。
+    func loadVariablesIfNeeded() async {
+        guard !variablesLoaded else { return }
+        do {
+            variableGroups = try await client.listPromptVariables().namespaces.map(PromptVariableGroup.init)
+            variablesLoaded = true
+            variablesFailed = false
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            variablesFailed = true
+        }
+    }
+
+    /// 变量目录加载失败后的重试。
+    func retryVariables() async {
+        variablesLoaded = false
+        variablesFailed = false
+        await loadVariablesIfNeeded()
+    }
+}

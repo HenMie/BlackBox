@@ -7,6 +7,8 @@ struct ChatTarget: Identifiable, Hashable {
     let characterId: String
     let characterName: String
     let characterAvatarUrl: String?
+    /// 进入时服务端消息总数(B5 分页后聊天页拿它做已读标记的基数;没有则 nil)。
+    var messageCount: Int? = nil
 
     var id: String { conversationId }
 }
@@ -158,7 +160,8 @@ struct ConversationListView: View {
                         conversationId: item.id,
                         characterId: item.characterId,
                         characterName: item.displayName,
-                        characterAvatarUrl: item.characterAvatarUrl
+                        characterAvatarUrl: item.characterAvatarUrl,
+                        messageCount: item.messageCount
                     )
                 } label: {
                     ConversationRowView(item: item)

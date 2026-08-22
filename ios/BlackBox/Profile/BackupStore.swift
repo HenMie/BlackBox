@@ -1,0 +1,253 @@
+import Foundation
+import Networking
+import DesignSystem
+
+/// A3 数据备份/导出数据层(完整闭环:发起 → 2s 轮询 → 完成/失败)。
+///
+/// 安全决策:**手机端不做 restore/import 的 UI**——它们用归档整体替换当前数据,
+/// 是破坏性操作,手机上只读展示备份 + 导出分享,恢复留在 Web 端
+/// (openapi-mvp.md §11;本决策同步记录在 ios/README.md)。
+///
+/// 轮询生命周期:进行中的 job(id + 类型)持久化到 UserDefaults,
+/// 离开页面再进来时若 job 仍未完结则继续轮询;页面消失停轮询(job 在服务端继续跑)。
+@Observable
+@MainActor
+final class BackupStore {
+    enum Phase: Equatable {
+        case loading
+        case loaded
+        case failed
+    }
+
+    /// 在飞/未完结的 job(备份或导出)。
+    struct ActiveJob: Equatable {
+        enum Kind: String, Codable {
+            case backup
+            case export
+        }
+
+        let id: String
+        let kind: Kind
+        /// pending / running / completed / failed。
+        var status: String
+        /// failed 时的原因(行内展示)。
+        var errorMessage: String?
+
+        var isRunning: Bool { status == "pending" || status == "running" }
+    }
+
+    private let client: BlackBoxClient
+    private let defaults: UserDefaults
+    private let onSessionExpired: () -> Void
+
+    private(set) var phase: Phase = .loading
+    private(set) var backups: [Components.Schemas.BackupInfoContract] = []
+    private(set) var activeJob: ActiveJob?
+    /// 导出完成并下载落盘后的临时文件 URL(视图据此弹出系统分享 sheet)。
+    private(set) var exportedFileURL: URL?
+    var toast: BBToastMessage?
+
+    private var pollTask: Task<Void, Never>?
+
+    init(
+        client: BlackBoxClient,
+        defaults: UserDefaults = .standard,
+        onSessionExpired: @escaping () -> Void
+    ) {
+        self.client = client
+        self.defaults = defaults
+        self.onSessionExpired = onSessionExpired
+    }
+
+    // MARK: - 加载
+
+    func load() async {
+        do {
+            backups = try await client.listBackups()
+            phase = .loaded
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return
+        } catch {
+            phase = backups.isEmpty ? .failed : .loaded
+        }
+        await resumeUnfinishedJobIfNeeded()
+    }
+
+    /// 进入页面:上次离开时未完结的 job 继续轮询(已完结的补收尾)。
+    private func resumeUnfinishedJobIfNeeded() async {
+        guard activeJob == nil, let stored = loadPersistedJob() else { return }
+        do {
+            let status = try await client.dataJobStatus(jobId: stored.id)
+            activeJob = ActiveJob(
+                id: stored.id,
+                kind: stored.kind,
+                status: status.status,
+                errorMessage: status.errorMessage
+            )
+            if status.status == "completed" {
+                await finalizeCompletedJob()
+            } else if status.status == "failed" {
+                clearPersistedJob()
+            } else {
+                startPolling()
+            }
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            // 状态查不到(网络/404):清掉持久化,不阻塞页面。
+            clearPersistedJob()
+        }
+    }
+
+    // MARK: - 创建备份
+
+    func createBackup() async {
+        guard activeJob?.isRunning != true else { return }
+        do {
+            let response = try await client.startBackup(targetDate: Self.todayString())
+            activeJob = ActiveJob(id: response.jobId, kind: .backup, status: response.status)
+            persistJob()
+            startPolling()
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch let APIError.http(statusCode, _, _, _) where statusCode == 409 {
+            toast = BBToastMessage("已有一个任务在进行,等它结束再试", isError: true)
+        } catch {
+            toast = BBToastMessage("备份没启动,稍后再试", isError: true)
+        }
+    }
+
+    // MARK: - 导出 + 分享
+
+    func startExport() async {
+        guard activeJob?.isRunning != true else { return }
+        exportedFileURL = nil
+        do {
+            let response = try await client.startExport()
+            activeJob = ActiveJob(id: response.jobId, kind: .export, status: response.status)
+            persistJob()
+            startPolling()
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch let APIError.http(statusCode, _, _, _) where statusCode == 409 {
+            toast = BBToastMessage("已有一个任务在进行,等它结束再试", isError: true)
+        } catch {
+            toast = BBToastMessage("导出没启动,稍后再试", isError: true)
+        }
+    }
+
+    // MARK: - 轮询(2s,页面消失停)
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled else { return }
+                await self.pollOnce()
+                if self.activeJob?.isRunning != true { return }
+            }
+        }
+    }
+
+    /// 页面消失:停轮询(job 在服务端继续跑,下次进来接着追)。
+    func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func pollOnce() async {
+        guard var job = activeJob else { return }
+        do {
+            let status = try await client.dataJobStatus(jobId: job.id)
+            job.status = status.status
+            job.errorMessage = status.errorMessage
+            activeJob = job
+            if status.status == "completed" {
+                await finalizeCompletedJob()
+            } else if status.status == "failed" {
+                clearPersistedJob()
+            }
+        } catch APIError.unauthenticated {
+            stopPolling()
+            onSessionExpired()
+        } catch {
+            // 单次轮询失败不算失败,下轮继续(网络抖动)。
+        }
+    }
+
+    /// completed 收尾:备份 → toast + 刷新列表;导出 → 下载落盘 → 弹分享。
+    private func finalizeCompletedJob() async {
+        guard let job = activeJob else { return }
+        clearPersistedJob()
+        switch job.kind {
+        case .backup:
+            activeJob = nil
+            toast = BBToastMessage("备份已完成")
+            do {
+                backups = try await client.listBackups()
+            } catch APIError.unauthenticated {
+                onSessionExpired()
+            } catch {
+                // 列表刷新失败不打断:下次进页面再刷。
+            }
+        case .export:
+            do {
+                let data = try await client.downloadExport(jobId: job.id)
+                let filename = "blackbox-export-\(Self.timestampString()).tar.gz"
+                let url = FileManager.default.temporaryDirectory.appending(path: filename)
+                try data.write(to: url, options: .atomic)
+                exportedFileURL = url
+                activeJob = nil
+                toast = BBToastMessage("导出完成,可以分享了")
+            } catch APIError.unauthenticated {
+                activeJob = nil
+                onSessionExpired()
+            } catch {
+                // 下载失败保留失败态,行内给重试出口(重新导出走 startExport)。
+                activeJob = ActiveJob(
+                    id: job.id, kind: .export, status: "failed",
+                    errorMessage: "文件没下载下来,再试一次导出"
+                )
+            }
+        }
+    }
+
+    // MARK: - job 持久化(跨页面进出续追)
+
+    private struct PersistedJob: Codable {
+        let id: String
+        let kind: ActiveJob.Kind
+    }
+
+    private static let persistedJobKey = "bb.activeDataJob"
+
+    private func persistJob() {
+        guard let activeJob,
+              let data = try? JSONEncoder().encode(PersistedJob(id: activeJob.id, kind: activeJob.kind)) else { return }
+        defaults.set(data, forKey: Self.persistedJobKey)
+    }
+
+    private func loadPersistedJob() -> ActiveJob? {
+        guard let data = defaults.data(forKey: Self.persistedJobKey),
+              let stored = try? JSONDecoder().decode(PersistedJob.self, from: data) else { return nil }
+        return ActiveJob(id: stored.id, kind: stored.kind, status: "pending")
+    }
+
+    private func clearPersistedJob() {
+        defaults.removeObject(forKey: Self.persistedJobKey)
+    }
+
+    private static func todayString() -> String {
+        Date.now.formatted(.iso8601.year().month().day())
+    }
+
+    private static func timestampString() -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter.string(from: .now)
+    }
+}

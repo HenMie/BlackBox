@@ -46,6 +46,8 @@ struct LoginView: View {
                             .textContentType(.password)
                             .bbAuthField()
                     }
+                    // B1:加载中禁用整个表单(输入框也禁用),避免请求在飞时改动。
+                    .disabled(isLoading)
 
                     if let errorMessage {
                         BBInlineError(errorMessage)
@@ -59,6 +61,7 @@ struct LoginView: View {
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbAccent)
                         .frame(maxWidth: .infinity)
+                        .disabled(isLoading)
                 }
                 .padding(24)
             }

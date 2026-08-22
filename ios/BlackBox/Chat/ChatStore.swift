@@ -5,8 +5,12 @@ import Networking
 import Persistence
 import DesignSystem
 
-/// P4 聊天页数据层:历史(cursor 分页拉全量 + SwiftData 缓存)、
+/// P4 聊天页数据层:历史(B5 desc 倒序分页 + SwiftData 缓存)、
 /// 流式状态机、排队发送、分支切换、编辑/删除/重开分支。
+///
+/// 历史分页(B5):首屏拉最新一页(order=desc)直接显示;向上滚动到顶先吃
+/// 内存窗口(渐进展示手感),窗口用尽再用 next_cursor 拉更早一页往前拼。
+/// 流式进行中的新消息总是追加在尾部,不属于分页内容。
 ///
 /// 流式状态机:
 /// ```
@@ -108,6 +112,27 @@ final class ChatStore {
     /// 向上滚动渐进揭示:当前展示活跃路径尾部多少条。
     private(set) var visibleCount = 60
 
+    // MARK: - B5 倒序分页状态
+
+    /// 历史页大小(一页直接成为首屏,不再一次性拉全量)。
+    private static let historyPageSize: Int32 = 50
+    /// 更早一页的游标(desc 模式 next_cursor 指向已加载页最旧一条);nil = 尚未建立。
+    private var earlierCursor: String?
+    /// 服务端是否还有更早历史(缓存先乐观假设有,首次网络到达后校准)。
+    private(set) var historyHasMore = false
+    private(set) var isLoadingEarlier = false
+    /// 首次网络刷新是否已完成(区分"缓存展示中"与"已和网络对账")。
+    private var didSyncFromNetwork = false
+    /// 进入会话时服务端的消息总数(会话列表顺路传入;分页后总数不可知,
+    /// 用它 + 尾部增量驱动已读标记,见 readCount)。
+    private var serverMessageCount: Int?
+    /// 已读标记用的消息总数:历史未截断(hasMore=false)时 messages.count 精确;
+    /// 只加载了最新窗口时用服务端进入值(刷新中按尾部新增累加,见 refreshFromNetwork)。
+    /// 进入来源没带总数且历史被截断时为 nil —— 此时不动已读标记。
+    var readCount: Int? {
+        historyHasMore ? serverMessageCount : messages.count
+    }
+
     private var activeRun: ActiveRun?
     private var revealTask: Task<Void, Never>?
     /// 在飞的 consume 任务。刻意不随 store 释放而取消:切回列表页流式仍继续
@@ -118,6 +143,7 @@ final class ChatStore {
         client: BlackBoxClient,
         container: ModelContainer?,
         conversationId: String,
+        serverMessageCount: Int? = nil,
         defaults: UserDefaults = .standard,
         onSessionExpired: @escaping () -> Void,
         onStreamingChange: @escaping (Bool) -> Void = { _ in }
@@ -125,6 +151,7 @@ final class ChatStore {
         self.client = client
         self.container = container
         self.conversationId = conversationId
+        self.serverMessageCount = serverMessageCount
         self.defaults = defaults
         self.onSessionExpired = onSessionExpired
         self.onStreamingChange = onStreamingChange
@@ -145,14 +172,12 @@ final class ChatStore {
     }
 
     var hasMoreAbove: Bool {
-        visibleCount < activePath.count
+        visibleCount < activePath.count || historyHasMore
     }
 
     var isStreaming: Bool {
         streamPhase == .awaitingReply || streamPhase == .streaming || streamPhase == .reconnecting
     }
-
-    var totalMessageCount: Int { messages.count }
 
     func branchInfo(of message: ChatMessage) -> (index: Int, count: Int)? {
         let siblings = ChatTree.siblings(of: message, in: messages)
@@ -176,33 +201,71 @@ final class ChatStore {
         await refreshFromNetwork()
     }
 
-    /// 向上滚动到顶:从内存窗口揭示更早的 60 条。
-    /// (契约的消息 cursor 是升序向前的,不支持"从最新向回翻";
-    /// 首载已循环拉完全部页,这里做的是展示窗口前移。)
-    func revealEarlierIfNeeded() {
-        guard hasMoreAbove else { return }
-        visibleCount += 60
+    /// 向上滚动到顶:先吃内存窗口(渐进展示手感),窗口用尽再拉更早一页(B5)。
+    /// desc 分页从最新往回翻,新页拼到头部;流式中的新消息永远追加尾部,不走这里。
+    func loadEarlierIfNeeded() async {
+        if visibleCount < activePath.count {
+            visibleCount += 60
+            return
+        }
+        // earlierCursor 为 nil = 首次网络刷新还没回来(纯缓存展示),等刷新后自然可拉。
+        guard historyHasMore, !isLoadingEarlier, let earlierCursor else { return }
+        isLoadingEarlier = true
+        defer { isLoadingEarlier = false }
+        do {
+            let page = try await client.listMessages(
+                conversationId: conversationId,
+                cursor: earlierCursor,
+                limit: Self.historyPageSize,
+                order: .desc
+            )
+            // desc 页(新→旧)翻成升序往前拼;后端取消的空占位不进消息树。
+            let older = page.messages
+                .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
+                .reversed()
+                .map(ChatMessage.init)
+            let known = Set(messages.map(\.id))
+            messages.insert(contentsOf: older.filter { !known.contains($0.id) }, at: 0)
+            // 防御:乐观消息必在尾部,这里只为守住升序不变式。
+            messages.sort { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+            self.earlierCursor = page.nextCursor
+            historyHasMore = page.hasMore
+            visibleCount += 60
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            toast = BBToastMessage("更早的消息没拉下来,稍后再试", isError: true)
+        }
     }
 
+    /// 网络对账:只拉最新一页(desc),整窗替换已加载历史。
+    /// 更早的已翻页历史被丢弃(滚动锚点钉在底部,最新页覆盖视野内全部内容);
+    /// 删除单条走 removeLocal + 本次刷新,旧窗里的陈旧消息随替换清掉。
     private func refreshFromNetwork() async {
         do {
-            var all: [Components.Schemas.StoredMessageResponse] = []
-            var cursor: String?
-            var head: String?
-            // cursor 分页升序拉全量(封顶 10 页防御)。
-            for _ in 0 ..< 10 {
-                let page = try await client.listMessages(conversationId: conversationId, cursor: cursor, limit: 50)
-                all.append(contentsOf: page.messages)
-                head = page.headId ?? head
-                guard page.hasMore, let next = page.nextCursor else { break }
-                cursor = next
-            }
+            let page = try await client.listMessages(
+                conversationId: conversationId,
+                limit: Self.historyPageSize,
+                order: .desc
+            )
             // 后端取消的 assistant 占位(error 后 cleanup)不进消息树,避免污染分支组。
-            messages = all
+            let fresh = page.messages
                 .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
-                .map(ChatMessage.init)
-            headId = head
-            writeCache(all)
+            // 已读总数追踪:截断状态下按"这次新出现在尾部的消息数"累加
+            // (重试复用同一 id,不会被重复计数)。
+            if didSyncFromNetwork, page.hasMore, serverMessageCount != nil {
+                let known = Set(messages.map(\.id))
+                serverMessageCount! += fresh.filter { !known.contains($0.id) }.count
+            }
+            messages = fresh.reversed().map(ChatMessage.init)
+            // 分支头以服务端为准(可能为 null = 空会话);乐观期不会走到这里
+            // (刷新仅发生在空闲/收尾,见 loadEarlierIfNeeded 注释)。
+            headId = page.headId
+            earlierCursor = page.nextCursor
+            historyHasMore = page.hasMore
+            didSyncFromNetwork = true
+            if !page.hasMore { serverMessageCount = messages.count }
+            writeCache(page.messages)
             phase = .loaded
             isShowingStaleCache = false
         } catch APIError.unauthenticated {
@@ -663,6 +726,9 @@ final class ChatStore {
             ))
         }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         headId = messages.last?.id
+        // 缓存只有一页窗口,是否有更早历史未知:乐观假设有,等首次网络刷新校准
+        // (earlierCursor 此时为 nil,loadEarlierIfNeeded 会等刷新回来再拉)。
+        historyHasMore = true
         phase = .loaded
     }
 

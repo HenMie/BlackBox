@@ -51,6 +51,8 @@ struct ProfileEditView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("个人资料")
         .navigationBarTitleDisplayMode(.inline)
+        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
+        .toolbar(.hidden, for: .tabBar)
         .bbToast(Binding(
             get: { store.toast },
             set: { store.toast = $0 }

@@ -111,7 +111,7 @@ public final class CursorStore {
 }
 
 /// 角色本地缓存。字段对齐 openapi.json `CharacterResponse`(保持精简:
-/// 只留列表/会话页渲染所需,name / avatar / 记忆开关 / 相识日期)。
+/// 只留列表/会话页渲染所需,name / avatar / 记忆开关 / 日记开关 / 相识日期)。
 @Model
 public final class CachedCharacter {
     @Attribute(.unique) public var id: String
@@ -119,6 +119,8 @@ public final class CachedCharacter {
     public var avatarUrl: String?
     public var isDefault: Bool
     public var memoryEnabled: Bool
+    /// 二期 A1 新增;带默认值,走 SwiftData 轻量迁移。
+    public var diaryEnabled: Bool = true
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -128,6 +130,7 @@ public final class CachedCharacter {
         avatarUrl: String? = nil,
         isDefault: Bool,
         memoryEnabled: Bool,
+        diaryEnabled: Bool = true,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -136,6 +139,7 @@ public final class CachedCharacter {
         self.avatarUrl = avatarUrl
         self.isDefault = isDefault
         self.memoryEnabled = memoryEnabled
+        self.diaryEnabled = diaryEnabled
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }

@@ -44,6 +44,8 @@ struct DebugView: View {
             }
         }
         .navigationTitle("BlackBox 调试")
+        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

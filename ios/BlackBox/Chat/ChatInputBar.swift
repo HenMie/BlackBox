@@ -61,6 +61,16 @@ struct ChatInputBar: View {
 
     private func loadPicked(_ item: PhotosPickerItem) async {
         guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+        // B2:上传前先压缩(大图 downscale 到长边 2048 + jpeg 0.85);
+        // 压不了(解码失败等)回退原始数据,保持既有行为。
+        if let prepared = ChatImageCompressor.prepare(data) {
+            onPickImage(ChatStore.PendingImage(
+                data: prepared.data,
+                filename: prepared.filename,
+                mimeType: prepared.mimeType
+            ))
+            return
+        }
         let contentType = item.supportedContentTypes.first
         let mimeType = contentType?.preferredMIMEType ?? "image/jpeg"
         let ext = contentType?.preferredFilenameExtension ?? "jpg"

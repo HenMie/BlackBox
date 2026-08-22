@@ -187,19 +187,22 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 部分更新角色(P5 编辑页:名字 / 头像 / 记忆开关)。
+    /// 部分更新角色(P5 编辑页:名字 / 头像 / 记忆开关;A4:人格模板直绑)。
     /// 未传的字段保持原值;`avatarUrl` 暂不支持显式置空(生成代码对可空字段
     /// 用 encodeIfPresent,nil = 缺失而非 null,一期编辑页没有"移除头像"操作)。
+    /// `promptTemplateId` 同理:只能改成另一个模板 id;想"恢复默认"就显式传回
+    /// 默认模板的 id(契约里 null = 清除,生成代码无法表达,见模板切换层说明)。
     @discardableResult
     public func updateCharacter(
         id: String,
         name: String? = nil,
         avatarUrl: String? = nil,
-        memoryEnabled: Bool? = nil
+        memoryEnabled: Bool? = nil,
+        promptTemplateId: String? = nil
     ) async throws -> Components.Schemas.CharacterResponse {
         let output = try await client.updateCharacter(.init(
             path: .init(characterId: id),
-            body: .json(.init(avatarUrl: avatarUrl, memoryEnabled: memoryEnabled, name: name))
+            body: .json(.init(avatarUrl: avatarUrl, memoryEnabled: memoryEnabled, name: name, promptTemplateId: promptTemplateId))
         ))
         switch output {
         case let .ok(ok): return try ok.body.json
@@ -269,18 +272,420 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    public func listMessages(
-        conversationId: String,
-        cursor: String? = nil,
-        limit: Int32? = nil
-    ) async throws -> Components.Schemas.MessageHistoryResponse {
-        let output = try await client.listMessages(.init(
-            path: .init(conversationId: conversationId),
-            query: .init(cursor: cursor, limit: limit)
+    /// 会话详情(A5 模型选择器:当前 `modelPresetId` / `presetName` /
+    /// `generationConfig` 的来源)。
+    public func getConversation(id: String) async throws -> Components.Schemas.ConversationResponse {
+        let output = try await client.getConversation(.init(path: .init(conversationId: id)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 按会话切换模型(A5)。契约语义:改 `model_preset_id` 必须同请求携带
+    /// `generation_config`(回带会话当前值即可,见 openapi-mvp.md §13)。
+    @discardableResult
+    public func updateConversationModel(
+        id: String,
+        modelPresetId: String,
+        generationConfig: Components.Schemas.GenerationConfigRequest
+    ) async throws -> Components.Schemas.ConversationResponse {
+        let output = try await client.updateConversation(.init(
+            path: .init(conversationId: id),
+            body: .json(.init(generationConfig: generationConfig, modelPresetId: modelPresetId))
         ))
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    // MARK: - Model Presets(二期 A5,聊天页模型选择器)
+
+    /// 可选模型列表(全局、服务端已过滤启用且校验通过;`presetType` 传
+    /// "text" 取聊天模型,见 openapi-mvp.md §13)。
+    public func listModelPresets(presetType: String? = "text") async throws -> [Components.Schemas.ModelPresetResponse] {
+        let output = try await client.listModelPresets(.init(query: .init(presetType: presetType)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    // MARK: - Usage(二期 A2,用量统计)
+
+    /// token 汇总(按 日 × task_type,日期降序;`fromDate`/`toDate` 为
+    /// YYYY-MM-DD 闭区间,见 openapi-mvp.md §10)。
+    public func tokenUsageSummary(
+        fromDate: String? = nil,
+        toDate: String? = nil
+    ) async throws -> [Components.Schemas.TokenUsageSummary] {
+        let output = try await client.tokenSummary(.init(query: .init(fromDate: fromDate, toDate: toDate)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// token 明细流水(offset 分页,created_at 降序;`taskType` 可过滤,
+    /// 见 openapi-mvp.md §10)。
+    public func tokenUsageHistory(
+        fromDate: String? = nil,
+        toDate: String? = nil,
+        taskType: String? = nil,
+        limit: Int32? = nil,
+        offset: Int32? = nil
+    ) async throws -> [Components.Schemas.TokenUsageEntry] {
+        let output = try await client.tokenHistory(.init(query: .init(
+            fromDate: fromDate, toDate: toDate, taskType: taskType, limit: limit, offset: offset
+        )))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 消息历史。`order` 省略 = 升序向前(契约默认,行为不变);
+    /// 传 `.desc` = 从最新一页往回翻(B5 真·倒序分页,见 openapi-mvp.md §4)。
+    public func listMessages(
+        conversationId: String,
+        cursor: String? = nil,
+        limit: Int32? = nil,
+        order: Components.Schemas.MessageHistoryOrder? = nil
+    ) async throws -> Components.Schemas.MessageHistoryResponse {
+        let output = try await client.listMessages(.init(
+            path: .init(conversationId: conversationId),
+            query: .init(cursor: cursor, limit: limit, order: order)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    // MARK: - Diary(二期 A1,只读)
+
+    /// 日记区间列表(entry_date 降序,不分页;`from`/`to` 为 YYYY-MM-DD 闭区间,
+    /// 见 openapi-mvp.md §9)。手机端只读,不调 generate。
+    public func listDiaryEntries(
+        characterId: String,
+        from: String,
+        to: String
+    ) async throws -> Components.Schemas.DiaryListResponse {
+        let output = try await client.listDiaryEntries(.init(query: .init(characterId: characterId, from: from, to: to)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 当月有日记的日期列表(月历打点用;year 1900–2100,month 1–12)。
+    public func listDiaryDates(
+        characterId: String,
+        year: Int32,
+        month: Int32
+    ) async throws -> [String] {
+        let output = try await client.listDiaryDates(.init(query: .init(characterId: characterId, year: year, month: month)))
+        switch output {
+        case let .ok(ok): return try ok.body.json.dates
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    // MARK: - Data 备份 / 导出(二期 A3,异步 job 模式)
+    //
+    // 安全决策:手机端只做备份列表 / 创建备份 / 导出 + 分享;restore 与 import
+    // 是破坏性操作(用归档整体替换当前数据),故意不提供 UI,恢复留在 Web 端。
+    // 见 openapi-mvp.md §11。
+
+    /// 可恢复的备份列表(按文件名即日期降序)。
+    public func listBackups() async throws -> [Components.Schemas.BackupInfoContract] {
+        let output = try await client.getBackupList(.init())
+        switch output {
+        case let .ok(ok): return try ok.body.json.backups
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 启动指定日期的备份 job(`targetDate` 为 YYYY-MM-DD)。返回 job 句柄,
+    /// 轮询 `dataJobStatus` 直到 completed/failed;串行冲突 409。
+    public func startBackup(targetDate: String) async throws -> Components.Schemas.BackupStartResponseContract {
+        let output = try await client.triggerBackup(.init(body: .json(.init(targetDate: targetDate))))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 启动导出 job(无请求体)。完成后经 `downloadExport` 取 .tar.gz。
+    public func startExport() async throws -> Components.Schemas.ExportStartResponseContract {
+        let output = try await client.triggerExport(.init())
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 轮询 job 状态:`status` = pending/running/completed/failed,
+    /// failed 时 `errorMessage` 带原因。
+    public func dataJobStatus(jobId: String) async throws -> Components.Schemas.AsyncJobBackupStatusResponseContract {
+        let output = try await client.getJobStatus(.init(path: .init(jobId: jobId)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 下载已完成的导出归档(.tar.gz 字节;job 未完成 400,文件缺失 404)。
+    /// 与 mediaData 同款收集,防御性上限 500MB(与 import 上限对齐)。
+    public func downloadExport(jobId: String) async throws -> Data {
+        let output = try await client.downloadExport(.init(path: .init(jobId: jobId)))
+        func collect(_ body: HTTPBody) async throws -> Data {
+            var data = Data()
+            for try await chunk in body {
+                data.append(contentsOf: chunk)
+                if data.count > 500 << 20 { throw APIError.http(statusCode: 413, code: nil, message: "导出文件过大", retryable: false) }
+            }
+            return data
+        }
+        switch output {
+        case let .ok(ok): return try await collect(ok.body.applicationGzip)
+        case let .partialContent(partial): return try await collect(partial.body.applicationGzip)
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    // MARK: - Prompts 模板 / 块(二期 A4,openapi-mvp.md §12)
+    //
+    // 层级:方案(scheme)→ 模板(template)→ 块(block)。手机端只做模板与块
+    // 两层:角色直接绑 `prompt_template_id`(chat scope),不暴露 scheme 管理。
+    // 默认模板(is_default)受保护:改/删 403,其块不可增删改,自定义先 duplicate。
+
+    /// 我的模板列表(`scope` 过滤,如 "chat";首次 list 服务端自动补齐默认模板)。
+    public func listPromptTemplates(
+        scope: String? = nil,
+        characterId: String? = nil
+    ) async throws -> [Components.Schemas.PromptTemplateResponse] {
+        let output = try await client.listTemplates(.init(query: .init(scope: scope, characterId: characterId)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 新建模板(名字 + scope;`characterId` 可同时绑定归属角色)。
+    @discardableResult
+    public func createPromptTemplate(
+        name: String,
+        scope: String = "chat",
+        characterId: String? = nil
+    ) async throws -> Components.Schemas.PromptTemplateResponse {
+        let output = try await client.createTemplate(.init(body: .json(.init(
+            characterId: characterId, name: name, scope: scope
+        ))))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 模板详情(含按 order_no 排序的块列表)。
+    public func getPromptTemplate(id: String) async throws -> Components.Schemas.PromptTemplateDetailResponse {
+        let output = try await client.getTemplate(.init(path: .init(templateId: id)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除模板。默认模板 403;仍被角色绑定(直绑或经方案)404 之外的 403/409
+    /// 由调用方按状态码给行内原因(契约:绑定中删除 409 在方案侧;模板侧被绑
+    /// 同样拒绝,UI 以 bound_character_count 预先提示)。
+    public func deletePromptTemplate(id: String) async throws {
+        let output = try await client.deleteTemplate(.init(path: .init(templateId: id)))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .forbidden(response): throw Self.mapError(try response.body.json, statusCode: 403)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 复制模板(连块一起;副本名 "<name> (副本)",非默认)。
+    @discardableResult
+    public func duplicatePromptTemplate(id: String) async throws -> Components.Schemas.PromptTemplateDetailResponse {
+        let output = try await client.duplicateTemplate(.init(path: .init(templateId: id)))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 绑定此模板的角色(直绑或经方案;"X 个伙伴在用"明细)。
+    public func listPromptTemplateBoundCharacters(id: String) async throws -> [Components.Schemas.CharacterResponse] {
+        let output = try await client.getTemplateBoundCharacters(.init(path: .init(templateId: id)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 新建块。默认模板的块不可增(403)。
+    @discardableResult
+    public func createPromptBlock(
+        templateId: String,
+        title: String,
+        content: String,
+        role: String = "system",
+        enabled: Bool = true,
+        orderNo: Int? = nil
+    ) async throws -> Components.Schemas.PromptBlockResponse {
+        let output = try await client.createBlock(.init(
+            path: .init(templateId: templateId),
+            body: .json(.init(content: content, enabled: enabled, orderNo: orderNo.map(Int32.init), role: role, title: title))
+        ))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .forbidden(response): throw Self.mapError(try response.body.json, statusCode: 403)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 更新块(title/content/role/enabled/order_no 均可部分更新;未传保持)。
+    /// 默认模板的块不可改(403)。
+    @discardableResult
+    public func updatePromptBlock(
+        id: String,
+        title: String? = nil,
+        content: String? = nil,
+        role: String? = nil,
+        enabled: Bool? = nil,
+        orderNo: Int? = nil
+    ) async throws -> Components.Schemas.PromptBlockResponse {
+        let output = try await client.updateBlock(.init(
+            path: .init(blockId: id),
+            body: .json(.init(
+                content: content,
+                enabled: enabled,
+                orderNo: orderNo.map(Int32.init),
+                role: role,
+                title: title
+            ))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .forbidden(response): throw Self.mapError(try response.body.json, statusCode: 403)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除块。默认模板的块不可删(403)。
+    public func deletePromptBlock(id: String) async throws {
+        let output = try await client.deleteBlock(.init(path: .init(blockId: id)))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .forbidden(response): throw Self.mapError(try response.body.json, statusCode: 403)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 全量按新顺序提交块 id,返回重排后的完整列表(默认模板 403)。
+    @discardableResult
+    public func reorderPromptBlocks(
+        templateId: String,
+        blockIds: [String]
+    ) async throws -> [Components.Schemas.PromptBlockResponse] {
+        let output = try await client.reorderBlocks(.init(
+            path: .init(templateId: templateId),
+            body: .json(.init(blockIds: blockIds))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .forbidden(response): throw Self.mapError(try response.body.json, statusCode: 403)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 统一变量目录(按 namespace 分组;`scope` 仅提示,不改变返回)。
+    public func listPromptVariables(scope: String? = nil) async throws -> Components.Schemas.PromptVariableCatalogContracts {
+        let output = try await client.listVariables(.init(query: .init(scope: scope)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 渲染预览:变量代换后的块 + 总字符数;`totalTokenEstimate` 是
+    /// chars/4 启发估算,仅在有可用 model preset 上下文时给出(契约 §12)。
+    public func renderPromptPreview(
+        templateId: String,
+        characterId: String? = nil,
+        modelPresetId: String? = nil,
+        variables: [String: String]? = nil
+    ) async throws -> Components.Schemas.RenderPreviewResponse {
+        let output = try await client.renderPreview(.init(body: .json(.init(
+            characterId: characterId,
+            modelPresetId: modelPresetId,
+            templateId: templateId,
+            variables: variables.map(Components.Schemas.RenderPreviewRequest.VariablesPayload.init)
+        ))))
+        switch output {
+        case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)

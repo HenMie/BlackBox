@@ -23,6 +23,10 @@ packages:
     path: Packages/Networking
   Persistence:
     path: Packages/Persistence
+  # 二期 A1 日记详情 Markdown 渲染(聊天页一期是纯文本,未用 MarkdownUI)。
+  MarkdownUI:
+    url: https://github.com/gonzalezreal/swift-markdown-ui
+    from: 2.4.0
 
 targets:
   BlackBox:
@@ -51,6 +55,19 @@ targets:
       - package: DesignSystem
       - package: Networking
       - package: Persistence
+      - package: MarkdownUI
+  BlackBoxTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: BlackBoxTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.blackbox.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: BlackBox
 
 schemes:
   BlackBox-Dev:
@@ -61,6 +78,8 @@ schemes:
       config: Dev
     test:
       config: Dev
+      targets:
+        - BlackBoxTests
     profile:
       config: Dev
     analyze:
@@ -75,6 +94,8 @@ schemes:
       config: Prod
     test:
       config: Prod
+      targets:
+        - BlackBoxTests
     profile:
       config: Prod
     analyze:

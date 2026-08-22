@@ -1,7 +1,10 @@
 # BlackBox iOS
 
 iOS 客户端。第一波(设计系统 + App 骨架 + 登录/注册)、第二波
-(会话列表 P3 + 伙伴列表 + 创建/编辑伙伴 P5)与第三波(聊天页 P4)已落地;
+(会话列表 P3 + 伙伴列表 + 创建/编辑伙伴 P5)、第三波(聊天页 P4)与
+二期第一波(A5 聊天页模型选择器 + A2 用量统计 + B1/B2/B4 backlog)、
+二期第二波(A1 日记只读 + A3 数据备份/导出闭环 + B5 消息真·倒序分页)、
+二期第三波(A4 prompt 模板:查看 + 切换 + 块编辑器)已落地;
 `Debug/DebugView.swift` 为临时调试界面,已从主流程摘掉,保留文件待后续从设置页进入。
 
 ## 环境要求
@@ -26,11 +29,19 @@ ios/
     Main/                # MainTabView 4 Tab 骨架(对话/伙伴/动态/我的)
     Conversations/       # 会话列表页(P3):网络为先 + SwiftData 缓存、本地置顶/已读、行/骨架/时间格式化
     Characters/          # 伙伴 Tab 列表、创建/编辑伙伴(P5)、伙伴主页占位(波 4 替换)
-    Chat/                # 聊天页(P4):ChatStore(历史/流式/排队/分支状态机)+ ChatTree(分支装配)
+    Chat/                # 聊天页(P4):ChatStore(B5 desc 倒序分页历史/流式/排队/分支状态机)+ ChatTree(分支装配)
                          #   + ChatView/MessageRowView/ChatInputBar/ChatSheets
+                         #   + ModelSelector(A5 按会话模型选择,药丸+弹层)+ ChatImageCompressor(B2 上传前压缩)
+                         #   + ConversationPromptStore(A4 查看层:"设定与消耗"弹层的 prompt 区)
+    Diary/               # 日记(A1 只读):伙伴主页预览 → 列表(倒序卡片流)→ 详情(MarkdownUI 渲染)
+    Prompts/             # 人格模板(A4):列表(按 scope)+ 详情(块编辑器:增删改/开关/拖拽排序)
+                         #   + 块编辑 sheet(变量插入)+ render-preview 预览 + 伙伴模板切换器
+    Profile/             # 我的 Tab(P9):ProfileHomeView + 设置/编辑资料 + UsageView(A2 用量统计总览)
+                         #   + BackupManagementView/BackupStore(A3 备份/导出闭环)
     Shared/              # 置顶/已读 UserDefaults 存储、鉴权头像加载(AvatarImageStore/CharacterAvatarView)
     Debug/DebugView.swift  # 临时调试界面,非正式 UI,已从主流程摘掉
     Info.plist           # 由 XcodeGen 生成,API_BASE_URL 经 $(API_BASE_URL) 注入
+  BlackBoxTests/         # app target 单测(B4):ChatTree / 流式分段器 / ConversationTimeFormatter
   Packages/
     DesignSystem/        # 本地 SPM 包:颜色/排版 token + 共享组件(头像/按钮/空态/错误条/气泡)
     Networking/          # 本地 SPM 包:OpenAPI 生成代码 + token 生命周期 + SSE
@@ -49,6 +60,8 @@ xcodebuild -project BlackBox.xcodeproj -scheme BlackBox-Dev \
 - scheme `BlackBox-Dev` / `BlackBox-Prod` 分别挂 `Configs/Dev.xcconfig` /
   `Configs/Prod.xcconfig`;`API_BASE_URL` 由 xcconfig 定义,经 Info.plist 的
   `API_BASE_URL = $(API_BASE_URL)` 注入,运行时从 `Bundle.main` 读取。
+- app target 唯一远端 SPM 依赖:`gonzalezreal/swift-markdown-ui` 2.x
+  (A1 日记详情 Markdown 渲染;首次构建需联网解析)。
 - ATS:生成的 Info.plist 里统一开了 `NSAllowsLocalNetworking`(脚手架阶段,
   允许 http/localhost)。**Prod 上线前应移除并全量走 https。**
 - bundle id `com.blackbox.app` 为占位;display name BlackBox。
@@ -139,6 +152,15 @@ swift build && swift test
 BLACKBOX_TEST_BASE_URL=http://127.0.0.1:8080 swift test
 ```
 
+app target 纯函数单测(B4,BlackBoxTests target,挂进 BlackBox-Dev / BlackBox-Prod
+scheme 的 test action):
+
+```bash
+cd ios
+xcodebuild -project BlackBox.xcodeproj -scheme BlackBox-Dev \
+  -destination 'platform=iOS Simulator,name=iPhone 17' test
+```
+
 `NetworkingTests/IntegrationTests.swift` 流程:register(随机邮箱)→
 login → GET me → 建会话 → messages 列表(空)→ 发起 run 收 SSE 直到
 done/error → logout → refresh 重放应 401。
@@ -163,3 +185,49 @@ utoipa 注解曾缺失,波 2 一度在 vendored `Contracts/openapi.json` 手工�
 delete / delete-from / branches/head)补上了 `#[utoipa::path]` 注解与请求/响应体的
 `ToSchema` derive(改动在 `BlackBox-backend-rust-only` worktree,未 commit),契约同样
 由 dump-openapi 再生成后同步。
+
+二期第一波回源:`ConversationUpdateRequest.generation_config` 原为 utoipa 对
+`Option<T>` 派生的 `oneOf [null, GenerationConfigRequest]`,swift-openapi-generator
+不支持 `null` 分支会把整个属性丢掉;Rust 侧改为
+`#[schema(value_type = GenerationConfigRequest, required = false)]`(契约里是普通
+`$ref` + 非必填,语义不变:省略保持,改 model_preset_id 时仍必须同请求携带),
+契约由 dump-openapi 再生成后同步。
+
+二期第二波回源(B5):`structured_messages.rs` 的 `GET /conversations/{id}/messages`
+新增 `order` 查询参数(`MessageHistoryOrder` 枚举,`asc` 默认行为不变 / `desc`
+从最新往回翻,cursor 编码不变);utoipa 的 IntoParams 不会自动把 query 枚举注册进
+components,在 `public_api/openapi.rs` 显式加了 `components(schemas(MessageHistoryOrder))`。
+契约由 dump-openapi 再生成后同步。
+
+## 数据安全决策(A3)
+
+手机端**刻意不提供 restore / import 的 UI**:`POST /data/restore` 与
+`POST /data/import` 会用归档整体替换当前数据,是破坏性操作,误触成本高。
+移动端只做备份列表 / 创建备份 / 导出 + 系统分享 sheet,恢复一律去 Web 端。
+实现约束写在 `BlackBox/Profile/BackupStore.swift` 头注。
+
+## 人格模板(A4)入口结构
+
+层级:方案(scheme)→ 模板(template)→ 块(block);手机端只暴露模板 + 块
+两层,角色走 `prompt_template_id` 直绑,不做 scheme 管理 UI。入口统一为:
+
+- **查看**:聊天页长按消息"查看设定与消耗"弹层 → prompt 区(模板名 + 块列表
+  含启用状态 + 内容摘要 + 估算字符数,只读);伙伴主页资料卡下"🧩 人格模板"行
+  → 模板详情。
+- **切换**:伙伴编辑页"人格模板"行 → 切换器弹层(chat scope 列表,选中即
+  PATCH 直绑,成功 toast);弹层内有"管理模板"行进模板管理。
+- **管理/编辑**:我的 Tab → "人格模板"行 → 模板列表(scope 分段:聊天/日记/
+  动态)→ 模板详情 = 块编辑器(增删改 / enabled 开关即时生效 / "排序"拖拽
+  全量 reorder / render-preview 预览弹层)。
+
+契约语义(openapi-mvp.md §12)在 UI 上的表达:
+
+- 默认模板(is_default)只读:详情页横幅说明 + "复制一份再改"出口
+  (duplicate 后原地切到副本);列表行不给出删除滑动操作,并注明"默认模板
+  不可删除"。
+- 删除模板二次确认;绑定中的模板在确认文案里说明"删除后这些伙伴恢复默认
+  模板";被拒(403/409)行内给原因,不弹窗。
+- 三态字段:PATCH `prompt_template_id` 省略 = 保持;生成客户端对可空字段用
+  encodeIfPresent,发不出显式 null,因此"恢复默认" = 在切换器里选回默认
+  模板(显式绑定默认 id),语义等价。
+- 首次 list 由服务端自动补齐各 scope 默认模板,客户端不做兜底创建。

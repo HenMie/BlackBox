@@ -4,7 +4,8 @@ import DesignSystem
 
 /// P4 聊天页(核心页)。顶部栏(头像+名字+流式中"正在输入…"+ⓘ 伙伴主页)、
 /// 消息流(BBBubble + 时间标 + 分支 ‹ i/n › + 流式逐段淡入)、
-/// 玻璃输入栏、破冰空态、骨架/错误三态、断线横幅(F8)、✦ 一次性教学(F4)。
+/// 玻璃输入栏 + A5 模型选择药丸(输入栏上方,按会话切换)、
+/// 破冰空态、骨架/错误三态、断线横幅(F8)、✦ 一次性教学(F4)。
 struct ChatView: View {
     let target: ChatTarget
     /// 进入会话 / 新消息落账后标已读(参数为当前消息总数)。
@@ -19,6 +20,11 @@ struct ChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: ChatStore?
+    /// A5 模型选择器(按会话切换;药丸 + 底部弹层)。
+    @State private var modelSelector: ModelSelectorStore?
+    /// A4 查看层:"查看设定与消耗"弹层的 prompt 区(按会话懒加载)。
+    @State private var promptContext: ConversationPromptStore?
+    @State private var showModelPicker = false
     @State private var draft = ""
     @State private var previewImage: ChatStore.PendingImage?
     @State private var fullscreenImage: ChatMessage.ImageRef?
@@ -42,6 +48,18 @@ struct ChatView: View {
             if let store {
                 connectionBanner(store)
                 content(store)
+                // A5 模型选择器入口:输入栏上方左对齐的小药丸。
+                if let modelSelector {
+                    ModelSelectorPill(
+                        title: modelSelector.pillTitle,
+                        isDisabled: modelSelector.isSelectionDisabled
+                    ) {
+                        showModelPicker = true
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 4)
+                }
                 ChatInputBar(text: $draft) { image in
                     previewImage = image
                 } onSend: {
@@ -54,6 +72,8 @@ struct ChatView: View {
         }
         .background(Color.bbBackground)
         .navigationBarTitleDisplayMode(.inline)
+        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
+        .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
         .toolbarBackground(.regularMaterial, for: .navigationBar)
         .task { await prepareAndLoad() }
@@ -61,7 +81,7 @@ struct ChatView: View {
             guard phase == .active, let store else { return }
             Task { await store.handleBecameActive() }
         }
-        .onChange(of: store?.totalMessageCount) { _, count in
+        .onChange(of: store?.readCount) { _, count in
             if let count { onMarkRead(count) }
         }
         .onChange(of: store?.recallCountByMessage.count) { _, count in
@@ -99,7 +119,8 @@ struct ChatView: View {
             MessageDetailSheet(
                 isMine: message.isMine,
                 promptInspect: store?.promptInspectByMessage[message.id] ?? message.promptInspect,
-                tokenUsage: store?.tokenUsageByMessage[message.id]
+                tokenUsage: store?.tokenUsageByMessage[message.id],
+                promptContext: promptContext
             )
         }
         .sheet(isPresented: Binding(
@@ -107,6 +128,11 @@ struct ChatView: View {
             set: { if !$0 { recallCount = nil } }
         )) {
             MemoryRecallSheet(count: recallCount ?? 0)
+        }
+        .sheet(isPresented: $showModelPicker) {
+            if let modelSelector {
+                ModelSelectorSheet(store: modelSelector)
+            }
         }
         .fullScreenCover(item: $fullscreenImage) { image in
             FullscreenImageView(image: image) { fullscreenImage = nil }
@@ -223,16 +249,20 @@ struct ChatView: View {
                         .padding(.vertical, 4)
                 }
                 if store.hasMoreAbove {
-                    // 向上滚动到顶:渐进揭示更早的消息。
+                    // 向上滚动到顶:先揭示内存窗口,窗口用尽拉更早一页(B5 desc 分页)。
                     ProgressView()
                         .padding(.vertical, 8)
-                        .onAppear { store.revealEarlierIfNeeded() }
+                        .onAppear { Task { await store.loadEarlierIfNeeded() } }
                 }
                 messageRows(store)
                 queuedRows(store)
                 streamingTail(store)
             }
             .padding(.vertical, 12)
+            // 顶排是产品决策(P4):短对话从顶部往下排,不做 iMessage 式置底。
+            // 做法是给内容一个"至少一屏高、顶对齐"的框架;滚动锚点仍钉在底部,
+            // 因此流式跟随 / 发送落位滚底 / 到顶渐进加载的语义完全不变。
+            .containerRelativeFrame(.vertical, alignment: .top)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -415,13 +445,33 @@ struct ChatView: View {
                 client: appState.client,
                 container: appState.modelContainer,
                 conversationId: target.conversationId,
+                serverMessageCount: target.messageCount,
                 onSessionExpired: { appState.noteSessionExpired() },
                 onStreamingChange: onStreamingChange
             )
         }
+        if modelSelector == nil {
+            // 选择器的 toast 复用聊天页的同一条 toast 通道,不另开浮层。
+            modelSelector = ModelSelectorStore(
+                client: appState.client,
+                conversationId: target.conversationId,
+                onSessionExpired: { appState.noteSessionExpired() },
+                onToast: { [store] message in store?.toast = message }
+            )
+        }
+        if promptContext == nil {
+            promptContext = ConversationPromptStore(
+                client: appState.client,
+                characterId: target.characterId,
+                onSessionExpired: { appState.noteSessionExpired() }
+            )
+        }
         guard let store else { return }
+        // 消息历史与模型选择器并行加载(药丸尽快显示真实模型名)。
+        let selectorTask = Task { await modelSelector?.loadIfNeeded() }
         await store.load()
-        onMarkRead(store.totalMessageCount)
+        await selectorTask.value
+        if let count = store.readCount { onMarkRead(count) }
     }
 
     /// 教学气泡覆盖层(点掉不再出现)。
@@ -488,4 +538,45 @@ extension ChatMessage.ImageRef: Identifiable {
     .environment(AppState())
     .environment(AppState().avatarImages)
     .preferredColorScheme(.dark)
+}
+
+/// 顶排佐证(P4 产品决策):三条短消息贴顶排,不置底。
+/// 复刻 messageList 的布局结构(内容至少一屏高、顶对齐 + 底部滚动锚点),
+/// 用静态消息渲染,不依赖 ChatStore / 网络。
+#Preview("三条短消息(顶排)") {
+    let messages = [
+        ChatMessage(localId: "p1", parentId: nil, role: .user, text: "今天过得怎么样?", status: .complete),
+        ChatMessage(localId: "p2", parentId: "p1", role: .assistant, text: "还不错呀,下午晒了会儿太阳。你呢?", status: .complete),
+        ChatMessage(localId: "p3", parentId: "p2", role: .user, text: "我也挺好的,刚喝完一杯咖啡。", status: .complete),
+    ]
+    NavigationStack {
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(messages) { message in
+                        MessageRowView(
+                            message: message,
+                            characterName: "小满",
+                            characterAvatarUrl: nil,
+                            branch: nil,
+                            streamingSegments: nil,
+                            recallCount: nil,
+                            tokenUsageText: nil,
+                            modelError: nil
+                        )
+                    }
+                }
+                .padding(.vertical, 12)
+                .containerRelativeFrame(.vertical, alignment: .top)
+            }
+            .defaultScrollAnchor(.bottom)
+            ChatInputBar(text: .constant(""), onPickImage: { _ in }, onSend: {})
+        }
+        .background(Color.bbBackground)
+        .navigationTitle("小满")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    .environment(AppState())
+    .environment(AppState().avatarImages)
+    .preferredColorScheme(.light)
 }

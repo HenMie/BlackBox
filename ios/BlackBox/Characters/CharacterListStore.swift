@@ -11,14 +11,22 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
     let name: String
     let avatarUrl: String?
     let memoryEnabled: Bool
+    let diaryEnabled: Bool
     let createdAt: Date
+    /// 人格模板直绑(A4;nil = 跟随默认模板)。本地缓存不存此字段,缓存兜底为 nil。
+    let promptTemplateId: String?
+    /// 经方案绑定(A4;Web 端可能设置,手机端只读感知,切换会改为直绑)。
+    let chatSchemeId: String?
 
     init(_ response: Components.Schemas.CharacterResponse) {
         id = response.id
         name = response.name
         avatarUrl = response.avatarUrl
         memoryEnabled = response.memoryEnabled
+        diaryEnabled = response.diaryEnabled
         createdAt = response.createdAt
+        promptTemplateId = response.promptTemplateId
+        chatSchemeId = response.chatSchemeId
     }
 
     init(_ cached: CachedCharacter) {
@@ -26,15 +34,30 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
         name = cached.name
         avatarUrl = cached.avatarUrl
         memoryEnabled = cached.memoryEnabled
+        diaryEnabled = cached.diaryEnabled
         createdAt = cached.createdAt
+        promptTemplateId = nil
+        chatSchemeId = nil
     }
 
-    init(id: String, name: String, avatarUrl: String?, memoryEnabled: Bool, createdAt: Date) {
+    init(
+        id: String,
+        name: String,
+        avatarUrl: String?,
+        memoryEnabled: Bool,
+        diaryEnabled: Bool = true,
+        createdAt: Date,
+        promptTemplateId: String? = nil,
+        chatSchemeId: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.avatarUrl = avatarUrl
         self.memoryEnabled = memoryEnabled
+        self.diaryEnabled = diaryEnabled
         self.createdAt = createdAt
+        self.promptTemplateId = promptTemplateId
+        self.chatSchemeId = chatSchemeId
     }
 }
 
@@ -136,6 +159,7 @@ final class CharacterListStore {
                 existing.avatarUrl = character.avatarUrl
                 existing.isDefault = character.isDefault
                 existing.memoryEnabled = character.memoryEnabled
+                existing.diaryEnabled = character.diaryEnabled
                 existing.createdAt = character.createdAt
                 existing.updatedAt = character.updatedAt
             } else {
@@ -145,6 +169,7 @@ final class CharacterListStore {
                     avatarUrl: character.avatarUrl,
                     isDefault: character.isDefault,
                     memoryEnabled: character.memoryEnabled,
+                    diaryEnabled: character.diaryEnabled,
                     createdAt: character.createdAt,
                     updatedAt: character.updatedAt
                 ))

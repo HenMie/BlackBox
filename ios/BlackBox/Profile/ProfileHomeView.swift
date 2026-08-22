@@ -2,11 +2,13 @@ import SwiftUI
 import DesignSystem
 
 /// P9 我的 Tab 主页:资料卡(头像 + 用户名 + 邮箱,点进个人资料编辑)
-/// + 列表(设置 / 帮助与反馈 / 关于)。一期列表很短,接受它短,不硬凑
-/// (用量、数据备份二期再出现)。
+/// + 列表(设置 / 用量统计 / 数据备份 / 帮助与反馈 / 关于)。列表很短,接受它短,不硬凑。
 struct ProfileHomeView: View {
     enum Destination: Hashable {
         case settings
+        case usage
+        case backup
+        case promptTemplates
         case feedback
         case about
         case editProfile
@@ -29,6 +31,21 @@ struct ProfileHomeView: View {
                     switch destination {
                     case .settings:
                         if let store { SettingsView(profile: store) }
+                    case .usage:
+                        UsageView(store: UsageStore(
+                            client: appState.client,
+                            onSessionExpired: { appState.noteSessionExpired() }
+                        ))
+                    case .backup:
+                        BackupManagementView(store: BackupStore(
+                            client: appState.client,
+                            onSessionExpired: { appState.noteSessionExpired() }
+                        ))
+                    case .promptTemplates:
+                        PromptTemplateListView(store: PromptTemplateListStore(
+                            client: appState.client,
+                            onSessionExpired: { appState.noteSessionExpired() }
+                        ))
                     case .feedback:
                         FeedbackFormView { toast = BBToastMessage("已提交,感谢反馈") }
                     case .about:
@@ -108,6 +125,18 @@ struct ProfileHomeView: View {
                         destination = .settings
                     }
                     BBRowDivider()
+                    BBSettingsRow(title: "用量统计", systemImage: "gauge", showsChevron: true) {
+                        destination = .usage
+                    }
+                    BBRowDivider()
+                    BBSettingsRow(title: "数据备份", systemImage: "externaldrive", showsChevron: true) {
+                        destination = .backup
+                    }
+                    BBRowDivider()
+                    BBSettingsRow(title: "人格模板", systemImage: "text.alignleft", showsChevron: true) {
+                        destination = .promptTemplates
+                    }
+                    BBRowDivider()
                     BBSettingsRow(title: "帮助与反馈", systemImage: "questionmark.circle", showsChevron: true) {
                         destination = .feedback
                     }
@@ -178,6 +207,8 @@ private struct AboutView: View {
         .background(Color.bbBackground)
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
+        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
+        .toolbar(.hidden, for: .tabBar)
         .navigationDestination(item: $destination) { destination in
             switch destination {
             case .feedback:
