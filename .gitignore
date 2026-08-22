@@ -61,3 +61,4 @@ data/
 ios/BlackBox.xcodeproj/
 ios/BlackBox/Info.plist
 ios/Packages/*/.build/
+xcuserdata/
