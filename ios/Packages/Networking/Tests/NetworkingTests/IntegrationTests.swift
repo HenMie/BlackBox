@@ -111,4 +111,105 @@ final class IntegrationTests: XCTestCase {
             XCTAssertEqual(error, .unauthenticated, "期望 unauthenticated,实际: \(error)")
         }
     }
+
+    /// 三期动态真链路:generate(手动催更)→ feed 回读(混合 / 单伙伴过滤)→
+    /// 点赞 toggle → 评论(归因身份)→ TA 的 AI 回复异步落库(轮询 interactions,
+    /// 依赖本地 dev worker 在跑)。无可用模型时 generate 步骤整体 skip。
+    func testMomentsFeedInteractionFlow() async throws {
+        let urlSession = URLSession(configuration: .ephemeral)
+        let client = BlackBoxClient(
+            baseURL: baseURL,
+            refreshTokenStorage: InMemoryRefreshTokenStorage(),
+            urlSession: urlSession
+        )
+
+        // 0. 可达性探测
+        do {
+            _ = try await client.registerStatus()
+        } catch {
+            throw XCTSkip("后端不可达(\(baseURL)): \(error.localizedDescription),跳过集成测试")
+        }
+
+        // 1. 注册 + 身份(评论归因用:取默认身份,注册即自带)
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        try await client.register(
+            email: "it-moments-\(suffix)@example.com",
+            password: "test-pass-\(suffix)",
+            username: "it-moments-\(suffix)"
+        )
+        let profiles = try await client.listUserProfiles()
+        guard let profile = profiles.first(where: \.isDefault) ?? profiles.first else {
+            XCTFail("注册后应至少有一个身份")
+            return
+        }
+
+        // 2. 建伙伴
+        let character = try await client.createCharacter(name: "集成测试动态角色")
+
+        // 3. 手动催更(trigger=manual;无模型 preset 时 409 整体 skip;
+        //    上游模型网关 5xx(如代理 502)按环境不可用 skip,稍后重跑)
+        let moment: Components.Schemas.MomentResponse
+        do {
+            moment = try await client.generateMoment(characterId: character.id, triggerType: "manual")
+        } catch let error as APIError where error.isLikelyNoModelAvailable {
+            throw XCTSkip("后端无可用模型 preset,跳过动态集成测试: \(error)")
+        } catch let error as APIError where error.isTransientUpstreamFailure {
+            throw XCTSkip("上游模型网关临时故障(5xx),环境不可用,稍后重跑: \(error)")
+        }
+        XCTAssertEqual(moment.characterId, character.id)
+        XCTAssertEqual(moment.triggerType, "manual")
+        XCTAssertFalse(moment.content.isEmpty, "生成的动态应有正文")
+
+        // 4. 混合 feed 回读:该动态在列表里,初始无赞
+        let feed = try await client.momentsFeed(limit: 20)
+        let mixed = feed.moments.first { $0.id == moment.id }
+        XCTAssertNotNil(mixed, "新发布的动态应出现在混合 feed 首页")
+        XCTAssertEqual(mixed?.userLiked, false)
+        XCTAssertEqual(mixed?.likeCount, 0)
+
+        // 5. 单伙伴过滤:只含该伙伴,且包含这条
+        let scoped = try await client.momentsFeed(characterId: character.id, limit: 20)
+        XCTAssertTrue(scoped.moments.allSatisfy { $0.characterId == character.id }, "过滤流不应混入其他伙伴")
+        XCTAssertTrue(scoped.moments.contains { $0.id == moment.id })
+
+        // 6. 点赞 toggle:赞上 → feed 回读 user_liked + 计数;再 toggle 取消
+        let liked = try await client.likeMoment(momentId: moment.id)
+        XCTAssertTrue(liked, "首次点赞应返回 liked=true")
+        var reread = try await client.momentsFeed(characterId: character.id, limit: 5)
+        var row = reread.moments.first { $0.id == moment.id }
+        XCTAssertEqual(row?.userLiked, true)
+        XCTAssertEqual(row?.likeCount, 1, "点赞后计数应为 1")
+        let unliked = try await client.likeMoment(momentId: moment.id)
+        XCTAssertFalse(unliked, "再次点赞是 toggle,应取消")
+
+        // 7. 评论:归因当前(默认)身份,响应带回身份 id + 用户名
+        let comment = try await client.commentOnMoment(
+            momentId: moment.id,
+            content: "集成测试评论 \(suffix)",
+            userProfileId: profile.id
+        )
+        XCTAssertEqual(comment.interactionType, "comment")
+        XCTAssertEqual(comment.actorType, "user")
+        XCTAssertEqual(comment.userProfileId, profile.id)
+        XCTAssertEqual(comment.userProfileUsername, profile.username, "评论响应应带回归因身份名(TA 回复时叫得对名字)")
+
+        // 8. 互动列表回读:自己的评论在
+        let interactions = try await client.listMomentInteractions(momentId: moment.id)
+        XCTAssertTrue(interactions.contains { $0.id == comment.id })
+
+        // 9. TA 的回复(异步):worker 消费 ai_reply 队列后落库。
+        //    走查环境 worker 在跑;LLM 偶发慢,轮询上限 60s。
+        let deadline = Date.now.addingTimeInterval(60)
+        var reply: Components.Schemas.MomentInteractionResponse?
+        while reply == nil && Date.now < deadline {
+            let rows = try await client.listMomentInteractions(momentId: moment.id)
+            reply = rows.first { $0.actorType == "character" && $0.interactionType == "comment" }
+            if reply == nil {
+                try await Task.sleep(for: .seconds(2))
+            }
+        }
+        let landed = reply
+        XCTAssertNotNil(landed, "60s 内未见 TA 的回复(interactions: \(interactions.count) 条)——AI 回复链可能断了,查 worker 日志")
+        XCTAssertFalse(landed?.content?.isEmpty ?? true, "TA 的回复应有正文")
+    }
 }

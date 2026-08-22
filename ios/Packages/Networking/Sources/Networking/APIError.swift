@@ -19,6 +19,13 @@ public enum APIError: Error, Sendable, Equatable {
         let lowered = message.lowercased()
         return lowered.contains("model") || lowered.contains("preset")
     }
+
+    /// 是否为上游模型网关的临时故障(服务端 5xx)。集成测试按"环境不可用"
+    /// skip——走查目标是验证本仓库的链路,不是上游商用服务的可用性。
+    public var isTransientUpstreamFailure: Bool {
+        guard case let .http(statusCode, _, _, _) = self else { return false }
+        return statusCode >= 500
+    }
 }
 
 extension APIError: CustomStringConvertible {
