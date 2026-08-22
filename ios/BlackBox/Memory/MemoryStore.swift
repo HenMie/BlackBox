@@ -6,7 +6,17 @@ import DesignSystem
 /// 上游无硬删除,"删除"= PATCH 置 invalidated,由客户端过滤;observation
 /// 派生记忆上游不允许作废,删除会被 400 拒绝)。
 /// 身份归因(§6):写入时后端打 `profile:{id}` tag,宽容解析;解析不到就不显示。
+/// 来源(tags 里的 `source:{kind}`):手动写入「告诉 TA」= manual,对话自动记住 = chat,
+/// 旧数据无 tag 为 nil(不显示来源小标)。
 struct MemoryItem: Identifiable, Equatable {
+    /// 记忆来源(tags `source:{kind}` 宽容解析;未知 kind 视为 nil)。
+    enum Source: Equatable {
+        /// 用户在记忆页「告诉 TA 要记住的事」直接写入。
+        case manual
+        /// 对话中自动抽取。
+        case chat
+    }
+
     let id: String
     let text: String
     /// 形成时间:created_at → updated_at → mentioned_at 依次退化。
@@ -15,6 +25,8 @@ struct MemoryItem: Identifiable, Equatable {
     let isObservation: Bool
     /// 来源身份 id(tags 里的 `profile:{id}`);缺 tag / 解析不到为 nil。
     let profileId: String?
+    /// 来源(手动 / 对话);缺 tag / kind 未知为 nil。
+    let source: Source?
 
     init?(_ raw: Components.Schemas.MemoryListItem) {
         guard let id = raw.id, !id.isEmpty else { return nil }
@@ -29,14 +41,16 @@ struct MemoryItem: Identifiable, Equatable {
             ?? Self.parseDate(raw.mentionedAt)
         self.isObservation = raw.factType == "observation"
         self.profileId = Self.parseProfileId(from: raw.tags)
+        self.source = Self.parseSource(from: raw.tags)
     }
 
-    init(id: String, text: String, formedAt: Date?, isObservation: Bool = false, profileId: String? = nil) {
+    init(id: String, text: String, formedAt: Date?, isObservation: Bool = false, profileId: String? = nil, source: Source? = nil) {
         self.id = id
         self.text = text
         self.formedAt = formedAt
         self.isObservation = isObservation
         self.profileId = profileId
+        self.source = source
     }
 
     /// 取 tags 里第一个 `profile:{id}`(后端记忆写入的归因 tag)。
@@ -45,6 +59,17 @@ struct MemoryItem: Identifiable, Equatable {
             .dropFirst("profile:".count),
             !raw.isEmpty else { return nil }
         return String(raw)
+    }
+
+    /// 取 tags 里第一个 `source:{kind}`;只认 manual / chat,其余(含缺 tag)为 nil。
+    static func parseSource(from tags: [String]?) -> Source? {
+        guard let raw = tags?.first(where: { $0.hasPrefix("source:") })?
+            .dropFirst("source:".count) else { return nil }
+        switch raw {
+        case "manual": return .manual
+        case "chat": return .chat
+        default: return nil
+        }
     }
 
     /// 上游时间字段保持字符串形态(RFC3339,可能带小数秒/时区偏移),宽容解析。
@@ -140,6 +165,41 @@ final class MemoryListStore {
             onSessionExpired()
         } catch {
             toast = BBToastMessage("没删掉,稍后再试", isError: true)
+        }
+    }
+
+    /// 「告诉 TA 要记住的事」:手动写入一条记忆(归因当前身份)。
+    /// retain 是异步的(202 已受理):成功 toast 后延迟约 1.5s 静默补一次刷新,
+    /// 不做轮询。返回是否受理,供 sheet 决定是否 dismiss。
+    func addManualMemory(content: String, userProfileId: String) async -> Bool {
+        do {
+            try await client.createManualMemory(
+                characterId: characterId,
+                content: content,
+                userProfileId: userProfileId
+            )
+            toast = BBToastMessage("好,TA 会记住的")
+            Task { await refreshAfterManualSubmit() }
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch {
+            toast = BBToastMessage("没记下来,稍后再试", isError: true)
+            return false
+        }
+    }
+
+    /// 手动提交后的延迟补刷新:静默(不动三态 / 不闪骨架),失败就等下次手动刷新。
+    private func refreshAfterManualSubmit() async {
+        try? await Task.sleep(for: .seconds(1.5))
+        guard !Task.isCancelled, !isMemoryDisabled else { return }
+        do {
+            let page = try await client.listMemories(characterId: characterId, limit: pageLimit ?? 100)
+            items = page.items.compactMap(MemoryItem.init)
+            if pageLimit == nil { totalCount = Int(page.total) }
+        } catch {
+            // 静默:用户下拉刷新仍可取到。
         }
     }
 }

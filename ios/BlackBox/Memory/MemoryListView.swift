@@ -2,7 +2,9 @@ import SwiftUI
 import DesignSystem
 
 /// P7 记忆列表页(F5 信任闭环:记忆永远可见、可删)。
-/// 每条:内容全文 + 形成时间;多身份用户另见来源身份小标(§6,tags `profile:{id}` 宽容解析)。
+/// 每条:内容全文 + 形成时间;多身份用户另见来源身份小标(§6,tags `profile:{id}` 宽容解析);
+/// 手动写入(tags `source:manual`)的条目另标「你直接告诉 TA 的」。
+/// 右上角「告诉 TA 要记住的事」入口:弹层手动写入,归因当前身份,retain 异步。
 /// 左滑 / 长按 → 删除(二次确认:"删除后 TA 将不再记得这件事")。
 /// 三态:骨架 / 空态("TA 还没有记住什么" + 返回聊天引导)/ "记忆服务暂时不可用"(F8 单独故障)。
 struct MemoryListView: View {
@@ -13,6 +15,7 @@ struct MemoryListView: View {
 
     @State private var store: MemoryListStore?
     @State private var deleteTarget: MemoryItem?
+    @State private var showManualMemorySheet = false
 
     var body: some View {
         content
@@ -21,6 +24,26 @@ struct MemoryListView: View {
             .navigationBarTitleDisplayMode(.inline)
             // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
             .toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                // 「告诉 TA 要记住的事」入口:所有用户可用(单身份只是不显示归因标);
+                // 记忆已关闭时藏起来(提交会被 409 拒)。
+                if let store, !store.isMemoryDisabled {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            showManualMemorySheet = true
+                        } label: {
+                            Label("告诉 TA 要记住的事", systemImage: "square.and.pencil")
+                        }
+                        .accessibilityLabel("告诉 TA 要记住的事")
+                    }
+                }
+            }
+            .sheet(isPresented: $showManualMemorySheet) {
+                ManualMemorySheet { content in
+                    guard let store, let profileId = appState.identity.current?.id else { return false }
+                    return await store.addManualMemory(content: content, userProfileId: profileId)
+                }
+            }
             .task { await prepareAndLoad() }
             .alert("删除这条记忆?", isPresented: Binding(
                 get: { deleteTarget != nil },
@@ -114,6 +137,12 @@ struct MemoryListView: View {
                         .foregroundStyle(Color.bbInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 8) {
+                        // 手动来源小标:你直接告诉 TA 的;对话来源保持现状不另标(淡雅优先)。
+                        if item.source == .manual {
+                            Text("你直接告诉 TA 的")
+                                .font(.caption2)
+                                .foregroundStyle(Color.bbSubtext)
+                        }
                         // 来源身份归因小标(§6):tag 解析不到 / 身份已删则不显示。
                         if appState.identity.showsIdentityUI,
                            let profileId = item.profileId,

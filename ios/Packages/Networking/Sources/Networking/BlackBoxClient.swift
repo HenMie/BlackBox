@@ -967,6 +967,30 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 「告诉 TA 要记住的事」:手动写入一条记忆。202 已受理,retain 异步进行
+    /// (返回 operation_id 可供 operations 端点轮询;客户端不轮询,延迟刷新列表即可)。
+    /// 记忆归因 `userProfileId`(当前身份),tags 打 `profile:{id}` / `source:manual`。
+    @discardableResult
+    public func createManualMemory(
+        characterId: String,
+        content: String,
+        userProfileId: String
+    ) async throws -> String {
+        let output = try await client.createManualMemory(.init(
+            path: .init(characterId: characterId),
+            body: .json(.init(content: content, userProfileId: userProfileId))
+        ))
+        switch output {
+        case let .accepted(ok): return try ok.body.json.operationId
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Settings / Profile
 
     /// 编辑个人资料(P8):一期只开放改名;未传字段保持原值。
