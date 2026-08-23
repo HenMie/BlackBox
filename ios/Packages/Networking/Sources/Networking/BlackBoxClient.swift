@@ -993,14 +993,42 @@ public struct BlackBoxClient: Sendable {
 
     // MARK: - Settings / Profile
 
-    /// 编辑个人资料(P8):一期只开放改名;未传字段保持原值。
+    /// 编辑个人资料(P8 + 三期):改名 / 时区 / Bark 推送配置;未传字段保持原值。
+    /// `barkUrl` 仅设置不清除(停用走 barkEnabled=false);地址校验在服务端
+    /// (仅 https、拒绝内网目标),非法值 422。
     @discardableResult
-    public func updateMe(username: String) async throws -> Components.Schemas.UserResponse {
-        let output = try await client.updateMe(.init(body: .json(.init(username: username))))
+    public func updateMe(
+        username: String? = nil,
+        timezone: String? = nil,
+        barkUrl: String? = nil,
+        barkEnabled: Bool? = nil,
+        barkNotifyChat: Bool? = nil
+    ) async throws -> Components.Schemas.UserResponse {
+        let output = try await client.updateMe(.init(body: .json(.init(
+            barkEnabled: barkEnabled,
+            barkNotifyChat: barkNotifyChat,
+            barkUrl: barkUrl,
+            timezone: timezone,
+            username: username
+        ))))
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 发一条测试 Bark 推送(设置页闭环):未配置/停用 409,地址非法 422,
+    /// 网关失败 502(服务端不可达包装为 5xx)。
+    public func testBark() async throws {
+        let output = try await client.testBark(.init())
+        switch output {
+        case .ok(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .badGateway(response): throw Self.mapError(try response.body.json, statusCode: 502)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }

@@ -20,9 +20,14 @@ struct SettingsView: View {
     @State private var showIdentityManagement = false
     @State private var showFeedback = false
     @State private var showDebug = false
+    @State private var showBarkSettings = false
+    @State private var showTimezonePicker = false
     @State private var showLogoutConfirm = false
     @State private var isSigningOut = false
     @State private var toast: BBToastMessage?
+
+    /// 时区偏好(行 value 展示);启动同步逻辑见 AppState。
+    @State private var timezoneSelection = TimezoneSelection.system
 
     /// 当前模型(只读):loading / loaded(nil=未配置) / failed(点按重试)。
     @State private var modelName: String??
@@ -44,7 +49,10 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
         .toolbar(.hidden, for: .tabBar)
-        .task { await loadModel() }
+        .task {
+            timezoneSelection = TimezoneSelection.load()
+            await loadModel()
+        }
         .navigationDestination(isPresented: $showEditProfile) {
             ProfileEditView(store: profile)
         }
@@ -53,6 +61,12 @@ struct SettingsView: View {
         }
         .navigationDestination(isPresented: $showFeedback) {
             FeedbackFormView { toast = BBToastMessage("已提交,感谢反馈") }
+        }
+        .navigationDestination(isPresented: $showBarkSettings) {
+            BarkSettingsView()
+        }
+        .navigationDestination(isPresented: $showTimezonePicker) {
+            TimezonePickerView()
         }
         .navigationDestination(isPresented: $showDebug) {
             DebugView()
@@ -152,6 +166,55 @@ struct SettingsView: View {
                 .tint(Color.bbAccent)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
+                BBRowDivider()
+                Button {
+                    showTimezonePicker = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock")
+                            .foregroundStyle(Color.bbSubtext)
+                            .frame(width: 22)
+                        Text("时区")
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                        Spacer()
+                        Text(timezoneSelection.displayTitle)
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("动态发布和日记的本地时间按它对齐")
+                BBRowDivider()
+                Button {
+                    showBarkSettings = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "bell")
+                            .foregroundStyle(Color.bbSubtext)
+                            .frame(width: 22)
+                        Text("Bark 推送")
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                        Spacer()
+                        Text("通知")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }

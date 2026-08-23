@@ -79,6 +79,7 @@ final class AppState {
         if authState == .authenticated {
             await identity.load()
             await checkMomentsUnread()
+            syncTimezoneIfNeeded()
         }
     }
 
@@ -89,6 +90,18 @@ final class AppState {
         Task {
             await identity.load()
             await checkMomentsUnread()
+            syncTimezoneIfNeeded()
+        }
+    }
+
+    /// 时区同步:「跟随系统」偏好下,把设备当前时区上报 users.timezone
+    /// (动态自动发布的定点/日界、日记日界都按它对齐);失败静默,下次
+    /// 启动再试。手动选定的时区在选择时已同步,不在此覆盖。
+    private func syncTimezoneIfNeeded() {
+        guard case .system = TimezoneSelection.load() else { return }
+        let identifier = TimeZone.current.identifier
+        Task {
+            _ = try? await client.updateMe(timezone: identifier)
         }
     }
 
