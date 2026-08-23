@@ -60,6 +60,7 @@ final class ChatStore {
         let id: String
         let text: String
         let image: PendingImage?
+        var stickerMediaId: String?
     }
 
     /// 一次在飞 run 的上下文(手动重试时复用)。
@@ -290,12 +291,21 @@ final class ChatStore {
         streamTask = Task { await self.performSend(text: trimmed, image: image) }
     }
 
+    /// 发送贴纸(三期):点选即发,不动输入栏草稿;流式中进队列(同 P4 语义)。
+    func send(stickerMediaId: String) {
+        if streamPhase != .idle {
+            queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: "", image: nil, stickerMediaId: stickerMediaId))
+            return
+        }
+        streamTask = Task { await self.performSend(text: "", image: nil, stickerMediaId: stickerMediaId) }
+    }
+
     /// 点排队气泡取消。
     func cancelQueued(_ queued: QueuedMessage) {
         queue.removeAll { $0.id == queued.id }
     }
 
-    private func performSend(text: String, image: PendingImage?) async {
+    private func performSend(text: String, image: PendingImage?, stickerMediaId: String? = nil) async {
         var parts: [Components.Schemas.MessagePart] = []
         var localImageData: Data?
         if let image {
@@ -329,6 +339,7 @@ final class ChatStore {
                 return
             }
         }
+        if let stickerMediaId { parts.append(.sticker(mediaId: stickerMediaId)) }
         if !text.isEmpty { parts.append(.text(text)) }
         startRun(
             parts: parts,
@@ -336,8 +347,9 @@ final class ChatStore {
             userMessageId: UUID().uuidString.lowercased(),
             assistantMessageId: UUID().uuidString.lowercased(),
             idempotencyKey: IdempotencyKey.make(),
-            optimisticText: text,
-            optimisticImageData: localImageData
+            optimisticText: text.isEmpty && stickerMediaId == nil ? nil : text,
+            optimisticImageData: localImageData,
+            optimisticStickerIds: stickerMediaId.map { [$0] } ?? []
         )
     }
 
@@ -402,12 +414,14 @@ final class ChatStore {
         idempotencyKey: String,
         optimisticText: String?,
         optimisticImageData: Data?,
+        optimisticStickerIds: [String] = [],
         existingUserMessage: Bool = false
     ) {
-        if !existingUserMessage, let optimisticText {
+        if !existingUserMessage, optimisticText != nil || !optimisticStickerIds.isEmpty {
             appendLocal(ChatMessage(
                 localId: userMessageId, parentId: parentId, role: .user,
-                text: optimisticText, localImageData: optimisticImageData, status: .sending
+                text: optimisticText ?? "", localImageData: optimisticImageData,
+                stickerIds: optimisticStickerIds, status: .sending
             ))
         }
         headId = userMessageId
@@ -554,7 +568,7 @@ final class ChatStore {
         // 排空队列:当前回复完成后自动发出下一条(P4)。
         if !queue.isEmpty {
             let next = queue.removeFirst()
-            await performSend(text: next.text, image: next.image)
+            await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
         }
     }
 

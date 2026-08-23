@@ -98,6 +98,9 @@ struct MessageRowView: View {
                 ForEach(Array(message.images.enumerated()), id: \.offset) { _, image in
                     imageThumbnail(image)
                 }
+                ForEach(message.stickerIds, id: \.self) { mediaId in
+                    stickerBubble(mediaId)
+                }
                 if let localImageData = message.localImageData, let uiImage = UIImage(data: localImageData) {
                     Image(uiImage: uiImage)
                         .resizable()
@@ -172,6 +175,30 @@ struct MessageRowView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("查看图片")
+    }
+
+    /// 贴纸气泡(三期):小图无气泡框(与图片消息的视觉区分),
+    /// 点击复用全屏查看通道。
+    private func stickerBubble(_ mediaId: String) -> some View {
+        Button {
+            onTapImage(.sticker(mediaId: mediaId))
+        } label: {
+            Group {
+                if let uiImage = avatarImages.image(forMediaId: mediaId) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.bbSeparator.opacity(0.4))
+                        .overlay { ProgressView().controlSize(.small) }
+                }
+            }
+            .frame(width: 120, height: 120)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("查看贴纸")
     }
 
     // MARK: - 分支

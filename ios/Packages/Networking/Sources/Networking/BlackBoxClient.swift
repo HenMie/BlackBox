@@ -1210,6 +1210,126 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    // MARK: - Stickers(三期,贴纸库)
+
+    /// 我的贴纸包列表(按创建时间)。
+    public func listStickerPacks() async throws -> [Components.Schemas.StickerPackResponse] {
+        let output = try await client.listPacks(.init())
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 单个贴纸包(含包内贴纸,按创建时间)。
+    public func getStickerPack(id: String) async throws -> Components.Schemas.StickerPackWithStickers {
+        let output = try await client.getPack(.init(path: .init(packId: id)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 建贴纸包(名字必填)。
+    @discardableResult
+    public func createStickerPack(name: String, coverUrl: String? = nil) async throws -> Components.Schemas.StickerPackResponse {
+        let output = try await client.createPack(.init(body: .json(.init(coverUrl: coverUrl, name: name))))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 改贴纸包(名字;未传保持)。
+    @discardableResult
+    public func updateStickerPack(id: String, name: String? = nil) async throws -> Components.Schemas.StickerPackResponse {
+        let output = try await client.updatePack(.init(
+            path: .init(packId: id),
+            body: .json(.init(name: name))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删贴纸包(连带包内贴纸记录;媒体资产不动)。
+    public func deleteStickerPack(id: String) async throws {
+        let output = try await client.deletePack(.init(path: .init(packId: id)))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 加贴纸进包(媒体已上传;tags 空格分隔,搜索/匹配用)。
+    @discardableResult
+    public func addSticker(packId: String, mediaAssetId: String, tags: String) async throws -> Components.Schemas.StickerResponse {
+        let output = try await client.addSticker(.init(
+            path: .init(packId: packId),
+            body: .json(.init(mediaAssetId: mediaAssetId, tags: tags))
+        ))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .contentTooLarge(response): throw Self.mapError(try response.body.json, statusCode: 413)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 改贴纸标签(未传保持)。
+    @discardableResult
+    public func updateStickerTags(id: String, tags: String) async throws -> Components.Schemas.StickerResponse {
+        let output = try await client.updateSticker(.init(
+            path: .init(stickerId: id),
+            body: .json(.init(tags: tags))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删贴纸。
+    public func deleteSticker(id: String) async throws {
+        let output = try await client.deleteSticker(.init(path: .init(stickerId: id)))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 用 vision 模型给图片生成贴纸标签(加贴纸时的自动打标;依赖 vision
+    /// 模型配置,409 = 模型不可用,调用方可降级为手填)。
+    public func autoTagSticker(mediaAssetId: String, locale: String = "zh-CN") async throws -> [String] {
+        let output = try await client.autoTag(.init(body: .json(.init(locale: locale, mediaAssetId: mediaAssetId))))
+        switch output {
+        case let .ok(ok): return try ok.body.json.tags
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Error reports(意见反馈,P8)
 
     /// 提交意见反馈(问题描述 + 自动附版本/系统信息,经 context 上送)。

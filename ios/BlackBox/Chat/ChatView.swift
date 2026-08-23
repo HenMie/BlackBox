@@ -29,6 +29,7 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var previewImage: ChatStore.PendingImage?
     @State private var fullscreenImage: ChatMessage.ImageRef?
+    @State private var showStickerPicker = false
     @State private var editTarget: ChatMessage?
     @State private var detailTarget: ChatMessage?
     @State private var recallCount: Int?
@@ -45,6 +46,11 @@ struct ChatView: View {
     private static let icebreakers = ["今天过得怎么样?", "给我讲讲你吧", "最近有什么开心的事?"]
 
     var body: some View {
+        sheetStack
+    }
+
+    /// 主内容与导航修饰(body 单表达式过大导致类型检查超时,拆两段)。
+    private var chromeLayers: some View {
         VStack(spacing: 0) {
             if let store {
                 connectionBanner(store)
@@ -66,6 +72,8 @@ struct ChatView: View {
                 } onSend: {
                     store.send(text: draft)
                     draft = ""
+                } onSticker: {
+                    showStickerPicker = true
                 }
             } else {
                 Spacer()
@@ -89,17 +97,22 @@ struct ChatView: View {
             // 首次出现 ✦:一次性教学气泡。
             if let count, count > 0, !teachingDone { showTeaching = true }
         }
-        .navigationDestination(item: $detailCharacter) { character in
-            CharacterDetailView(
-                character: character,
-                client: appState.client,
-                onSessionExpired: { appState.noteSessionExpired() },
-                onDeleted: {
-                    detailCharacter = nil
-                    onCharacterDeleted()
-                }
-            )
-        }
+    }
+
+    /// 弹层组(sheets / 全屏查看 / toast / 教学气泡),接在 chromeLayers 之后。
+    private var sheetStack: some View {
+        chromeLayers
+            .navigationDestination(item: $detailCharacter) { character in
+                CharacterDetailView(
+                    character: character,
+                    client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() },
+                    onDeleted: {
+                        detailCharacter = nil
+                        onCharacterDeleted()
+                    }
+                )
+            }
         .sheet(item: $previewImage) { image in
             ImagePreviewSheet(image: image) { caption in
                 previewImage = nil
@@ -133,6 +146,11 @@ struct ChatView: View {
         .sheet(isPresented: $showModelPicker) {
             if let modelSelector {
                 ModelSelectorSheet(store: modelSelector)
+            }
+        }
+        .sheet(isPresented: $showStickerPicker) {
+            StickerPickerView { mediaId in
+                store?.send(stickerMediaId: mediaId)
             }
         }
         .fullScreenCover(item: $fullscreenImage) { image in

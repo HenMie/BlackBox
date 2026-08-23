@@ -9,6 +9,8 @@ struct ChatInputBar: View {
     /// 选图完成(进入预览)。
     var onPickImage: (ChatStore.PendingImage) -> Void
     var onSend: () -> Void
+    /// 贴纸面板入口(三期)。
+    var onSticker: () -> Void = {}
 
     @State private var pickedItem: PhotosPickerItem?
 
@@ -25,6 +27,14 @@ struct ChatInputBar: View {
                     .frame(width: 36, height: 36)
             }
             .accessibilityLabel("发送图片")
+
+            Button(action: onSticker) {
+                Image(systemName: "sticker")
+                    .font(.title3)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("发送贴纸")
 
             TextField("和 TA 说点什么…", text: $text, axis: .vertical)
                 .font(.bbMessage)

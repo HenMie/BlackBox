@@ -23,6 +23,19 @@ public extension Components.Schemas.MessagePart {
         ))
     }
 
+    /// 贴纸 part(三期):资产已在贴纸库里,直接引用 media_asset_id;
+    /// 后端 data-sticker 类型会把它落进 chat_message_assets 参与上下文。
+    static func sticker(mediaId: String) -> Self {
+        let data: OpenAPIValueContainer
+        do {
+            data = try OpenAPIValueContainer(unvalidatedValue: ["media_asset_id": mediaId])
+        } catch {
+            // 字典字面量总能编码,理论不可达;兜底成空文本 part 防御。
+            return .case1(.init(text: "", _type: .text))
+        }
+        return .case5(.init(data: data, _type: .dataSticker))
+    }
+
     /// 文本内容(text part);其它类型返回 nil。
     var textValue: String? {
         if case let .case1(payload) = self { return payload.text }
@@ -37,6 +50,14 @@ public extension Components.Schemas.MessagePart {
             .flatMap { $0["media_asset_id"] as? String }
         return (payload.image, mediaId)
     }
+
+    /// 贴纸媒体引用(data-sticker part 的 media_asset_id);其它类型返回 nil。
+    var stickerMediaId: String? {
+        guard case let .case5(payload) = self,
+              let object = payload.data.value as? [String: Any]
+        else { return nil }
+        return object["media_asset_id"] as? String
+    }
 }
 
 /// StoredMessageResponse 的便捷读取(聊天页渲染与"查看设定与消耗"弹层用)。
@@ -49,6 +70,11 @@ public extension Components.Schemas.StoredMessageResponse {
     /// 所有图片 part 的引用。
     var imageReferences: [(url: String, mediaId: String?)] {
         parts.compactMap(\.imageReference)
+    }
+
+    /// 所有贴纸 part 的媒体引用(顺序保留)。
+    var stickerMediaIds: [String] {
+        parts.compactMap(\.stickerMediaId)
     }
 
     /// metadata 里的 prompt_inspect 摘要(模型信息 + token 估算),

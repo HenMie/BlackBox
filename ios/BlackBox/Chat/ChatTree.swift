@@ -28,6 +28,8 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     let role: Role
     var text: String
     var images: [ImageRef]
+    /// 贴纸消息的媒体引用(data-sticker part;渲染小图,与图片消息区分)。
+    var stickerIds: [String]
     /// 乐观气泡里的本地图片(上传完成前展示用)。
     var localImageData: Data?
     let createdAt: Date
@@ -43,6 +45,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         role = response.role == "user" ? .user : .assistant
         text = response.textContent
         images = response.imageReferences.map { ImageRef(url: $0.url, mediaId: $0.mediaId) }
+        stickerIds = response.stickerMediaIds
         localImageData = nil
         createdAt = response.createdAt
         // 历史里 running/cancelled/error 一律按 complete 渲染(内容为准)。
@@ -56,6 +59,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         role = cached.role == "user" ? .user : .assistant
         text = cached.text
         images = []
+        stickerIds = []
         localImageData = nil
         createdAt = cached.createdAt
         status = .complete
@@ -69,6 +73,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         role: Role,
         text: String,
         localImageData: Data? = nil,
+        stickerIds: [String] = [],
         status: Status
     ) {
         id = localId
@@ -76,6 +81,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         self.role = role
         self.text = text
         images = []
+        self.stickerIds = stickerIds
         self.localImageData = localImageData
         createdAt = .now
         self.status = status
@@ -150,5 +156,13 @@ enum ChatTree {
             candidates = children[anchorKey(forParentId: chosen.id)] ?? []
         }
         return path
+    }
+}
+
+
+extension ChatMessage.ImageRef {
+    /// 贴纸引用:URL 用相对路径(渲染层只解析出 media id;无需 base)。
+    static func sticker(mediaId: String) -> ChatMessage.ImageRef {
+        ChatMessage.ImageRef(url: "/api/v1/media/\(mediaId)", mediaId: mediaId)
     }
 }

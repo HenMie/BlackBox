@@ -11,6 +11,9 @@ import DesignSystem
 final class AvatarImageStore {
     private let client: BlackBoxClient
     private var images: [String: UIImage] = [:]
+    /// 简易 LRU(头像 + 消息图片 + 贴纸共用一份缓存;上限防吃内存)。
+    private var recent: [String] = []
+    private let cacheLimit = 120
     private var inflight: Set<String> = []
 
     init(client: BlackBoxClient) {
@@ -20,7 +23,15 @@ final class AvatarImageStore {
     /// 同步返回已缓存图;未缓存则触发后台加载(完成后视图经 @Observable 自动刷新)。
     func image(forAvatarUrl avatarUrl: String?) -> UIImage? {
         guard let avatarUrl, let mediaId = Self.mediaId(from: avatarUrl) else { return nil }
-        if let image = images[mediaId] { return image }
+        return image(forMediaId: mediaId)
+    }
+
+    /// 按媒体 id 直接取(消息图片 / 贴纸;服务端点需要 token,AsyncImage 不可用)。
+    func image(forMediaId mediaId: String) -> UIImage? {
+        if let image = images[mediaId] {
+            touch(mediaId)
+            return image
+        }
         if !inflight.contains(mediaId) {
             inflight.insert(mediaId)
             Task { await self.load(mediaId: mediaId) }
@@ -31,6 +42,19 @@ final class AvatarImageStore {
     func invalidate(avatarUrl: String?) {
         guard let avatarUrl, let mediaId = Self.mediaId(from: avatarUrl) else { return }
         images.removeValue(forKey: mediaId)
+        recent.removeAll { $0 == mediaId }
+    }
+
+    private func touch(_ mediaId: String) {
+        recent.removeAll { $0 == mediaId }
+        recent.append(mediaId)
+    }
+
+    private func evictIfNeeded() {
+        while recent.count > cacheLimit {
+            let evicted = recent.removeFirst()
+            images.removeValue(forKey: evicted)
+        }
     }
 
     private func load(mediaId: String) async {
@@ -38,6 +62,8 @@ final class AvatarImageStore {
         guard let data = try? await client.mediaData(id: mediaId),
               let image = UIImage(data: data) else { return }
         images[mediaId] = image
+        touch(mediaId)
+        evictIfNeeded()
     }
 
     private static func mediaId(from avatarUrl: String) -> String? {
