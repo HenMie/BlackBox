@@ -10,19 +10,19 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{error::{ApiError, ErrorBody}, middleware::AuthUser};
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub struct CalendarMonthQuery {
     pub year: i32,
     pub month: u32,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct CalendarItemResponse {
     #[serde(rename = "type")]
     pub item_type: String,
@@ -39,14 +39,14 @@ pub struct CalendarItemResponse {
     pub memory_sync_error: Option<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct CalendarMonthResponse {
     pub year: i32,
     pub month: u32,
     pub items: Vec<CalendarItemResponse>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnniversaryCreate {
     pub title: String,
@@ -77,16 +77,18 @@ where
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnniversaryUpdate {
     pub title: Option<String>,
     pub date: Option<NaiveDate>,
+    /// 省略保持原值;`null` 清除;传值设置。
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub note: NullablePatchField<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct AnniversaryResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -903,6 +905,22 @@ async fn delete_anniversary_memory(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/calendar/{character_id}",
+    tag = "calendar",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        CalendarMonthQuery,
+    ),
+    responses(
+        (status = 200, description = "Calendar items for the month: built-in festivals (when enabled) plus anniversaries", body = CalendarMonthResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 422, description = "Month out of range", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_calendar_month(
     Path(character_id): Path<Uuid>,
     Query(query): Query<CalendarMonthQuery>,
@@ -929,6 +947,21 @@ pub async fn get_calendar_month(
     }))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/calendar/{character_id}/anniversaries",
+    tag = "calendar",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    request_body = AnniversaryCreate,
+    responses(
+        (status = 201, description = "Anniversary created (memory sync kicks off when enabled)", body = AnniversaryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Memory sync conflict (memory disabled)", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_anniversary(
     Path(character_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -962,6 +995,23 @@ pub async fn create_anniversary(
     Ok((StatusCode::CREATED, Json(response_from_event(&event))))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/calendar/{character_id}/anniversaries/{event_id}",
+    tag = "calendar",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("event_id" = Uuid, Path, description = "Anniversary id"),
+    ),
+    request_body = AnniversaryUpdate,
+    responses(
+        (status = 200, description = "Anniversary updated", body = AnniversaryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or anniversary not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_anniversary(
     Path((character_id, event_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -1006,6 +1056,21 @@ pub async fn update_anniversary(
     Ok(Json(response_from_event(&event)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/calendar/{character_id}/anniversaries/{event_id}",
+    tag = "calendar",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("event_id" = Uuid, Path, description = "Anniversary id"),
+    ),
+    responses(
+        (status = 204, description = "Anniversary deleted (memory document removal is best-effort)"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or anniversary not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_anniversary(
     Path((character_id, event_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -1029,6 +1094,22 @@ pub async fn delete_anniversary(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/calendar/{character_id}/anniversaries/{event_id}/memory-sync",
+    tag = "calendar",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("event_id" = Uuid, Path, description = "Anniversary id"),
+    ),
+    responses(
+        (status = 200, description = "Memory sync retry scheduled", body = AnniversaryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or anniversary not found", body = ErrorBody),
+        (status = 409, description = "Memory disabled or nothing to retry", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn retry_anniversary_memory_sync(
     Path((character_id, event_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,

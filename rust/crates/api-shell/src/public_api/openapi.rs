@@ -11,8 +11,8 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use super::{
-    auth, backup, characters, conversations, diary, error_reports, media, memory, moments, prompts,
-    structured_messages, token_usage, user_profiles,
+    auth, backup, calendar, characters, conversations, diary, error_reports, media, memory,
+    moments, prompts, stickers, structured_messages, token_usage, user_profiles,
 };
 
 #[derive(OpenApi)]
@@ -30,6 +30,22 @@ use super::{
         auth::get_me,
         auth::update_me,
         auth::test_bark,
+        stickers::create_pack,
+        stickers::list_packs,
+        stickers::get_pack,
+        stickers::update_pack,
+        stickers::delete_pack,
+        stickers::add_sticker,
+        stickers::update_sticker,
+        stickers::delete_sticker,
+        stickers::auto_tag,
+        stickers::search_stickers,
+        stickers::match_sticker,
+        calendar::get_calendar_month,
+        calendar::create_anniversary,
+        calendar::update_anniversary,
+        calendar::delete_anniversary,
+        calendar::retry_anniversary_memory_sync,
         auth::register_status,
         characters::list_characters,
         characters::create_character,
