@@ -16,7 +16,7 @@ use crate::{
     hindsight::{HindsightError, memory_bank_id},
 };
 
-#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[derive(Debug, Deserialize)]
 pub struct CalendarMonthQuery {
     pub year: i32,
     pub month: u32,
@@ -911,7 +911,8 @@ async fn delete_anniversary_memory(
     tag = "calendar",
     params(
         ("character_id" = Uuid, Path, description = "Character id"),
-        CalendarMonthQuery,
+        ("year" = i32, Query, description = "Calendar year (1900-2100)"),
+        ("month" = u32, Query, description = "Calendar month (1-12)"),
     ),
     responses(
         (status = 200, description = "Calendar items for the month: built-in festivals (when enabled) plus anniversaries", body = CalendarMonthResponse),

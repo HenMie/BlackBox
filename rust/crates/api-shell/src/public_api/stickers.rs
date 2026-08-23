@@ -107,12 +107,12 @@ pub struct StickerPackWithStickers {
     pub stickers: Vec<StickerResponse>,
 }
 
-#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[derive(Debug, Deserialize)]
 pub struct StickerSearchQuery {
     pub q: String,
 }
 
-#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[derive(Debug, Deserialize)]
 pub struct StickerMatchQuery {
     pub keyword: String,
 }
@@ -924,7 +924,7 @@ pub async fn auto_tag(
     get,
     path = "/api/v1/stickers/search",
     tag = "stickers",
-    params(StickerSearchQuery),
+    params(("q" = String, Query, description = "Tag search keyword")),
     responses(
         (status = 200, description = "Stickers whose tags match the query", body = [StickerResponse]),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
@@ -964,7 +964,7 @@ pub async fn search_stickers(
     get,
     path = "/api/v1/stickers/match",
     tag = "stickers",
-    params(StickerMatchQuery),
+    params(("keyword" = String, Query, description = "Keyword to match a sticker against")),
     responses(
         (status = 200, description = "Best-matching sticker for the keyword, or null", body = Option<StickerMatchResult>),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
