@@ -76,6 +76,43 @@ pub struct UserResponse {
     pub status: String,
     pub role: String,
     pub last_online_at: Option<DateTime<Utc>>,
+    /// Bark 推送完整地址(https://host/<device_key>;None = 未配置)。
+    pub bark_url: Option<String>,
+    /// Bark 推送总开关(未配置地址时无意义)。
+    pub bark_enabled: bool,
+    /// 「聊天回复也推送」子开关(同步场景推送较频繁,可单独关)。
+    pub bark_notify_chat: bool,
+}
+
+/// users 表的 bark 三元组(get_me / update_me 回显用;AuthUser 不携带,
+/// 避免波及全仓构造点)。
+#[derive(Debug, Clone)]
+pub(crate) struct BarkFields {
+    pub url: Option<String>,
+    pub enabled: bool,
+    pub notify_chat: bool,
+}
+
+pub(crate) async fn load_user_bark(pool: &PgPool, user_id: Uuid) -> Result<BarkFields, ApiError> {
+    let row = sqlx::query(
+        "SELECT bark_url, bark_enabled, bark_notify_chat FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load bark settings"))?;
+    let Some(row) = row else {
+        return Ok(BarkFields {
+            url: None,
+            enabled: false,
+            notify_chat: true,
+        });
+    };
+    Ok(BarkFields {
+        url: row.get("bark_url"),
+        enabled: row.get("bark_enabled"),
+        notify_chat: row.get("bark_notify_chat"),
+    })
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -85,6 +122,10 @@ pub struct UserUpdate {
     pub timezone: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_display_settings")]
     pub display_settings: Option<DisplaySettings>,
+    /// Bark 推送地址(仅设置,不清除;停用走 bark_enabled=false)。
+    pub bark_url: Option<String>,
+    pub bark_enabled: Option<bool>,
+    pub bark_notify_chat: Option<bool>,
 }
 
 fn deserialize_optional_display_settings<'de, D>(
@@ -102,7 +143,7 @@ where
         .map_err(serde::de::Error::custom)
 }
 
-fn to_user_response(user: &AuthUser) -> UserResponse {
+fn to_user_response(user: &AuthUser, bark: &BarkFields) -> UserResponse {
     let display_settings = display_settings_from_value(&user.display_settings);
     UserResponse {
         id: user.id.to_string(),
@@ -113,6 +154,9 @@ fn to_user_response(user: &AuthUser) -> UserResponse {
         status: user.status.clone(),
         role: user.role.clone(),
         last_online_at: user.last_online_at,
+        bark_url: bark.url.clone(),
+        bark_enabled: bark.enabled,
+        bark_notify_chat: bark.notify_chat,
     }
 }
 
@@ -512,8 +556,16 @@ pub async fn logout(
     ),
     security(("bearer_auth" = []))
 )]
-pub async fn get_me(user: AuthUser) -> Result<Json<UserResponse>, ApiError> {
-    Ok(Json(to_user_response(&user)))
+pub async fn get_me(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<UserResponse>, ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let bark = load_user_bark(pool, user.id).await?;
+    Ok(Json(to_user_response(&user, &bark)))
 }
 
 #[utoipa::path(
@@ -556,11 +608,16 @@ pub async fn update_me(
     if let Some(ref ds) = body.display_settings {
         validate_display_settings(ds)?;
     }
+    // bark 地址校验(https + 拒绝内网,与 notify 发送侧同一套判定)。
+    if let Some(ref url) = body.bark_url {
+        crate::notify::split_bark_url(url).map_err(ApiError::unprocessable)?;
+    }
 
     let mut set_clauses = Vec::new();
     let mut bind_index = 1u32;
     let mut binds_str: Vec<String> = Vec::new();
     let mut binds_json: Vec<serde_json::Value> = Vec::new();
+    let mut binds_bool: Vec<bool> = Vec::new();
 
     if let Some(ref name) = body.username {
         bind_index += 1;
@@ -580,30 +637,59 @@ pub async fn update_me(
                 .map_err(|_| ApiError::bad_request("invalid display settings"))?,
         );
     }
+    if let Some(ref url) = body.bark_url {
+        bind_index += 1;
+        set_clauses.push(format!("bark_url = ${bind_index}"));
+        binds_str.push(url.clone());
+    }
+    if let Some(enabled) = body.bark_enabled {
+        bind_index += 1;
+        set_clauses.push(format!("bark_enabled = ${bind_index}"));
+        binds_bool.push(enabled);
+    }
+    if let Some(notify_chat) = body.bark_notify_chat {
+        bind_index += 1;
+        set_clauses.push(format!("bark_notify_chat = ${bind_index}"));
+        binds_bool.push(notify_chat);
+    }
 
     if set_clauses.is_empty() {
-        return Ok(Json(to_user_response(&user)));
+        let bark = load_user_bark(pool, user.id).await?;
+        return Ok(Json(to_user_response(&user, &bark)));
     }
 
     set_clauses.push("updated_at = now()".to_owned());
     let sql = format!(
         "UPDATE users SET {} WHERE id = $1 \
-         RETURNING id, email, username, timezone, display_settings, status, role, last_online_at",
+         RETURNING id, email, username, timezone, display_settings, status, role, last_online_at, \
+         bark_url, bark_enabled, bark_notify_chat",
         set_clauses.join(", ")
     );
 
     let mut query = sqlx::query(&sql).bind(user.id);
     let mut si = 0;
     let ji = 0;
+    let mut bi = 0;
     if body.username.is_some() {
         query = query.bind(&binds_str[si]);
         si += 1;
     }
     if body.timezone.is_some() {
         query = query.bind(&binds_str[si]);
+        si += 1;
     }
     if body.display_settings.is_some() {
         query = query.bind(&binds_json[ji]);
+    }
+    if body.bark_url.is_some() {
+        query = query.bind(&binds_str[si]);
+    }
+    if body.bark_enabled.is_some() {
+        query = query.bind(binds_bool[bi]);
+        bi += 1;
+    }
+    if body.bark_notify_chat.is_some() {
+        query = query.bind(binds_bool[bi]);
     }
 
     let row = query.fetch_one(pool).await?;
@@ -618,8 +704,66 @@ pub async fn update_me(
         role: row.get("role"),
         last_online_at: row.get("last_online_at"),
     };
+    let bark = BarkFields {
+        url: row.get("bark_url"),
+        enabled: row.get("bark_enabled"),
+        notify_chat: row.get("bark_notify_chat"),
+    };
 
-    Ok(Json(to_user_response(&updated)))
+    Ok(Json(to_user_response(&updated, &bark)))
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct BarkTestResponse {
+    pub ok: bool,
+}
+
+/// 发一条测试 Bark 推送(配置页闭环):未配置 / 未启用 409,
+/// 地址非法 422,网关失败 502。
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/me/bark-test",
+    tag = "auth",
+    responses(
+        (status = 200, description = "Test push delivered", body = BarkTestResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "Bark push not configured or disabled", body = ErrorBody),
+        (status = 422, description = "Stored bark url is invalid", body = ErrorBody),
+        (status = 502, description = "Bark gateway rejected the push", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn test_bark(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<BarkTestResponse>, ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let bark = load_user_bark(pool, user.id).await?;
+    let Some(url) = bark.url else {
+        return Err(ApiError::conflict("Bark push not configured"));
+    };
+    if !bark.enabled {
+        return Err(ApiError::conflict("Bark push not enabled"));
+    }
+    let (base, device_key) = crate::notify::split_bark_url(&url).map_err(ApiError::unprocessable)?;
+    let payload =
+        crate::notify::bark_push_payload(&device_key, "BlackBox 测试推送", "推送配置成功,事件触发时你会在这里收到通知");
+    let response = reqwest::Client::new()
+        .post(format!("{base}/push"))
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| ApiError::internal("Bark gateway unreachable"))?;
+    if !response.status().is_success() {
+        return Err(ApiError::internal(format!(
+            "Bark gateway returned {}",
+            response.status()
+        )));
+    }
+    Ok(Json(BarkTestResponse { ok: true }))
 }
 
 #[utoipa::path(

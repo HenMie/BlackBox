@@ -5782,24 +5782,34 @@ async fn load_moments_cron_candidates(
     pool: &PgPool,
     target_minute: &str,
 ) -> Result<Vec<MomentsCronCandidate>, BackendRuntimeError> {
+    // local_minute / published_today 都按 users.timezone 对齐(空值回退
+    // UTC,与 diary_interactions_query 同款):fixed_time 等规则的 HH:MM
+    // 语义是用户本地时间,daily_max_posts 的"当日"也是用户时区日界。
+    // 时刻统一取 tick 的 $1(RUST_MOMENTS_DIARY_CRON_TARGET_MINUTE 可覆盖,
+    // preview / 回放语义不变),不用 now()。scheduler 的 lease /
+    // idempotency key 仍用全局 UTC tick,不受影响。
     let rows = sqlx::query(
         "SELECT users.id AS user_id, ai_characters.id AS character_id, \
          ai_characters.moment_auto_rule, \
+         to_char($1::timestamptz AT TIME ZONE COALESCE(NULLIF(users.timezone, ''), 'UTC'), \
+                 'YYYY-MM-DD\"T\"HH24:MI\"Z\"') AS local_minute, \
          (SELECT COUNT(*) FROM ai_moments m \
           WHERE m.user_id = users.id AND m.character_id = ai_characters.id \
-            AND m.created_at >= date_trunc('day', now())) AS published_today \
+            AND m.created_at >= date_trunc('day', $1::timestamptz AT TIME ZONE COALESCE(NULLIF(users.timezone, ''), 'UTC')) \
+                     AT TIME ZONE COALESCE(NULLIF(users.timezone, ''), 'UTC')) AS published_today \
          FROM users \
          JOIN ai_characters ON ai_characters.user_id = users.id \
          WHERE users.status = 'active' AND ai_characters.moment_enabled = TRUE \
          ORDER BY users.id, ai_characters.id",
     )
+    .bind(target_minute)
     .fetch_all(pool)
     .await?;
 
     // moment_auto_rule 三种 mode(fixed_time / probability / random_window)在
-    // 这里裁决是否本 tick 发布;daily_max_posts 用 UTC 日界已发布数硬封顶。
-    // rule 解析失败的角色跳过(不 crash 整个 tick)。掷骰用全局 rand,
-    // 每个候选独立一次;trigger_kind 走 closeout 合法枚举 "scheduled"。
+    // 这里裁决是否本 tick 发布;判定用每用户的 local_minute。rule 解析失败的
+    // 角色跳过(不 crash 整个 tick)。掷骰用全局 rand,每个候选独立一次;
+    // trigger_kind 走 closeout 合法枚举 "scheduled"。
     let mut candidates = Vec::new();
     for row in rows {
         let user_id: Uuid = row.try_get("user_id").map_err(BackendRuntimeError::Database)?;
@@ -5807,6 +5817,9 @@ async fn load_moments_cron_candidates(
             row.try_get("character_id").map_err(BackendRuntimeError::Database)?;
         let rule_raw: serde_json::Value = row
             .try_get("moment_auto_rule")
+            .map_err(BackendRuntimeError::Database)?;
+        let local_minute: String = row
+            .try_get("local_minute")
             .map_err(BackendRuntimeError::Database)?;
         let published_today: i64 = row
             .try_get("published_today")
@@ -5816,7 +5829,7 @@ async fn load_moments_cron_candidates(
         };
         if !moment_should_publish_now(
             &rule,
-            target_minute,
+            &local_minute,
             published_today,
             rand::random::<f64>(),
         ) {
@@ -5825,7 +5838,7 @@ async fn load_moments_cron_candidates(
         candidates.push(MomentsCronCandidate {
             user_id,
             character_id,
-            local_minute: target_minute.to_string(),
+            local_minute,
             trigger_kind: "scheduled".to_string(),
         });
     }
@@ -6794,6 +6807,15 @@ async fn execute_moments_diary_worker_closeout(
             .map_err(|error| {
                 backend_runtime_error_from_api_error("moment publish closeout", error)
             })?;
+            // Bark 推送(fire-and-forget):仅调度器自动发布推,手动催更不推。
+            if response.trigger_type == "scheduled" {
+                crate::notify::spawn_notify_moment_published(
+                    pool,
+                    response.user_id,
+                    response.character_id,
+                    &response.content,
+                );
+            }
             Ok(MomentsDiaryWorkerCloseoutExecutionResult::MomentPublish {
                 moment_id: response.id,
                 user_id: response.user_id,
@@ -6828,6 +6850,10 @@ async fn execute_moments_diary_worker_closeout(
             .map_err(|error| {
                 backend_runtime_error_from_api_error("moment AI reply closeout", error)
             })?;
+            // Bark 推送(fire-and-forget):TA 回复了用户的动态评论。
+            if let Some(content) = response.content.as_deref() {
+                crate::notify::spawn_notify_moment_reply(pool, user_id, character_id, content);
+            }
             Ok(MomentsDiaryWorkerCloseoutExecutionResult::MomentAiReply {
                 reply_id: response.id,
                 user_id: response.user_id,
@@ -6857,6 +6883,13 @@ async fn execute_moments_diary_worker_closeout(
             .map_err(|error| {
                 backend_runtime_error_from_api_error("diary generation closeout", error)
             })?;
+            // Bark 推送(fire-and-forget):日记写好了。
+            crate::notify::spawn_notify_diary_written(
+                pool,
+                response.user_id,
+                response.character_id,
+                &response.content,
+            );
             Ok(MomentsDiaryWorkerCloseoutExecutionResult::DiaryGenerate {
                 diary_entry_id: response.id,
                 user_id: response.user_id,

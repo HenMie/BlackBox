@@ -29,6 +29,7 @@ use super::{
         auth::logout,
         auth::get_me,
         auth::update_me,
+        auth::test_bark,
         auth::register_status,
         characters::list_characters,
         characters::create_character,

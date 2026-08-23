@@ -37,6 +37,7 @@ pub mod model_catalog;
 pub mod model_preset_contracts;
 pub mod moments_diary_cron_schedule;
 pub mod moments_diary_worker_contracts;
+pub mod notify;
 pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
 pub mod public_api;

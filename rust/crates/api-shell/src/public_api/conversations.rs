@@ -2963,6 +2963,8 @@ async fn produce_chat_sse(
     } = task;
     let mut finish_reason = "stop";
     let mut usage = json!({ "inputTokens": 0, "outputTokens": 0 });
+    // 成功回复的正文(带出 Ok(generation) 分支作用域,done 后用于 Bark)。
+    let mut bark_reply_content = String::new();
 
     emitter
         .emit("heartbeat", json!({"status": "connected"}))
@@ -3171,6 +3173,7 @@ async fn produce_chat_sse(
                 .map_err(|err| {
                     ApiError::internal(format!("Failed to persist assistant message: {err}"))
                 })?;
+            bark_reply_content = generation.content.clone();
 
             if !generation.content.is_empty() {
                 emitter
@@ -3333,6 +3336,18 @@ async fn produce_chat_sse(
         .map_err(|_| ChatSseProductionError::Disconnected {
             message_started: true,
         })?;
+
+    // Bark 推送(fire-and-forget,不阻断 SSE 收尾):仅用户开了「聊天回复
+    // 也推送」子开关时真正发送;用户在 app 内时会与屏幕上的回复重复,
+    // 嫌吵可在设置里单独关闭。失败/断连路径不推。
+    if !bark_reply_content.trim().is_empty() {
+        crate::notify::spawn_notify_chat_reply(
+            pool,
+            user_id,
+            &context.character_name,
+            &bark_reply_content,
+        );
+    }
     Ok(())
 }
 
