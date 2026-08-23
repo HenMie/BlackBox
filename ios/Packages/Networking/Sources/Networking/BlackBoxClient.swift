@@ -1330,6 +1330,103 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    // MARK: - Calendar(三期,日历 / 纪念日)
+
+    /// 月历项:内置节日(festivals_enabled 时并入)+ 纪念日(带惰性刷新的
+    /// 记忆同步状态)。year 1900-2100,month 1-12。
+    public func calendarMonth(
+        characterId: String,
+        year: Int32,
+        month: Int32
+    ) async throws -> Components.Schemas.CalendarMonthResponse {
+        let output = try await client.getCalendarMonth(.init(
+            path: .init(characterId: characterId),
+            query: .init(year: year, month: month)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 新建纪念日(title 1-200 字;date 为 YYYY-MM-DD;记忆开启时异步同步)。
+    @discardableResult
+    public func createAnniversary(
+        characterId: String,
+        title: String,
+        date: String,
+        note: String? = nil
+    ) async throws -> Components.Schemas.AnniversaryResponse {
+        let output = try await client.createAnniversary(.init(
+            path: .init(characterId: characterId),
+            body: .json(.init(date: date, note: note, title: title))
+        ))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 改纪念日(未传字段保持原值)。
+    @discardableResult
+    public func updateAnniversary(
+        characterId: String,
+        eventId: String,
+        title: String? = nil,
+        date: String? = nil,
+        note: String? = nil
+    ) async throws -> Components.Schemas.AnniversaryResponse {
+        let output = try await client.updateAnniversary(.init(
+            path: .init(characterId: characterId, eventId: eventId),
+            body: .json(.init(date: date, note: note, title: title))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删纪念日(记忆文档删除尽力而为)。
+    public func deleteAnniversary(characterId: String, eventId: String) async throws {
+        let output = try await client.deleteAnniversary(.init(
+            path: .init(characterId: characterId, eventId: eventId)
+        ))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 重试失败的纪念日记忆同步(409 = 记忆关闭 / 无可重试)。
+    @discardableResult
+    public func retryAnniversaryMemorySync(
+        characterId: String,
+        eventId: String
+    ) async throws -> Components.Schemas.AnniversaryResponse {
+        let output = try await client.retryAnniversaryMemorySync(.init(
+            path: .init(characterId: characterId, eventId: eventId)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Error reports(意见反馈,P8)
 
     /// 提交意见反馈(问题描述 + 自动附版本/系统信息,经 context 上送)。

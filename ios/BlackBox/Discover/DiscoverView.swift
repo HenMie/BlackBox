@@ -12,6 +12,8 @@ struct DiscoverView: View {
     @State private var showMoments = false
     @State private var diaryTarget: CharacterSummary?
     @State private var showCharacterPicker = false
+    @State private var calendarTarget: CharacterSummary?
+    @State private var showCalendarPicker = false
     @State private var characters: [CharacterSummary] = []
     @State private var toast: BBToastMessage?
 
@@ -33,6 +35,12 @@ struct DiscoverView: View {
                         entryRow(title: "日记", systemImage: "book") {
                             openDiary()
                         }
+                        Divider()
+                            .overlay(Color.bbSeparator)
+                            .padding(.leading, 54)
+                        entryRow(title: "日历", systemImage: "calendar") {
+                            openCalendar()
+                        }
                     }
                     .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -47,10 +55,19 @@ struct DiscoverView: View {
             .navigationDestination(item: $diaryTarget) { character in
                 DiaryListView(character: character)
             }
+            .navigationDestination(item: $calendarTarget) { character in
+                CalendarMonthView(character: character)
+            }
             .sheet(isPresented: $showCharacterPicker) {
                 CharacterPickerSheet(title: "看谁的日记", characters: characters) { character in
                     showCharacterPicker = false
                     diaryTarget = character
+                }
+            }
+            .sheet(isPresented: $showCalendarPicker) {
+                CharacterPickerSheet(title: "看谁的日历", characters: characters) { character in
+                    showCalendarPicker = false
+                    calendarTarget = character
                 }
             }
             .bbToast($toast)
@@ -105,6 +122,18 @@ struct DiscoverView: View {
             diaryTarget = characters[0]
         default:
             showCharacterPicker = true
+        }
+    }
+
+    /// 日历入口(三期):与日记同款单/多伙伴分派。
+    private func openCalendar() {
+        switch characters.count {
+        case 0:
+            toast = BBToastMessage("先去伙伴页创建一个伙伴吧")
+        case 1:
+            calendarTarget = characters[0]
+        default:
+            showCalendarPicker = true
         }
     }
 
