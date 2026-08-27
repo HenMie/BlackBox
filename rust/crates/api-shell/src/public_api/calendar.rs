@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::{ApiError, ErrorBody}, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},

@@ -1035,8 +1035,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CharacterPath, ManualMemoryRequest, create_manual_memory,
-        manual_memory_retain_body, normalize_manual_memory_content, sanitize_hindsight_response,
+        CharacterPath, ManualMemoryRequest, create_manual_memory, manual_memory_retain_body,
+        normalize_manual_memory_content, sanitize_hindsight_response,
     };
     use crate::{
         app::AppState,
@@ -1072,8 +1072,8 @@ mod tests {
         let blank = normalize_manual_memory_content("   \n\t ").expect_err("blank rejected");
         assert_eq!(blank.status, StatusCode::UNPROCESSABLE_ENTITY);
 
-        let oversized = normalize_manual_memory_content(&"a".repeat(4001))
-            .expect_err("oversized rejected");
+        let oversized =
+            normalize_manual_memory_content(&"a".repeat(4001)).expect_err("oversized rejected");
         assert_eq!(oversized.status, StatusCode::UNPROCESSABLE_ENTITY);
 
         let normalized = normalize_manual_memory_content("  她怕打雷  ").expect("valid content");
@@ -1089,13 +1089,8 @@ mod tests {
         let profile_id = Uuid::parse_str("00000000-0000-0000-0000-000000004013").expect("uuid");
         let operation_id = Uuid::parse_str("00000000-0000-0000-0000-000000004014").expect("uuid");
         let timestamp = Utc::now();
-        let body = manual_memory_retain_body(
-            "她怕打雷",
-            profile_id,
-            "小安",
-            operation_id,
-            timestamp,
-        );
+        let body =
+            manual_memory_retain_body("她怕打雷", profile_id, "小安", operation_id, timestamp);
 
         assert_eq!(body["async"], true);
         assert_eq!(body["operation_id"], operation_id.to_string());
@@ -1130,7 +1125,9 @@ mod tests {
                 .as_array()
                 .expect("tags array")
                 .iter()
-                .any(|tag| tag.as_str().is_some_and(|tag| tag.starts_with("conversation:")))
+                .any(|tag| tag
+                    .as_str()
+                    .is_some_and(|tag| tag.starts_with("conversation:")))
         );
     }
 
@@ -1186,8 +1183,7 @@ mod tests {
     fn manual_memory_request(content: &str) -> ManualMemoryRequest {
         ManualMemoryRequest {
             content: content.to_string(),
-            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000004013")
-                .expect("uuid"),
+            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000004013").expect("uuid"),
         }
     }
 

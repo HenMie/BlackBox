@@ -20,8 +20,7 @@ use super::{
     model_config::resolve_task_generation_config,
     prompts::{
         build_scope_generation_variable_context, load_scope_template_blocks,
-        render_preview_prep_response, rendered_template_sections,
-        resolve_scope_prompt_template_id,
+        render_preview_prep_response, rendered_template_sections, resolve_scope_prompt_template_id,
     },
 };
 use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
@@ -812,10 +811,9 @@ mod tests {
         DEFAULT_DIARY_PROMPT, DiaryEntryRow, DiaryGenerateRequest, DiaryListQuery,
         build_diary_generation_prompt, compose_diary_generation_prompt, diary_dates_query,
         diary_entries_range_query, diary_entry_by_date_query, diary_exists_query,
-        diary_interactions_query, ensure_character_owned_query, generate_diary,
-        get_diary_by_date, insert_diary_entry_query, last_day_of_month, list_diary_dates,
-        list_diary_entries, response_from_entry, validate_diary_list_range,
-        validate_diary_month,
+        diary_interactions_query, ensure_character_owned_query, generate_diary, get_diary_by_date,
+        insert_diary_entry_query, last_day_of_month, list_diary_dates, list_diary_entries,
+        response_from_entry, validate_diary_list_range, validate_diary_month,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
 
@@ -903,10 +901,16 @@ mod tests {
         };
         let prompt = compose_diary_generation_prompt(date, "昨天一起做饭。", Some(&sections));
         assert!(prompt.starts_with("系统：你是 Alice 的伙伴"));
-        assert!(!prompt.contains(DEFAULT_DIARY_PROMPT), "绑定模板的 system 块应接管硬编码前导");
+        assert!(
+            !prompt.contains(DEFAULT_DIARY_PROMPT),
+            "绑定模板的 system 块应接管硬编码前导"
+        );
         assert!(prompt.contains("日期：2026-02-09"), "日期段拼接行为不变");
         assert!(prompt.contains("记忆上下文：\n昨天一起做饭。"));
-        assert!(prompt.contains("[user]\n视角:第一人称"), "非 system 块按 [role] 段落追加");
+        assert!(
+            prompt.contains("[user]\n视角:第一人称"),
+            "非 system 块按 [role] 段落追加"
+        );
     }
 
     #[test]
@@ -917,7 +921,10 @@ mod tests {
             role_blocks: vec![("user".to_string(), "补充段".to_string())],
         };
         let prompt = compose_diary_generation_prompt(date, "", Some(&sections));
-        assert!(prompt.contains(DEFAULT_DIARY_PROMPT), "无 system 块时保留硬编码前导");
+        assert!(
+            prompt.contains(DEFAULT_DIARY_PROMPT),
+            "无 system 块时保留硬编码前导"
+        );
         assert!(prompt.contains("[user]\n补充段"), "role 块仍然追加");
     }
 

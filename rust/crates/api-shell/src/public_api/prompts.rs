@@ -2184,7 +2184,8 @@ pub(crate) fn chat_recent_messages_count(blocks: &[RenderPreviewInputBlock]) -> 
             let start = search_at + relative_start;
             match parse_preview_variable_placeholder(&block.content, start) {
                 Some((end, namespace, key, params)) => {
-                    if namespace == "chat" && key == "recent_messages"
+                    if namespace == "chat"
+                        && key == "recent_messages"
                         && let Some(parsed) = parse_recent_messages_count_param(&params)
                     {
                         count = parsed;
@@ -2209,7 +2210,8 @@ fn render_preview_segments(
 
     while let Some(relative_start) = text[search_at..].find("{{") {
         let start = search_at + relative_start;
-        if let Some((end, namespace, key, _params)) = parse_preview_variable_placeholder(text, start)
+        if let Some((end, namespace, key, _params)) =
+            parse_preview_variable_placeholder(text, start)
         {
             if start > cursor {
                 let plain = &text[cursor..start];
@@ -2349,7 +2351,9 @@ pub(crate) struct RenderedTemplateSections {
     pub role_blocks: Vec<(String, String)>,
 }
 
-pub(crate) fn rendered_template_sections(blocks: Vec<RenderPreviewBlock>) -> RenderedTemplateSections {
+pub(crate) fn rendered_template_sections(
+    blocks: Vec<RenderPreviewBlock>,
+) -> RenderedTemplateSections {
     let mut system = Vec::new();
     let mut role_blocks = Vec::new();
     for block in blocks {
@@ -4325,15 +4329,15 @@ mod tests {
         SettingsGenerationConfig, SettingsModelProfileRow, SettingsModelUpdateRequest,
         SettingsModelsPath, UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
         chat_recent_messages_count, count_scheme_bindings_from_rows,
-        count_template_bindings_from_rows, create_block,
-        create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
-        default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
-        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
-        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
-        render_preview, render_preview_prep_response, rendered_template_sections,
-        response_from_block, response_from_bound_character, response_from_model_preset,
-        response_from_scheme, response_from_settings_model, response_from_template,
-        scheme_scope_field, scope_prompt_template_resolution_query, seed_scope_variables,
+        count_template_bindings_from_rows, create_block, create_model_preset, create_scheme,
+        create_template, default_prompt_template_definitions, default_scheme_name, delete_block,
+        delete_model_preset, delete_scheme, delete_template, get_scheme_bound_characters,
+        get_template_bound_characters, list_model_presets, list_schemes, list_settings_models,
+        list_template_blocks, list_templates, list_variables, render_preview,
+        render_preview_prep_response, rendered_template_sections, response_from_block,
+        response_from_bound_character, response_from_model_preset, response_from_scheme,
+        response_from_settings_model, response_from_template, scheme_scope_field,
+        scope_prompt_template_resolution_query, seed_scope_variables,
         select_bound_character_columns, update_block, update_model_preset, update_scheme,
         update_settings_model, update_template, validate_default_template_update,
         validate_model_preset, validate_model_preset_create, validate_model_preset_key,

@@ -27,10 +27,9 @@ use crate::{
     AsyncJobExportHistoryLookupPort, BackendExportStartRequest, BackendImportExecuteRequest,
     BackendRestoreStartRequest, BackendRuntimeError, BackendRuntimePort, BackupListLookupPort,
     BackupListLookupRequest, BackupListResponseContract, BackupStartResponseContract,
-    ExportDownloadMaterializedDetailContract,
-    ExportDownloadMissingFileMaterializedDetailContract, ExportHistoryLookupError,
-    ExportHistoryLookupRequest, ExportHistoryResponseContract, ExportStartResponseContract,
-    ImportSuccessResponseContract, RestoreStartResponseContract,
+    ExportDownloadMaterializedDetailContract, ExportDownloadMissingFileMaterializedDetailContract,
+    ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryResponseContract,
+    ExportStartResponseContract, ImportSuccessResponseContract, RestoreStartResponseContract,
     async_job_backup_job_status_contracts, materialize_async_job_backup_status,
     materialize_backup_list_response, materialize_export_download_missing_file_detail,
     materialize_export_download_not_ready_detail, materialize_export_history_response,
@@ -1280,7 +1279,8 @@ mod tests {
 
     #[tokio::test]
     async fn public_export_download_handler_forwards_range_header_to_serve_file() {
-        let temp_dir = std::env::temp_dir().join(format!("blackbox-export-range-{}", Uuid::new_v4()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("blackbox-export-range-{}", Uuid::new_v4()));
         let user = sample_user();
         let job_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");

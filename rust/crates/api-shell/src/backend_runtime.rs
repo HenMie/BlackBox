@@ -5812,9 +5812,12 @@ async fn load_moments_cron_candidates(
     // trigger_kind 走 closeout 合法枚举 "scheduled"。
     let mut candidates = Vec::new();
     for row in rows {
-        let user_id: Uuid = row.try_get("user_id").map_err(BackendRuntimeError::Database)?;
-        let character_id: Uuid =
-            row.try_get("character_id").map_err(BackendRuntimeError::Database)?;
+        let user_id: Uuid = row
+            .try_get("user_id")
+            .map_err(BackendRuntimeError::Database)?;
+        let character_id: Uuid = row
+            .try_get("character_id")
+            .map_err(BackendRuntimeError::Database)?;
         let rule_raw: serde_json::Value = row
             .try_get("moment_auto_rule")
             .map_err(BackendRuntimeError::Database)?;
@@ -5827,12 +5830,8 @@ async fn load_moments_cron_candidates(
         let Some(rule) = parse_moment_auto_rule(&rule_raw) else {
             continue;
         };
-        if !moment_should_publish_now(
-            &rule,
-            &local_minute,
-            published_today,
-            rand::random::<f64>(),
-        ) {
+        if !moment_should_publish_now(&rule, &local_minute, published_today, rand::random::<f64>())
+        {
             continue;
         }
         candidates.push(MomentsCronCandidate {

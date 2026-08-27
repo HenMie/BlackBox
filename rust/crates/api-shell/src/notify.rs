@@ -46,10 +46,18 @@ pub(crate) fn split_bark_url(url: &str) -> Result<(String, String), String> {
 
 /// localhost / 回环 / 内网段判定(字符串级,够用且无 DNS 依赖)。
 fn is_private_or_local_host(host: &str) -> bool {
-    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") {
+    if host.is_empty()
+        || host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+    {
         return true;
     }
-    if host.starts_with("127.") || host.starts_with("10.") || host.starts_with("192.168.") || host.starts_with("169.254.") {
+    if host.starts_with("127.")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || host.starts_with("169.254.")
+    {
         return true;
     }
     if let Some(rest) = host.strip_prefix("172.")
@@ -84,14 +92,13 @@ pub(crate) fn excerpt(content: &str, limit: usize) -> String {
 
 /// 加载用户 bark 配置;未配置(url 空)返回 None。
 async fn load_bark(pool: &PgPool, user_id: Uuid) -> Option<(String, bool, bool)> {
-    let row = sqlx::query(
-        "SELECT bark_url, bark_enabled, bark_notify_chat FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten()?;
+    let row =
+        sqlx::query("SELECT bark_url, bark_enabled, bark_notify_chat FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()?;
     let url: Option<String> = row.get("bark_url");
     Some((
         url?,
@@ -124,10 +131,7 @@ pub(crate) async fn send_bark_best_effort(pool: &PgPool, user_id: Uuid, title: &
     match result {
         Ok(response) if response.status().is_success() => {}
         Ok(response) => {
-            eprintln!(
-                "bark push failed: http {} from {base}",
-                response.status()
-            );
+            eprintln!("bark push failed: http {} from {base}", response.status());
         }
         Err(error) => {
             eprintln!("bark push failed: {error}");
@@ -259,11 +263,26 @@ mod tests {
     #[test]
     fn split_rejects_bad_shapes() {
         assert!(split_bark_url("").is_err());
-        assert!(split_bark_url("http://api.day.app/key").is_err(), "必须 https");
-        assert!(split_bark_url("https://api.day.app").is_err(), "缺 device key");
+        assert!(
+            split_bark_url("http://api.day.app/key").is_err(),
+            "必须 https"
+        );
+        assert!(
+            split_bark_url("https://api.day.app").is_err(),
+            "缺 device key"
+        );
         assert!(split_bark_url("https://api.day.app/").is_err());
-        assert!(split_bark_url("https://api.day.app/a/b").is_err(), "key 不能含路径");
-        assert!(split_bark_url(&format!("https://api.day.app/{}", "x".repeat(BARK_URL_MAX_LEN))).is_err());
+        assert!(
+            split_bark_url("https://api.day.app/a/b").is_err(),
+            "key 不能含路径"
+        );
+        assert!(
+            split_bark_url(&format!(
+                "https://api.day.app/{}",
+                "x".repeat(BARK_URL_MAX_LEN)
+            ))
+            .is_err()
+        );
     }
 
     #[test]

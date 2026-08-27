@@ -2279,9 +2279,10 @@ async fn build_chat_generation_prompt(
             .await?;
             // Reuse the preview renderer so runtime substitution stays in
             // lockstep with what the template editor shows.
-            let rendered =
-                render_preview_prep_response(blocks, variable_context, &HashMap::new());
-            Some(chat_template_sections_from_rendered(rendered.rendered_blocks))
+            let rendered = render_preview_prep_response(blocks, variable_context, &HashMap::new());
+            Some(chat_template_sections_from_rendered(
+                rendered.rendered_blocks,
+            ))
         }
         None => None,
     };
@@ -3802,12 +3803,19 @@ mod tests {
             "how are you?",
             Some("Alice likes tea"),
         );
-        let rendered =
-            render_preview_prep_response(blocks, variable_context, &std::collections::HashMap::new());
+        let rendered = render_preview_prep_response(
+            blocks,
+            variable_context,
+            &std::collections::HashMap::new(),
+        );
         let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
 
-        let prompt =
-            compose_chat_generation_prompt(&history, Some("Alice likes tea"), false, Some(&sections));
+        let prompt = compose_chat_generation_prompt(
+            &history,
+            Some("Alice likes tea"),
+            false,
+            Some(&sections),
+        );
 
         assert_eq!(
             prompt.rendered,
@@ -3842,8 +3850,11 @@ mod tests {
             "hi",
             None,
         );
-        let rendered =
-            render_preview_prep_response(blocks, variable_context, &std::collections::HashMap::new());
+        let rendered = render_preview_prep_response(
+            blocks,
+            variable_context,
+            &std::collections::HashMap::new(),
+        );
         let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
 
         let prompt = compose_chat_generation_prompt(&history, None, false, Some(&sections));
@@ -4302,10 +4313,14 @@ mod tests {
         }));
         let state = state_with_hindsight(Arc::new(stub));
 
-        let error =
-            delete_relationship_mental_model(&state, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4())
-                .await
-                .expect_err("non-404 failures must surface so the caller can log them");
+        let error = delete_relationship_mental_model(
+            &state,
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        )
+        .await
+        .expect_err("non-404 failures must surface so the caller can log them");
         assert!(matches!(
             error,
             HindsightError::Http {

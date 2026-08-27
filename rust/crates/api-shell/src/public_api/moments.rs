@@ -23,8 +23,7 @@ use super::{
     model_config::resolve_task_generation_config,
     prompts::{
         build_scope_generation_variable_context, load_scope_template_blocks,
-        render_preview_prep_response, rendered_template_sections,
-        resolve_scope_prompt_template_id,
+        render_preview_prep_response, rendered_template_sections, resolve_scope_prompt_template_id,
     },
 };
 use crate::{
@@ -292,7 +291,8 @@ pub(crate) fn moment_should_publish_now(
             rule.interval_minutes > 0 && now % rule.interval_minutes == 0 && roll < rule.probability
         }
         "random_window" => {
-            let (Some(start), Some(end)) = (rule.window_start_minute, rule.window_end_minute) else {
+            let (Some(start), Some(end)) = (rule.window_start_minute, rule.window_end_minute)
+            else {
                 return false;
             };
             if !(start <= now && now < end) {
@@ -694,7 +694,10 @@ async fn build_moment_generation_prompt_with_template(
     .await;
     let rendered = render_preview_prep_response(blocks, context, &HashMap::new());
     let sections = rendered_template_sections(rendered.rendered_blocks);
-    Ok(compose_moment_generation_prompt(memory_text, Some(&sections)))
+    Ok(compose_moment_generation_prompt(
+        memory_text,
+        Some(&sections),
+    ))
 }
 
 fn build_moment_ai_reply_prompt(
@@ -706,7 +709,9 @@ fn build_moment_ai_reply_prompt(
         Some(name) => format!("{name}的评论：{user_comment}"),
         None => format!("用户的评论：{user_comment}"),
     };
-    format!("系统：{DEFAULT_REPLY_PROMPT}\n\n用户：你的朋友圈内容：{moment_content}\n\n{comment_line}")
+    format!(
+        "系统：{DEFAULT_REPLY_PROMPT}\n\n用户：你的朋友圈内容：{moment_content}\n\n{comment_line}"
+    )
 }
 
 fn deterministic_ai_reply_id(source_interaction_id: Uuid) -> Uuid {
@@ -1443,10 +1448,8 @@ pub async fn comment_on_moment(
 ) -> Result<(StatusCode, Json<MomentInteractionResponse>), ApiError> {
     validate_comment_content(&body.content)?;
     let pool = db_pool(&state)?;
-    let (character_id, moment_content) =
-        get_owned_moment_detail(pool, moment_id, user.id).await?;
-    let profile_username =
-        get_owned_profile_username(pool, body.user_profile_id, user.id).await?;
+    let (character_id, moment_content) = get_owned_moment_detail(pool, moment_id, user.id).await?;
+    let profile_username = get_owned_profile_username(pool, body.user_profile_id, user.id).await?;
 
     let comment_id = Uuid::new_v4();
     let row = sqlx::query(insert_comment_query())
@@ -1493,16 +1496,16 @@ mod tests {
         MomentInteractionRow, MomentMediaRow, MomentRow, MomentsFeedQuery,
         build_moment_ai_reply_enqueue_plan, build_moment_ai_reply_prompt,
         build_moment_generation_prompt, character_moments_feed_after_cursor_query,
-        compose_moment_generation_prompt,
-        character_moments_feed_query, comment_on_moment, delete_like_query,
-        deterministic_ai_reply_id, enrich_moment_rows, ensure_character_owned_query,
-        generate_moment, get_moments_feed, insert_ai_reply_query, insert_comment_query,
-        insert_like_query, insert_moment_query, like_moment, list_interactions,
-        moment_interactions_query, moments_feed_after_cursor_query, moments_feed_query,
-        moment_should_publish_now, owned_character_moment_query, owned_moment_detail_query,
-        owned_moment_query, owned_profile_username_query, parse_cursor, parse_moment_auto_rule,
-        response_from_interaction, serialize_cursor, source_user_comment_query, user_like_query,
-        validate_comment_content, validate_moment_trigger_type, validate_moments_limit,
+        character_moments_feed_query, comment_on_moment, compose_moment_generation_prompt,
+        delete_like_query, deterministic_ai_reply_id, enrich_moment_rows,
+        ensure_character_owned_query, generate_moment, get_moments_feed, insert_ai_reply_query,
+        insert_comment_query, insert_like_query, insert_moment_query, like_moment,
+        list_interactions, moment_interactions_query, moment_should_publish_now,
+        moments_feed_after_cursor_query, moments_feed_query, owned_character_moment_query,
+        owned_moment_detail_query, owned_moment_query, owned_profile_username_query, parse_cursor,
+        parse_moment_auto_rule, response_from_interaction, serialize_cursor,
+        source_user_comment_query, user_like_query, validate_comment_content,
+        validate_moment_trigger_type, validate_moments_limit,
     };
     use crate::moments_diary_worker_contracts::{
         MOMENT_AI_REPLY_EXECUTE_TASK_NAME, MomentsDiaryWorkerExecuteTask,
@@ -1721,7 +1724,9 @@ mod tests {
         assert!(owned_moment_detail_query().contains("WHERE id = $1 AND user_id = $2"));
         assert!(owned_moment_detail_query().contains("character_id"));
         assert!(owned_moment_detail_query().contains("content"));
-        assert!(insert_comment_query().contains("(id, moment_id, user_id, interaction_type, content, actor_type, user_profile_id)"));
+        assert!(insert_comment_query().contains(
+            "(id, moment_id, user_id, interaction_type, content, actor_type, user_profile_id)"
+        ));
         assert!(insert_comment_query().contains("VALUES ($1, $2, $3, 'comment', $4, 'user', $5)"));
     }
 
@@ -1805,10 +1810,8 @@ mod tests {
             plan.message.idempotency_key,
             format!("moment_ai_reply:{interaction_id}")
         );
-        match serde_json::from_value::<MomentsDiaryWorkerExecuteTask>(
-            plan.message.payload.clone(),
-        )
-        .expect("payload should decode")
+        match serde_json::from_value::<MomentsDiaryWorkerExecuteTask>(plan.message.payload.clone())
+            .expect("payload should decode")
         {
             MomentsDiaryWorkerExecuteTask::MomentAiReply {
                 user_id: payload_user_id,
@@ -1915,10 +1918,25 @@ mod tests {
             "daily_max_posts": 1
         }))
         .expect("rule parses");
-        assert!(moment_should_publish_now(&rule, "2026-08-23T20:00Z", 0, 0.99));
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T20:01Z", 0, 0.0));
+        assert!(moment_should_publish_now(
+            &rule,
+            "2026-08-23T20:00Z",
+            0,
+            0.99
+        ));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T20:01Z",
+            0,
+            0.0
+        ));
         // 日上限封顶:当日已发 1 条,定点也不再发。
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T20:00Z", 1, 0.0));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T20:00Z",
+            1,
+            0.0
+        ));
     }
 
     #[test]
@@ -1930,11 +1948,26 @@ mod tests {
         }))
         .expect("rule parses");
         // 非整周期分钟:无论 roll 都不发。
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T10:07Z", 0, 0.0));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T10:07Z",
+            0,
+            0.0
+        ));
         // 整周期分钟 + roll < 0.5 → 发。
-        assert!(moment_should_publish_now(&rule, "2026-08-23T10:30Z", 0, 0.49));
+        assert!(moment_should_publish_now(
+            &rule,
+            "2026-08-23T10:30Z",
+            0,
+            0.49
+        ));
         // 整周期分钟 + roll >= 0.5 → 不发。
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T10:30Z", 0, 0.5));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T10:30Z",
+            0,
+            0.5
+        ));
     }
 
     #[test]
@@ -1946,18 +1979,43 @@ mod tests {
         }))
         .expect("rule parses");
         // 窗口外(09:00 前 / 21:00 起):不发。
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T08:59Z", 0, 0.0));
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T21:00Z", 0, 0.0));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T08:59Z",
+            0,
+            0.0
+        ));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T21:00Z",
+            0,
+            0.0
+        ));
         // 窗口 12h、posts_per_day=6 → 每 tick 概率 6/720 ≈ 0.00833。
-        assert!(moment_should_publish_now(&rule, "2026-08-23T12:00Z", 0, 0.008));
-        assert!(!moment_should_publish_now(&rule, "2026-08-23T12:00Z", 0, 0.009));
+        assert!(moment_should_publish_now(
+            &rule,
+            "2026-08-23T12:00Z",
+            0,
+            0.008
+        ));
+        assert!(!moment_should_publish_now(
+            &rule,
+            "2026-08-23T12:00Z",
+            0,
+            0.009
+        ));
         // 坏窗口(缺 end_time)→ 一律不发。
         let broken = parse_moment_auto_rule(&serde_json::json!({
             "mode": "random_window",
             "random_window": {"start_time": "09:00", "posts_per_day": 2}
         }))
         .expect("rule parses");
-        assert!(!moment_should_publish_now(&broken, "2026-08-23T10:00Z", 0, 0.0));
+        assert!(!moment_should_publish_now(
+            &broken,
+            "2026-08-23T10:00Z",
+            0,
+            0.0
+        ));
     }
 
     #[test]
@@ -1979,9 +2037,18 @@ mod tests {
         };
         let prompt = compose_moment_generation_prompt("- 一起喝了茶", Some(&sections));
         assert!(prompt.starts_with("系统：你是在为 Alice 记录日常的伙伴。"));
-        assert!(!prompt.contains(DEFAULT_MOMENT_PROMPT), "绑定模板的 system 块应接管硬编码前导");
-        assert!(prompt.contains("记忆上下文：\n- 一起喝了茶"), "记忆段拼接行为不变");
-        assert!(prompt.contains("[user]\n口吻：轻快、简短"), "非 system 块按 [role] 段落追加");
+        assert!(
+            !prompt.contains(DEFAULT_MOMENT_PROMPT),
+            "绑定模板的 system 块应接管硬编码前导"
+        );
+        assert!(
+            prompt.contains("记忆上下文：\n- 一起喝了茶"),
+            "记忆段拼接行为不变"
+        );
+        assert!(
+            prompt.contains("[user]\n口吻：轻快、简短"),
+            "非 system 块按 [role] 段落追加"
+        );
     }
 
     #[test]
@@ -1991,7 +2058,10 @@ mod tests {
             role_blocks: vec![("user".to_string(), "补充段".to_string())],
         };
         let prompt = compose_moment_generation_prompt("", Some(&sections));
-        assert!(prompt.contains(DEFAULT_MOMENT_PROMPT), "无 system 块时保留硬编码前导");
+        assert!(
+            prompt.contains(DEFAULT_MOMENT_PROMPT),
+            "无 system 块时保留硬编码前导"
+        );
         assert!(prompt.contains("发一条日常的朋友圈"));
         assert!(prompt.contains("[user]\n补充段"), "role 块仍然追加");
     }

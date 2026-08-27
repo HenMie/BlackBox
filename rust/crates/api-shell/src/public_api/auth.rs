@@ -94,13 +94,12 @@ pub(crate) struct BarkFields {
 }
 
 pub(crate) async fn load_user_bark(pool: &PgPool, user_id: Uuid) -> Result<BarkFields, ApiError> {
-    let row = sqlx::query(
-        "SELECT bark_url, bark_enabled, bark_notify_chat FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load bark settings"))?;
+    let row =
+        sqlx::query("SELECT bark_url, bark_enabled, bark_notify_chat FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load bark settings"))?;
     let Some(row) = row else {
         return Ok(BarkFields {
             url: None,
@@ -215,8 +214,8 @@ fn decode_refresh_claims(
     token: &str,
     auth: &AuthTokenSettings,
 ) -> Result<AuthTokenClaims, ApiError> {
-    let claims = decode_token(token, auth)
-        .map_err(|_| ApiError::unauthorized("Invalid refresh token"))?;
+    let claims =
+        decode_token(token, auth).map_err(|_| ApiError::unauthorized("Invalid refresh token"))?;
 
     if claims.token_type != "refresh" {
         return Err(ApiError::unauthorized("Invalid refresh token"));
@@ -748,9 +747,13 @@ pub async fn test_bark(
     if !bark.enabled {
         return Err(ApiError::conflict("Bark push not enabled"));
     }
-    let (base, device_key) = crate::notify::split_bark_url(&url).map_err(ApiError::unprocessable)?;
-    let payload =
-        crate::notify::bark_push_payload(&device_key, "BlackBox 测试推送", "推送配置成功,事件触发时你会在这里收到通知");
+    let (base, device_key) =
+        crate::notify::split_bark_url(&url).map_err(ApiError::unprocessable)?;
+    let payload = crate::notify::bark_push_payload(
+        &device_key,
+        "BlackBox 测试推送",
+        "推送配置成功,事件触发时你会在这里收到通知",
+    );
     let response = reqwest::Client::new()
         .post(format!("{base}/push"))
         .json(&payload)
