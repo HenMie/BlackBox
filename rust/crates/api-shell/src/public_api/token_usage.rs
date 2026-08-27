@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 
 const DEFAULT_LIMIT: u32 = 100;
@@ -32,7 +35,7 @@ pub struct TokenAggregateQuery {
     pub target_date: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct TokenUsageEntry {
     pub id: Uuid,
     pub conversation_id: Option<Uuid>,
@@ -48,7 +51,7 @@ pub struct TokenUsageEntry {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct TokenUsageSummary {
     pub date: String,
     pub task_type: String,
@@ -60,7 +63,7 @@ pub struct TokenUsageSummary {
     pub estimated_cost: f64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct AggregateResult {
     pub rows_aggregated: i64,
 }
@@ -101,6 +104,24 @@ fn validate_limit(limit: Option<u32>) -> Result<u32, ApiError> {
     Ok(limit)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/usage/tokens/history",
+    tag = "usage",
+    params(
+        ("from_date" = Option<String>, Query, description = "Start date (YYYY-MM-DD, inclusive)"),
+        ("to_date" = Option<String>, Query, description = "End date (YYYY-MM-DD, inclusive)"),
+        ("task_type" = Option<String>, Query, description = "Filter by task type (e.g. main_chat, diary, moment)"),
+        ("limit" = Option<u32>, Query, description = "Page size, 1-500 (default 100)"),
+        ("offset" = Option<u32>, Query, description = "Offset pagination: rows to skip (default 0); this endpoint does not use cursor pagination"),
+    ),
+    responses(
+        (status = 200, description = "Token usage ledger entries, newest first", body = [TokenUsageEntry]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid date or limit", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn token_history(
     State(state): State<AppState>,
     user: AuthUser,
@@ -165,6 +186,21 @@ pub async fn token_history(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/usage/tokens/summary",
+    tag = "usage",
+    params(
+        ("from_date" = Option<String>, Query, description = "Start date (YYYY-MM-DD, inclusive)"),
+        ("to_date" = Option<String>, Query, description = "End date (YYYY-MM-DD, inclusive)"),
+    ),
+    responses(
+        (status = 200, description = "Per-day per-task-type token usage rollup, newest first; combines the daily aggregate table with not-yet-aggregated ledger rows", body = [TokenUsageSummary]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid date", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn token_summary(
     State(state): State<AppState>,
     user: AuthUser,
@@ -295,6 +331,20 @@ async fn aggregate_ledger_rows(
         .map_err(|_| ApiError::internal("Failed to aggregate token usage ledger"))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/usage/tokens/aggregate",
+    tag = "usage",
+    params(
+        ("target_date" = Option<String>, Query, description = "Date to aggregate (YYYY-MM-DD); defaults to yesterday (UTC)"),
+    ),
+    responses(
+        (status = 200, description = "Ledger rows aggregated into the daily rollup for the current user", body = AggregateResult),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid target_date", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_aggregate(
     State(state): State<AppState>,
     user: AuthUser,
@@ -446,7 +496,6 @@ mod tests {
         trigger_aggregate,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -464,7 +513,7 @@ mod tests {
     #[tokio::test]
     async fn token_history_rejects_zero_limit_before_db_pool() {
         let err = token_history(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Query(TokenHistoryQuery {
                 limit: Some(0),
@@ -481,7 +530,7 @@ mod tests {
     #[tokio::test]
     async fn token_summary_rejects_bad_date_before_db_pool() {
         let err = token_summary(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Query(TokenSummaryQuery {
                 from_date: Some("not-a-date".to_string()),
@@ -498,7 +547,7 @@ mod tests {
     #[tokio::test]
     async fn token_history_valid_request_reaches_db_pool_boundary() {
         let err = token_history(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Query(TokenHistoryQuery {
                 from_date: Some("2026-02-01".to_string()),
@@ -518,7 +567,7 @@ mod tests {
     #[tokio::test]
     async fn token_summary_valid_request_reaches_db_pool_boundary() {
         let err = token_summary(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Query(TokenSummaryQuery {
                 from_date: Some("2026-02-01".to_string()),
@@ -535,7 +584,7 @@ mod tests {
     #[tokio::test]
     async fn trigger_aggregate_valid_payload_requires_db_pool() {
         let err = trigger_aggregate(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Query(TokenAggregateQuery {
                 target_date: Some("2026-02-01".to_string()),

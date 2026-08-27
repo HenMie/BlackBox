@@ -1,10 +1,10 @@
-use std::{fs, io::Write, path::Path as StdPath, sync::Arc};
+use std::sync::Arc;
 
 use axum::{
     Json,
     body::Body,
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::Response,
 };
 use serde::Deserialize;
@@ -12,20 +12,25 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::app::AppState;
-use crate::candidate_write::{
+use crate::backend_runtime::{
     RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, is_restore_archive_filename,
 };
+use crate::filesystem_storage::{FilesystemStoragePort, LocalFilesystemStorage};
 use crate::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusResponseContract,
-    AsyncJobExportHistoryLookupPort, BackupListLookupPort, BackupListLookupRequest,
-    BackupListResponseContract, CandidateExportStartRequest, CandidateImportExecuteRequest,
-    CandidateRestoreStartRequest, CandidateWriteError, CandidateWritePort,
-    ExportDownloadMaterializedDetailContract, ExportDownloadMissingFileMaterializedDetailContract,
-    ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryResponseContract,
-    ExportStartResponseContract, ImportSuccessResponseContract, RestoreStartResponseContract,
+    AsyncJobExportHistoryLookupPort, BackendExportStartRequest, BackendImportExecuteRequest,
+    BackendRestoreStartRequest, BackendRuntimeError, BackendRuntimePort, BackupListLookupPort,
+    BackupListLookupRequest, BackupListResponseContract, BackupStartResponseContract,
+    ExportDownloadMaterializedDetailContract,
+    ExportDownloadMissingFileMaterializedDetailContract, ExportHistoryLookupError,
+    ExportHistoryLookupRequest, ExportHistoryResponseContract, ExportStartResponseContract,
+    ImportSuccessResponseContract, RestoreStartResponseContract,
     async_job_backup_job_status_contracts, materialize_async_job_backup_status,
     materialize_backup_list_response, materialize_export_download_missing_file_detail,
     materialize_export_download_not_ready_detail, materialize_export_history_response,
@@ -59,11 +64,11 @@ fn backup_list_lookup_service(state: &AppState) -> Result<Arc<dyn BackupListLook
         .ok_or_else(|| ApiError::internal("backup list lookup service is not configured"))
 }
 
-fn candidate_write_service(state: &AppState) -> Result<Arc<dyn CandidateWritePort>, ApiError> {
+fn backend_runtime_service(state: &AppState) -> Result<Arc<dyn BackendRuntimePort>, ApiError> {
     state
-        .candidate_write
+        .backend_runtime
         .clone()
-        .ok_or_else(|| ApiError::internal("candidate write service is not configured"))
+        .ok_or_else(|| ApiError::internal("backend runtime service is not configured"))
 }
 
 const MAX_IMPORT_SIZE_BYTES: usize = 500 * 1024 * 1024;
@@ -79,10 +84,8 @@ fn import_tmp_filename(user_id: Uuid) -> String {
     format!("import-{user_id}-{}.tar.gz", Uuid::new_v4())
 }
 
-fn import_tmp_path(state: &AppState, filename: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(&state.storage_path)
-        .join("tmp")
-        .join(filename)
+fn import_tmp_key(filename: &str) -> String {
+    format!("tmp/{filename}")
 }
 
 fn map_materialized_detail_error(status_code: u16, detail: String) -> ApiError {
@@ -118,7 +121,8 @@ async fn parse_import_multipart(mut request: Request) -> Result<Multipart, ApiEr
 
 async fn write_import_upload_to_tmp(
     mut multipart: Multipart,
-    tmp_path: &StdPath,
+    storage: &dyn FilesystemStoragePort,
+    storage_key: &str,
 ) -> Result<String, ApiError> {
     while let Some(mut field) = multipart
         .next_field()
@@ -131,7 +135,8 @@ async fn write_import_upload_to_tmp(
 
         let original_filename = field.file_name().unwrap_or("").to_string();
         validate_public_import_filename(&original_filename)?;
-        let mut output = fs::File::create(tmp_path)
+        let mut output = storage
+            .begin_write(storage_key)
             .map_err(|_| ApiError::internal("Failed to create import temp file"))?;
         let mut total_size = 0_usize;
         while let Some(chunk) = field
@@ -146,9 +151,12 @@ async fn write_import_upload_to_tmp(
                 return Err(import_archive_too_large_error());
             }
             output
-                .write_all(&chunk)
+                .write_chunk(&chunk)
                 .map_err(|_| ApiError::internal("Failed to write import temp file"))?;
         }
+        output
+            .commit()
+            .map_err(|_| ApiError::internal("Failed to commit import temp file"))?;
         return Ok(original_filename);
     }
 
@@ -176,44 +184,54 @@ fn map_backup_list_lookup_error(_: crate::BackupListLookupError) -> ApiError {
     ApiError::internal("Failed to load backup list")
 }
 
-fn map_candidate_write_error(err: CandidateWriteError, internal_detail: &'static str) -> ApiError {
+fn map_backend_runtime_error(err: BackendRuntimeError, internal_detail: &'static str) -> ApiError {
     match err {
-        CandidateWriteError::OwnershipGate(detail) | CandidateWriteError::Conflict(detail) => {
-            ApiError::conflict(detail)
+        BackendRuntimeError::Conflict(detail) => ApiError::conflict(detail),
+        BackendRuntimeError::NotFound(detail) => ApiError::not_found(detail),
+        BackendRuntimeError::InvalidInput(detail) => ApiError::unprocessable(detail),
+        BackendRuntimeError::MissingConfig(detail) => {
+            ApiError::internal(format!("backend runtime configuration missing: {detail}"))
         }
-        CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
-        CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
-        CandidateWriteError::MissingConfig(detail) => {
-            ApiError::internal(format!("candidate write configuration missing: {detail}"))
-        }
-        CandidateWriteError::Database(_)
-        | CandidateWriteError::Redis(_)
-        | CandidateWriteError::Serialization(_)
-        | CandidateWriteError::TextRuntime(_)
-        | CandidateWriteError::ArchiveIo(_)
-        | CandidateWriteError::ArchivePath(_)
-        | CandidateWriteError::Hindsight(_) => ApiError::internal(internal_detail),
+        BackendRuntimeError::Database(_)
+        | BackendRuntimeError::Redis(_)
+        | BackendRuntimeError::Serialization(_)
+        | BackendRuntimeError::TextRuntime(_)
+        | BackendRuntimeError::ArchiveIo(_)
+        | BackendRuntimeError::ArchivePath(_)
+        | BackendRuntimeError::Hindsight(_)
+        | BackendRuntimeError::Worker(_) => ApiError::internal(internal_detail),
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/export",
+    tag = "data",
+    responses(
+        (status = 200, description = "Export job started asynchronously; poll GET /api/v1/data/jobs/{job_id} until status is completed, then download via GET /api/v1/data/export/{job_id}/download", body = ExportStartResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "An export job is already running", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_export(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<ExportStartResponseContract>, ApiError> {
-    let service = candidate_write_service(&state)?;
+    let service = backend_runtime_service(&state)?;
     let response = service
-        .start_export_runtime(&CandidateExportStartRequest { user_id: user.id })
+        .start_export_runtime(&BackendExportStartRequest { user_id: user.id })
         .await
-        .map_err(|err| map_candidate_write_error(err, "Failed to start export job"))?;
+        .map_err(|err| map_backend_runtime_error(err, "Failed to start export job"))?;
     Ok(Json(materialize_export_start_response(&response.job_id)))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct BackupStartPublicRequest {
     pub target_date: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RestoreStartPublicRequest {
     pub filename: String,
 }
@@ -228,25 +246,61 @@ pub struct ImportPublicQuery {
     pub mode: String,
 }
 
+/// Multipart form payload for [`trigger_import`]: a single `file` part
+/// carrying a `.tar.gz` / `.tgz` export archive.
+#[derive(Debug, utoipa::ToSchema)]
+pub struct ImportUploadForm {
+    #[schema(format = Binary)]
+    #[allow(dead_code)]
+    file: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/backup",
+    tag = "data",
+    request_body = BackupStartPublicRequest,
+    responses(
+        (status = 200, description = "Backup job started asynchronously for the target date; poll GET /api/v1/data/jobs/{job_id}", body = BackupStartResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "A backup job is already running", body = ErrorBody),
+        (status = 422, description = "Invalid target_date", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_backup(
     State(state): State<AppState>,
     user: AuthUser,
     Json(body): Json<BackupStartPublicRequest>,
 ) -> Result<Json<crate::BackupStartResponseContract>, ApiError> {
-    let service = candidate_write_service(&state)?;
+    let service = backend_runtime_service(&state)?;
     let response = service
-        .start_backup_runtime(&crate::CandidateBackupStartRequest {
+        .start_backup_runtime(&crate::BackendBackupStartRequest {
             user_id: user.id,
             target_date: body.target_date,
         })
         .await
-        .map_err(|err| map_candidate_write_error(err, "Failed to start backup job"))?;
+        .map_err(|err| map_backend_runtime_error(err, "Failed to start backup job"))?;
     Ok(Json(crate::materialize_backup_start_response(
         &response.job_id,
         &response.target_date,
     )))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/restore",
+    tag = "data",
+    request_body = RestoreStartPublicRequest,
+    responses(
+        (status = 200, description = "Restore job started asynchronously. Destructive: replaces the user's current data from the named backup archive; data is read-only during restore. Poll GET /api/v1/data/jobs/{job_id}", body = RestoreStartResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Backup archive not found", body = ErrorBody),
+        (status = 409, description = "A restore job is already running", body = ErrorBody),
+        (status = 422, description = "Invalid archive filename", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_restore(
     State(state): State<AppState>,
     user: AuthUser,
@@ -275,17 +329,33 @@ pub async fn trigger_restore(
         });
     }
 
-    let service = candidate_write_service(&state)?;
+    let service = backend_runtime_service(&state)?;
     let response = service
-        .start_restore_runtime(&CandidateRestoreStartRequest {
+        .start_restore_runtime(&BackendRestoreStartRequest {
             user_id: user.id,
             filename: body.filename,
         })
         .await
-        .map_err(|err| map_candidate_write_error(err, "Failed to start restore job"))?;
+        .map_err(|err| map_backend_runtime_error(err, "Failed to start restore job"))?;
     Ok(Json(materialize_restore_start_response(&response.job_id)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/data/import",
+    tag = "data",
+    params(
+        ("mode" = Option<String>, Query, description = "Import mode; only \"replace\" (the default) is supported"),
+    ),
+    request_body(content = ImportUploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 200, description = "Import executed synchronously. Destructive: replace mode overwrites the user's current data with the uploaded archive", body = ImportSuccessResponseContract),
+        (status = 400, description = "Malformed multipart body, invalid archive (must be .tar.gz/.tgz), or archive exceeds the 500 MB limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Missing file field or unsupported import mode", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn trigger_import(
     State(state): State<AppState>,
     Query(query): Query<ImportPublicQuery>,
@@ -298,19 +368,15 @@ pub async fn trigger_import(
 
     let multipart = parse_import_multipart(request).await?;
     let tmp_filename = import_tmp_filename(user.id);
-    let tmp_path = import_tmp_path(&state, &tmp_filename);
-    let tmp_dir = tmp_path
-        .parent()
-        .ok_or_else(|| ApiError::internal("Failed to resolve import temp directory"))?;
-    fs::create_dir_all(tmp_dir)
-        .map_err(|_| ApiError::internal("Failed to create import temp directory"))?;
+    let tmp_key = import_tmp_key(&tmp_filename);
+    let storage = LocalFilesystemStorage::new(&state.storage_path);
 
     let result = async {
-        let original_filename = write_import_upload_to_tmp(multipart, &tmp_path).await?;
-        let service = candidate_write_service(&state)?;
+        let original_filename = write_import_upload_to_tmp(multipart, &storage, &tmp_key).await?;
+        let service = backend_runtime_service(&state)?;
         let response = service
             .execute_import_upload(
-                &CandidateImportExecuteRequest {
+                &BackendImportExecuteRequest {
                     user_id: user.id,
                     tmp_filename: tmp_filename.clone(),
                     original_filename,
@@ -319,7 +385,7 @@ pub async fn trigger_import(
                 &state.storage_path,
             )
             .await
-            .map_err(|err| map_candidate_write_error(err, "Failed to import data"))?;
+            .map_err(|err| map_backend_runtime_error(err, "Failed to import data"))?;
 
         if response.status != "ok" {
             return Err(ApiError::internal(
@@ -337,42 +403,12 @@ pub async fn trigger_import(
     }
     .await;
 
-    let _ = fs::remove_file(&tmp_path);
+    let _ = storage.delete(&tmp_key);
     result
 }
 
-fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::path::PathBuf {
-    std::path::PathBuf::from(&state.storage_path)
-        .join("exports")
-        .join(user_id.to_string())
-        .join(format!("{job_id}.tar.gz"))
-}
-
-fn export_archive_dir_is_real_no_follow(path: &StdPath) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
-}
-
-fn export_archive_parents_are_real_no_follow(storage_root: &StdPath, user_id: Uuid) -> bool {
-    if !export_archive_dir_is_real_no_follow(storage_root) {
-        return false;
-    }
-    let exports_dir = storage_root.join("exports");
-    if !export_archive_dir_is_real_no_follow(&exports_dir) {
-        return false;
-    }
-    let user_export_dir = exports_dir.join(user_id.to_string());
-    export_archive_dir_is_real_no_follow(&user_export_dir)
-}
-
-fn export_archive_is_regular_file_no_follow(
-    storage_root: &StdPath,
-    user_id: Uuid,
-    path: &StdPath,
-) -> bool {
-    if !export_archive_parents_are_real_no_follow(storage_root, user_id) {
-        return false;
-    }
-    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+fn export_archive_key(user_id: Uuid, job_id: Uuid) -> String {
+    format!("exports/{user_id}/{job_id}.tar.gz")
 }
 
 fn map_export_download_not_ready_error(
@@ -395,10 +431,26 @@ fn map_export_download_missing_file_error(
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/export/{job_id}/download",
+    tag = "data",
+    params(("job_id" = Uuid, Path, description = "Export job id")),
+    responses(
+        (status = 200, description = "Export archive bytes; honors Range/conditional headers", content_type = "application/gzip"),
+        (status = 206, description = "Partial content when the request carries a satisfiable `Range` header", content_type = "application/gzip"),
+        (status = 400, description = "Export not ready (job not completed yet)", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Job not found, not an export job, or export file missing on disk", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn download_export(
     Path(job_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
+    method: Method,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let service = backup_job_status_lookup_service(&state)?;
     let job = service
@@ -423,13 +475,21 @@ pub async fn download_export(
         ));
     }
 
-    let storage_root = StdPath::new(&state.storage_path);
-    let file_path = export_archive_path(&state, user.id, job_id);
-    if !export_archive_is_regular_file_no_follow(storage_root, user.id, &file_path) {
-        return Err(map_export_download_missing_file_error(
-            materialize_export_download_missing_file_detail(),
-        ));
-    }
+    let storage = LocalFilesystemStorage::new(&state.storage_path);
+    let storage_key = export_archive_key(user.id, job_id);
+    let file_path =
+        storage
+            .resolve_read(&storage_key)
+            .map_err(|_| {
+                map_export_download_missing_file_error(
+                    materialize_export_download_missing_file_detail(),
+                )
+            })?
+            .ok_or_else(|| {
+                map_export_download_missing_file_error(
+                    materialize_export_download_missing_file_detail(),
+                )
+            })?;
 
     let filename = file_path
         .file_name()
@@ -437,13 +497,16 @@ pub async fn download_export(
         .ok_or_else(|| ApiError::internal("Failed to resolve export filename"))?
         .to_string();
 
+    // Forward the client method and headers so ServeFile can honor
+    // Range / conditional request semantics (206, 304, ...).
+    let mut serve_request = axum::http::Request::builder()
+        .method(method)
+        .uri("/api/v1/data/export/download")
+        .body(Body::empty())
+        .expect("request");
+    *serve_request.headers_mut() = headers;
     let response = ServeFile::new(&file_path)
-        .oneshot(
-            axum::http::Request::builder()
-                .uri("/api/v1/data/export/download")
-                .body(Body::empty())
-                .expect("request"),
-        )
+        .oneshot(serve_request)
         .await
         .map_err(|_| ApiError::internal("Failed to serve export file"))?;
 
@@ -456,6 +519,16 @@ pub async fn download_export(
     Ok(Response::from_parts(parts, Body::new(body)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/backups",
+    tag = "data",
+    responses(
+        (status = 200, description = "Backup archives available for restore, newest first", body = BackupListResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_backup_list(
     State(state): State<AppState>,
     user: AuthUser,
@@ -468,6 +541,16 @@ pub async fn get_backup_list(
     Ok(Json(materialize_backup_list_response(&backups)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/exports",
+    tag = "data",
+    responses(
+        (status = 200, description = "Export job history; download_ready marks archives that can be downloaded", body = ExportHistoryResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_export_history(
     State(state): State<AppState>,
     user: AuthUser,
@@ -480,6 +563,18 @@ pub async fn get_export_history(
     Ok(Json(materialize_export_history_response(&exports)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/data/jobs/{job_id}",
+    tag = "data",
+    params(("job_id" = Uuid, Path, description = "Async job id (export, backup, or restore)")),
+    responses(
+        (status = 200, description = "Async job status; `result` is job-type-specific free-form metadata", body = AsyncJobBackupStatusResponseContract),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Async Job not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_job_status(
     Path(job_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -505,7 +600,7 @@ mod tests {
         Json,
         body::{Body, to_bytes},
         extract::{Path, Query, State},
-        http::{Request, StatusCode, header},
+        http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
     };
     use chrono::Utc;
     use serde_json::json;
@@ -517,29 +612,27 @@ mod tests {
         trigger_import, trigger_restore,
     };
     use crate::app::AppState;
-    use crate::candidate_write::{
-        CandidateCleanupQuarantineRollbackDrillRequest,
-        CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
-        CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
-        CandidateCleanupRetentionPreviewResponse, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+    use crate::backend_runtime::{
+        BackendCleanupQuarantineRollbackDrillRequest,
+        BackendCleanupQuarantineRollbackDrillResponse, BackendCleanupRetentionExecuteRequest,
+        BackendCleanupRetentionExecuteResponse, BackendCleanupRetentionPreviewRequest,
+        BackendCleanupRetentionPreviewResponse, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
     };
     use crate::public_api::middleware::AuthUser;
     use crate::{
         AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError,
         AsyncJobBackupStatusLookupPort, AsyncJobBackupStatusLookupRequest,
-        AsyncJobExportHistoryLookupPort, BackupListFileContract, BackupListLookupError,
-        BackupListLookupPort, BackupListLookupRequest, CandidateBackupStartRequest,
-        CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-        CandidateExportStartRequest, CandidateExportStartResponse, CandidateImportExecuteRequest,
-        CandidateImportExecuteResponse, CandidateMessageCancelRequest,
-        CandidateMessageCancelResponse, CandidateMessageContentRequest,
-        CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
-        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
-        CandidateWriteError, CandidateWritePort, ExportHistoryJobContract,
+        AsyncJobExportHistoryLookupPort, BackendBackupStartRequest, BackendBackupStartResponse,
+        BackendChatFinalizeRequest, BackendChatFinalizeResponse, BackendExportStartRequest,
+        BackendExportStartResponse, BackendImportExecuteRequest, BackendImportExecuteResponse,
+        BackendMessageCancelRequest, BackendMessageCancelResponse, BackendMessageContentRequest,
+        BackendMessageContentResponse, BackendMessageStartRequest, BackendMessageStartResponse,
+        BackendRestoreStartRequest, BackendRestoreStartResponse, BackendRuntimeError,
+        BackendRuntimePort, BackendTextGenerateRequest, BackendTextGenerateResponse,
+        BackendTokenLedgerEntry, BackupListFileContract, BackupListLookupError,
+        BackupListLookupPort, BackupListLookupRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest,
     };
-    use blackbox_runtime_kernel::RuntimeMode;
 
     #[derive(Default)]
     struct StubBackupJobStatusLookupPort;
@@ -551,7 +644,7 @@ mod tests {
     struct StubBackupListLookupPort;
 
     #[derive(Default)]
-    struct StubCandidateWritePort;
+    struct StubBackendRuntimePort;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -677,54 +770,54 @@ mod tests {
     }
 
     #[async_trait]
-    impl CandidateWritePort for StubCandidateWritePort {
+    impl BackendRuntimePort for StubBackendRuntimePort {
         async fn create_message_start(
             &self,
-            _request: &CandidateMessageStartRequest,
-        ) -> Result<CandidateMessageStartResponse, CandidateWriteError> {
+            _request: &BackendMessageStartRequest,
+        ) -> Result<BackendMessageStartResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn finalize_chat_message(
             &self,
-            _request: &CandidateChatFinalizeRequest,
-        ) -> Result<CandidateChatFinalizeResponse, CandidateWriteError> {
+            _request: &BackendChatFinalizeRequest,
+        ) -> Result<BackendChatFinalizeResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn persist_chat_message_content(
             &self,
-            _request: &CandidateMessageContentRequest,
-        ) -> Result<CandidateMessageContentResponse, CandidateWriteError> {
+            _request: &BackendMessageContentRequest,
+        ) -> Result<BackendMessageContentResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn cancel_chat_message(
             &self,
-            _request: &CandidateMessageCancelRequest,
-        ) -> Result<CandidateMessageCancelResponse, CandidateWriteError> {
+            _request: &BackendMessageCancelRequest,
+        ) -> Result<BackendMessageCancelResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn record_token_usage(
             &self,
             _plan: &blackbox_runtime_kernel::ChatStreamWritePlan,
-        ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
+        ) -> Result<BackendTokenLedgerEntry, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn generate_text(
             &self,
-            _request: &CandidateTextGenerateRequest,
-        ) -> Result<CandidateTextGenerateResponse, CandidateWriteError> {
+            _request: &BackendTextGenerateRequest,
+        ) -> Result<BackendTextGenerateResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn start_backup_runtime(
             &self,
-            request: &CandidateBackupStartRequest,
-        ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
-            Ok(CandidateBackupStartResponse {
+            request: &BackendBackupStartRequest,
+        ) -> Result<BackendBackupStartResponse, BackendRuntimeError> {
+            Ok(BackendBackupStartResponse {
                 job_id: "00000000-0000-0000-0000-000000000322".to_string(),
                 status: "pending".to_string(),
                 target_date: request.target_date.clone(),
@@ -733,9 +826,9 @@ mod tests {
 
         async fn start_export_runtime(
             &self,
-            request: &CandidateExportStartRequest,
-        ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
-            Ok(CandidateExportStartResponse {
+            request: &BackendExportStartRequest,
+        ) -> Result<BackendExportStartResponse, BackendRuntimeError> {
+            Ok(BackendExportStartResponse {
                 job_id: if request.user_id == Uuid::nil() {
                     "00000000-0000-0000-0000-000000000000".to_string()
                 } else {
@@ -749,9 +842,9 @@ mod tests {
 
         async fn start_restore_runtime(
             &self,
-            request: &CandidateRestoreStartRequest,
-        ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
-            Ok(CandidateRestoreStartResponse {
+            request: &BackendRestoreStartRequest,
+        ) -> Result<BackendRestoreStartResponse, BackendRuntimeError> {
+            Ok(BackendRestoreStartResponse {
                 job_id: if request.filename == "missing.tar.gz" {
                     "00000000-0000-0000-0000-000000000000".to_string()
                 } else {
@@ -765,10 +858,10 @@ mod tests {
 
         async fn execute_import_upload(
             &self,
-            _request: &CandidateImportExecuteRequest,
+            _request: &BackendImportExecuteRequest,
             _storage_path: &str,
-        ) -> Result<CandidateImportExecuteResponse, CandidateWriteError> {
-            Ok(CandidateImportExecuteResponse {
+        ) -> Result<BackendImportExecuteResponse, BackendRuntimeError> {
+            Ok(BackendImportExecuteResponse {
                 job_id: "00000000-0000-0000-0000-000000000324".to_string(),
                 status: "ok".to_string(),
                 message: Some("Import (replace) completed".to_string()),
@@ -779,31 +872,31 @@ mod tests {
 
         async fn preview_cleanup_retention(
             &self,
-            _request: &CandidateCleanupRetentionPreviewRequest,
+            _request: &BackendCleanupRetentionPreviewRequest,
             _storage_path: &str,
-        ) -> Result<CandidateCleanupRetentionPreviewResponse, CandidateWriteError> {
+        ) -> Result<BackendCleanupRetentionPreviewResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn execute_cleanup_retention(
             &self,
-            _request: &CandidateCleanupRetentionExecuteRequest,
+            _request: &BackendCleanupRetentionExecuteRequest,
             _storage_path: &str,
-        ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
+        ) -> Result<BackendCleanupRetentionExecuteResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
 
         async fn drill_cleanup_quarantine_rollback(
             &self,
-            _request: &CandidateCleanupQuarantineRollbackDrillRequest,
+            _request: &BackendCleanupQuarantineRollbackDrillRequest,
             _storage_path: &str,
-        ) -> Result<CandidateCleanupQuarantineRollbackDrillResponse, CandidateWriteError> {
+        ) -> Result<BackendCleanupQuarantineRollbackDrillResponse, BackendRuntimeError> {
             unreachable!("not used in backup public api tests")
         }
     }
 
     fn state_with_backup_public_read_ports() -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+        let mut state = AppState::test_stub();
         state.backup_job_status_lookup = Some(Arc::new(StubBackupJobStatusLookupPort));
         state.export_history_lookup = Some(Arc::new(StubExportHistoryLookupPort));
         state.backup_list_lookup = Some(Arc::new(StubBackupListLookupPort));
@@ -811,14 +904,14 @@ mod tests {
     }
 
     fn state_with_export_start_port() -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
-        state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        let mut state = AppState::test_stub();
+        state.backend_runtime = Some(Arc::new(StubBackendRuntimePort));
         state
     }
 
     fn state_with_backup_start_port() -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
-        state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        let mut state = AppState::test_stub();
+        state.backend_runtime = Some(Arc::new(StubBackendRuntimePort));
         state
     }
 
@@ -829,9 +922,9 @@ mod tests {
     }
 
     fn state_with_import_port(storage_path: &str) -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        let mut state = AppState::test_stub();
         state.storage_path = storage_path.to_string();
-        state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        state.backend_runtime = Some(Arc::new(StubBackendRuntimePort));
         state
     }
 
@@ -865,7 +958,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn public_backup_list_handler_materializes_python_public_shape() {
+    async fn public_backup_list_handler_materializes_current_public_shape() {
         let state = state_with_backup_public_read_ports();
 
         let Json(body) = get_backup_list(State(state), sample_user())
@@ -1125,7 +1218,7 @@ mod tests {
             "2026-02-09.tar.gz ",
         ] {
             let err = trigger_restore(
-                State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+                State(AppState::test_stub()),
                 sample_user(),
                 Json(RestoreStartPublicRequest {
                     filename: filename.to_string(),
@@ -1156,6 +1249,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect("download should succeed");
@@ -1184,6 +1279,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn public_export_download_handler_forwards_range_header_to_serve_file() {
+        let temp_dir = std::env::temp_dir().join(format!("blackbox-export-range-{}", Uuid::new_v4()));
+        let user = sample_user();
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let export_dir = temp_dir.join("exports").join(user.id.to_string());
+        std::fs::create_dir_all(&export_dir).expect("export dir should exist");
+        let archive_path = export_dir.join(format!("{job_id}.tar.gz"));
+        std::fs::write(&archive_path, b"archive-bytes").expect("archive should be written");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, HeaderValue::from_static("bytes=0-9"));
+        let response = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                temp_dir.to_str().expect("utf8 path"),
+            )),
+            user,
+            Method::GET,
+            headers,
+        )
+        .await
+        .expect("range download should succeed");
+
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok()),
+            Some("bytes 0-9/13")
+        );
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        assert_eq!(body.as_ref(), b"archive-by");
+
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
     async fn public_export_download_handler_maps_missing_file_to_contract() {
         let job_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
@@ -1193,6 +1329,8 @@ mod tests {
                 "/tmp/nonexistent-blackbox-export-storage",
             )),
             sample_user(),
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("missing file should fail");
@@ -1227,6 +1365,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("symlinked archive leaf should not be served");
@@ -1274,6 +1414,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("symlinked export parent should not be served");
@@ -1323,6 +1465,8 @@ mod tests {
                 temp_dir.to_str().expect("utf8 path"),
             )),
             user,
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("symlinked user export dir should not be served");
@@ -1350,6 +1494,8 @@ mod tests {
             ),
             State(state_with_backup_public_read_ports()),
             sample_user(),
+            Method::GET,
+            HeaderMap::new(),
         )
         .await
         .expect_err("non-completed export should fail");
@@ -1359,22 +1505,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn public_export_trigger_handler_requires_candidate_write_service() {
-        let err = trigger_export(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err("missing service should fail");
+    async fn public_export_trigger_handler_requires_backend_runtime_service() {
+        let err = trigger_export(State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err("missing service should fail");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "candidate write service is not configured");
+        assert_eq!(err.detail, "backend runtime service is not configured");
     }
 
     #[tokio::test]
-    async fn public_backup_trigger_handler_requires_candidate_write_service() {
+    async fn public_backup_trigger_handler_requires_backend_runtime_service() {
         let err = trigger_backup(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(BackupStartPublicRequest {
                 target_date: "2026-04-15".to_string(),
@@ -1384,17 +1527,14 @@ mod tests {
         .expect_err("missing service should fail");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "candidate write service is not configured");
+        assert_eq!(err.detail, "backend runtime service is not configured");
     }
 
     #[tokio::test]
     async fn public_backup_list_handler_requires_configured_service() {
-        let err = get_backup_list(
-            State(AppState::test_stub(RuntimeMode::ReadOnlyParity)),
-            sample_user(),
-        )
-        .await
-        .expect_err("missing service should fail");
+        let err = get_backup_list(State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err("missing service should fail");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "backup list lookup service is not configured");

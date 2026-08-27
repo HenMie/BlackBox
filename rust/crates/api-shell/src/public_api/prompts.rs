@@ -12,7 +12,11 @@ use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
-use super::{characters::CharacterResponse, error::ApiError, middleware::AuthUser};
+use super::{
+    characters::CharacterResponse,
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::{
     PromptVariableCatalogContracts, app::AppState, expected_preset_type_for_task,
     prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
@@ -52,7 +56,7 @@ pub struct SettingsModelUpdateRequest {
     pub generation_config: SettingsGenerationConfig,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct SettingsGenerationConfig {
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
@@ -214,7 +218,7 @@ struct DefaultPromptTemplateDefinition {
 }
 
 const DEFAULT_PROMPT_TEMPLATE_CONFIG_JSON: &str =
-    include_str!("../../../../../backend/app/services/prompt_template_defaults.json");
+    include_str!("../../resources/prompt_template_defaults.json");
 
 #[derive(Debug, Clone)]
 struct SettingsModelProfileRow {
@@ -281,7 +285,7 @@ struct BoundCharacterRow {
     festivals_enabled: bool,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct PromptTemplateResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -294,7 +298,7 @@ pub struct PromptTemplateResponse {
     pub bound_character_count: i32,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct PromptSchemeResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -307,7 +311,7 @@ pub struct PromptSchemeResponse {
     pub bound_character_count: i32,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct ModelPresetResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -372,7 +376,7 @@ pub struct ModelPresetUpdateRequest {
     pub output_price_per_million: Option<f64>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct SettingsModelResponse {
     pub id: Option<Uuid>,
     pub task_type: String,
@@ -390,7 +394,7 @@ pub struct SettingsModelResponse {
     pub generation_config: SettingsGenerationConfig,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct PromptBlockResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -403,44 +407,54 @@ pub struct PromptBlockResponse {
     pub order_no: i32,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct PromptTemplateDetailResponse {
     #[serde(flatten)]
     pub template: PromptTemplateResponse,
     pub blocks: Vec<PromptBlockResponse>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTemplateCreateRequest {
     pub name: String,
+    /// Defaults to "chat" when omitted.
     #[serde(default = "default_prompt_scope")]
+    #[schema(required = false)]
     pub scope: String,
     pub character_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTemplateUpdateRequest {
     pub name: Option<String>,
     pub scope: Option<String>,
+    /// Omit to keep; `null` clears the character binding; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     character_id: NullablePatchField<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct PromptBlockCreateRequest {
+    /// Defaults to "system" when omitted.
     #[serde(default = "default_prompt_block_role")]
+    #[schema(required = false)]
     pub role: String,
     pub title: String,
     pub content: String,
+    /// Defaults to `true` when omitted.
     #[serde(default = "default_true")]
+    #[schema(required = false)]
     pub enabled: bool,
+    /// Defaults to 0 when omitted.
     #[serde(default)]
+    #[schema(required = false)]
     pub order_no: i32,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
 pub struct PromptBlockUpdateRequest {
     pub role: Option<String>,
     pub title: Option<String>,
@@ -449,37 +463,41 @@ pub struct PromptBlockUpdateRequest {
     pub order_no: Option<i32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct PromptBlockReorderRequest {
     pub block_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptSchemeCreateRequest {
     pub name: String,
+    /// Defaults to "chat" when omitted.
     #[serde(default = "default_prompt_scope")]
+    #[schema(required = false)]
     pub scope: String,
     pub template_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PromptSchemeUpdateRequest {
     pub name: Option<String>,
     pub scope: Option<String>,
+    /// Omit to keep; `null` clears the template binding; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     template_id: NullablePatchField<Uuid>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct RenderPreviewSegment {
     pub text: String,
     pub kind: String,
     pub full_key: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct RenderPreviewBlock {
     pub block_id: Uuid,
     pub role: String,
@@ -504,7 +522,7 @@ pub struct RenderPreviewPrepResponse {
     pub total_chars: usize,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RenderPreviewRequest {
     pub template_id: Uuid,
     pub character_id: Option<Uuid>,
@@ -513,7 +531,7 @@ pub struct RenderPreviewRequest {
     pub variables: HashMap<String, String>,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct RenderPreviewResponse {
     pub rendered_blocks: Vec<RenderPreviewBlock>,
     pub total_chars: usize,
@@ -806,7 +824,9 @@ fn block_row_from_pg(row: sqlx::postgres::PgRow) -> PromptBlockRow {
     }
 }
 
-fn render_preview_input_block_from_pg(row: sqlx::postgres::PgRow) -> RenderPreviewInputBlock {
+pub(crate) fn render_preview_input_block_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> RenderPreviewInputBlock {
     RenderPreviewInputBlock {
         block_id: row.get("id"),
         role: row.get("role"),
@@ -1882,7 +1902,7 @@ fn user_profile_context_row_from_pg(row: sqlx::postgres::PgRow) -> UserProfileCo
     }
 }
 
-async fn build_preview_system_context(
+pub(crate) async fn build_preview_system_context(
     pool: &PgPool,
     timezone: &str,
 ) -> Result<HashMap<String, String>, ApiError> {
@@ -1956,6 +1976,52 @@ async fn load_preview_user_context(
     ]))
 }
 
+/// Runtime variant of `load_preview_user_context`: resolves the `user.*`
+/// namespace from a specific user profile (the identity bound to the
+/// conversation) instead of the default profile. Preview behavior is
+/// unchanged. A missing profile row yields empty values — the conversation
+/// foreign key makes this an edge case, and generation must not fail on it.
+pub(crate) async fn load_profile_user_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    profile_id: Uuid,
+) -> Result<HashMap<String, String>, ApiError> {
+    let row = sqlx::query(
+        "SELECT username, persona, signature, birthday \
+         FROM user_profiles WHERE user_id = $1 AND id = $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(profile_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load conversation user profile"))?;
+
+    let Some(row) = row else {
+        return Ok(HashMap::from([
+            ("username".to_string(), String::new()),
+            ("persona".to_string(), String::new()),
+            ("signature".to_string(), String::new()),
+            ("birthday".to_string(), String::new()),
+        ]));
+    };
+    let profile = user_profile_context_row_from_pg(row);
+    Ok(HashMap::from([
+        ("username".to_string(), profile.username),
+        ("persona".to_string(), profile.persona.unwrap_or_default()),
+        (
+            "signature".to_string(),
+            profile.signature.unwrap_or_default(),
+        ),
+        (
+            "birthday".to_string(),
+            profile
+                .birthday
+                .map(|birthday| birthday.to_string())
+                .unwrap_or_default(),
+        ),
+    ]))
+}
+
 async fn build_preview_context(
     pool: &PgPool,
     user: &AuthUser,
@@ -2011,9 +2077,8 @@ fn estimate_preview_tokens(
     model: Option<&str>,
     base_url: Option<&str>,
 ) -> usize {
-    // Keep the public sidecar dependency-light: Python remains the production
-    // token truth source for OpenAI/tiktoken-specific estimates until the
-    // preview owner-transfer gate explicitly approves widening this route.
+    // Keep the public estimate dependency-light and deterministic. Provider
+    // specific tokenization is deliberately outside this API contract.
     let _ = (provider, model, base_url);
     rendered_blocks
         .iter()
@@ -2056,7 +2121,10 @@ fn is_preview_identifier(value: &str) -> bool {
     !value.is_empty() && value.chars().all(|ch| ch == '_' || ch.is_alphanumeric())
 }
 
-fn parse_preview_variable_placeholder(text: &str, start: usize) -> Option<(usize, String, String)> {
+fn parse_preview_variable_placeholder(
+    text: &str,
+    start: usize,
+) -> Option<(usize, String, String, String)> {
     let rest = text.get(start..)?;
     if !rest.starts_with("{{") {
         return None;
@@ -2071,16 +2139,63 @@ fn parse_preview_variable_placeholder(text: &str, start: usize) -> Option<(usize
     if !is_preview_identifier(namespace) || !is_preview_identifier(key) {
         return None;
     }
+    let mut inner_params = "";
     if !params.is_empty() {
         if !params.starts_with('(') || !params.ends_with(')') {
             return None;
         }
-        let inner_params = &params[1..params.len() - 1];
+        inner_params = &params[1..params.len() - 1];
         if inner_params.contains(')') {
             return None;
         }
     }
-    Some((close + 2, namespace.to_string(), key.to_string()))
+    Some((
+        close + 2,
+        namespace.to_string(),
+        key.to_string(),
+        inner_params.to_string(),
+    ))
+}
+
+/// Default and clamp bounds for the `count` parameter of
+/// `chat.recent_messages`, mirroring the `prompt_variable_catalog` contract.
+const DEFAULT_RECENT_MESSAGES_COUNT: usize = 10;
+const MAX_RECENT_MESSAGES_COUNT: usize = 100;
+
+fn parse_recent_messages_count_param(params: &str) -> Option<usize> {
+    params.split(',').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        if name.trim() != "count" {
+            return None;
+        }
+        value.trim().parse::<usize>().ok()
+    })
+}
+
+/// Collects the `count` parameter of `chat.recent_messages(count=N)`
+/// placeholders across enabled blocks so the runtime can supply the matching
+/// history slice. Later occurrences override earlier ones; the result is
+/// clamped to the catalog contract range.
+pub(crate) fn chat_recent_messages_count(blocks: &[RenderPreviewInputBlock]) -> usize {
+    let mut count = DEFAULT_RECENT_MESSAGES_COUNT;
+    for block in blocks.iter().filter(|block| block.enabled) {
+        let mut search_at = 0;
+        while let Some(relative_start) = block.content[search_at..].find("{{") {
+            let start = search_at + relative_start;
+            match parse_preview_variable_placeholder(&block.content, start) {
+                Some((end, namespace, key, params)) => {
+                    if namespace == "chat" && key == "recent_messages"
+                        && let Some(parsed) = parse_recent_messages_count_param(&params)
+                    {
+                        count = parsed;
+                    }
+                    search_at = end;
+                }
+                None => search_at = start + 2,
+            }
+        }
+    }
+    count.clamp(1, MAX_RECENT_MESSAGES_COUNT)
 }
 
 fn render_preview_segments(
@@ -2094,7 +2209,8 @@ fn render_preview_segments(
 
     while let Some(relative_start) = text[search_at..].find("{{") {
         let start = search_at + relative_start;
-        if let Some((end, namespace, key)) = parse_preview_variable_placeholder(text, start) {
+        if let Some((end, namespace, key, _params)) = parse_preview_variable_placeholder(text, start)
+        {
             if start > cursor {
                 let plain = &text[cursor..start];
                 rendered.push_str(plain);
@@ -2170,6 +2286,169 @@ pub fn render_preview_prep_response(
     }
 }
 
+// ─── scope 模板接通助手(diary / moment 生成路径共用;chat 在
+// conversations.rs 有自己的内联实现,刻意不动)───
+
+/// scope 参数化的模板解析,与 chat 的 resolution query 同构:
+/// 角色 scheme → 角色直绑模板 → 用户默认 scheme → 用户默认模板。
+/// 候选一律限制在 (user, scope) 内;无解析结果返回 None,调用方保留
+/// 硬编码 prompt(未绑定用户零行为变化)。
+pub(crate) fn scope_prompt_template_resolution_query() -> &'static str {
+    "SELECT t.id FROM prompt_templates t \
+     WHERE t.user_id = $3 AND t.scope = $4 AND t.id = COALESCE( \
+       (SELECT s.template_id FROM prompt_schemes s \
+         WHERE s.id = $1 AND s.user_id = $3 AND s.scope = $4), \
+       $2, \
+       (SELECT d.template_id FROM prompt_schemes d \
+         WHERE d.user_id = $3 AND d.scope = $4 AND d.is_default LIMIT 1), \
+       (SELECT dt.id FROM prompt_templates dt \
+         WHERE dt.user_id = $3 AND dt.scope = $4 AND dt.is_default LIMIT 1)) \
+     LIMIT 1"
+}
+
+pub(crate) async fn resolve_scope_prompt_template_id(
+    pool: &PgPool,
+    scheme_id: Option<Uuid>,
+    template_id: Option<Uuid>,
+    user_id: Uuid,
+    scope: &str,
+) -> Result<Option<Uuid>, ApiError> {
+    sqlx::query_scalar(scope_prompt_template_resolution_query())
+        .bind(scheme_id)
+        .bind(template_id)
+        .bind(user_id)
+        .bind(scope)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to resolve scoped prompt template"))
+}
+
+pub(crate) async fn load_scope_template_blocks(
+    pool: &PgPool,
+    template_id: Uuid,
+) -> Result<Vec<RenderPreviewInputBlock>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load scoped prompt blocks"))?;
+    Ok(rows
+        .into_iter()
+        .map(render_preview_input_block_from_pg)
+        .collect())
+}
+
+/// 渲染后的模板分段,与 chat 的 ChatTemplateSections 同构:system 块按
+/// order_no 拼前导,其余块作为 (role, content) 追加段。独立成版是为了
+/// 不动已经接通的 chat 路径。
+pub(crate) struct RenderedTemplateSections {
+    pub system: Vec<String>,
+    pub role_blocks: Vec<(String, String)>,
+}
+
+pub(crate) fn rendered_template_sections(blocks: Vec<RenderPreviewBlock>) -> RenderedTemplateSections {
+    let mut system = Vec::new();
+    let mut role_blocks = Vec::new();
+    for block in blocks {
+        let content = block.content.trim().to_string();
+        if content.is_empty() {
+            continue;
+        }
+        if block.role == "system" {
+            system.push(content);
+        } else {
+            role_blocks.push((block.role, content));
+        }
+    }
+    RenderedTemplateSections {
+        system,
+        role_blocks,
+    }
+}
+
+/// 把目录里声明了该 scope 的变量全部 seed 为空:未供给的已知变量
+/// (如 diary/moment 场景下的 `chat.current_input`)渲染成空串而不是
+/// 泄漏原始 `{{...}}`;未知变量按 preview 语义透传。
+pub(crate) fn seed_scope_variables(scope: &str) -> HashMap<String, HashMap<String, String>> {
+    let mut context: HashMap<String, HashMap<String, String>> = HashMap::new();
+    for namespace in prompt_variable_catalog_contracts().namespaces {
+        let values = context.entry(namespace.namespace).or_default();
+        for variable in namespace.variables {
+            if variable.scopes.iter().any(|candidate| candidate == scope) {
+                values.entry(variable.key).or_default();
+            }
+        }
+    }
+    context
+}
+
+/// diary / moment 生成时的变量上下文:system.*(按用户时区)+ 默认身份的
+/// user.* + system.character_name + memory.chat_hits(召回文本)。这两个
+/// 场景没有"当前输入/最近消息",对应变量保持 seed 的空值。
+/// system/user 上下文加载失败按 F8 降级为空——模板变量缺供给不阻断生成。
+pub(crate) async fn build_scope_generation_variable_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    scope: &str,
+    character_name: &str,
+    timezone: &str,
+    memory_text: &str,
+) -> HashMap<String, HashMap<String, String>> {
+    let mut context = seed_scope_variables(scope);
+    let system = build_preview_system_context(pool, timezone)
+        .await
+        .unwrap_or_default();
+    let system_values = context.entry("system".to_string()).or_default();
+    system_values.extend(system);
+    system_values.insert("character_name".to_string(), character_name.to_string());
+    let user = load_default_profile_user_context(pool, user_id).await;
+    context.entry("user".to_string()).or_default().extend(user);
+    if !memory_text.trim().is_empty() {
+        context
+            .entry("memory".to_string())
+            .or_default()
+            .insert("chat_hits".to_string(), memory_text.to_string());
+    }
+    context
+}
+
+/// 默认身份的 user.* 上下文:diary/moment 生成不绑会话,身份语义取账号
+/// 默认身份;没有身份(理论不该发生)时给空映射,变量渲染为空。
+async fn load_default_profile_user_context(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> HashMap<String, String> {
+    let profile_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM user_profiles WHERE user_id = $1 AND is_default LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    match profile_id {
+        Some(profile_id) => load_profile_user_context(pool, user_id, profile_id)
+            .await
+            .unwrap_or_default(),
+        None => HashMap::new(),
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/render-preview",
+    tag = "prompts",
+    request_body = RenderPreviewRequest,
+    responses(
+        (status = 200, description = "Rendered prompt blocks with variable substitution; total_token_estimate is a deterministic chars/4 heuristic, present only when a usable model preset context exists", body = RenderPreviewResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template or model preset not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn render_preview(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2671,17 +2950,42 @@ async fn load_settings_model_context(
     Ok((profiles_by_task, defaults_by_task, presets_by_id))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/variables",
+    tag = "prompts",
+    params(
+        ("scope" = Option<String>, Query, description = "Optional task hint (chat, diary, moment); the unified catalog is always returned"),
+    ),
+    responses(
+        (status = 200, description = "Unified prompt variable catalog grouped by namespace", body = PromptVariableCatalogContracts),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_variables(
     Query(query): Query<PromptVariablesQuery>,
     _user: AuthUser,
 ) -> Json<PromptVariableCatalogContracts> {
-    // Python accepts `scope` for backwards compatibility but returns the unified
-    // catalog for every scope. Keep the same no-op behavior in this unmounted
-    // prep handler so it can be route-mounted only after owner-transfer gates.
+    // `scope` is an optional task hint; this endpoint always returns the unified
+    // variable catalog.
     let _ = query.scope;
     Json(prompt_variable_catalog_contracts())
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates",
+    tag = "prompts",
+    request_body = PromptTemplateCreateRequest,
+    responses(
+        (status = 201, description = "Prompt template created", body = PromptTemplateResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Bound character not found", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_template(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2709,6 +3013,20 @@ pub async fn create_template(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates",
+    tag = "prompts",
+    params(
+        ("scope" = Option<String>, Query, description = "Filter by scope (chat, diary, moment)"),
+        ("character_id" = Option<Uuid>, Query, description = "Filter by bound character id"),
+    ),
+    responses(
+        (status = 200, description = "Prompt templates owned by the current user (defaults auto-provisioned), ordered by created_at asc", body = [PromptTemplateResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_templates(
     State(state): State<AppState>,
     user: AuthUser,
@@ -2743,6 +3061,18 @@ pub async fn list_templates(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates/{template_id}",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 200, description = "Template detail with its blocks ordered by order_no", body = PromptTemplateDetailResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2780,6 +3110,21 @@ pub async fn get_template(
     }))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/prompts/templates/{template_id}",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    request_body = PromptTemplateUpdateRequest,
+    responses(
+        (status = 200, description = "Template updated", body = PromptTemplateResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify protected fields of a default template", body = ErrorBody),
+        (status = 404, description = "Template or bound character not found", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2812,6 +3157,19 @@ pub async fn update_template(
     )))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/prompts/templates/{template_id}",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 204, description = "Template deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot delete a default template", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2829,6 +3187,18 @@ pub async fn delete_template(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates/{template_id}/duplicate",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 201, description = "Template duplicated with all its blocks; the copy is named \"<name> (副本)\" and is not a default", body = PromptTemplateDetailResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn duplicate_template(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2900,6 +3270,18 @@ pub async fn duplicate_template(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates/{template_id}/blocks",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 200, description = "Blocks of the template ordered by order_no", body = [PromptBlockResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_template_blocks(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2931,6 +3313,21 @@ pub async fn list_template_blocks(
     ))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates/{template_id}/blocks",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    request_body = PromptBlockCreateRequest,
+    responses(
+        (status = 201, description = "Block created", body = PromptBlockResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+        (status = 422, description = "Invalid role, title, content, or order_no", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_block(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2962,6 +3359,21 @@ pub async fn create_block(
     ))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/prompts/blocks/{block_id}",
+    tag = "prompts",
+    params(("block_id" = Uuid, Path, description = "Block id")),
+    request_body = PromptBlockUpdateRequest,
+    responses(
+        (status = 200, description = "Block updated", body = PromptBlockResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Block not found", body = ErrorBody),
+        (status = 422, description = "Invalid role, title, or order_no", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_block(
     Path(block_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2991,6 +3403,19 @@ pub async fn update_block(
     Ok(Json(response_from_block(block_row_from_pg(row))))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/prompts/blocks/{block_id}",
+    tag = "prompts",
+    params(("block_id" = Uuid, Path, description = "Block id")),
+    responses(
+        (status = 204, description = "Block deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Block not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_block(
     Path(block_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3010,6 +3435,22 @@ pub async fn delete_block(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompts/templates/{template_id}/blocks/reorder",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    request_body = PromptBlockReorderRequest,
+    responses(
+        (status = 200, description = "Blocks reordered; returns the full block list in the new order", body = [PromptBlockResponse]),
+        (status = 400, description = "A block id does not belong to this template", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default template", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+        (status = 422, description = "block_ids must contain at least 1 item", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn reorder_blocks(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3064,6 +3505,18 @@ pub async fn reorder_blocks(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompts/templates/{template_id}/bound-characters",
+    tag = "prompts",
+    params(("template_id" = Uuid, Path, description = "Template id")),
+    responses(
+        (status = 200, description = "Characters bound to this template directly or via a scheme", body = [CharacterResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Template not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_template_bound_characters(
     Path(template_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3117,6 +3570,19 @@ pub async fn get_template_bound_characters(
     Ok(Json(bound))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/prompt-schemes",
+    tag = "prompts",
+    request_body = PromptSchemeCreateRequest,
+    responses(
+        (status = 201, description = "Prompt scheme created", body = PromptSchemeResponse),
+        (status = 400, description = "template_id does not reference a template of the same scope", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_scheme(
     State(state): State<AppState>,
     user: AuthUser,
@@ -3149,6 +3615,19 @@ pub async fn create_scheme(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompt-schemes",
+    tag = "prompts",
+    params(
+        ("scope" = Option<String>, Query, description = "Filter by scope (chat, diary, moment)"),
+    ),
+    responses(
+        (status = 200, description = "Prompt schemes owned by the current user (defaults auto-provisioned), ordered by created_at asc", body = [PromptSchemeResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_schemes(
     State(state): State<AppState>,
     user: AuthUser,
@@ -3180,6 +3659,18 @@ pub async fn list_schemes(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompt-schemes/{scheme_id}",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    responses(
+        (status = 200, description = "Prompt scheme detail", body = PromptSchemeResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_scheme(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3204,6 +3695,22 @@ pub async fn get_scheme(
     )))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/prompt-schemes/{scheme_id}",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    request_body = PromptSchemeUpdateRequest,
+    responses(
+        (status = 200, description = "Scheme updated", body = PromptSchemeResponse),
+        (status = 400, description = "template_id does not reference a template of the same scope", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot modify a default scheme", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+        (status = 422, description = "Invalid name or scope", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_scheme(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3242,6 +3749,20 @@ pub async fn update_scheme(
     )))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/prompt-schemes/{scheme_id}",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    responses(
+        (status = 204, description = "Scheme deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 403, description = "Cannot delete a default scheme", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+        (status = 409, description = "Scheme is still bound to one or more characters", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_scheme(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3269,6 +3790,18 @@ fn scheme_scope_field(scope: &str) -> Result<&'static str, ApiError> {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/prompt-schemes/{scheme_id}/bound-characters",
+    tag = "prompts",
+    params(("scheme_id" = Uuid, Path, description = "Scheme id")),
+    responses(
+        (status = 200, description = "Characters bound to this scheme in its scope slot", body = [CharacterResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Scheme not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_scheme_bound_characters(
     Path(scheme_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3303,6 +3836,20 @@ pub async fn get_scheme_bound_characters(
         .map(Json)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/model-presets",
+    tag = "model-presets",
+    params(
+        ("preset_type" = Option<String>, Query, description = "Filter by preset type (one of: text, image_generation)"),
+    ),
+    responses(
+        (status = 200, description = "Global, enabled and valid model presets ordered by created_at asc; for the chat model picker", body = [ModelPresetResponse]),
+        (status = 400, description = "Unknown preset_type", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_model_presets(
     State(state): State<AppState>,
     _user: AuthUser,
@@ -3346,6 +3893,18 @@ pub async fn list_model_presets(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/model-presets/{preset_id}",
+    tag = "model-presets",
+    params(("preset_id" = Uuid, Path, description = "Model preset id")),
+    responses(
+        (status = 200, description = "Model preset detail", body = ModelPresetResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Model preset not found, disabled, or invalid", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_model_preset(
     Path(preset_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -3582,6 +4141,18 @@ pub async fn list_settings_models(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/settings/models/{task_type}",
+    tag = "settings",
+    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment")),
+    responses(
+        (status = 200, description = "Effective model assignment for the task; model is null when nothing usable is configured", body = SettingsModelResponse),
+        (status = 400, description = "Unknown task_type", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_settings_model(
     Path(path): Path<SettingsModelsPath>,
     State(state): State<AppState>,
@@ -3682,6 +4253,66 @@ mod tests {
     use chrono::{DateTime, Utc};
     use uuid::Uuid;
 
+    #[test]
+    fn scope_template_resolution_query_encodes_binding_fallback_chain() {
+        let query = scope_prompt_template_resolution_query();
+        // 与 chat 版同构,但 scope 走 $4 参数(diary / moment / 未来扩展)。
+        assert!(query.contains("FROM prompt_templates t"));
+        assert!(query.contains("t.user_id = $3 AND t.scope = $4"));
+        assert!(query.contains("FROM prompt_schemes s"));
+        assert!(query.contains("s.id = $1"));
+        assert!(query.contains("$2"));
+        assert!(query.contains("d.is_default"));
+        assert!(query.contains("dt.is_default"));
+        assert!(query.contains("COALESCE"));
+    }
+
+    #[test]
+    fn seed_scope_variables_blanks_declared_variables_for_scope() {
+        let context = seed_scope_variables("moment");
+        // 目录声明了 moment scope 的已知变量全部置空(渲染为空串而非 {{...}})。
+        assert_eq!(context["system"].get("date"), Some(&String::new()));
+        assert_eq!(context["user"].get("username"), Some(&String::new()));
+        assert_eq!(context["memory"].get("chat_hits"), Some(&String::new()));
+        assert_eq!(context["chat"].get("current_input"), Some(&String::new()));
+        // diary scope 同样覆盖(unified scopes)。
+        let diary = seed_scope_variables("diary");
+        assert_eq!(diary["memory"].get("chat_hits"), Some(&String::new()));
+    }
+
+    #[test]
+    fn rendered_template_sections_splits_and_skips_empty() {
+        let blocks = vec![
+            RenderPreviewBlock {
+                block_id: Uuid::new_v4(),
+                role: "system".to_string(),
+                title: "a".to_string(),
+                content: "你是发朋友圈的伙伴。".to_string(),
+                segments: vec![],
+            },
+            RenderPreviewBlock {
+                block_id: Uuid::new_v4(),
+                role: "system".to_string(),
+                title: "blank".to_string(),
+                content: "   ".to_string(),
+                segments: vec![],
+            },
+            RenderPreviewBlock {
+                block_id: Uuid::new_v4(),
+                role: "user".to_string(),
+                title: "b".to_string(),
+                content: "口吻:轻快".to_string(),
+                segments: vec![],
+            },
+        ];
+        let sections = rendered_template_sections(blocks);
+        assert_eq!(sections.system, vec!["你是发朋友圈的伙伴。".to_string()]);
+        assert_eq!(
+            sections.role_blocks,
+            vec![("user".to_string(), "口吻:轻快".to_string())]
+        );
+    }
+
     use super::{
         ACCESSIBLE_MODEL_PRESET_SQL, AdminModelTaskDefaultRow, BoundCharacterRow,
         CREATE_PROMPT_TEMPLATE_SQL, CharacterTemplateBindingRow, ModelPresetCreateRequest,
@@ -3690,17 +4321,19 @@ mod tests {
         PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
         PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
-        RenderPreviewInputBlock, RenderPreviewRequest, SettingsGenerationConfig,
-        SettingsModelProfileRow, SettingsModelUpdateRequest, SettingsModelsPath,
-        UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
-        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
+        RenderPreviewBlock, RenderPreviewInputBlock, RenderPreviewRequest,
+        SettingsGenerationConfig, SettingsModelProfileRow, SettingsModelUpdateRequest,
+        SettingsModelsPath, UPDATE_PROMPT_TEMPLATE_SQL, build_model_preset_update_plan,
+        chat_recent_messages_count, count_scheme_bindings_from_rows,
+        count_template_bindings_from_rows, create_block,
         create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
         default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
         get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
         list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
-        render_preview, render_preview_prep_response, response_from_block,
-        response_from_bound_character, response_from_model_preset, response_from_scheme,
-        response_from_settings_model, response_from_template, scheme_scope_field,
+        render_preview, render_preview_prep_response, rendered_template_sections,
+        response_from_block, response_from_bound_character, response_from_model_preset,
+        response_from_scheme, response_from_settings_model, response_from_template,
+        scheme_scope_field, scope_prompt_template_resolution_query, seed_scope_variables,
         select_bound_character_columns, update_block, update_model_preset, update_scheme,
         update_settings_model, update_template, validate_default_template_update,
         validate_model_preset, validate_model_preset_create, validate_model_preset_key,
@@ -3713,7 +4346,6 @@ mod tests {
         app::AppState, prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
         public_api::middleware::AuthUser,
     };
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -3729,7 +4361,7 @@ mod tests {
     }
 
     fn state_with_encryption_key() -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        let mut state = AppState::test_stub();
         state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
         state
     }
@@ -3951,7 +4583,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prompt_variables_public_handler_prep_ignores_legacy_scope_like_python() {
+    async fn prompt_variables_public_handler_prep_ignores_legacy_scope_like_current() {
         let Json(response) = list_variables(
             Query(PromptVariablesQuery {
                 scope: Some("chat".to_string()),
@@ -4141,7 +4773,7 @@ mod tests {
     }
 
     #[test]
-    fn model_preset_write_sidecar_validates_payload_like_python_schema() {
+    fn model_preset_write_sidecar_validates_payload_like_current_schema() {
         let err = validate_model_preset_create(&ModelPresetCreateRequest {
             name: "".to_string(),
             provider: "openai".to_string(),
@@ -4226,7 +4858,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4289,7 +4921,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4339,7 +4971,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_model_write_sidecar_validators_match_python_schema_bounds() {
+    fn settings_model_write_sidecar_validators_match_current_schema_bounds() {
         validate_settings_model_assignment(&SettingsModelUpdateRequest {
             assignment_mode: "custom".to_string(),
             model_preset_id: Some(
@@ -4509,8 +5141,74 @@ mod tests {
         );
     }
 
+    fn recent_messages_block(content: &str, enabled: bool) -> RenderPreviewInputBlock {
+        RenderPreviewInputBlock {
+            block_id: Uuid::new_v4(),
+            role: "system".to_string(),
+            title: "recent".to_string(),
+            content: content.to_string(),
+            enabled,
+            order_no: 0,
+        }
+    }
+
     #[test]
-    fn prompt_render_preview_public_handler_prep_keeps_non_python_regex_placeholders_as_text() {
+    fn chat_recent_messages_count_defaults_parses_and_clamps() {
+        assert_eq!(chat_recent_messages_count(&[]), 10);
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block("{{chat.recent_messages}}", true)]),
+            10
+        );
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=3)}}",
+                true
+            )]),
+            3
+        );
+        // Disabled blocks do not contribute parameters.
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=3)}}",
+                false
+            )]),
+            10
+        );
+        // Later occurrences override earlier ones.
+        assert_eq!(
+            chat_recent_messages_count(&[
+                recent_messages_block("{{chat.recent_messages(count=3)}}", true),
+                recent_messages_block("{{chat.recent_messages(count=7)}}", true),
+            ]),
+            7
+        );
+        // Invalid values fall back to the default; huge values clamp to the
+        // catalog contract maximum.
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=abc)}}",
+                true
+            )]),
+            10
+        );
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=9999)}}",
+                true
+            )]),
+            100
+        );
+        assert_eq!(
+            chat_recent_messages_count(&[recent_messages_block(
+                "{{chat.recent_messages(count=0)}}",
+                true
+            )]),
+            1
+        );
+    }
+
+    #[test]
+    fn prompt_render_preview_public_handler_prep_keeps_non_current_regex_placeholders_as_text() {
         let context = HashMap::from([
             (
                 "user".to_string(),
@@ -4560,7 +5258,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_template_write_sidecar_validators_match_python_schema_bounds() {
+    fn prompt_template_write_sidecar_validators_match_current_schema_bounds() {
         validate_prompt_template_create(&PromptTemplateCreateRequest {
             name: "Chat Template".to_string(),
             scope: "chat".to_string(),
@@ -4608,7 +5306,6 @@ mod tests {
                 name: Some("Renamed".to_string()),
                 scope: Some("diary".to_string()),
                 character_id: NullablePatchField::Null,
-                ..PromptTemplateUpdateRequest::default()
             },
         )
         .expect_err("default template identity fields should be blocked");
@@ -4621,7 +5318,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_block_write_sidecar_validators_match_python_schema_bounds() {
+    fn prompt_block_write_sidecar_validators_match_current_schema_bounds() {
         validate_prompt_block_create(&PromptBlockCreateRequest {
             role: "system".to_string(),
             title: "Persona".to_string(),
@@ -4679,7 +5376,7 @@ mod tests {
     async fn prompt_template_write_sidecar_valid_requests_reach_db_pool_boundary() {
         let template_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse");
-        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let state = axum::extract::State(AppState::test_stub());
 
         let err = create_template(
             state.clone(),
@@ -4751,7 +5448,7 @@ mod tests {
             Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse");
         let block_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000021").expect("uuid should parse");
-        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let state = axum::extract::State(AppState::test_stub());
 
         let err = create_block(
             axum::extract::Path(template_id),
@@ -4791,7 +5488,7 @@ mod tests {
     #[tokio::test]
     async fn prompt_templates_valid_request_reaches_db_pool_boundary() {
         let err = list_templates(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Query(PromptTemplatesQuery {
                 scope: Some("chat".to_string()),
@@ -4811,7 +5508,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4827,7 +5524,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000020").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4840,7 +5537,7 @@ mod tests {
     #[tokio::test]
     async fn prompt_render_preview_valid_request_reaches_db_pool_boundary() {
         let err = render_preview(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Json(RenderPreviewRequest {
                 template_id: Uuid::parse_str("00000000-0000-0000-0000-000000000020")
@@ -4861,7 +5558,7 @@ mod tests {
     }
 
     #[test]
-    fn prompt_scheme_write_sidecar_validators_match_python_schema_bounds() {
+    fn prompt_scheme_write_sidecar_validators_match_current_schema_bounds() {
         validate_prompt_scheme_create(&PromptSchemeCreateRequest {
             name: "Chat Scheme".to_string(),
             scope: "chat".to_string(),
@@ -4894,7 +5591,7 @@ mod tests {
     async fn prompt_scheme_write_sidecar_valid_requests_reach_db_pool_boundary() {
         let scheme_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse");
-        let state = axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let state = axum::extract::State(AppState::test_stub());
 
         let err = create_scheme(
             state.clone(),
@@ -4931,7 +5628,7 @@ mod tests {
     #[tokio::test]
     async fn prompt_schemes_valid_request_reaches_db_pool_boundary() {
         let err = list_schemes(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Query(PromptSchemesQuery {
                 scope: Some("chat".to_string()),
@@ -4950,7 +5647,7 @@ mod tests {
             axum::extract::Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse"),
             ),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -4963,7 +5660,7 @@ mod tests {
     #[tokio::test]
     async fn model_presets_valid_request_reaches_db_pool_boundary() {
         let err = list_model_presets(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Query(ModelPresetsQuery {
                 preset_type: Some("image_generation".to_string()),
@@ -4978,12 +5675,11 @@ mod tests {
 
     #[tokio::test]
     async fn settings_models_valid_request_reaches_db_pool_boundary() {
-        let err = list_settings_models(
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err("valid request should reach db pool boundary while handler remains unmounted");
+        let err = list_settings_models(axum::extract::State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err(
+                "valid request should reach db pool boundary while handler remains unmounted",
+            );
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -4995,7 +5691,7 @@ mod tests {
             axum::extract::Path(SettingsModelsPath {
                 task_type: "main_chat".to_string(),
             }),
-            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            axum::extract::State(AppState::test_stub()),
             sample_user(),
             Json(SettingsModelUpdateRequest {
                 assignment_mode: "follow_admin".to_string(),

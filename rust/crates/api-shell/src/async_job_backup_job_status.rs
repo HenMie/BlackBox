@@ -16,7 +16,7 @@ pub struct AsyncJobBackupStatusJobContract {
     pub export_file_exists: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AsyncJobBackupStatusResponseContract {
     pub id: String,
     pub job_type: String,
@@ -472,7 +472,7 @@ mod tests {
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../backend/tests/fixtures/rust_parity")
+            .join("../../fixtures")
             .join(file_name)
     }
 

@@ -89,12 +89,12 @@ mod tests {
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../backend/tests/fixtures/rust_parity")
+            .join("../../fixtures")
             .join(file_name)
     }
 
     #[test]
-    fn aes_gcm_roundtrip_matches_python_contract() {
+    fn aes_gcm_roundtrip_matches_persisted_contract() {
         let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
             .expect("fixture should exist");
         let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");

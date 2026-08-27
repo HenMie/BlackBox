@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ImportSuccessResponseContract {
     pub job_id: String,
     pub status: String,
@@ -58,7 +58,7 @@ mod tests {
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../backend/tests/fixtures/rust_parity")
+            .join("../../fixtures")
             .join(file_name)
     }
 

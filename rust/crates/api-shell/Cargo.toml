@@ -4,6 +4,27 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autobins = false
+
+[[bin]]
+name = "blackbox-api"
+path = "src/main.rs"
+
+[[bin]]
+name = "blackbox-worker"
+path = "src/bin/blackbox-worker.rs"
+
+[[bin]]
+name = "blackbox-scheduler"
+path = "src/bin/blackbox-scheduler.rs"
+
+[[bin]]
+name = "blackbox-bootstrap-admin"
+path = "src/bin/blackbox-bootstrap-admin.rs"
+
+[[bin]]
+name = "dump-openapi"
+path = "src/bin/dump-openapi.rs"
 
 [dependencies]
 async-trait = "0.1"
@@ -11,6 +32,7 @@ axum.workspace = true
 base64.workspace = true
 chrono.workspace = true
 futures-util = "0.3"
+rand.workspace = true
 redis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -21,10 +43,12 @@ reqwest.workspace = true
 url.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+utoipa.workspace = true
 uuid.workspace = true
 walkdir.workspace = true
 flate2.workspace = true
 tar.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
 blackbox-auth = { path = "../auth" }
 blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }

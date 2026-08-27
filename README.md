@@ -1,335 +1,47 @@
 # BlackBox
 
-[English](README.en.md)
+BlackBox 的生产后端是 Rust workspace，客户端契约面为 `/api/v1`。本仓库
+仍保留 `frontend/` 源码供独立演进，但它不属于部署拓扑。后端运行、迁移、
+队列和定时任务不依赖任何 Python 或 Node.js 文件。
 
-BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网关、
-Hindsight 长期记忆、流式聊天、贴纸系统、提示词模板、
-日历纪念日、聊天记录导入、后台管理、AI 日记和 AI 动态等能力。
+## 后端运行单元
 
-## 核心能力
+- `blackbox-api`：认证、聊天、记忆、媒体、社交、日记、日历、贴纸、备份恢复和管理 API。
+- `blackbox-worker`：export、backup、restore、maintenance、moments、diary 队列任务。
+- `blackbox-scheduler`：周期任务调度和 Redis 租约去重。
+- `blackbox-migrate`：一次性 SQLx migration runner，必须先于其他 Rust 服务执行。
+- PostgreSQL、Redis、Hindsight：外部基础设施；服务器 `STORAGE_PATH` 持久卷保存 artifact。
 
-- 多模型网关：统一接入 OpenAI、DeepSeek、Gemini、Claude、NovelAI
-- 长期记忆：使用 Hindsight 管理记忆召回、来源文档和心理模型
-- 流式聊天：SSE 实时输出，支持分支会话与消息重生成
-- 聊天记录导入：支持 SillyTavern JSONL 与 LobeHub JSON 导入
-- 贴纸系统：自定义贴纸包，支持 `[sticker:keyword]` 自动匹配
-- 提示词引擎：模板/块管理、Prompt Scheme、`{{namespace.key}}` 变量注入
-- 日历纪念日：角色月历视图与周年纪念日配置
-- 后台管理：用户管理、审计日志、全局模型预设
-- 用户档案：多档案管理与默认档案切换
-- AI 日记与动态：从上下文自动生成日记和社交内容
-- 图像生成：NovelAI/Gemini 图像能力接入聊天流程
-- 异步任务：Rust worker 负责导入导出、备份、恢复、日记/动态调度与维护任务
-- Token 统计：请求级账本、按日聚合和历史图表
+## 快速启动
 
-## 架构概览
-
-```text
-┌──────────────┐     ┌──────────────┐
-│   Frontend   │────▶│   Gateway    │────▶│  Rust API    │
-│  Next.js 16  │ API │    Nginx     │ API │ api-shell    │
-│  React 19    │ SSE │  route map   │ SSE │ Rust workers │
-│  Tailwind 4  │     │              │     │              │
-└──────────────┘     └──────┬───────┘     └──────┬───────┘
-                            │                    │
-                    ┌───────┴────────────────────┴───────┐
-                    │                                    │
-              ┌─────┴─────┐                       ┌─────┴─────┐
-              │ PostgreSQL │                       │   Redis   │
-              │  pgvector  │                       │  7-alpine │
-              └────────────┘                       └───────────┘
-```
-
-| 层 | 技术栈 |
-| --- | --- |
-| 前端 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zustand, shadcn/ui |
-| 后端 | Rust workspace（`api-shell`、workers、`provider-gateway`、`runtime-kernel`）；Python 仅用于 Alembic 迁移与测试工具 |
-| 数据库 | PostgreSQL 16 + pgvector |
-| 缓存 | Redis 7 |
-| 鉴权 | JWT (HS256) + Access/Refresh 轮换 |
-
-## 快速开始
-
-### 先决条件
-
-- Docker + Docker Compose v2
-- 本地开发额外需要：Rust 工具链、Python 3.12+（Alembic/测试工具）、Node.js 20+
-
-### 生产部署（Docker Compose）
-
-```bash
-# 1) 克隆仓库
-git clone <repo-url> blackbox && cd blackbox
-
-# 2) 生成环境文件
+```sh
 cp .env.example .env
-
-# 3) 编辑 .env，至少设置：
-#    SECRET_KEY（随机 64 位字符串）
-#    POSTGRES_PASSWORD（强密码）
-#    ENCRYPTION_KEY（按 .env.example 指令生成）
-
-# 4) 安装迁移工具并启动数据库
 make dev-setup
-docker compose up -d postgres
-
-# 5) 迁移成功后启动服务；迁移失败时不会继续部署
-make migrate && docker compose pull && docker compose up -d
-
-# 6) 验证服务
-docker compose ps
-curl http://localhost:3000/healthz
-curl http://localhost:3000/api/v1/auth/register-status
-```
-
-启动后默认地址：
-
-- 前端 / 网关：http://localhost:3000
-- API 入口：http://localhost:3000/api
-- Rust API：compose 内部服务 `blackbox-rust-api:8080`；本地 `make dev` 时为 `http://localhost:8080`
-
-BlackBox 只发布 `chouann/blackbox-rust` 和 `chouann/blackbox-web` 两个项目镜像。API、Worker、Scheduler、frontend 和 gateway 仍是独立容器，但同族容器共享同一个镜像版本。
-
-### 本地开发
-
-默认开发栈已经切到 Rust：`make dev` 会启动 Postgres、Redis、Alembic 迁移、Rust API、Rust workers 和前端；不会启动 Python `uvicorn` 或 TaskIQ。
-
-```bash
-# 1) 首次安装依赖并生成本地 env 文件
-make dev-setup
-
-# 2) 启动完整 Rust 开发栈
+make dev-migrate
 make dev
+make bootstrap-admin ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='use-a-real-secret'
 ```
 
-默认地址：
+`make dev` 启动 PostgreSQL、Redis、Hindsight、Rust API、worker 和 scheduler。
+生产部署使用 `docker-compose.yml` 的 Rust-only 服务拓扑，不包含 Web 前端。
 
-- 前端：`http://localhost:3000`
-- Rust API：`http://localhost:8080`
-- 前端 `/api/*` 代理：默认指向 Rust API（`BACKEND_ORIGIN=http://127.0.0.1:8080`）
+## API 约定
 
-单独启动某一层时可使用：
+错误响应统一包含 `code`、`message`、`request_id`、`retryable` 和可选
+`field_errors`。列表接口使用稳定排序的 cursor 分页。可重试写操作使用
+`Idempotency-Key`，请求 hash 和原始响应由 PostgreSQL 保存。聊天 run 返回
+SSE protocol version 1，事件带单调 `event_id`、heartbeat 和明确终态。
 
-```bash
-make dev-infra      # Postgres + Redis + Hindsight
-make dev-migrate    # Alembic 迁移（Python 工具链保留为 schema migration truth）
-make dev-rust-api
-make dev-rust-export-worker
-make dev-rust-backup-worker
-make dev-rust-restore-worker
-make dev-rust-maintenance-worker
-make dev-frontend
+媒体、生成图、备份、导出、导入和恢复文件使用逻辑 `storage_key`；业务代码
+不拼接绝对路径。写入经过临时文件、checksum、`fsync`、不可覆盖提交和原子
+rename，读取按用户权限校验。
+
+## 验证
+
+```sh
+cd rust && cargo fmt --all -- --check
+cd rust && cargo clippy --workspace --all-targets --all-features -- -D warnings
+cd rust && cargo test --workspace
 ```
 
-### 环境文件策略
-
-运行时仅使用两份环境文件：
-
-- `.env`：生产环境
-- `.env.dev`：开发/测试环境
-
-对应模板：
-
-- `.env.example` -> `.env`
-- `.env.dev.example` -> `.env.dev`
-
-```bash
-cp .env.example .env
-cp .env.dev.example .env.dev
-```
-
-E2E 图像生成链路常用变量（写入 `.env.dev`）：
-
-- `E2E_LLM_BASE_URL`
-- `E2E_LLM_API_KEY`
-- `E2E_LLM_MODEL`
-- `E2E_NOVELAI_API_KEY`
-
-### Windows 开发脚本
-
-推荐使用统一编排脚本：
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Doctor
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Rebuild
-pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Start
-```
-
-常用动作：
-
-- `Start`：启动开发环境
-- `Stop`：停止开发环境
-- `Status`：查看运行状态
-- `Rebuild`：清理并重建
-- `Doctor`：诊断依赖、端口和 Docker 健康状态
-
-### macOS 开发脚本
-
-当前仓库也提供了适配 macOS 的启动 / 停止脚本：
-
-```bash
-chmod +x scripts/dev-start-mac.sh scripts/dev-stop-mac.sh
-./scripts/dev-start-mac.sh
-./scripts/dev-stop-mac.sh
-```
-
-脚本会复用仓库现有的 `make dev-*` 目标，并自动完成：
-
-- 检查 `docker`、`python3`、`npm`、`make`
-- 缺失依赖时执行 `make dev-setup`
-- 同步 `.env.dev` 到 `backend/.env`
-- 启动 Postgres / Redis、执行 Alembic 迁移
-- 拉起 Rust API、Rust workers、frontend（不启动 Python `uvicorn` / TaskIQ）
-
-运行日志会写入 `.zcf/run/`。
-
-## 环境变量
-
-| 变量 | 默认值 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `DATABASE_URL` | `postgresql+asyncpg://blackbox:blackbox@postgres:5432/blackbox` | 是 | PostgreSQL 连接串 |
-| `REDIS_URL` | `redis://redis:6379/0` | 是 | Redis 连接串 |
-| `SECRET_KEY` | `change-me-to-a-random-64-char-string` | 是 | JWT 签名密钥 |
-| `POSTGRES_DB` | `blackbox` | 否 | 数据库名 |
-| `POSTGRES_USER` | `blackbox` | 否 | 数据库用户 |
-| `POSTGRES_PASSWORD` | `blackbox` | 是 | 数据库密码 |
-| `POSTGRES_PORT` | `5432` | 否 | PostgreSQL 对外映射端口 |
-| `REDIS_PORT` | `6379` | 否 | Redis 对外映射端口 |
-| `STORAGE_PATH` | `/app/storage` | 否 | 媒体与导入导出文件存储路径 |
-| `CORS_ORIGINS` | `["http://localhost:3000"]` | 否 | 允许跨域来源（JSON 数组） |
-| `ENCRYPTION_KEY` | 空 | 是 | API Key 加密密钥（Base64 编码 32 字节） |
-| `NEXT_PUBLIC_API_URL` | `/api` | 否 | 前端 API 基础路径（默认走 `/api` 代理） |
-| `RUST_API_PORT` | `8080` | 否 | Rust API 主机端口 |
-| `DEFAULT_API_UPSTREAM` | `blackbox-rust-api:8080` / `127.0.0.1:8080` | 否 | 默认 `/api` 上游，生产/开发模板均指向 Rust API |
-| `RUST_RUNTIME_MODE` | `candidate_write` | 否 | Rust API/worker 运行模式 |
-| `BACKEND_ORIGIN` | `http://127.0.0.1:8080` | 否 | 前端开发代理上游 |
-| `FRONTEND_PORT` | `3000` | 否 | 前端主机端口 |
-| `ADMIN_EMAIL` | 未设置 | 否 | 启动时自动提升为管理员的邮箱 |
-| `JWT_ACCESS_TTL_MINUTES` | `15` | 否 | Access Token 过期时间（分钟） |
-| `JWT_REFRESH_TTL_DAYS` | `7` | 否 | Refresh Token 过期时间（天） |
-
-生成 `ENCRYPTION_KEY` 示例：
-
-```bash
-python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
-```
-
-## API 概览
-
-统一前缀：`/api/v1/`，鉴权方式：
-`Authorization: Bearer <token>`。
-
-| 领域 | 路由前缀 | 主要能力 |
-| --- | --- | --- |
-| Auth | `/auth` | 注册、登录、刷新 Token |
-| Admin | `/admin` | 管理员用户管理、审计日志、统计信息 |
-| Admin Model Presets | `/admin/model-presets` | 全局模型预设增删改查、校验与解密 |
-| User Profiles | `/user-profiles` | 用户档案 CRUD、默认档案切换 |
-| Characters | `/characters` | 角色 CRUD、记忆开关 |
-| Conversations | `/conversations` | 会话 CRUD、SSE 聊天、分支、重生成、编辑、历史导入 |
-| Memory | `/memory/{character_id}` | Hindsight 召回/反思、来源文档、心理模型与处理活动 |
-| Media | `/media` | 上传、列表、访问、删除 |
-| Stickers | `/stickers` | 贴纸包与贴纸管理、搜索、关键词匹配 |
-| Providers | `/providers/credentials` | 模型供应商凭据管理与校验 |
-| Model Config | `/settings/models` | 任务级模型分配 |
-| Model Presets | `/model-presets` | 全局模型预设只读与可用性校验 |
-| Prompt Schemes | `/prompt-schemes` | Prompt Scheme CRUD 与角色绑定关系 |
-| Prompts | `/prompts` | 模板与块管理、排序、渲染预览 |
-| Calendar | `/calendar` | 月历视图、纪念日 CRUD、节日偏好 |
-| Diary | `/social` | 以社交页内标签形式提供日记列表、按日查询与生成 |
-| Moments | `/social` | 以社交页内标签形式提供动态流、生成、点赞与评论 |
-| Token Usage | `/usage/tokens` | 用量历史与汇总 |
-| Backup / Export / Restore / Import | `/data` | 公共入口经 Rust API 与 gateway 路由 |
-
-## 项目结构
-
-```text
-blackbox/
-├── rust/                     # 默认后端运行时（API shell、workers、provider gateway）
-│   ├── Cargo.toml
-│   └── crates/
-├── backend/                  # Python 迁移与测试工具面（不构建生产运行镜像）
-│   ├── app/                  # Alembic 元数据与测试参考模块
-│   ├── tests/                # pytest 合约、审计与迁移守护测试
-│   ├── alembic/              # 数据库迁移
-│   └── requirements.txt
-├── frontend/                 # Next.js 前端
-│   ├── src/
-│   │   ├── app/              # 路由页面
-│   │   ├── components/       # UI 组件
-│   │   ├── hooks/            # 自定义 Hook
-│   │   ├── stores/           # Zustand 状态
-│   │   └── lib/              # API/SSE/工具库
-│   ├── tests/                # 前端 Vitest 测试
-│   └── package.json
-├── e2e/                      # Playwright E2E 测试
-├── tests/                    # 跨模块冒烟与性能脚本
-├── scripts/                  # 开发、迁移、审计与 Rust cutover materializer 脚本
-├── docker-compose.yml        # 生产编排
-├── docker-compose.dev.yml    # 开发基础设施
-├── Makefile                  # 跨平台开发与测试命令
-├── .env.example              # 生产环境模板
-├── .env.dev.example          # 开发环境模板
-└── storage/                  # 运行时存储
-```
-
-## 测试
-
-### 单元与集成测试
-
-```bash
-# 后端测试
-cd backend
-.venv/Scripts/activate
-python -m pytest
-
-# 前端测试
-cd frontend
-npm test
-
-# E2E（Playwright）
-cd e2e
-npx playwright test
-```
-
-### 端到端冒烟测试
-
-```bash
-cd backend
-.venv/Scripts/activate
-python ../tests/e2e_smoke_test.py --base-url http://localhost:8080
-
-# 跳过依赖 LLM 的场景
-python ../tests/e2e_smoke_test.py --skip-llm
-```
-
-### 性能基准
-
-```bash
-python ../tests/perf_benchmark.py --base-url http://localhost:8080 --iterations 10
-
-# 跳过 SSE 指标
-python ../tests/perf_benchmark.py --skip-llm
-```
-
-## 数据库迁移
-
-```bash
-cd backend
-alembic upgrade head
-alembic downgrade -1
-alembic revision -m "desc"
-```
-
-## LLM 供应商配置
-
-1. 打开 Web 设置页面。
-2. 添加供应商 API Key（OpenAI / DeepSeek / Gemini / Claude / NovelAI）。
-3. 按任务类型分配模型（`main_chat`、`image_generation`、`vision`）。
-4. 保存后开始对话。
-
-API Key 在存储层使用 AES-256-GCM 加密。
-
-## 许可证
-
-本项目为专有软件（Proprietary）。
+前端源码与前端测试不属于本次 Rust-only 后端重构范围。

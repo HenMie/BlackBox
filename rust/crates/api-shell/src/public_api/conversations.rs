@@ -1,9 +1,15 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    convert::Infallible,
+    future::Future,
+    time::Duration as StdDuration,
+};
 
 use axum::{
     Json,
+    body::{Body, Bytes},
     extract::{Multipart, Path, Query, State},
-    http::{HeaderName, StatusCode, header},
+    http::{HeaderMap, HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
@@ -11,51 +17,88 @@ use reqwest::Method as ReqwestMethod;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
+use super::idempotency::{
+    Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
+    complete as complete_idempotency, request_hash, required_key,
+};
+use super::prompts::{
+    RenderPreviewBlock, RenderPreviewInputBlock, build_preview_system_context,
+    chat_recent_messages_count, load_profile_user_context, render_preview_input_block_from_pg,
+    render_preview_prep_response,
+};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::{
-    CandidateMessageContentRequest, CandidateTextGenerateRequest,
-    ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
-    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
-    ConversationDeletePreflightRequest, ConversationUpdatePreflightError,
-    ConversationUpdatePreflightRequest,
+    BackendMessageContentRequest, BackendTextGenerateRequest, ConversationChatImportPreflightError,
+    ConversationChatImportPreflightRequest, ConversationCreatePreflightRequest,
+    ConversationDeletePreflightError, ConversationDeletePreflightRequest,
+    ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
     preflight_conversation_chat_import, preflight_conversation_create,
     preflight_conversation_delete, preflight_conversation_update,
+    prompt_variable_catalog_contracts,
 };
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ConversationsQuery {
+    /// `active` (default) or `archived`.
     pub status_filter: Option<String>,
     pub character_id: Option<Uuid>,
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
 pub struct ConversationCreateRequest {
     pub character_id: Uuid,
+    /// Omit to leave unset; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub title: NullablePatchField<String>,
+    /// Omit to use the default user profile.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub user_profile_id: NullablePatchField<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct ConversationUpdateRequest {
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub title: NullablePatchField<String>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub status: NullablePatchField<String>,
+    /// Omit to keep; `null` is rejected; a value rebinds the profile.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub user_profile_id: NullablePatchField<Uuid>,
+    /// Omit to keep; `null` is rejected; a value changes the model preset
+    /// and requires `generation_config` in the same request.
     #[serde(default)]
+    #[schema(value_type = Option<Uuid>, required = false)]
     pub model_preset_id: NullablePatchField<Uuid>,
+    /// Omit to keep; a value replaces the generation config. Required in the
+    /// same request when `model_preset_id` changes the model preset.
+    // `value_type` keeps this a plain `$ref` in the spec: the `oneOf [null, …]`
+    // form that utoipa derives for `Option<T>` is not representable for the
+    // Swift OpenAPI generator (property would be skipped entirely).
     #[serde(default)]
+    #[schema(value_type = GenerationConfigRequest, required = false)]
     pub generation_config: Option<GenerationConfigRequest>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct GenerationConfigRequest {
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
@@ -211,6 +254,9 @@ struct ConversationStreamContext {
     generation_max_tokens: i32,
     reasoning_effort: Option<String>,
     thinking_mode: String,
+    user_timezone: String,
+    chat_scheme_id: Option<Uuid>,
+    prompt_template_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone)]
@@ -234,7 +280,7 @@ struct ChatGenerationPrompt {
     context_usage: PromptContextUsage,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq)]
+#[derive(Debug, serde::Serialize, PartialEq, utoipa::ToSchema)]
 pub struct ConversationResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -253,6 +299,13 @@ pub struct ConversationResponse {
     pub generation_config: GenerationConfigRequest,
     pub model_configuration_invalidated_at: Option<DateTime<Utc>>,
     pub model_available: bool,
+}
+
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
+pub struct ConversationPageResponse {
+    pub items: Vec<ConversationResponse>,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -394,7 +447,7 @@ fn update_conversation_returning_select_suffix() -> String {
 }
 
 fn conversation_delete_inventory_query() -> &'static str {
-    "SELECT c.character_id, m.id AS message_id \
+    "SELECT c.character_id, c.user_profile_id, m.id AS message_id \
      FROM conversations c \
      LEFT JOIN chat_messages m ON m.conversation_id = c.id AND m.deleted_at IS NULL \
      WHERE c.id = $1 AND c.user_id = $2"
@@ -404,14 +457,30 @@ fn delete_conversation_query() -> &'static str {
     "DELETE FROM conversations WHERE id = $1 AND user_id = $2"
 }
 
+fn active_conversation_lookup_query() -> &'static str {
+    "SELECT id FROM conversations \
+     WHERE user_id = $1 AND character_id = $2 AND user_profile_id = $3 \
+       AND status = 'active' \
+     ORDER BY updated_at DESC, id DESC LIMIT 1"
+}
+
+fn active_conversation_count_for_profile_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT FROM conversations \
+     WHERE user_id = $1 AND character_id = $2 AND user_profile_id = $3 \
+       AND status = 'active'"
+}
+
 fn conversation_stream_context_query() -> &'static str {
     "SELECT c.id, c.character_id, c.user_profile_id, \
        ch.name AS character_name, COALESCE(up.username, 'Unknown profile') AS user_profile_name, \
        COALESCE(ch.memory_enabled, FALSE) AS memory_enabled, \
        mp.id AS model_preset_id, c.temperature AS generation_temperature, \
        c.top_p AS generation_top_p, c.max_tokens AS generation_max_tokens, \
-       c.reasoning_effort AS reasoning_effort, c.thinking_mode \
+       c.reasoning_effort AS reasoning_effort, c.thinking_mode, \
+       u.timezone AS user_timezone, \
+       ch.chat_scheme_id, ch.prompt_template_id \
      FROM conversations c \
+     JOIN users u ON u.id = c.user_id \
      LEFT JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id \
      LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
      LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
@@ -1349,13 +1418,27 @@ async fn resolve_user_profile_for_conversation(
     Ok(profile_binding_from_pg(row))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations",
+    tag = "conversations",
+    params(ConversationsQuery),
+    responses(
+        (status = 200, description = "Page of conversations ordered by updated_at desc", body = ConversationPageResponse),
+        (status = 400, description = "Invalid cursor or limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_conversations(
     Query(query): Query<ConversationsQuery>,
     State(state): State<AppState>,
     user: AuthUser,
-) -> Result<Json<Vec<ConversationResponse>>, ApiError> {
+) -> Result<Json<ConversationPageResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let status_filter = query.status_filter.unwrap_or_else(|| "active".to_string());
+    let limit = page_size(query.limit)?;
+    let cursor = decode_cursor(query.cursor.as_deref())?;
 
     let mut builder: QueryBuilder<'_, Postgres> =
         QueryBuilder::new(list_conversations_base_query());
@@ -1368,7 +1451,17 @@ pub async fn list_conversations(
     if matches!(status_filter.as_str(), "active" | "archived") {
         builder.push(" AND c.status = ").push_bind(status_filter);
     }
-    builder.push(" ORDER BY c.updated_at DESC");
+    if let Some(cursor) = cursor {
+        builder
+            .push(" AND (c.updated_at, c.id) < (")
+            .push_bind(cursor.timestamp)
+            .push(", ")
+            .push_bind(cursor.id)
+            .push(")");
+    }
+    builder
+        .push(" ORDER BY c.updated_at DESC, c.id DESC LIMIT ")
+        .push_bind(i64::from(limit) + 1);
 
     let rows = builder
         .build()
@@ -1376,13 +1469,50 @@ pub async fn list_conversations(
         .await
         .map_err(|_| ApiError::internal("Failed to list conversations"))?;
 
-    rows.into_iter()
+    let mut rows = rows
+        .into_iter()
         .map(conversation_row_from_pg)
+        .collect::<Vec<_>>();
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    let next_cursor = if has_more {
+        rows.last()
+            .map(|row| {
+                encode_cursor(&TimestampCursor {
+                    timestamp: row.updated_at,
+                    id: row.id,
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let items = rows
+        .into_iter()
         .map(response_from_conversation_row)
-        .collect::<Result<Vec<_>, _>>()
-        .map(Json)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(ConversationPageResponse {
+        items,
+        next_cursor,
+        has_more,
+    }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}",
+    tag = "conversations",
+    params(("conversation_id" = Uuid, Path, description = "Conversation id")),
+    responses(
+        (status = 200, description = "Conversation detail", body = ConversationResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_conversation(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1401,11 +1531,31 @@ pub async fn get_conversation(
     response_from_conversation_row(conversation_row_from_pg(row)).map(Json)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations",
+    tag = "conversations",
+    params(
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to conversation.create; replays return the stored response for 24h"),
+    ),
+    request_body = ConversationCreateRequest,
+    responses(
+        (status = 200, description = "An active conversation for this (character, user profile) already exists; the existing conversation is returned instead of creating a new one", body = ConversationResponse),
+        (status = 201, description = "Conversation created", body = ConversationResponse),
+        (status = 400, description = "Missing or invalid Idempotency-Key", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Idempotency-Key replay conflict", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_conversation(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<ConversationCreateRequest>,
-) -> Result<(StatusCode, Json<ConversationResponse>), ApiError> {
+) -> Result<Response, ApiError> {
     if let NullablePatchField::Value(title) = &body.title {
         validate_title(title)?;
     }
@@ -1416,6 +1566,8 @@ pub async fn create_conversation(
     .map_err(|err| ApiError::unprocessable(err.public_message()))?;
 
     let pool = db_pool(&state)?;
+    let idempotency_key = required_key(&headers)?;
+    let request_hash = request_hash(&body)?;
     let profile = resolve_user_profile_for_conversation(
         pool,
         user.id,
@@ -1426,6 +1578,53 @@ pub async fn create_conversation(
         .begin()
         .await
         .map_err(|_| ApiError::internal("Failed to create conversation"))?;
+    match claim_idempotency(
+        &mut tx,
+        user.id,
+        "conversation.create",
+        &idempotency_key,
+        &request_hash,
+    )
+    .await?
+    {
+        IdempotencyClaim::New => {}
+        IdempotencyClaim::Replay { status, body } => {
+            tx.commit().await?;
+            return Ok((status, Json(body)).into_response());
+        }
+    }
+    // Idempotent create: one active conversation per (user, character, profile).
+    // If one already exists, return it as-is (the requested title is ignored).
+    if let Some(existing_id) = sqlx::query_scalar::<_, Uuid>(active_conversation_lookup_query())
+        .bind(user.id)
+        .bind(body.character_id)
+        .bind(profile.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create conversation"))?
+    {
+        let detail_query = conversation_detail_query();
+        let existing_row = sqlx::query(&detail_query)
+            .bind(existing_id)
+            .bind(user.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load existing conversation"))?;
+        let response = response_from_conversation_row(conversation_row_from_pg(existing_row))?;
+        complete_idempotency(
+            &mut tx,
+            user.id,
+            "conversation.create",
+            &idempotency_key,
+            StatusCode::OK,
+            &response,
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to create conversation"))?;
+        return Ok((StatusCode::OK, Json(response)).into_response());
+    }
     let row = sqlx::query(create_conversation_query())
         .bind(Uuid::new_v4())
         .bind(user.id)
@@ -1450,14 +1649,39 @@ pub async fn create_conversation(
         )
         .await?;
     }
+    let response = response_from_conversation_row(conversation_row_from_pg(row))?;
+    complete_idempotency(
+        &mut tx,
+        user.id,
+        "conversation.create",
+        &idempotency_key,
+        StatusCode::CREATED,
+        &response,
+    )
+    .await?;
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("Failed to create conversation"))?;
 
-    response_from_conversation_row(conversation_row_from_pg(row))
-        .map(|response| (StatusCode::CREATED, Json(response)))
+    Ok((StatusCode::CREATED, Json(response)).into_response())
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/conversations/{conversation_id}",
+    tag = "conversations",
+    params(("conversation_id" = Uuid, Path, description = "Conversation id")),
+    request_body = ConversationUpdateRequest,
+    responses(
+        (status = 200, description = "Conversation updated", body = ConversationResponse),
+        (status = 400, description = "Invalid field combination (e.g. null user_profile_id)", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 409, description = "Conversation model is not configured", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_conversation(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1636,7 +1860,7 @@ async fn load_conversation_delete_inventory(
     pool: &PgPool,
     conversation_id: Uuid,
     user_id: Uuid,
-) -> Result<(Uuid, Vec<Uuid>), ApiError> {
+) -> Result<(Uuid, Uuid, Vec<Uuid>), ApiError> {
     let rows = sqlx::query(conversation_delete_inventory_query())
         .bind(conversation_id)
         .bind(user_id)
@@ -1648,14 +1872,27 @@ async fn load_conversation_delete_inventory(
         .first()
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
     let character_id: Uuid = first.get("character_id");
+    let user_profile_id: Uuid = first.get("user_profile_id");
     let message_ids = rows
         .into_iter()
         .filter_map(|row| row.get::<Option<Uuid>, _>("message_id"))
         .collect::<Vec<_>>();
 
-    Ok((character_id, message_ids))
+    Ok((character_id, user_profile_id, message_ids))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/conversations/{conversation_id}",
+    tag = "conversations",
+    params(("conversation_id" = Uuid, Path, description = "Conversation id")),
+    responses(
+        (status = 204, description = "Conversation deleted along with its messages and memory document; when this was the last active conversation for the (character, user profile) pair, the profile's relationship mental model is also removed from the memory bank (best-effort)"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_conversation(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -1677,7 +1914,7 @@ pub async fn delete_conversation(
         }
     })?;
 
-    let (character_id, _) =
+    let (character_id, user_profile_id, _) =
         load_conversation_delete_inventory(pool, conversation_id, user.id).await?;
     delete_hindsight_conversation_document(&state, user.id, character_id, conversation_id).await?;
     let deleted = sqlx::query(delete_conversation_query())
@@ -1690,6 +1927,28 @@ pub async fn delete_conversation(
 
     if deleted == 0 {
         return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    // When this was the last active conversation for the (character, profile)
+    // pair, the companion should forget the relationship itself: drop the
+    // `relationship-{profile}` mental model in Hindsight. This cleanup is
+    // best-effort — failures are logged but never block the delete.
+    let remaining_active =
+        sqlx::query_scalar::<_, i64>(active_conversation_count_for_profile_query())
+            .bind(user.id)
+            .bind(character_id)
+            .bind(user_profile_id)
+            .fetch_one(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to count remaining active conversations"))?;
+    if remaining_active == 0
+        && let Err(error) =
+            delete_relationship_mental_model(&state, user.id, character_id, user_profile_id).await
+    {
+        eprintln!(
+            "Failed to delete relationship mental model relationship-{user_profile_id} \
+             for character {character_id}: {error}"
+        );
     }
 
     Ok(StatusCode::NO_CONTENT)
@@ -1709,6 +1968,9 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         generation_max_tokens: row.get("generation_max_tokens"),
         reasoning_effort: row.get("reasoning_effort"),
         thinking_mode: row.get("thinking_mode"),
+        user_timezone: row.get("user_timezone"),
+        chat_scheme_id: row.get("chat_scheme_id"),
+        prompt_template_id: row.get("prompt_template_id"),
     }
 }
 
@@ -1757,12 +2019,20 @@ fn compose_chat_generation_prompt(
     history: &[MessagePromptRow],
     recall_context: Option<&str>,
     latest_user_sent_media: bool,
+    template: Option<&ChatTemplateSections>,
 ) -> ChatGenerationPrompt {
-    let system = [
-        "Continue the conversation as the assistant.",
-        "Preserve the established tone and respond to the latest user turn.",
-    ]
-    .join("\n");
+    // With no resolved template the hardcoded preamble is kept verbatim so
+    // unbound users see zero behavior change.
+    let system = template
+        .filter(|template| !template.system.is_empty())
+        .map(|template| template.system.join("\n\n"))
+        .unwrap_or_else(|| {
+            [
+                "Continue the conversation as the assistant.",
+                "Preserve the established tone and respond to the latest user turn.",
+            ]
+            .join("\n")
+        });
     let mut messages = Vec::new();
     if let Some(recall_context) = recall_context
         .map(str::trim)
@@ -1783,6 +2053,18 @@ fn compose_chat_generation_prompt(
     if latest_user_sent_media {
         messages.push("[latest_user_input] User sent media or a sticker attachment.".to_string());
     }
+    // Non-system template blocks (e.g. a `user` block carrying
+    // {{chat.current_input}}) are appended after the conversation as sections
+    // headed by their role, preserving template order. The provider gateway
+    // consumes a single flattened prompt string, so role blocks cannot become
+    // separate chat messages here.
+    if let Some(template) = template {
+        for (role, content) in &template.role_blocks {
+            messages.push(String::new());
+            messages.push(format!("[{role}]"));
+            messages.push(content.clone());
+        }
+    }
 
     let messages = messages.join("\n").trim().to_string();
     let rendered = format!("{system}\n\n{messages}");
@@ -1800,8 +2082,179 @@ fn compose_chat_generation_prompt(
     }
 }
 
+/// Rendered prompt-template blocks split for single-string composition:
+/// `system` holds the rendered system-role blocks in `order_no` order;
+/// `role_blocks` holds the remaining blocks as `(role, content)` pairs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChatTemplateSections {
+    system: Vec<String>,
+    role_blocks: Vec<(String, String)>,
+}
+
+fn chat_template_sections_from_rendered(
+    rendered_blocks: Vec<RenderPreviewBlock>,
+) -> ChatTemplateSections {
+    let mut system = Vec::new();
+    let mut role_blocks = Vec::new();
+    for block in rendered_blocks {
+        let content = block.content.trim().to_string();
+        if content.is_empty() {
+            continue;
+        }
+        if block.role == "system" {
+            system.push(content);
+        } else {
+            role_blocks.push((block.role, content));
+        }
+    }
+    ChatTemplateSections {
+        system,
+        role_blocks,
+    }
+}
+
+/// Seeds every catalog variable declared for the `chat` scope with an empty
+/// value so known-but-unsupplied variables (e.g. `memory.structured_hits`,
+/// which the Rust chat path cannot load yet) render as empty strings instead
+/// of leaking raw `{{...}}` placeholders into the prompt. Unknown variables
+/// still pass through untouched, matching preview semantics.
+fn seed_chat_scope_variables() -> HashMap<String, HashMap<String, String>> {
+    let mut context: HashMap<String, HashMap<String, String>> = HashMap::new();
+    for namespace in prompt_variable_catalog_contracts().namespaces {
+        let values = context.entry(namespace.namespace).or_default();
+        for variable in namespace.variables {
+            if variable.scopes.iter().any(|scope| scope == "chat") {
+                values.entry(variable.key).or_default();
+            }
+        }
+    }
+    context
+}
+
+/// Pure part of the runtime variable context: merges the preloaded
+/// `system`/`user` namespaces with the runtime-supplied chat and memory
+/// variables. `chat.recent_messages` is built from the already-loaded history
+/// (whose tail is the current user message), honoring the template's
+/// `count` parameter; `memory.chat_hits` carries the recall result.
+fn chat_template_variable_context(
+    character_name: &str,
+    system: HashMap<String, String>,
+    user: HashMap<String, String>,
+    blocks: &[RenderPreviewInputBlock],
+    history: &[MessagePromptRow],
+    current_input: &str,
+    recall_context: Option<&str>,
+) -> HashMap<String, HashMap<String, String>> {
+    let mut context = seed_chat_scope_variables();
+    let system_values = context.entry("system".to_string()).or_default();
+    system_values.extend(system);
+    system_values.insert("character_name".to_string(), character_name.to_string());
+    context.entry("user".to_string()).or_default().extend(user);
+
+    let chat_values = context.entry("chat".to_string()).or_default();
+    chat_values.insert("current_input".to_string(), current_input.to_string());
+    let count = chat_recent_messages_count(blocks);
+    let recent: Vec<String> = history
+        .iter()
+        .filter_map(|message| {
+            let content = message.content.trim();
+            (!content.is_empty()).then(|| format!("[{}] {}", message.role, content))
+        })
+        .collect();
+    let start = recent.len().saturating_sub(count);
+    chat_values.insert("recent_messages".to_string(), recent[start..].join("\n"));
+
+    if let Some(recall_context) = recall_context
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        context
+            .entry("memory".to_string())
+            .or_default()
+            .insert("chat_hits".to_string(), recall_context.to_string());
+    }
+    context
+}
+
+async fn build_chat_template_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    blocks: &[RenderPreviewInputBlock],
+    history: &[MessagePromptRow],
+    parent_message: &ChatGenerationMessage,
+    recall_context: Option<&str>,
+) -> Result<HashMap<String, HashMap<String, String>>, ApiError> {
+    let system = build_preview_system_context(pool, &context.user_timezone).await?;
+    // `user.*` must follow the identity bound to the conversation, not the
+    // account default profile.
+    let user = load_profile_user_context(pool, user_id, context.user_profile_id).await?;
+    let current_input = parent_message.content.as_deref().unwrap_or("").trim();
+    Ok(chat_template_variable_context(
+        &context.character_name,
+        system,
+        user,
+        blocks,
+        history,
+        current_input,
+        recall_context,
+    ))
+}
+
+/// Resolves the chat-scope template for a run. Precedence:
+/// `character.chat_scheme_id` → its scheme's template, then the legacy
+/// `character.prompt_template_id`, then the user's default chat scheme, then
+/// the user's default chat template. The outer `prompt_templates` filter
+/// enforces ownership and `scope = 'chat'` for every candidate; when nothing
+/// resolves, the caller keeps the hardcoded prompt preamble.
+fn chat_prompt_template_resolution_query() -> &'static str {
+    "SELECT t.id FROM prompt_templates t \
+     WHERE t.user_id = $2 AND t.scope = 'chat' AND t.id = COALESCE( \
+       (SELECT s.template_id FROM prompt_schemes s \
+         WHERE s.id = $1 AND s.user_id = $2 AND s.scope = 'chat'), \
+       $3, \
+       (SELECT d.template_id FROM prompt_schemes d \
+         WHERE d.user_id = $2 AND d.scope = 'chat' AND d.is_default LIMIT 1), \
+       (SELECT dt.id FROM prompt_templates dt \
+         WHERE dt.user_id = $2 AND dt.scope = 'chat' AND dt.is_default LIMIT 1)) \
+     LIMIT 1"
+}
+
+async fn resolve_chat_prompt_template_id(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+) -> Result<Option<Uuid>, ApiError> {
+    sqlx::query_scalar(chat_prompt_template_resolution_query())
+        .bind(context.chat_scheme_id)
+        .bind(user_id)
+        .bind(context.prompt_template_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to resolve chat prompt template"))
+}
+
+async fn load_chat_template_blocks(
+    pool: &PgPool,
+    template_id: Uuid,
+) -> Result<Vec<RenderPreviewInputBlock>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, role, title, content, enabled, order_no \
+         FROM prompt_blocks WHERE template_id = $1 ORDER BY order_no",
+    )
+    .bind(template_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load chat prompt blocks"))?;
+    Ok(rows
+        .into_iter()
+        .map(render_preview_input_block_from_pg)
+        .collect())
+}
+
 async fn build_chat_generation_prompt(
     pool: &PgPool,
+    user_id: Uuid,
     context: &ConversationStreamContext,
     parent_message: &ChatGenerationMessage,
     recall_context: Option<&str>,
@@ -1811,10 +2264,33 @@ async fn build_chat_generation_prompt(
     let latest_user_sent_media =
         parent_content.is_empty() && count_message_media(pool, parent_message.id).await? > 0;
 
+    let template = match resolve_chat_prompt_template_id(pool, user_id, context).await? {
+        Some(template_id) => {
+            let blocks = load_chat_template_blocks(pool, template_id).await?;
+            let variable_context = build_chat_template_context(
+                pool,
+                user_id,
+                context,
+                &blocks,
+                &history,
+                parent_message,
+                recall_context,
+            )
+            .await?;
+            // Reuse the preview renderer so runtime substitution stays in
+            // lockstep with what the template editor shows.
+            let rendered =
+                render_preview_prep_response(blocks, variable_context, &HashMap::new());
+            Some(chat_template_sections_from_rendered(rendered.rendered_blocks))
+        }
+        None => None,
+    };
+
     Ok(compose_chat_generation_prompt(
         &history,
         recall_context,
         latest_user_sent_media,
+        template.as_ref(),
     ))
 }
 
@@ -2097,6 +2573,11 @@ async fn replace_hindsight_conversation_document_with_operation_id(
         generation_max_tokens: 1,
         reasoning_effort: None,
         thinking_mode: "auto".to_string(),
+        // Prompt-template binding fields are unused on the memory-document
+        // replacement path; it never composes a generation prompt.
+        user_timezone: "UTC".to_string(),
+        chat_scheme_id: None,
+        prompt_template_id: None,
     };
     let messages = sqlx::query(
         "WITH RECURSIVE active_chain AS (
@@ -2214,55 +2695,201 @@ pub(super) async fn delete_hindsight_conversation_document(
     }
 }
 
-fn assistant_stream_frame(seq: &mut u64, event: &str, data: Value) -> String {
-    *seq += 1;
-    let (frame_type, value) = match event {
-        "message_start" => ("f", json!({ "messageId": data["message_id"] })),
-        "thinking_chunk" => ("g", data.get("content").cloned().unwrap_or(json!(""))),
-        "content_chunk" => ("0", data.get("content").cloned().unwrap_or(json!(""))),
-        "token_usage" => ("aui-data", json!({ "name": "token-usage", "data": data })),
-        "memory_recall" => ("aui-data", json!({ "name": "memory-recall", "data": data })),
-        "memory_retain" => ("aui-data", json!({ "name": "memory-retain", "data": data })),
-        "prompt_inspect" => (
-            "aui-data",
-            json!({ "name": "prompt-inspect", "data": data }),
-        ),
-        "image_job" => ("aui-data", json!({ "name": "image-job", "data": data })),
-        "table_edit_suggestion" => (
-            "aui-data",
-            json!({ "name": "table-edit-suggestion", "data": data }),
-        ),
-        "error" => (
-            "3",
-            data.get("error")
-                .cloned()
-                .unwrap_or(json!("Chat run failed")),
-        ),
-        "done" => ("d", data),
-        unknown => (
-            "3",
-            json!(format!("Unsupported assistant stream event: {unknown}")),
-        ),
-    };
-    let value = serde_json::to_string(&value)
-        .expect("assistant stream values are JSON-serializable by construction");
-    format!("{frame_type}:{value}\n")
+/// Deletes the per-profile relationship mental model
+/// (`relationship-{user_profile_id}`) from the character's memory bank.
+/// A missing model (404) counts as success; any other failure is returned so
+/// the caller can log it without blocking the surrounding flow.
+async fn delete_relationship_mental_model(
+    state: &AppState,
+    user_id: Uuid,
+    character_id: Uuid,
+    user_profile_id: Uuid,
+) -> Result<(), HindsightError> {
+    let bank_id = memory_bank_id(user_id, character_id);
+    let mental_model_id = format!("relationship-{user_profile_id}");
+    match state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::DELETE,
+            &bank_id,
+            &["mental-models", &mental_model_id],
+            &[],
+            None,
+        )
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(HindsightError::Http { status, .. }) if status == StatusCode::NOT_FOUND => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
-fn assistant_stream_response(frames: String) -> Response {
+fn assistant_stream_frame(seq: &mut u64, event: &str, data: Value) -> String {
+    *seq += 1;
+    let supported = matches!(
+        event,
+        "heartbeat"
+            | "message_start"
+            | "thinking_chunk"
+            | "content_chunk"
+            | "token_usage"
+            | "memory_recall"
+            | "memory_retain"
+            | "prompt_inspect"
+            | "image_job"
+            | "table_edit_suggestion"
+            | "error"
+            | "done"
+    );
+    let event = if supported { event } else { "error" };
+    let data = if supported {
+        data
+    } else {
+        json!({"error": "Unsupported assistant stream event"})
+    };
+    let value = serde_json::to_string(&json!({
+        "protocol_version": 1,
+        "event_id": *seq,
+        "type": event,
+        "data": data,
+    }))
+    .expect("assistant stream values are JSON-serializable by construction");
+    format!("id: {seq}\nevent: {event}\ndata: {value}\n\n")
+}
+
+const ASSISTANT_STREAM_HEARTBEAT_INTERVAL: StdDuration = StdDuration::from_secs(15);
+
+struct StreamDisconnected;
+
+enum ChatSseProductionError {
+    Api(ApiError),
+    Disconnected { message_started: bool },
+}
+
+impl From<ApiError> for ChatSseProductionError {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+struct AssistantStreamEmitter {
+    sender: mpsc::Sender<String>,
+    seq: u64,
+    frames: String,
+    message_started: bool,
+}
+
+impl AssistantStreamEmitter {
+    fn new(sender: mpsc::Sender<String>) -> Self {
+        Self {
+            sender,
+            seq: 0,
+            frames: String::new(),
+            message_started: false,
+        }
+    }
+
+    async fn emit(&mut self, event: &str, data: Value) -> Result<(), StreamDisconnected> {
+        let frame = assistant_stream_frame(&mut self.seq, event, data);
+        self.sender
+            .send(frame.clone())
+            .await
+            .map_err(|_| StreamDisconnected)?;
+        self.frames.push_str(&frame);
+        self.message_started |= event == "message_start";
+        Ok(())
+    }
+
+    async fn wait_with_heartbeats<F, T>(
+        &mut self,
+        phase: &str,
+        future: F,
+    ) -> Result<T, StreamDisconnected>
+    where
+        F: Future<Output = T>,
+    {
+        tokio::pin!(future);
+        let disconnect = self.sender.clone();
+        let mut interval = tokio::time::interval(ASSISTANT_STREAM_HEARTBEAT_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        interval.tick().await;
+        loop {
+            tokio::select! {
+                _ = disconnect.closed() => return Err(StreamDisconnected),
+                output = &mut future => return Ok(output),
+                _ = interval.tick() => {
+                    self.emit("heartbeat", json!({"status": "processing", "phase": phase})).await?;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct RunStreamIdempotency {
+    pub user_id: Uuid,
+    pub operation: String,
+    pub key: String,
+}
+
+pub(super) struct RunStructuredChatRequest {
+    pub user_id: Uuid,
+    pub conversation_id: Uuid,
+    pub user_message_id: Uuid,
+    pub assistant_message_id: Uuid,
+    pub replace_memory_document: bool,
+    pub idempotency: RunStreamIdempotency,
+}
+
+struct ChatSseTask {
+    user_id: Uuid,
+    context: ConversationStreamContext,
+    parent_message: ChatGenerationMessage,
+    assistant_message_id: Uuid,
+    replace_memory_document: bool,
+}
+
+pub(super) fn assistant_stream_response_with_status(
+    status: StatusCode,
+    frames: String,
+) -> Response {
     (
+        status,
         [
-            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
             (header::CACHE_CONTROL, "no-cache, no-transform"),
             (HeaderName::from_static("x-accel-buffering"), "no"),
-            (HeaderName::from_static("x-vercel-ai-data-stream"), "v1"),
+            (HeaderName::from_static("x-blackbox-stream-protocol"), "1"),
         ],
         frames,
     )
         .into_response()
 }
 
-fn token_usage_event_from_text_response(response: &crate::CandidateTextGenerateResponse) -> Value {
+fn assistant_stream_channel_response(
+    status: StatusCode,
+    receiver: mpsc::Receiver<String>,
+) -> Response {
+    let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver
+            .recv()
+            .await
+            .map(|frame| (Ok::<Bytes, Infallible>(Bytes::from(frame)), receiver))
+    });
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache, no-transform"),
+            (HeaderName::from_static("x-accel-buffering"), "no"),
+            (HeaderName::from_static("x-blackbox-stream-protocol"), "1"),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response()
+}
+
+fn token_usage_event_from_text_response(response: &crate::BackendTextGenerateResponse) -> Value {
     json!({
         "provider": response.provider,
         "model": response.model,
@@ -2278,10 +2905,16 @@ fn token_usage_event_from_text_response(response: &crate::CandidateTextGenerateR
 fn prompt_inspect_event(
     assistant_message_id: Uuid,
     prompt: &ChatGenerationPrompt,
-    request: &CandidateTextGenerateRequest,
-    generation: &crate::CandidateTextGenerateResponse,
+    request: &BackendTextGenerateRequest,
+    generation: &crate::BackendTextGenerateResponse,
 ) -> Value {
     let token_estimate = prompt.context_usage.total_prompt_tokens;
+    // NOTE: the gateway consumes one flattened prompt string, so the event
+    // reports a single `template_messages` section (the key is part of the
+    // frontend prompt-inspector contract). When a prompt template is bound,
+    // its rendered blocks are already baked into `prompt.rendered`; splitting
+    // the event into per-block sections is left for the multi-message gateway
+    // contract follow-up.
     json!({
         "message_id": assistant_message_id.to_string(),
         "model_info": {
@@ -2296,7 +2929,7 @@ fn prompt_inspect_event(
             "thinking_mode": request.thinking_mode,
             "token_estimate_mode": "rust_prompt_whitespace_estimate",
             "token_estimate_source": "blackbox-api-shell",
-            "token_estimate_reason": "Rust public conversation SSE cutover uses candidate text generation with a conservative prompt estimate"
+            "token_estimate_reason": "Rust public conversation SSE uses a conservative prompt estimate"
         },
         "sections": [{
             "key": "template_messages",
@@ -2315,32 +2948,49 @@ fn prompt_inspect_event(
     })
 }
 
-async fn materialize_chat_sse_response(
+async fn produce_chat_sse(
     state: &AppState,
     pool: &PgPool,
-    user_id: Uuid,
-    context: ConversationStreamContext,
-    parent_message: ChatGenerationMessage,
-    assistant_message_id: Option<Uuid>,
-    replace_memory_document: bool,
-) -> Result<Response, ApiError> {
-    let mut seq = 0_u64;
-    let mut frames = String::new();
+    task: ChatSseTask,
+    emitter: &mut AssistantStreamEmitter,
+) -> Result<(), ChatSseProductionError> {
+    let ChatSseTask {
+        user_id,
+        context,
+        parent_message,
+        assistant_message_id,
+        replace_memory_document,
+    } = task;
     let mut finish_reason = "stop";
     let mut usage = json!({ "inputTokens": 0, "outputTokens": 0 });
+    // 成功回复的正文(带出 Ok(generation) 分支作用域,done 后用于 Bark)。
+    let mut bark_reply_content = String::new();
+
+    emitter
+        .emit("heartbeat", json!({"status": "connected"}))
+        .await
+        .map_err(|_| ChatSseProductionError::Disconnected {
+            message_started: false,
+        })?;
 
     let service = state
-        .candidate_write
+        .backend_runtime
         .as_ref()
-        .ok_or_else(|| ApiError::internal("candidate write service is not configured"))?;
-    let start = service
-        .create_message_start(&crate::CandidateMessageStartRequest {
-            conversation_id: context.id,
-            parent_id: parent_message.id,
-            message_id: assistant_message_id,
-        })
+        .ok_or_else(|| ApiError::internal("backend runtime service is not configured"))?;
+    let start = emitter
+        .wait_with_heartbeats(
+            "message_start",
+            service.create_message_start(&crate::BackendMessageStartRequest {
+                conversation_id: context.id,
+                parent_id: parent_message.id,
+                message_id: Some(assistant_message_id),
+            }),
+        )
         .await
-        .map_err(map_candidate_message_start_error)?;
+        .map_err(|_| ChatSseProductionError::Disconnected {
+            message_started: false,
+        })?
+        .map_err(map_backend_message_start_error)?;
     let assistant_id = start.message_id;
 
     let start_data = json!({
@@ -2348,37 +2998,54 @@ async fn materialize_chat_sse_response(
         "conversation_id": context.id.to_string(),
         "role": "assistant",
     });
-    frames.push_str(&assistant_stream_frame(
-        &mut seq,
-        "message_start",
-        start_data,
-    ));
+    emitter
+        .emit("message_start", start_data)
+        .await
+        .map_err(|_| ChatSseProductionError::Disconnected {
+            message_started: true,
+        })?;
 
     let recall_context = if context.memory_enabled {
-        frames.push_str(&assistant_stream_frame(
-            &mut seq,
-            "memory_recall",
-            json!({
-                "message_id": assistant_id,
-                "status": "started"
-            }),
-        ));
-        match recall_hindsight_chat_context(state, user_id, &context, &parent_message).await {
+        emitter
+            .emit(
+                "memory_recall",
+                json!({
+                    "message_id": assistant_id,
+                    "status": "started"
+                }),
+            )
+            .await
+            .map_err(|_| ChatSseProductionError::Disconnected {
+                message_started: true,
+            })?;
+        match emitter
+            .wait_with_heartbeats(
+                "memory_recall",
+                recall_hindsight_chat_context(state, user_id, &context, &parent_message),
+            )
+            .await
+            .map_err(|_| ChatSseProductionError::Disconnected {
+                message_started: true,
+            })? {
             Ok((prompt_context, result_count)) => {
-                frames.push_str(&assistant_stream_frame(
-                    &mut seq,
-                    "memory_recall",
-                    json!({
-                        "message_id": assistant_id,
-                        "status": "completed",
-                        "result_count": result_count
-                    }),
-                ));
+                emitter
+                    .emit(
+                        "memory_recall",
+                        json!({
+                            "message_id": assistant_id,
+                            "status": "completed",
+                            "result_count": result_count
+                        }),
+                    )
+                    .await
+                    .map_err(|_| ChatSseProductionError::Disconnected {
+                        message_started: true,
+                    })?;
                 prompt_context
             }
             Err(error) => {
                 service
-                    .cancel_chat_message(&crate::CandidateMessageCancelRequest {
+                    .cancel_chat_message(&crate::BackendMessageCancelRequest {
                         assistant_message_id: assistant_id,
                         conversation_id: context.id,
                         parent_message_id: parent_message.id,
@@ -2393,41 +3060,61 @@ async fn materialize_chat_sse_response(
                             error.detail
                         ))
                     })?;
-                frames.push_str(&assistant_stream_frame(
-                    &mut seq,
-                    "memory_recall",
-                    json!({
-                        "message_id": assistant_id,
-                        "status": "failed",
-                        "error": error.detail
-                    }),
-                ));
-                frames.push_str(&assistant_stream_frame(
-                    &mut seq,
-                    "error",
-                    json!({"error": "Memory recall failed; the reply was not generated"}),
-                ));
-                frames.push_str(&assistant_stream_frame(
-                    &mut seq,
-                    "done",
-                    json!({"finishReason": "error", "usage": usage}),
-                ));
-                return Ok(assistant_stream_response(frames));
+                emitter
+                    .emit(
+                        "memory_recall",
+                        json!({
+                            "message_id": assistant_id,
+                            "status": "failed",
+                            "error": error.detail
+                        }),
+                    )
+                    .await
+                    .map_err(|_| ChatSseProductionError::Disconnected {
+                        message_started: true,
+                    })?;
+                emitter
+                    .emit(
+                        "error",
+                        json!({"error": "Memory recall failed; the reply was not generated"}),
+                    )
+                    .await
+                    .map_err(|_| ChatSseProductionError::Disconnected {
+                        message_started: true,
+                    })?;
+                emitter
+                    .emit(
+                        "done",
+                        json!({
+                            "finishReason": "error",
+                            "usage": { "inputTokens": 0, "outputTokens": 0 }
+                        }),
+                    )
+                    .await
+                    .map_err(|_| ChatSseProductionError::Disconnected {
+                        message_started: true,
+                    })?;
+                return Ok(());
             }
         }
     } else {
         None
     };
 
-    let prompt =
-        build_chat_generation_prompt(pool, &context, &parent_message, recall_context.as_deref())
-            .await?;
+    let prompt = build_chat_generation_prompt(
+        pool,
+        user_id,
+        &context,
+        &parent_message,
+        recall_context.as_deref(),
+    )
+    .await?;
     let model_preset_id = context.model_preset_id.ok_or_else(|| {
         ApiError::conflict("Conversation model is not configured; select an available model")
     })?;
     let max_tokens = u32::try_from(context.generation_max_tokens)
         .map_err(|_| ApiError::internal("Conversation max_tokens is invalid"))?;
-    let generation_request = CandidateTextGenerateRequest {
+    let generation_request = BackendTextGenerateRequest {
         user_id,
         conversation_id: Some(context.id),
         model_preset_id: Some(model_preset_id),
@@ -2440,16 +3127,25 @@ async fn materialize_chat_sse_response(
         thinking_mode: context.thinking_mode.clone(),
     };
 
-    match service.generate_text(&generation_request).await {
+    match emitter
+        .wait_with_heartbeats("generation", service.generate_text(&generation_request))
+        .await
+        .map_err(|_| ChatSseProductionError::Disconnected {
+            message_started: true,
+        })? {
         Ok(generation) => {
-            frames.push_str(&assistant_stream_frame(
-                &mut seq,
-                "prompt_inspect",
-                prompt_inspect_event(assistant_id, &prompt, &generation_request, &generation),
-            ));
+            emitter
+                .emit(
+                    "prompt_inspect",
+                    prompt_inspect_event(assistant_id, &prompt, &generation_request, &generation),
+                )
+                .await
+                .map_err(|_| ChatSseProductionError::Disconnected {
+                    message_started: true,
+                })?;
 
             service
-                .persist_chat_message_content(&CandidateMessageContentRequest {
+                .persist_chat_message_content(&BackendMessageContentRequest {
                     assistant_message_id: assistant_id,
                     final_content: generation.content.clone(),
                     thinking: None,
@@ -2477,37 +3173,52 @@ async fn materialize_chat_sse_response(
                 .map_err(|err| {
                     ApiError::internal(format!("Failed to persist assistant message: {err}"))
                 })?;
+            bark_reply_content = generation.content.clone();
 
             if !generation.content.is_empty() {
-                frames.push_str(&assistant_stream_frame(
-                    &mut seq,
-                    "content_chunk",
-                    json!({
-                        "message_id": assistant_id.to_string(),
-                        "content": generation.content,
-                    }),
-                ));
+                emitter
+                    .emit(
+                        "content_chunk",
+                        json!({
+                            "message_id": assistant_id.to_string(),
+                            "content": generation.content,
+                        }),
+                    )
+                    .await
+                    .map_err(|_| ChatSseProductionError::Disconnected {
+                        message_started: true,
+                    })?;
             }
 
             if context.memory_enabled && !generation.content.trim().is_empty() {
-                frames.push_str(&assistant_stream_frame(
-                    &mut seq,
-                    "memory_retain",
-                    json!({
-                        "message_id": assistant_id,
-                        "status": "started"
-                    }),
-                ));
-                let retain_result = if replace_memory_document {
-                    match replace_hindsight_conversation_document_with_operation_id(
-                        state,
-                        pool,
-                        user_id,
-                        context.id,
-                        assistant_id,
+                emitter
+                    .emit(
+                        "memory_retain",
+                        json!({
+                            "message_id": assistant_id,
+                            "status": "started"
+                        }),
                     )
                     .await
-                    {
+                    .map_err(|_| ChatSseProductionError::Disconnected {
+                        message_started: true,
+                    })?;
+                let retain_result = if replace_memory_document {
+                    match emitter
+                        .wait_with_heartbeats(
+                            "memory_retain",
+                            replace_hindsight_conversation_document_with_operation_id(
+                                state,
+                                pool,
+                                user_id,
+                                context.id,
+                                assistant_id,
+                            ),
+                        )
+                        .await
+                        .map_err(|_| ChatSseProductionError::Disconnected {
+                            message_started: true,
+                        })? {
                         Ok(Some(operation_id)) => Ok(operation_id),
                         Ok(None) => Err(ApiError::internal(
                             "Hindsight replace did not return an operation_id",
@@ -2515,53 +3226,73 @@ async fn materialize_chat_sse_response(
                         Err(error) => Err(error),
                     }
                 } else {
-                    retain_hindsight_chat_turn(
-                        state,
-                        user_id,
-                        &context,
-                        &parent_message,
-                        assistant_id,
-                        &generation.content,
-                    )
-                    .await
+                    emitter
+                        .wait_with_heartbeats(
+                            "memory_retain",
+                            retain_hindsight_chat_turn(
+                                state,
+                                user_id,
+                                &context,
+                                &parent_message,
+                                assistant_id,
+                                &generation.content,
+                            ),
+                        )
+                        .await
+                        .map_err(|_| ChatSseProductionError::Disconnected {
+                            message_started: true,
+                        })?
                 };
                 match retain_result {
-                    Ok(operation_id) => frames.push_str(&assistant_stream_frame(
-                        &mut seq,
-                        "memory_retain",
-                        json!({
-                            "message_id": assistant_id,
-                            "status": "processing",
-                            "operation_id": operation_id
-                        }),
-                    )),
-                    Err(error) => frames.push_str(&assistant_stream_frame(
-                        &mut seq,
-                        "memory_retain",
-                        json!({
-                            "message_id": assistant_id,
-                            "status": "failed",
-                            "error": error.detail
-                        }),
-                    )),
+                    Ok(operation_id) => {
+                        emitter
+                            .emit(
+                                "memory_retain",
+                                json!({
+                                    "message_id": assistant_id,
+                                    "status": "processing",
+                                    "operation_id": operation_id
+                                }),
+                            )
+                            .await
+                            .map_err(|_| ChatSseProductionError::Disconnected {
+                                message_started: true,
+                            })?;
+                    }
+                    Err(error) => {
+                        emitter
+                            .emit(
+                                "memory_retain",
+                                json!({
+                                    "message_id": assistant_id,
+                                    "status": "failed",
+                                    "error": error.detail
+                                }),
+                            )
+                            .await
+                            .map_err(|_| ChatSseProductionError::Disconnected {
+                                message_started: true,
+                            })?;
+                    }
                 }
             }
 
             let token_usage = token_usage_event_from_text_response(&generation);
             usage = json!({
-                "inputTokens": token_usage["input_tokens"],
-                "outputTokens": token_usage["output_tokens"],
+                "inputTokens": token_usage["prompt_tokens"],
+                "outputTokens": token_usage["completion_tokens"],
             });
-            frames.push_str(&assistant_stream_frame(
-                &mut seq,
-                "token_usage",
-                token_usage,
-            ));
+            emitter
+                .emit("token_usage", token_usage)
+                .await
+                .map_err(|_| ChatSseProductionError::Disconnected {
+                    message_started: true,
+                })?;
         }
         Err(err) => {
             finish_reason = "error";
             service
-                .cancel_chat_message(&crate::CandidateMessageCancelRequest {
+                .cancel_chat_message(&crate::BackendMessageCancelRequest {
                     assistant_message_id: assistant_id,
                     conversation_id: context.id,
                     parent_message_id: parent_message.id,
@@ -2575,35 +3306,58 @@ async fn materialize_chat_sse_response(
                         "Chat generation failed ({err}) and assistant cleanup failed: {cancel_error}"
                     ))
                 })?;
-            frames.push_str(&assistant_stream_frame(
-                &mut seq,
-                "error",
-                json!({
-                    "message_id": assistant_id.to_string(),
-                    "error": err.to_string(),
-                }),
-            ));
+            emitter
+                .emit(
+                    "error",
+                    json!({
+                        "message_id": assistant_id.to_string(),
+                        "error": err.to_string(),
+                    }),
+                )
+                .await
+                .map_err(|_| ChatSseProductionError::Disconnected {
+                    message_started: true,
+                })?;
         }
     }
 
-    frames.push_str(&assistant_stream_frame(
-        &mut seq,
-        "done",
-        json!({ "finishReason": finish_reason, "usage": usage }),
-    ));
-    Ok(assistant_stream_response(frames))
+    emitter
+        .emit("heartbeat", json!({"status": "complete"}))
+        .await
+        .map_err(|_| ChatSseProductionError::Disconnected {
+            message_started: true,
+        })?;
+    emitter
+        .emit(
+            "done",
+            json!({ "finishReason": finish_reason, "usage": usage }),
+        )
+        .await
+        .map_err(|_| ChatSseProductionError::Disconnected {
+            message_started: true,
+        })?;
+
+    // Bark 推送(fire-and-forget,不阻断 SSE 收尾):仅用户开了「聊天回复
+    // 也推送」子开关时真正发送;用户在 app 内时会与屏幕上的回复重复,
+    // 嫌吵可在设置里单独关闭。失败/断连路径不推。
+    if !bark_reply_content.trim().is_empty() {
+        crate::notify::spawn_notify_chat_reply(
+            pool,
+            user_id,
+            &context.character_name,
+            &bark_reply_content,
+        );
+    }
+    Ok(())
 }
 
 pub(super) async fn run_structured_chat(
     state: &AppState,
     pool: &PgPool,
-    user_id: Uuid,
-    conversation_id: Uuid,
-    user_message_id: Uuid,
-    assistant_message_id: Uuid,
-    replace_memory_document: bool,
+    request: RunStructuredChatRequest,
 ) -> Result<Response, ApiError> {
-    let context = load_conversation_stream_context(pool, conversation_id, user_id).await?;
+    let context =
+        load_conversation_stream_context(pool, request.conversation_id, request.user_id).await?;
     let row = sqlx::query(
         "SELECT id, conversation_id, parent_id, role, created_at, metadata,
                 COALESCE((SELECT string_agg(part->>'text', '' ORDER BY part_index)
@@ -2612,8 +3366,8 @@ pub(super) async fn run_structured_chat(
          FROM chat_messages message
          WHERE id = $1 AND conversation_id = $2 AND role = 'user' AND deleted_at IS NULL",
     )
-    .bind(user_message_id)
-    .bind(conversation_id)
+    .bind(request.user_message_id)
+    .bind(request.conversation_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| ApiError::not_found("User message not found"))?;
@@ -2621,32 +3375,132 @@ pub(super) async fn run_structured_chat(
         id: row.get("id"),
         content: row.get("content"),
     };
-    materialize_chat_sse_response(
-        state,
-        pool,
-        user_id,
+    let idempotency = request.idempotency;
+    let task = ChatSseTask {
+        user_id: request.user_id,
         context,
         parent_message,
-        Some(assistant_message_id),
-        replace_memory_document,
-    )
-    .await
+        assistant_message_id: request.assistant_message_id,
+        replace_memory_document: request.replace_memory_document,
+    };
+    let cancel_request = crate::BackendMessageCancelRequest {
+        assistant_message_id: task.assistant_message_id,
+        conversation_id: task.context.id,
+        parent_message_id: task.parent_message.id,
+        partial_content: String::new(),
+        thinking: None,
+        restore_message_id: Some(task.parent_message.id),
+    };
+    let state = state.clone();
+    let pool = pool.clone();
+    let (sender, receiver) = mpsc::channel(32);
+    tokio::spawn(async move {
+        let mut emitter = AssistantStreamEmitter::new(sender);
+        let mut complete_response = true;
+        let mut cancel_message = false;
+        match produce_chat_sse(&state, &pool, task, &mut emitter).await {
+            Ok(()) => {}
+            Err(ChatSseProductionError::Api(error)) => {
+                let error_sent = emitter
+                    .emit(
+                        "error",
+                        json!({
+                            "code": "stream_failed",
+                            "message": error.detail,
+                        }),
+                    )
+                    .await
+                    .is_ok();
+                let done_sent = error_sent
+                    && emitter
+                        .emit(
+                            "done",
+                            json!({
+                                "finishReason": "error",
+                                "usage": { "inputTokens": 0, "outputTokens": 0 }
+                            }),
+                        )
+                        .await
+                        .is_ok();
+                if !done_sent {
+                    complete_response = false;
+                    cancel_message = emitter.message_started;
+                }
+            }
+            Err(ChatSseProductionError::Disconnected { message_started }) => {
+                complete_response = false;
+                cancel_message = message_started;
+            }
+        }
+
+        if cancel_message
+            && let Some(service) = state.backend_runtime.as_ref()
+            && let Err(error) = service.cancel_chat_message(&cancel_request).await
+        {
+            eprintln!("failed to cancel disconnected chat stream: {error}");
+        }
+
+        if !complete_response {
+            let abandoned = async {
+                let mut tx = pool.begin().await?;
+                abandon_idempotency(
+                    &mut tx,
+                    idempotency.user_id,
+                    &idempotency.operation,
+                    &idempotency.key,
+                )
+                .await?;
+                tx.commit().await.map_err(ApiError::from)
+            }
+            .await;
+            if let Err(error) = abandoned {
+                eprintln!(
+                    "failed to abandon disconnected run idempotency record: {}",
+                    error.detail
+                );
+            }
+            return;
+        }
+
+        let completion = async {
+            let mut tx = pool.begin().await?;
+            complete_idempotency(
+                &mut tx,
+                idempotency.user_id,
+                &idempotency.operation,
+                &idempotency.key,
+                StatusCode::OK,
+                &json!({"frames": emitter.frames}),
+            )
+            .await?;
+            tx.commit().await.map_err(ApiError::from)
+        }
+        .await;
+        if let Err(error) = completion {
+            eprintln!(
+                "failed to persist run idempotency response: {}",
+                error.detail
+            );
+        }
+    });
+
+    Ok(assistant_stream_channel_response(StatusCode::OK, receiver))
 }
 
-fn map_candidate_message_start_error(err: crate::CandidateWriteError) -> ApiError {
+fn map_backend_message_start_error(err: crate::BackendRuntimeError) -> ApiError {
     match err {
-        crate::CandidateWriteError::Conflict(detail)
-        | crate::CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
-        crate::CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
-        crate::CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
-        crate::CandidateWriteError::MissingConfig(_)
-        | crate::CandidateWriteError::Database(_)
-        | crate::CandidateWriteError::Redis(_)
-        | crate::CandidateWriteError::Serialization(_)
-        | crate::CandidateWriteError::TextRuntime(_)
-        | crate::CandidateWriteError::ArchiveIo(_)
-        | crate::CandidateWriteError::ArchivePath(_)
-        | crate::CandidateWriteError::Hindsight(_) => {
+        crate::BackendRuntimeError::Conflict(detail) => ApiError::conflict(detail),
+        crate::BackendRuntimeError::NotFound(detail) => ApiError::not_found(detail),
+        crate::BackendRuntimeError::InvalidInput(detail) => ApiError::unprocessable(detail),
+        crate::BackendRuntimeError::MissingConfig(_)
+        | crate::BackendRuntimeError::Database(_)
+        | crate::BackendRuntimeError::Redis(_)
+        | crate::BackendRuntimeError::Serialization(_)
+        | crate::BackendRuntimeError::TextRuntime(_)
+        | crate::BackendRuntimeError::ArchiveIo(_)
+        | crate::BackendRuntimeError::ArchivePath(_)
+        | crate::BackendRuntimeError::Hindsight(_)
+        | crate::BackendRuntimeError::Worker(_) => {
             ApiError::internal(format!("Failed to create assistant message: {err}"))
         }
     }
@@ -2707,29 +3561,43 @@ mod tests {
         http::StatusCode,
     };
     use chrono::{DateTime, Utc};
-    use serde_json::json;
+    use futures_util::StreamExt;
+    use serde_json::{Value, json};
+    use tokio::sync::mpsc;
     use uuid::Uuid;
 
-    use crate::CandidateWriteError;
+    use crate::BackendRuntimeError;
 
     use super::{
-        ConversationCreateRequest, ConversationRow, ConversationUpdateRequest, ConversationsQuery,
-        ImportBranchSibling, ImportExistingMessage, ImportedChatMessage, MessagePromptRow,
-        NullablePatchField, assistant_stream_frame, chat_import_branch_siblings_query,
-        chat_import_existing_active_messages_query, chat_import_insert_message_query,
-        chat_import_update_head_query, chat_import_update_parent_query, chat_memory_recall_request,
-        compose_chat_generation_prompt, conversation_create_fields,
+        AssistantStreamEmitter, ConversationCreateRequest, ConversationRow,
+        ConversationUpdateRequest, ConversationsQuery, ImportBranchSibling, ImportExistingMessage,
+        ImportedChatMessage, MessagePromptRow, NullablePatchField,
+        active_conversation_count_for_profile_query, active_conversation_lookup_query,
+        assistant_stream_channel_response, assistant_stream_frame,
+        chat_import_branch_siblings_query, chat_import_existing_active_messages_query,
+        chat_import_insert_message_query, chat_import_update_head_query,
+        chat_import_update_parent_query, chat_memory_recall_request,
+        chat_prompt_template_resolution_query, chat_template_sections_from_rendered,
+        chat_template_variable_context, compose_chat_generation_prompt, conversation_create_fields,
         conversation_delete_inventory_query, conversation_detail_query, conversation_update_fields,
         create_conversation, create_conversation_query, delete_conversation,
-        delete_conversation_query, expected_import_extension, get_conversation, list_conversations,
-        list_conversations_base_query, message_history_prompt_rows_query, normalized_import_format,
-        nullable_string_value, nullable_uuid_value, owned_conversation_lock_query,
-        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
-        plan_chat_import_merge, relationship_mental_model_request, response_from_conversation_row,
-        update_conversation, update_conversation_returning_select_suffix,
+        delete_conversation_query, delete_relationship_mental_model, expected_import_extension,
+        get_conversation, list_conversations, list_conversations_base_query,
+        message_history_prompt_rows_query, normalized_import_format, nullable_string_value,
+        nullable_uuid_value, owned_conversation_lock_query, parse_import_datetime,
+        parse_lobehub_import, parse_sillytavern_import, plan_chat_import_merge,
+        relationship_mental_model_request, response_from_conversation_row, update_conversation,
+        update_conversation_returning_select_suffix,
     };
-    use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
+    use crate::{
+        app::AppState,
+        conversation_read_contracts,
+        hindsight::{HindsightError, HindsightPort},
+        public_api::middleware::AuthUser,
+        public_api::prompts::{RenderPreviewInputBlock, render_preview_prep_response},
+    };
+    use async_trait::async_trait;
+    use std::sync::{Arc, Mutex};
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -2745,8 +3613,8 @@ mod tests {
     }
 
     #[test]
-    fn candidate_message_start_conflict_remains_http_conflict() {
-        let error = super::map_candidate_message_start_error(CandidateWriteError::Conflict(
+    fn backend_message_start_conflict_remains_http_conflict() {
+        let error = super::map_backend_message_start_error(BackendRuntimeError::Conflict(
             "Parent message is no longer active".to_string(),
         ));
 
@@ -2757,36 +3625,70 @@ mod tests {
     #[test]
     fn assistant_stream_frames_preserve_data_parts_and_finish_state() {
         let mut seq = 0;
-        assert_eq!(
-            assistant_stream_frame(
-                &mut seq,
-                "message_start",
-                json!({"message_id": "message-1"}),
-            ),
-            "f:{\"messageId\":\"message-1\"}\n"
+        let start = assistant_stream_frame(
+            &mut seq,
+            "message_start",
+            json!({"message_id": "message-1"}),
         );
-        assert_eq!(
-            assistant_stream_frame(&mut seq, "memory_recall", json!({"status": "running"}),),
-            "aui-data:{\"data\":{\"status\":\"running\"},\"name\":\"memory-recall\"}\n"
+        assert!(start.starts_with("id: 1\nevent: message_start\ndata: "));
+        assert!(start.contains("\"protocol_version\":1"));
+        let memory =
+            assistant_stream_frame(&mut seq, "memory_recall", json!({"status": "running"}));
+        assert!(memory.starts_with("id: 2\nevent: memory_recall\ndata: "));
+        let done = assistant_stream_frame(
+            &mut seq,
+            "done",
+            json!({"finishReason": "error", "usage": {"inputTokens": 0, "outputTokens": 0}}),
         );
-        assert_eq!(
-            assistant_stream_frame(
-                &mut seq,
-                "done",
-                json!({"finishReason": "error", "usage": {"inputTokens": 0, "outputTokens": 0}}),
-            ),
-            "d:{\"finishReason\":\"error\",\"usage\":{\"inputTokens\":0,\"outputTokens\":0}}\n"
-        );
+        assert!(done.starts_with("id: 3\nevent: done\ndata: "));
+        assert!(done.ends_with("\n\n"));
         assert_eq!(seq, 3);
     }
 
     #[test]
     fn assistant_stream_unknown_events_fail_explicitly() {
         let mut seq = 0;
-        assert_eq!(
-            assistant_stream_frame(&mut seq, "unexpected", json!({})),
-            "3:\"Unsupported assistant stream event: unexpected\"\n"
-        );
+        let frame = assistant_stream_frame(&mut seq, "unexpected", json!({}));
+        assert!(frame.starts_with("id: 1\nevent: error\ndata: "));
+        assert!(frame.contains("Unsupported assistant stream event"));
+    }
+
+    #[tokio::test]
+    async fn assistant_stream_channel_yields_before_sender_closes() {
+        let (sender, receiver) = mpsc::channel(1);
+        let response = assistant_stream_channel_response(StatusCode::OK, receiver);
+        let mut body = response.into_body().into_data_stream();
+        sender
+            .send("id: 1\nevent: heartbeat\ndata: {}\n\n".to_string())
+            .await
+            .expect("stream receiver should remain open");
+
+        let chunk = tokio::time::timeout(std::time::Duration::from_secs(1), body.next())
+            .await
+            .expect("first SSE frame must not wait for channel close")
+            .expect("stream should yield a frame")
+            .expect("stream frame should be readable");
+
+        assert_eq!(chunk, "id: 1\nevent: heartbeat\ndata: {}\n\n");
+        assert!(!sender.is_closed());
+    }
+
+    #[tokio::test]
+    async fn assistant_stream_wait_stops_when_client_drops_response_body() {
+        let (sender, receiver) = mpsc::channel(1);
+        let response = assistant_stream_channel_response(StatusCode::OK, receiver);
+        let mut emitter = AssistantStreamEmitter::new(sender);
+        drop(response);
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            emitter.wait_with_heartbeats("generation", std::future::pending::<()>()),
+        )
+        .await
+        .expect("client disconnect must cancel the in-flight stream wait");
+
+        assert!(result.is_err());
+        assert!(emitter.frames.is_empty());
     }
 
     #[test]
@@ -2798,6 +3700,7 @@ mod tests {
             }],
             Some("Alice likes tea"),
             true,
+            None,
         );
 
         assert_eq!(
@@ -2842,11 +3745,177 @@ mod tests {
             generation_max_tokens: 128,
             reasoning_effort: None,
             thinking_mode: "auto".to_string(),
+            user_timezone: "UTC".to_string(),
+            chat_scheme_id: None,
+            prompt_template_id: None,
         });
 
         assert_eq!(request["id"], format!("relationship-{profile_id}"));
         assert_eq!(request["tags"], json!([format!("profile:{profile_id}")]));
         assert_eq!(request["trigger"]["refresh_after_consolidation"], true);
+    }
+
+    fn template_block(
+        role: &str,
+        content: &str,
+        enabled: bool,
+        order_no: i32,
+    ) -> RenderPreviewInputBlock {
+        RenderPreviewInputBlock {
+            block_id: Uuid::new_v4(),
+            role: role.to_string(),
+            title: format!("{role} block"),
+            content: content.to_string(),
+            enabled,
+            order_no,
+        }
+    }
+
+    #[test]
+    fn chat_prompt_uses_bound_template_blocks_with_substituted_variables() {
+        let history = [
+            MessagePromptRow {
+                role: "user".to_string(),
+                content: "hi".to_string(),
+            },
+            MessagePromptRow {
+                role: "assistant".to_string(),
+                content: "hello there".to_string(),
+            },
+        ];
+        let blocks = vec![
+            template_block(
+                "system",
+                "You are {{system.character_name}} talking to {{user.username}}.",
+                true,
+                0,
+            ),
+            template_block("system", "disabled block must not render", false, 1),
+            template_block("user", "Current input: {{chat.current_input}}", true, 2),
+        ];
+        let variable_context = chat_template_variable_context(
+            "Magi",
+            std::collections::HashMap::from([("date".to_string(), "2026-08-22".to_string())]),
+            std::collections::HashMap::from([("username".to_string(), "alice".to_string())]),
+            &blocks,
+            &history,
+            "how are you?",
+            Some("Alice likes tea"),
+        );
+        let rendered =
+            render_preview_prep_response(blocks, variable_context, &std::collections::HashMap::new());
+        let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
+
+        let prompt =
+            compose_chat_generation_prompt(&history, Some("Alice likes tea"), false, Some(&sections));
+
+        assert_eq!(
+            prompt.rendered,
+            "You are Magi talking to alice.\n\n[Related Memories]\nAlice likes tea\n\n[Conversation]\n[user] hi\n[assistant] hello there\n\n[user]\nCurrent input: how are you?"
+        );
+        assert!(!prompt.rendered.contains("Continue the conversation"));
+        assert!(!prompt.rendered.contains("disabled block"));
+        assert_eq!(
+            prompt.context_usage.total_prompt_tokens,
+            prompt.rendered.split_whitespace().count()
+        );
+    }
+
+    #[test]
+    fn chat_prompt_falls_back_to_hardcoded_system_when_template_has_no_system_blocks() {
+        let history = [MessagePromptRow {
+            role: "user".to_string(),
+            content: "hi".to_string(),
+        }];
+        let blocks = vec![template_block(
+            "user",
+            "Current input: {{chat.current_input}}",
+            true,
+            0,
+        )];
+        let variable_context = chat_template_variable_context(
+            "Magi",
+            std::collections::HashMap::new(),
+            std::collections::HashMap::new(),
+            &blocks,
+            &history,
+            "hi",
+            None,
+        );
+        let rendered =
+            render_preview_prep_response(blocks, variable_context, &std::collections::HashMap::new());
+        let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
+
+        let prompt = compose_chat_generation_prompt(&history, None, false, Some(&sections));
+
+        assert!(
+            prompt.rendered.starts_with(
+                "Continue the conversation as the assistant.\nPreserve the established tone and respond to the latest user turn."
+            )
+        );
+        assert!(prompt.rendered.contains("\n\n[user]\nCurrent input: hi"));
+    }
+
+    #[test]
+    fn chat_template_context_supplies_runtime_variables() {
+        let history = [
+            MessagePromptRow {
+                role: "user".to_string(),
+                content: "one".to_string(),
+            },
+            MessagePromptRow {
+                role: "assistant".to_string(),
+                content: "two".to_string(),
+            },
+            MessagePromptRow {
+                role: "user".to_string(),
+                content: "three".to_string(),
+            },
+        ];
+        let blocks = vec![template_block(
+            "system",
+            "Recent: {{chat.recent_messages(count=2)}}",
+            true,
+            0,
+        )];
+
+        let context = chat_template_variable_context(
+            "Magi",
+            std::collections::HashMap::from([("date".to_string(), "2026-08-22".to_string())]),
+            std::collections::HashMap::from([("username".to_string(), "alice".to_string())]),
+            &blocks,
+            &history,
+            "three",
+            Some("Alice likes tea"),
+        );
+
+        assert_eq!(context["system"]["character_name"], "Magi");
+        assert_eq!(context["system"]["date"], "2026-08-22");
+        assert_eq!(context["user"]["username"], "alice");
+        assert_eq!(context["chat"]["current_input"], "three");
+        assert_eq!(
+            context["chat"]["recent_messages"],
+            "[assistant] two\n[user] three"
+        );
+        assert_eq!(context["memory"]["chat_hits"], "Alice likes tea");
+        // Catalog variables the runtime cannot supply yet are seeded empty so
+        // they render as "" instead of leaking raw placeholders.
+        assert_eq!(context["memory"]["structured_hits"], "");
+        assert_eq!(context["chat"]["recent_summary"], "");
+    }
+
+    #[test]
+    fn chat_template_resolution_query_encodes_binding_fallback_chain() {
+        let query = chat_prompt_template_resolution_query();
+
+        assert!(query.contains("FROM prompt_templates t"));
+        assert!(query.contains("t.user_id = $2 AND t.scope = 'chat'"));
+        assert!(query.contains("FROM prompt_schemes s"));
+        assert!(query.contains("s.id = $1"));
+        assert!(query.contains("$3"));
+        assert!(query.contains("d.is_default"));
+        assert!(query.contains("dt.is_default"));
+        assert!(query.contains("COALESCE"));
     }
 
     fn ts(value: &str) -> DateTime<Utc> {
@@ -2970,7 +4039,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_create_fields_match_python_exclude_unset_for_optional_nulls() {
+    fn conversation_create_fields_match_current_exclude_unset_for_optional_nulls() {
         let character_id = "00000000-0000-0000-0000-000000000001";
         let omitted: ConversationCreateRequest =
             serde_json::from_value(json!({ "character_id": character_id }))
@@ -3077,6 +4146,7 @@ mod tests {
         let delete_query = delete_conversation_query();
 
         assert!(inventory_query.contains("FROM conversations c"));
+        assert!(inventory_query.contains("c.user_profile_id"));
         assert!(inventory_query.contains("LEFT JOIN chat_messages m"));
         assert!(inventory_query.contains("m.deleted_at IS NULL"));
         assert!(inventory_query.contains("c.id = $1"));
@@ -3090,7 +4160,163 @@ mod tests {
     }
 
     #[test]
-    fn chat_import_format_and_queries_match_python_contract_scope() {
+    fn conversation_create_lookup_reuses_only_active_conversation_for_profile() {
+        let lookup_query = active_conversation_lookup_query();
+
+        assert!(lookup_query.contains("FROM conversations"));
+        assert!(lookup_query.contains("user_id = $1"));
+        assert!(lookup_query.contains("character_id = $2"));
+        assert!(lookup_query.contains("user_profile_id = $3"));
+        assert!(lookup_query.contains("status = 'active'"));
+        assert!(lookup_query.contains("LIMIT 1"));
+        // Reuse must never insert or mutate anything.
+        assert!(!lookup_query.contains("INSERT"));
+        assert!(!lookup_query.contains("UPDATE"));
+        assert!(!lookup_query.contains("DELETE"));
+    }
+
+    #[test]
+    fn conversation_delete_counts_remaining_active_conversations_for_profile() {
+        let count_query = active_conversation_count_for_profile_query();
+
+        assert!(count_query.contains("COUNT(*)::BIGINT FROM conversations"));
+        assert!(count_query.contains("user_id = $1"));
+        assert!(count_query.contains("character_id = $2"));
+        assert!(count_query.contains("user_profile_id = $3"));
+        assert!(count_query.contains("status = 'active'"));
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct RecordedHindsightRequest {
+        method: String,
+        bank_id: String,
+        path: Vec<String>,
+    }
+
+    struct ScriptedHindsight {
+        requests: Arc<Mutex<Vec<RecordedHindsightRequest>>>,
+        error: Mutex<Option<HindsightError>>,
+    }
+
+    impl ScriptedHindsight {
+        fn succeeding() -> (Self, Arc<Mutex<Vec<RecordedHindsightRequest>>>) {
+            Self::with_error(None)
+        }
+
+        fn with_error(
+            error: Option<HindsightError>,
+        ) -> (Self, Arc<Mutex<Vec<RecordedHindsightRequest>>>) {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    requests: Arc::clone(&requests),
+                    error: Mutex::new(error),
+                },
+                requests,
+            )
+        }
+    }
+
+    #[async_trait]
+    impl HindsightPort for ScriptedHindsight {
+        async fn health_ready(&self) -> Result<Value, HindsightError> {
+            Ok(json!({"status": "healthy"}))
+        }
+
+        async fn bank_request(
+            &self,
+            method: reqwest::Method,
+            bank_id: &str,
+            path: &[&str],
+            _query: &[(String, String)],
+            _body: Option<Value>,
+        ) -> Result<Value, HindsightError> {
+            self.requests
+                .lock()
+                .expect("requests lock")
+                .push(RecordedHindsightRequest {
+                    method: method.to_string(),
+                    bank_id: bank_id.to_string(),
+                    path: path.iter().map(ToString::to_string).collect(),
+                });
+            match self.error.lock().expect("error lock").take() {
+                Some(error) => Err(error),
+                None => Ok(json!({"status": "deleted"})),
+            }
+        }
+    }
+
+    fn state_with_hindsight(hindsight: Arc<dyn HindsightPort>) -> AppState {
+        let mut state = AppState::test_stub();
+        state.hindsight = hindsight;
+        state
+    }
+
+    #[tokio::test]
+    async fn delete_relationship_mental_model_issues_scoped_hindsight_delete() {
+        let (stub, requests) = ScriptedHindsight::succeeding();
+        let state = state_with_hindsight(Arc::new(stub));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000004011").expect("uuid");
+        let character_id = Uuid::parse_str("00000000-0000-0000-0000-000000004012").expect("uuid");
+        let profile_id = Uuid::parse_str("00000000-0000-0000-0000-000000004013").expect("uuid");
+
+        delete_relationship_mental_model(&state, user_id, character_id, profile_id)
+            .await
+            .expect("successful delete should succeed");
+
+        let requests = requests.lock().expect("requests lock");
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request.method, "DELETE");
+        assert_eq!(
+            request.bank_id,
+            crate::hindsight::memory_bank_id(user_id, character_id)
+        );
+        assert_eq!(
+            request.path,
+            vec![
+                "mental-models".to_string(),
+                format!("relationship-{profile_id}")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_relationship_mental_model_treats_missing_model_as_success() {
+        let (stub, _) = ScriptedHindsight::with_error(Some(HindsightError::Http {
+            status: StatusCode::NOT_FOUND,
+            detail: "Mental model not found".to_string(),
+        }));
+        let state = state_with_hindsight(Arc::new(stub));
+
+        delete_relationship_mental_model(&state, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4())
+            .await
+            .expect("404 should count as success");
+    }
+
+    #[tokio::test]
+    async fn delete_relationship_mental_model_surfaces_other_failures_for_logging() {
+        let (stub, _) = ScriptedHindsight::with_error(Some(HindsightError::Http {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            detail: "hindsight blew up".to_string(),
+        }));
+        let state = state_with_hindsight(Arc::new(stub));
+
+        let error =
+            delete_relationship_mental_model(&state, Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4())
+                .await
+                .expect_err("non-404 failures must surface so the caller can log them");
+        assert!(matches!(
+            error,
+            HindsightError::Http {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn chat_import_format_and_queries_match_current_contract_scope() {
         assert_eq!(normalized_import_format(" SillyTavern "), "sillytavern");
         assert_eq!(expected_import_extension("sillytavern"), Some(".jsonl"));
         assert_eq!(expected_import_extension("lobehub"), Some(".json"));
@@ -3126,7 +4352,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_import_datetime_parser_matches_python_supported_shapes() {
+    fn chat_import_datetime_parser_matches_current_supported_shapes() {
         assert_eq!(
             parse_import_datetime("1738885605200")
                 .expect("numeric timestamp")
@@ -3335,7 +4561,7 @@ mod tests {
     async fn list_conversations_valid_request_reaches_db_pool_boundary() {
         let err = list_conversations(
             Query(ConversationsQuery::default()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -3348,8 +4574,9 @@ mod tests {
     #[tokio::test]
     async fn create_conversation_valid_request_reaches_db_pool_boundary() {
         let err = create_conversation(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::new(),
             Json(ConversationCreateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001")
                     .expect("uuid should parse"),
@@ -3367,8 +4594,9 @@ mod tests {
     #[tokio::test]
     async fn create_conversation_rejects_long_title_before_db_pool_boundary() {
         let err = create_conversation(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::new(),
             Json(ConversationCreateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001")
                     .expect("uuid should parse"),
@@ -3389,7 +4617,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(ConversationUpdateRequest {
                 title: NullablePatchField::Value("Renamed".to_string()),
@@ -3412,7 +4640,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(ConversationUpdateRequest {
                 title: NullablePatchField::Missing,
@@ -3438,7 +4666,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(ConversationUpdateRequest {
                 title: NullablePatchField::Missing,
@@ -3461,7 +4689,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -3477,7 +4705,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

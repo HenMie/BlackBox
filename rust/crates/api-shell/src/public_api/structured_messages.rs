@@ -1,21 +1,30 @@
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
+    http::HeaderMap,
     http::StatusCode,
     response::Response,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, Postgres, Row, Transaction, postgres::PgRow};
+use sqlx::{FromRow, PgPool, Postgres, QueryBuilder, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
+use super::{
+    error::{ApiError, ErrorBody},
+    idempotency::{
+        Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
+        complete as complete_idempotency, request_hash, required_key,
+    },
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 
 const MESSAGE_FORMAT_VERSION: i32 = 1;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 #[serde(tag = "type", deny_unknown_fields)]
 pub enum MessagePart {
     #[serde(rename = "text")]
@@ -75,14 +84,14 @@ pub enum MessagePart {
     },
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceType {
     Url,
     Document,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ToolCallStatus {
     Running,
@@ -91,7 +100,7 @@ pub enum ToolCallStatus {
     RequiresAction,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageRole {
     User,
@@ -109,7 +118,7 @@ impl MessageRole {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageStatus {
     Complete,
@@ -131,7 +140,7 @@ impl MessageStatus {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MessageUpsertRequest {
     #[serde(default)]
@@ -144,13 +153,13 @@ pub struct MessageUpsertRequest {
     pub format_version: i32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchHeadUpdateRequest {
     pub message_id: Option<Uuid>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MessagePartsPatchRequest {
     pub parts: Vec<MessagePart>,
@@ -158,13 +167,13 @@ pub struct MessagePartsPatchRequest {
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteFromRequest {
     pub message_id: Uuid,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunCreateRequest {
     #[serde(default)]
@@ -178,7 +187,12 @@ pub struct RunCreateRequest {
     pub prompt_template_id: Option<Uuid>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize)]
+struct StoredRunResponse {
+    frames: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DeleteFromResponse {
     pub deleted_count: u64,
 }
@@ -227,7 +241,7 @@ impl<'r> FromRow<'r, PgRow> for StoredMessageRow {
     }
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 pub struct StoredMessageResponse {
     pub id: Uuid,
     pub conversation_id: Uuid,
@@ -241,12 +255,50 @@ pub struct StoredMessageResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct MessageHistoryResponse {
     pub head_id: Option<Uuid>,
     pub messages: Vec<StoredMessageResponse>,
     pub next_cursor: Option<String>,
     pub has_more: bool,
+}
+
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MessageHistoryQuery {
+    pub cursor: Option<String>,
+    pub limit: Option<u32>,
+    pub order: Option<MessageHistoryOrder>,
+}
+
+/// Pagination direction for `GET /conversations/{id}/messages`.
+///
+/// `asc` (default, unchanged behavior): oldest-first, the cursor walks forward.
+/// `desc`: newest-first (chat-style history), the cursor walks backward from
+/// the newest page; `next_cursor` resumes strictly before the oldest message
+/// of the returned page.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageHistoryOrder {
+    #[default]
+    Asc,
+    Desc,
+}
+
+impl MessageHistoryOrder {
+    fn keyset_operator(self) -> &'static str {
+        match self {
+            Self::Asc => ">",
+            Self::Desc => "<",
+        }
+    }
+
+    fn order_clause(self) -> &'static str {
+        match self {
+            Self::Asc => " ORDER BY created_at ASC, id ASC",
+            Self::Desc => " ORDER BY created_at DESC, id DESC",
+        }
+    }
 }
 
 fn empty_object() -> Value {
@@ -504,12 +556,32 @@ fn run_requires_memory_replace(
         )
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}/messages",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        MessageHistoryQuery
+    ),
+    responses(
+        (status = 200, description = "Messages of the conversation, ordered by created_at ascending (default) or descending when `order=desc`", body = MessageHistoryResponse),
+        (status = 400, description = "Invalid cursor or limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_messages(
     Path(conversation_id): Path<Uuid>,
+    Query(query): Query<MessageHistoryQuery>,
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<MessageHistoryResponse>, ApiError> {
     let pool = db_pool(&state)?;
+    let limit = page_size(query.limit)?;
+    let order = query.order.unwrap_or_default();
+    let cursor = decode_cursor(query.cursor.as_deref())?;
     let head_id = sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2",
     )
@@ -518,12 +590,46 @@ pub async fn list_messages(
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
-    let rows = sqlx::query_as::<_, StoredMessageRow>(
-        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE conversation_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC, id ASC",
-    )
-    .bind(conversation_id)
-    .fetch_all(pool)
-    .await?;
+    let mut builder = QueryBuilder::<Postgres>::new(
+        "SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at FROM chat_messages WHERE conversation_id = ",
+    );
+    builder
+        .push_bind(conversation_id)
+        .push(" AND deleted_at IS NULL");
+    if let Some(cursor) = cursor {
+        builder
+            .push(" AND (created_at, id) ")
+            .push(order.keyset_operator())
+            .push(" (")
+            .push_bind(cursor.timestamp)
+            .push(", ")
+            .push_bind(cursor.id)
+            .push(")");
+    }
+    builder
+        .push(order.order_clause())
+        .push(" LIMIT ")
+        .push_bind(i64::from(limit) + 1);
+    let mut rows = builder
+        .build_query_as::<StoredMessageRow>()
+        .fetch_all(pool)
+        .await?;
+    let has_more = rows.len() > limit as usize;
+    if has_more {
+        rows.truncate(limit as usize);
+    }
+    let next_cursor = if has_more {
+        rows.last()
+            .map(|row| {
+                encode_cursor(&TimestampCursor {
+                    timestamp: row.created_at,
+                    id: row.id,
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let messages = rows
         .into_iter()
         .map(response_from_row)
@@ -531,23 +637,68 @@ pub async fn list_messages(
     Ok(Json(MessageHistoryResponse {
         head_id,
         messages,
-        next_cursor: None,
-        has_more: false,
+        next_cursor,
+        has_more,
     }))
 }
 
+/// Creates or replaces a message by id (idempotent upsert).
+///
+/// Used by clients to materialize a locally-created branch message before
+/// starting a run on it. Role and parent_id cannot change across replays.
+#[utoipa::path(
+    put,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id (client-generated for inserts)"),
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to this message upsert"),
+    ),
+    request_body = MessageUpsertRequest,
+    responses(
+        (status = 200, description = "Message created or replaced", body = StoredMessageResponse),
+        (status = 400, description = "Missing or invalid Idempotency-Key, or parent message not found", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 409, description = "Message id belongs to another conversation, role/parent_id changed on replay, or idempotency conflict", body = ErrorBody),
+        (status = 422, description = "Validation failed (unsupported format_version, invalid parts or metadata)", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn upsert_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<MessageUpsertRequest>,
 ) -> Result<Json<StoredMessageResponse>, ApiError> {
     validate_payload(&body)?;
     let pool = db_pool(&state)?;
+    let idempotency_key = required_key(&headers)?;
+    let request_hash = request_hash(&body)?;
+    let operation = format!("message.upsert:{conversation_id}:{message_id}");
     let references = message_asset_references(&body.parts)?;
     let parts = serde_json::to_value(&body.parts)
         .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
     let mut tx = pool.begin().await?;
+    match claim_idempotency(
+        &mut tx,
+        user.id,
+        &operation,
+        &idempotency_key,
+        &request_hash,
+    )
+    .await?
+    {
+        IdempotencyClaim::New => {}
+        IdempotencyClaim::Replay { body, .. } => {
+            tx.commit().await?;
+            let stored: StoredMessageResponse = serde_json::from_value(body)
+                .map_err(|_| ApiError::internal("Stored message idempotent response is invalid"))?;
+            return Ok(Json(stored));
+        }
+    }
     lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
@@ -608,6 +759,16 @@ pub async fn upsert_message(
     .bind(message_id)
     .fetch_one(tx.as_mut())
     .await?;
+    let response = response_from_row(row)?;
+    complete_idempotency(
+        &mut tx,
+        user.id,
+        &operation,
+        &idempotency_key,
+        StatusCode::OK,
+        &response,
+    )
+    .await?;
     tx.commit().await?;
     if replace_memory {
         super::conversations::replace_hindsight_conversation_document(
@@ -618,9 +779,30 @@ pub async fn upsert_message(
         )
         .await?;
     }
-    Ok(Json(response_from_row(row)?))
+    Ok(Json(response))
 }
 
+/// Moves the active branch head of the conversation.
+///
+/// Pass the leaf message id of the branch the user switched to; `null` clears
+/// the head (empty conversation). Switching branches replaces the memory
+/// document for the conversation.
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/branches/head",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+    ),
+    request_body = BranchHeadUpdateRequest,
+    responses(
+        (status = 204, description = "Branch head updated"),
+        (status = 400, description = "message_id not found in this conversation", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_branch_head(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -669,18 +851,67 @@ pub async fn update_branch_head(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Starts an assistant generation run.
+///
+/// The response is an SSE stream (`text/event-stream`) of framed events; the
+/// event catalog and frame format are documented in
+/// `docs/backend-rust/openapi-mvp.md`. Replays of a completed run with the
+/// same `Idempotency-Key` return the stored frame transcript.
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/runs",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("Idempotency-Key" = String, Header, description = "Idempotency key scoped to the run; replays return the stored SSE transcript for 24h"),
+    ),
+    request_body = RunCreateRequest,
+    responses(
+        (status = 200, description = "SSE stream of assistant generation events (`id:`/`event:`/`data:` frames, protocol_version 1); see docs/backend-rust/openapi-mvp.md", content_type = "text/event-stream"),
+        (status = 400, description = "Missing or invalid Idempotency-Key", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 409, description = "Run parent_id conflicts with the active branch, or idempotency replay conflict", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_run(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<RunCreateRequest>,
 ) -> Result<Response, ApiError> {
     validate_run_request(&body)?;
     let pool = db_pool(&state)?;
+    let idempotency_key = required_key(&headers)?;
+    let request_hash = request_hash(&body)?;
+    let operation = format!("conversation.run:{conversation_id}");
     let references = message_asset_references(&body.parts)?;
     let parts = serde_json::to_value(&body.parts)
         .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
     let mut tx = pool.begin().await?;
+    match claim_idempotency(
+        &mut tx,
+        user.id,
+        &operation,
+        &idempotency_key,
+        &request_hash,
+    )
+    .await?
+    {
+        IdempotencyClaim::New => {}
+        IdempotencyClaim::Replay { status, body } => {
+            tx.commit().await?;
+            let stored: StoredRunResponse = serde_json::from_value(body)
+                .map_err(|_| ApiError::internal("Stored run idempotent response is invalid"))?;
+            return Ok(super::conversations::assistant_stream_response_with_status(
+                status,
+                stored.frames,
+            ));
+        }
+    }
     let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
@@ -695,15 +926,14 @@ pub async fn create_run(
     .fetch_optional(tx.as_mut())
     .await?;
     let user_message_exists = existing.is_some();
-    if let Some(existing) = &existing {
-        if existing.conversation_id != conversation_id
+    if let Some(existing) = &existing
+        && (existing.conversation_id != conversation_id
             || existing.parent_id != body.parent_id
-            || existing.role != "user"
-        {
-            return Err(ApiError::conflict(
-                "User message ID conflicts with an existing message",
-            ));
-        }
+            || existing.role != "user")
+    {
+        return Err(ApiError::conflict(
+            "User message ID conflicts with an existing message",
+        ));
     }
     let active_head = if conversation.active_message_id != body.parent_id {
         if let Some(active_message_id) = conversation.active_message_id {
@@ -787,18 +1017,55 @@ pub async fn create_run(
     .await?;
     tx.commit().await?;
 
-    super::conversations::run_structured_chat(
+    match super::conversations::run_structured_chat(
         &state,
         pool,
-        user.id,
-        conversation_id,
-        body.user_message_id,
-        body.assistant_message_id,
-        replace_memory,
+        super::conversations::RunStructuredChatRequest {
+            user_id: user.id,
+            conversation_id,
+            user_message_id: body.user_message_id,
+            assistant_message_id: body.assistant_message_id,
+            replace_memory_document: replace_memory,
+            idempotency: super::conversations::RunStreamIdempotency {
+                user_id: user.id,
+                operation: operation.clone(),
+                key: idempotency_key.clone(),
+            },
+        },
     )
     .await
+    {
+        Ok(response) => Ok(response),
+        Err(error) => {
+            let mut abandon_tx = pool.begin().await?;
+            abandon_idempotency(&mut abandon_tx, user.id, &operation, &idempotency_key).await?;
+            abandon_tx.commit().await?;
+            Err(error)
+        }
+    }
 }
 
+/// Replaces a message's parts (and optionally metadata) in place.
+///
+/// Used by "edit and regenerate": patch the user message, then start a run
+/// with the same user_message_id to grow a new assistant sibling branch.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id"),
+    ),
+    request_body = MessagePartsPatchRequest,
+    responses(
+        (status = 200, description = "Message parts replaced", body = StoredMessageResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+        (status = 422, description = "Validation failed (invalid parts or metadata)", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn edit_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -845,6 +1112,23 @@ pub async fn edit_message(
     Ok(Json(response_from_row(row)?))
 }
 
+/// Soft-deletes a single message; its live children are re-parented to the
+/// deleted message's parent, and the branch head moves up if it pointed here.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id"),
+    ),
+    responses(
+        (status = 204, description = "Message deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_message(
     Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
@@ -895,6 +1179,23 @@ pub async fn delete_message(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Soft-deletes a message and its entire descendant subtree, then moves the
+/// branch head to the message's parent.
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/messages/delete-from",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+    ),
+    request_body = DeleteFromRequest,
+    responses(
+        (status = 200, description = "Messages deleted", body = DeleteFromResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_messages_from(
     Path(conversation_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -950,6 +1251,56 @@ pub async fn delete_messages_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_order_defaults_to_asc_and_parses_desc() {
+        let empty: MessageHistoryQuery =
+            serde_json::from_str("{}").expect("empty query must deserialize");
+        assert_eq!(empty.order.unwrap_or_default(), MessageHistoryOrder::Asc);
+
+        let desc: MessageHistoryQuery = serde_json::from_value(serde_json::json!({
+            "cursor": null,
+            "limit": 30,
+            "order": "desc"
+        }))
+        .expect("desc query must deserialize");
+        assert_eq!(desc.order, Some(MessageHistoryOrder::Desc));
+
+        let invalid = serde_json::from_value::<MessageHistoryQuery>(serde_json::json!({
+            "order": "sideways"
+        }));
+        assert!(invalid.is_err());
+    }
+
+    #[test]
+    fn history_order_maps_to_keyset_and_sort_fragments() {
+        assert_eq!(MessageHistoryOrder::Asc.keyset_operator(), ">");
+        assert_eq!(
+            MessageHistoryOrder::Asc.order_clause(),
+            " ORDER BY created_at ASC, id ASC"
+        );
+        assert_eq!(MessageHistoryOrder::Desc.keyset_operator(), "<");
+        assert_eq!(
+            MessageHistoryOrder::Desc.order_clause(),
+            " ORDER BY created_at DESC, id DESC"
+        );
+    }
+
+    #[test]
+    fn list_messages_handler_wires_order_into_keyset_and_sort() {
+        let source = include_str!("structured_messages.rs");
+        let handler_start = source
+            .find("pub async fn list_messages")
+            .expect("list_messages handler must exist");
+        let handler_end = source[handler_start..]
+            .find("pub async fn upsert_message")
+            .map(|offset| handler_start + offset)
+            .expect("upsert_message handler must follow list_messages");
+        let handler = &source[handler_start..handler_end];
+        assert!(handler.contains("let order = query.order.unwrap_or_default();"));
+        assert!(handler.contains("order.keyset_operator()"));
+        assert!(handler.contains("order.order_clause()"));
+    }
 
     #[test]
     fn rejects_unknown_message_part_types() {

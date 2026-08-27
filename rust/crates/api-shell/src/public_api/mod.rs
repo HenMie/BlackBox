@@ -4,15 +4,18 @@ pub mod backup;
 pub mod calendar;
 pub mod characters;
 pub mod conversations;
+pub(crate) mod cursor;
 pub mod diary;
 pub mod error;
 pub mod error_reports;
+pub(crate) mod idempotency;
 pub mod media;
 pub mod memory;
 pub mod middleware;
 pub mod model_catalog;
 pub mod model_config;
 pub mod moments;
+pub mod openapi;
 pub mod prompts;
 pub mod providers;
 pub mod stickers;
@@ -32,7 +35,9 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/auth/register", post(auth::register))
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/refresh", post(auth::refresh))
+        .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::get_me).patch(auth::update_me))
+        .route("/api/v1/auth/me/bark-test", post(auth::test_bark))
         .route("/api/v1/auth/register-status", get(auth::register_status))
         .route(
             "/api/v1/error-reports",
@@ -182,7 +187,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/memory/{character_id}/memories",
-            get(memory::list_memories),
+            get(memory::list_memories).post(memory::create_manual_memory),
         )
         .route(
             "/api/v1/memory/{character_id}/memories/{resource_id}",
@@ -290,6 +295,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(admin::read_admin_user)
                 .patch(admin::update_admin_user)
                 .delete(admin::delete_admin_user),
+        )
+        .route(
+            "/api/v1/admin/users/{user_id}/reset-password",
+            post(admin::reset_admin_user_password),
         )
         .route(
             "/api/v1/admin/model-presets",

@@ -3,8 +3,8 @@ use axum::{
     extract::{Query, State},
 };
 use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeResolver,
-    execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
+    TextRuntimeResolver, execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -14,7 +14,16 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser, model_config::resolve_task_generation_config};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+    model_config::resolve_task_generation_config,
+    prompts::{
+        build_scope_generation_variable_context, load_scope_template_blocks,
+        render_preview_prep_response, rendered_template_sections,
+        resolve_scope_prompt_template_id,
+    },
+};
 use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
 use crate::{
     app::AppState,
@@ -49,13 +58,13 @@ pub struct DiaryDatesQuery {
     pub month: u32,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct DiaryGenerateRequest {
     pub character_id: Uuid,
     pub target_date: NaiveDate,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryEntryResponse {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -66,13 +75,13 @@ pub struct DiaryEntryResponse {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryListResponse {
     pub entries: Vec<DiaryEntryResponse>,
     pub total: usize,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryDateListResponse {
     pub dates: Vec<NaiveDate>,
 }
@@ -305,12 +314,90 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
 }
 
 fn build_diary_generation_prompt(target_date: NaiveDate, memory_text: &str) -> String {
-    let user_prompt = if memory_text.trim().is_empty() {
+    compose_diary_generation_prompt(target_date, memory_text, None)
+}
+
+/// prompt 拼接的纯逻辑(可单测):模板 system 块非空时接管前导,否则保留
+/// 硬编码 DEFAULT_DIARY_PROMPT;非 system 块按 [role] 段落追加到用户段。
+fn compose_diary_generation_prompt(
+    target_date: NaiveDate,
+    memory_text: &str,
+    sections: Option<&crate::public_api::prompts::RenderedTemplateSections>,
+) -> String {
+    let system = sections
+        .filter(|sections| !sections.system.is_empty())
+        .map(|sections| sections.system.join("\n\n"))
+        .unwrap_or_else(|| DEFAULT_DIARY_PROMPT.to_string());
+    let mut user_prompt = if memory_text.trim().is_empty() {
         format!("日期：{target_date}\n\n（今天没有特别的记忆记录，写一篇平淡但温馨的日记）")
     } else {
         format!("日期：{target_date}\n\n记忆上下文：\n{memory_text}")
     };
-    format!("系统：{DEFAULT_DIARY_PROMPT}\n\n用户：{user_prompt}")
+    if let Some(sections) = sections {
+        for (role, content) in &sections.role_blocks {
+            user_prompt.push_str(&format!("\n\n[{role}]\n{content}"));
+        }
+    }
+    format!("系统：{system}\n\n用户：{user_prompt}")
+}
+
+/// diary scope 的角色绑定 + 名字(直绑模板 / scheme 一次取回)。
+fn diary_template_binding_query() -> &'static str {
+    "SELECT name, diary_scheme_id, diary_template_id \
+     FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
+/// 生成 prompt 组装(模板接通,三期):解析 diary scope 模板
+/// (角色 scheme → 直绑模板 → 用户默认 scheme → 用户默认模板),命中时
+/// system 前导换成渲染后的模板 system 块(经 preview 渲染器,与模板编辑器
+/// 预览同源),非 system 块以 [role] 段落追加;未绑定 / 无 system 块时保留
+/// 硬编码 DEFAULT_DIARY_PROMPT(未绑定用户零行为变化)。日期/记忆段不变。
+async fn build_diary_generation_prompt_with_template(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    timezone: &str,
+    target_date: NaiveDate,
+    memory_text: &str,
+) -> Result<String, ApiError> {
+    use std::collections::HashMap;
+
+    let fallback = || Ok(build_diary_generation_prompt(target_date, memory_text));
+    let Some(binding) = sqlx::query(diary_template_binding_query())
+        .bind(character_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load diary template binding"))?
+    else {
+        return fallback();
+    };
+    let character_name: String = binding.get("name");
+    let scheme_id: Option<Uuid> = binding.get("diary_scheme_id");
+    let bound_template_id: Option<Uuid> = binding.get("diary_template_id");
+    let Some(template_id) =
+        resolve_scope_prompt_template_id(pool, scheme_id, bound_template_id, user_id, "diary")
+            .await?
+    else {
+        return fallback();
+    };
+    let blocks = load_scope_template_blocks(pool, template_id).await?;
+    let context = build_scope_generation_variable_context(
+        pool,
+        user_id,
+        "diary",
+        &character_name,
+        timezone,
+        memory_text,
+    )
+    .await;
+    let rendered = render_preview_prep_response(blocks, context, &HashMap::new());
+    let sections = rendered_template_sections(rendered.rendered_blocks);
+    Ok(compose_diary_generation_prompt(
+        target_date,
+        memory_text,
+        Some(&sections),
+    ))
 }
 
 async fn ensure_character_owned(
@@ -502,16 +589,33 @@ async fn execute_main_chat_text_runtime(
         &Client::new(),
         resolved,
         prompt,
-        generation.max_tokens,
-        generation.temperature,
-        generation.top_p,
-        generation.reasoning_effort.as_deref(),
-        &generation.thinking_mode,
+        TextRuntimeGenerationOptions {
+            max_tokens: generation.max_tokens,
+            temperature: generation.temperature,
+            top_p: generation.top_p,
+            reasoning_effort: generation.reasoning_effort.as_deref(),
+            thinking_mode: &generation.thinking_mode,
+        },
     )
     .await
     .map_err(|error| ApiError::internal(format!("Diary generation failed: {error}")))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/diary",
+    tag = "diary",
+    params(
+        ("character_id" = Uuid, Query, description = "Character id"),
+        ("date" = NaiveDate, Query, description = "Entry date (YYYY-MM-DD)"),
+    ),
+    responses(
+        (status = 200, description = "Diary entry for the date", body = DiaryEntryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "No diary entry for this date", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_diary_by_date(
     Query(query): Query<DiaryByDateQuery>,
     State(state): State<AppState>,
@@ -530,6 +634,22 @@ pub async fn get_diary_by_date(
     Ok(Json(response_from_entry(row_to_diary_entry(row))))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/diary/list",
+    tag = "diary",
+    params(
+        ("character_id" = Uuid, Query, description = "Character id"),
+        ("from" = NaiveDate, Query, description = "Range start date (YYYY-MM-DD, inclusive)"),
+        ("to" = NaiveDate, Query, description = "Range end date (YYYY-MM-DD, inclusive)"),
+    ),
+    responses(
+        (status = 200, description = "Diary entries in the date range, newest first", body = DiaryListResponse),
+        (status = 400, description = "'from' must be <= 'to'", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_diary_entries(
     Query(query): Query<DiaryListQuery>,
     State(state): State<AppState>,
@@ -556,6 +676,22 @@ pub async fn list_diary_entries(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/diary/dates",
+    tag = "diary",
+    params(
+        ("character_id" = Uuid, Query, description = "Character id"),
+        ("year" = i32, Query, description = "Calendar year (1900-2100)"),
+        ("month" = u32, Query, description = "Calendar month (1-12)"),
+    ),
+    responses(
+        (status = 200, description = "Dates in the month that have a diary entry, ascending", body = DiaryDateListResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Invalid year or month", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_diary_dates(
     Query(query): Query<DiaryDatesQuery>,
     State(state): State<AppState>,
@@ -579,6 +715,19 @@ pub async fn list_diary_dates(
     Ok(Json(DiaryDateListResponse { dates }))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/diary/generate",
+    tag = "diary",
+    request_body = DiaryGenerateRequest,
+    responses(
+        (status = 200, description = "Diary entry generated for the target date", body = DiaryEntryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Generation skipped: entry already exists or the date had no interactions", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn generate_diary(
     State(state): State<AppState>,
     user: AuthUser,
@@ -615,7 +764,15 @@ pub async fn generate_diary_closeout(
     let memory_text =
         load_recent_memory_context(state, pool, user.id, body.character_id, body.target_date)
             .await?;
-    let prompt = build_diary_generation_prompt(body.target_date, &memory_text);
+    let prompt = build_diary_generation_prompt_with_template(
+        pool,
+        user.id,
+        body.character_id,
+        &user.timezone,
+        body.target_date,
+        &memory_text,
+    )
+    .await?;
     let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
     let usage = token_usage_from_text_execution(user.id, &execution);
     insert_token_usage(pool, &usage).await?;
@@ -653,14 +810,14 @@ mod tests {
 
     use super::{
         DEFAULT_DIARY_PROMPT, DiaryEntryRow, DiaryGenerateRequest, DiaryListQuery,
-        build_diary_generation_prompt, diary_dates_query, diary_entries_range_query,
-        diary_entry_by_date_query, diary_exists_query, diary_interactions_query,
-        ensure_character_owned_query, generate_diary, get_diary_by_date, insert_diary_entry_query,
-        last_day_of_month, list_diary_dates, list_diary_entries, response_from_entry,
-        validate_diary_list_range, validate_diary_month,
+        build_diary_generation_prompt, compose_diary_generation_prompt, diary_dates_query,
+        diary_entries_range_query, diary_entry_by_date_query, diary_exists_query,
+        diary_interactions_query, ensure_character_owned_query, generate_diary,
+        get_diary_by_date, insert_diary_entry_query, last_day_of_month, list_diary_dates,
+        list_diary_entries, response_from_entry, validate_diary_list_range,
+        validate_diary_month,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -692,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_serializes_python_entry_shape() {
+    fn diary_public_handler_prep_serializes_current_entry_shape() {
         let date = NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date");
         let response = response_from_entry(sample_entry(date));
         assert_eq!(response.entry_date, date);
@@ -701,7 +858,7 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_keeps_python_range_error() {
+    fn diary_public_handler_prep_keeps_current_range_error() {
         let from_date = NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date");
         let to_date = NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date");
         let err =
@@ -711,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn diary_public_handler_prep_calculates_month_end_like_python_monthrange() {
+    fn diary_public_handler_prep_calculates_month_end_like_current_monthrange() {
         assert_eq!(last_day_of_month(2026, 2).expect("valid month"), 28);
         assert_eq!(last_day_of_month(2024, 2).expect("leap month"), 29);
         assert_eq!(last_day_of_month(2026, 12).expect("december"), 31);
@@ -735,6 +892,33 @@ mod tests {
         let memory_prompt = build_diary_generation_prompt(date, "昨天一起做饭。");
         assert!(memory_prompt.contains("记忆上下文"));
         assert!(memory_prompt.contains("昨天一起做饭。"));
+    }
+
+    #[test]
+    fn diary_generation_prompt_uses_bound_template_sections() {
+        let date = NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date");
+        let sections = crate::public_api::prompts::RenderedTemplateSections {
+            system: vec!["你是 Alice 的伙伴,在写今天的私人日记。".to_string()],
+            role_blocks: vec![("user".to_string(), "视角:第一人称".to_string())],
+        };
+        let prompt = compose_diary_generation_prompt(date, "昨天一起做饭。", Some(&sections));
+        assert!(prompt.starts_with("系统：你是 Alice 的伙伴"));
+        assert!(!prompt.contains(DEFAULT_DIARY_PROMPT), "绑定模板的 system 块应接管硬编码前导");
+        assert!(prompt.contains("日期：2026-02-09"), "日期段拼接行为不变");
+        assert!(prompt.contains("记忆上下文：\n昨天一起做饭。"));
+        assert!(prompt.contains("[user]\n视角:第一人称"), "非 system 块按 [role] 段落追加");
+    }
+
+    #[test]
+    fn diary_generation_prompt_keeps_hardcoded_lead_without_system_blocks() {
+        let date = NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date");
+        let sections = crate::public_api::prompts::RenderedTemplateSections {
+            system: vec![],
+            role_blocks: vec![("user".to_string(), "补充段".to_string())],
+        };
+        let prompt = compose_diary_generation_prompt(date, "", Some(&sections));
+        assert!(prompt.contains(DEFAULT_DIARY_PROMPT), "无 system 块时保留硬编码前导");
+        assert!(prompt.contains("[user]\n补充段"), "role 块仍然追加");
     }
 
     #[test]
@@ -767,7 +951,7 @@ mod tests {
                     .expect("uuid should parse"),
                 entry_date: NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -780,7 +964,7 @@ mod tests {
     #[tokio::test]
     async fn generate_diary_valid_request_reaches_db_pool_boundary() {
         let err = generate_diary(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(DiaryGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
@@ -844,7 +1028,7 @@ mod tests {
                 from_date: NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date"),
                 to_date: NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date"),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -863,7 +1047,7 @@ mod tests {
                 year: 2026,
                 month: 2,
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

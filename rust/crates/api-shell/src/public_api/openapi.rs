@@ -1,0 +1,147 @@
+//! OpenAPI contract for the public HTTP API.
+//!
+//! Scope covers the phase-1 MVP surface plus the phase-2 feature domains
+//! (diary, moments, token usage, data backup/export, prompt templates/blocks/schemes,
+//! model presets) consumed by the iOS client. SSE streaming semantics and the
+//! event catalog for `POST /api/v1/conversations/{id}/runs` are documented in
+//! `docs/backend-rust/openapi-mvp.md` because OpenAPI cannot type per-event
+//! SSE frames.
+
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+
+use super::{
+    auth, backup, calendar, characters, conversations, diary, error_reports, media, memory,
+    moments, prompts, stickers, structured_messages, token_usage, user_profiles,
+};
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "BlackBox Public API",
+        version = "0.1.0",
+        description = "Contract for the iOS client (phase 1 MVP + phase 2 domains: diary, moments, usage, data backup/export, prompts, model presets). Authenticated endpoints expect `Authorization: Bearer <access_token>`. Cursor pagination uses `?cursor=&limit=` and returns `next_cursor`/`has_more`; the usage history endpoint uses `?offset=&limit=` instead. Export/backup/restore run as async jobs: start via POST, poll `GET /api/v1/data/jobs/{job_id}`. Mutating endpoints listed in docs/backend-rust/openapi-mvp.md require an `Idempotency-Key` header. Moment comments require `user_profile_id` (identity attribution); each user comment enqueues an AI reply delivered via the feed/interactions endpoints."
+    ),
+    paths(
+        auth::register,
+        auth::login,
+        auth::refresh,
+        auth::logout,
+        auth::get_me,
+        auth::update_me,
+        auth::test_bark,
+        stickers::create_pack,
+        stickers::list_packs,
+        stickers::get_pack,
+        stickers::update_pack,
+        stickers::delete_pack,
+        stickers::add_sticker,
+        stickers::update_sticker,
+        stickers::delete_sticker,
+        stickers::auto_tag,
+        stickers::search_stickers,
+        stickers::match_sticker,
+        calendar::get_calendar_month,
+        calendar::create_anniversary,
+        calendar::update_anniversary,
+        calendar::delete_anniversary,
+        calendar::retry_anniversary_memory_sync,
+        auth::register_status,
+        characters::list_characters,
+        characters::create_character,
+        characters::get_character,
+        characters::update_character,
+        characters::delete_character,
+        conversations::list_conversations,
+        conversations::create_conversation,
+        conversations::get_conversation,
+        conversations::update_conversation,
+        conversations::delete_conversation,
+        structured_messages::list_messages,
+        structured_messages::upsert_message,
+        structured_messages::edit_message,
+        structured_messages::delete_message,
+        structured_messages::delete_messages_from,
+        structured_messages::update_branch_head,
+        structured_messages::create_run,
+        media::upload_file,
+        media::serve_media_file,
+        memory::overview,
+        memory::list_memories,
+        memory::create_manual_memory,
+        memory::update_memory,
+        error_reports::create_error_report,
+        prompts::get_settings_model,
+        user_profiles::list_profiles,
+        user_profiles::create_profile,
+        user_profiles::update_profile,
+        user_profiles::delete_profile,
+        user_profiles::set_default,
+        diary::get_diary_by_date,
+        diary::list_diary_entries,
+        diary::list_diary_dates,
+        diary::generate_diary,
+        moments::generate_moment,
+        moments::get_moments_feed,
+        moments::like_moment,
+        moments::comment_on_moment,
+        moments::list_interactions,
+        token_usage::token_history,
+        token_usage::token_summary,
+        token_usage::trigger_aggregate,
+        backup::trigger_backup,
+        backup::trigger_export,
+        backup::trigger_restore,
+        backup::trigger_import,
+        backup::download_export,
+        backup::get_backup_list,
+        backup::get_export_history,
+        backup::get_job_status,
+        prompts::list_variables,
+        prompts::render_preview,
+        prompts::list_templates,
+        prompts::create_template,
+        prompts::get_template,
+        prompts::update_template,
+        prompts::delete_template,
+        prompts::duplicate_template,
+        prompts::list_template_blocks,
+        prompts::create_block,
+        prompts::update_block,
+        prompts::delete_block,
+        prompts::reorder_blocks,
+        prompts::get_template_bound_characters,
+        prompts::list_schemes,
+        prompts::create_scheme,
+        prompts::get_scheme,
+        prompts::update_scheme,
+        prompts::delete_scheme,
+        prompts::get_scheme_bound_characters,
+        prompts::list_model_presets,
+        prompts::get_model_preset,
+    ),
+    components(
+        schemas(structured_messages::MessageHistoryOrder)
+    ),
+    modifiers(&SecurityAddon)
+)]
+pub struct ApiDoc;
+
+struct SecurityAddon;
+
+impl Modify for SecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let Some(components) = openapi.components.as_mut() else {
+            return;
+        };
+        components.add_security_scheme(
+            "bearer_auth",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .build(),
+            ),
+        );
+    }
+}

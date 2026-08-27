@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PromptVariableParameterContract {
     pub name: String,
     pub r#type: String,
@@ -10,7 +10,7 @@ pub struct PromptVariableParameterContract {
     pub max_value: Option<i32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PromptVariableContract {
     pub key: String,
     pub full_key: String,
@@ -19,14 +19,14 @@ pub struct PromptVariableContract {
     pub parameters: Option<Vec<PromptVariableParameterContract>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PromptVariableNamespaceContract {
     pub namespace: String,
     pub description_key: String,
     pub variables: Vec<PromptVariableContract>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PromptVariableCatalogContracts {
     pub namespaces: Vec<PromptVariableNamespaceContract>,
 }
@@ -195,7 +195,7 @@ mod tests {
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../backend/tests/fixtures/rust_parity")
+            .join("../../fixtures")
             .join(file_name)
     }
 

@@ -4,10 +4,13 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AuthUser};
+use super::{
+    error::{ApiError, ErrorBody},
+    middleware::AuthUser,
+};
 use crate::app::AppState;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserProfileCreate {
     pub username: String,
@@ -17,21 +20,29 @@ pub struct UserProfileCreate {
     pub birthday: Option<NaiveDate>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserProfileUpdate {
     pub username: Option<String>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub avatar_url: Option<Option<String>>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub persona: Option<Option<String>>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub signature: Option<Option<String>>,
+    /// Omit to keep; `null` clears; a value sets it.
     #[serde(default)]
+    #[schema(value_type = Option<NaiveDate>, required = false)]
     pub birthday: Option<Option<NaiveDate>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct UserProfileResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -156,6 +167,18 @@ async fn count_bound_conversations(
     Ok(row.get("count"))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/user-profiles",
+    tag = "user-profiles",
+    request_body = UserProfileCreate,
+    responses(
+        (status = 201, description = "User profile created (never default; use set-default to promote)", body = UserProfileResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_profile(
     State(state): State<AppState>,
     user: AuthUser,
@@ -188,6 +211,16 @@ pub async fn create_profile(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/user-profiles",
+    tag = "user-profiles",
+    responses(
+        (status = 200, description = "User profiles ordered by created_at", body = Vec<UserProfileResponse>),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_profiles(
     State(state): State<AppState>,
     user: AuthUser,
@@ -221,6 +254,20 @@ pub async fn get_profile(
     )))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/user-profiles/{profile_id}",
+    tag = "user-profiles",
+    params(("profile_id" = Uuid, Path, description = "User profile id")),
+    request_body = UserProfileUpdate,
+    responses(
+        (status = 200, description = "User profile updated", body = UserProfileResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "User profile not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_profile(
     Path(profile_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -254,6 +301,19 @@ pub async fn update_profile(
     Ok(Json(response_from_row(row_from_pg(row))))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/user-profiles/{profile_id}",
+    tag = "user-profiles",
+    params(("profile_id" = Uuid, Path, description = "User profile id")),
+    responses(
+        (status = 204, description = "User profile deleted (no cascade; conversations must be deleted first)"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "User profile not found", body = ErrorBody),
+        (status = 409, description = "Default profile, last remaining profile, or profile still bound to conversations", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_profile(
     Path(profile_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -282,6 +342,18 @@ pub async fn delete_profile(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/user-profiles/{profile_id}/set-default",
+    tag = "user-profiles",
+    params(("profile_id" = Uuid, Path, description = "User profile id")),
+    responses(
+        (status = 200, description = "Profile promoted to default (previous default demoted in the same transaction)", body = UserProfileResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "User profile not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn set_default(
     Path(profile_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -327,7 +399,6 @@ mod tests {
         UserProfileCreate, UserProfileUpdate, create_profile, delete_profile, update_profile,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -345,7 +416,7 @@ mod tests {
     #[tokio::test]
     async fn create_profile_rejects_blank_username_before_db_pool() {
         let err = create_profile(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(UserProfileCreate {
                 username: "".to_string(),
@@ -368,7 +439,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000555").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(UserProfileUpdate {
                 username: None,
@@ -391,7 +462,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000555").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await

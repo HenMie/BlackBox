@@ -301,7 +301,7 @@ mod tests {
         let error = scheduler_lock_set_result(Err(redis_test_error())).unwrap_err();
 
         assert!(matches!(error, RedisSchedulerLockError::Redis(_)));
-        assert_eq!(scheduler_lock_set_result(Ok(false)).unwrap(), false);
+        assert!(!scheduler_lock_set_result(Ok(false)).unwrap());
     }
 
     #[test]

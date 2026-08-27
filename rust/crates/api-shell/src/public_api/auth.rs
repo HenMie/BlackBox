@@ -1,14 +1,14 @@
 use axum::{Json, extract::State, http::StatusCode};
 use blackbox_auth::{
-    AuthTokenSettings, create_access_token, create_refresh_token, decode_token, hash_password,
-    verify_password,
+    AuthTokenClaims, AuthTokenSettings, create_access_token, create_refresh_token, decode_token,
+    hash_password, verify_password,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use super::error::ApiError;
+use super::error::{ApiError, ErrorBody};
 use super::middleware::AuthUser;
 use crate::app::AppState;
 
@@ -18,37 +18,37 @@ const DISPLAY_FONT_SCALES: &[&str] = &["sm", "md", "lg", "xl"];
 const DISPLAY_CHAT_TIMESTAMP_FORMATS: &[&str] = &["time_only", "time_with_date", "relative"];
 const DISPLAY_THEME_PRESETS: &[&str] = &["warm_gold", "ink_amber", "moss_jade"];
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RegisterRequest {
     pub email: String,
     pub password: String,
     pub username: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RefreshRequest {
     pub refresh_token: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct TokenResponse {
     pub access_token: String,
     pub refresh_token: String,
     pub token_type: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct RegistrationStatusResponse {
     pub allow_public_registration: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DisplaySettings {
     pub font_scale: String,
@@ -66,7 +66,7 @@ impl Default for DisplaySettings {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct UserResponse {
     pub id: String,
     pub email: String,
@@ -76,15 +76,56 @@ pub struct UserResponse {
     pub status: String,
     pub role: String,
     pub last_online_at: Option<DateTime<Utc>>,
+    /// Bark 推送完整地址(https://host/<device_key>;None = 未配置)。
+    pub bark_url: Option<String>,
+    /// Bark 推送总开关(未配置地址时无意义)。
+    pub bark_enabled: bool,
+    /// 「聊天回复也推送」子开关(同步场景推送较频繁,可单独关)。
+    pub bark_notify_chat: bool,
 }
 
-#[derive(Debug, Deserialize)]
+/// users 表的 bark 三元组(get_me / update_me 回显用;AuthUser 不携带,
+/// 避免波及全仓构造点)。
+#[derive(Debug, Clone)]
+pub(crate) struct BarkFields {
+    pub url: Option<String>,
+    pub enabled: bool,
+    pub notify_chat: bool,
+}
+
+pub(crate) async fn load_user_bark(pool: &PgPool, user_id: Uuid) -> Result<BarkFields, ApiError> {
+    let row = sqlx::query(
+        "SELECT bark_url, bark_enabled, bark_notify_chat FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load bark settings"))?;
+    let Some(row) = row else {
+        return Ok(BarkFields {
+            url: None,
+            enabled: false,
+            notify_chat: true,
+        });
+    };
+    Ok(BarkFields {
+        url: row.get("bark_url"),
+        enabled: row.get("bark_enabled"),
+        notify_chat: row.get("bark_notify_chat"),
+    })
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UserUpdate {
     pub username: Option<String>,
     pub timezone: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_display_settings")]
     pub display_settings: Option<DisplaySettings>,
+    /// Bark 推送地址(仅设置,不清除;停用走 bark_enabled=false)。
+    pub bark_url: Option<String>,
+    pub bark_enabled: Option<bool>,
+    pub bark_notify_chat: Option<bool>,
 }
 
 fn deserialize_optional_display_settings<'de, D>(
@@ -102,7 +143,7 @@ where
         .map_err(serde::de::Error::custom)
 }
 
-fn to_user_response(user: &AuthUser) -> UserResponse {
+fn to_user_response(user: &AuthUser, bark: &BarkFields) -> UserResponse {
     let display_settings = display_settings_from_value(&user.display_settings);
     UserResponse {
         id: user.id.to_string(),
@@ -113,6 +154,9 @@ fn to_user_response(user: &AuthUser) -> UserResponse {
         status: user.status.clone(),
         role: user.role.clone(),
         last_online_at: user.last_online_at,
+        bark_url: bark.url.clone(),
+        bark_enabled: bark.enabled,
+        bark_notify_chat: bark.notify_chat,
     }
 }
 
@@ -165,6 +209,46 @@ fn make_tokens(
         refresh_token: refresh,
         token_type: "bearer".to_owned(),
     })
+}
+
+fn decode_refresh_claims(
+    token: &str,
+    auth: &AuthTokenSettings,
+) -> Result<AuthTokenClaims, ApiError> {
+    let claims = decode_token(token, auth)
+        .map_err(|_| ApiError::unauthorized("Invalid refresh token"))?;
+
+    if claims.token_type != "refresh" {
+        return Err(ApiError::unauthorized("Invalid refresh token"));
+    }
+
+    if claims.jti.is_empty() {
+        return Err(ApiError::unauthorized("Invalid refresh token"));
+    }
+
+    Ok(claims)
+}
+
+async fn mark_refresh_token_used(
+    redis_client: &redis::Client,
+    jti: &str,
+    ttl_secs: i64,
+    nx: bool,
+) -> Result<bool, ApiError> {
+    let mut conn = redis_client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|e| ApiError::unavailable(format!("redis: {e}")))?;
+
+    let replay_key = blackbox_auth::refresh_replay_key(jti);
+    let mut cmd = redis::cmd("SET");
+    cmd.arg(&replay_key).arg("1").arg("EX").arg(ttl_secs);
+    if nx {
+        cmd.arg("NX");
+    }
+    cmd.query_async(&mut conn)
+        .await
+        .map_err(|e| ApiError::unavailable(format!("redis: {e}")))
 }
 
 fn validate_register_request(req: &RegisterRequest) -> Result<(), ApiError> {
@@ -244,6 +328,18 @@ async fn validate_timezone(pool: &PgPool, timezone: &str) -> Result<(), ApiError
     Ok(())
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/register",
+    tag = "auth",
+    request_body = RegisterRequest,
+    responses(
+        (status = 201, description = "User registered; tokens issued", body = TokenResponse),
+        (status = 403, description = "Public registration is disabled", body = ErrorBody),
+        (status = 409, description = "Email already registered", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    )
+)]
 pub async fn register(
     State(state): State<AppState>,
     Json(body): Json<RegisterRequest>,
@@ -301,6 +397,18 @@ pub async fn register(
     Ok((StatusCode::CREATED, Json(tokens)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/login",
+    tag = "auth",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, description = "Login succeeded; tokens issued", body = TokenResponse),
+        (status = 401, description = "Invalid credentials", body = ErrorBody),
+        (status = 403, description = "Account disabled", body = ErrorBody),
+        (status = 422, description = "Invalid email address", body = ErrorBody),
+    )
+)]
 pub async fn login(
     State(state): State<AppState>,
     Json(body): Json<LoginRequest>,
@@ -348,6 +456,17 @@ pub async fn login(
     Ok(Json(tokens))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/refresh",
+    tag = "auth",
+    request_body = RefreshRequest,
+    responses(
+        (status = 200, description = "Token pair rotated", body = TokenResponse),
+        (status = 401, description = "Invalid or revoked refresh token; refresh tokens are single-use, so clients must serialize refresh calls", body = ErrorBody),
+        (status = 503, description = "Redis unavailable", body = ErrorBody),
+    )
+)]
 pub async fn refresh(
     State(state): State<AppState>,
     Json(body): Json<RefreshRequest>,
@@ -358,37 +477,7 @@ pub async fn refresh(
         .as_ref()
         .ok_or_else(|| ApiError::internal("redis not configured"))?;
 
-    let claims = decode_token(&body.refresh_token, auth)
-        .map_err(|_| ApiError::unauthorized("Invalid refresh token"))?;
-
-    if claims.token_type != "refresh" {
-        return Err(ApiError::unauthorized("Invalid refresh token"));
-    }
-
-    if claims.jti.is_empty() {
-        return Err(ApiError::unauthorized("Invalid refresh token"));
-    }
-
-    let replay_key = blackbox_auth::refresh_replay_key(&claims.jti);
-    let ttl_secs = auth.refresh_ttl_days * 86400;
-    let mut conn = redis_client
-        .get_multiplexed_async_connection()
-        .await
-        .map_err(|e| ApiError::internal(format!("redis: {e}")))?;
-
-    let was_set: bool = redis::cmd("SET")
-        .arg(&replay_key)
-        .arg("1")
-        .arg("EX")
-        .arg(ttl_secs)
-        .arg("NX")
-        .query_async(&mut conn)
-        .await
-        .unwrap_or(false);
-
-    if !was_set {
-        return Err(ApiError::unauthorized("Token has been revoked"));
-    }
+    let claims = decode_refresh_claims(&body.refresh_token, auth)?;
 
     let user_id: Uuid = claims
         .sub
@@ -416,13 +505,81 @@ pub async fn refresh(
         .await?;
 
     let tokens = make_tokens(&user_id.to_string(), &role, auth)?;
+    let ttl_secs = auth.refresh_ttl_days * 86400;
+    let was_set = mark_refresh_token_used(redis_client, &claims.jti, ttl_secs, true).await?;
+
+    if !was_set {
+        return Err(ApiError::unauthorized("Token has been revoked"));
+    }
+
     Ok(Json(tokens))
 }
 
-pub async fn get_me(user: AuthUser) -> Result<Json<UserResponse>, ApiError> {
-    Ok(Json(to_user_response(&user)))
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/logout",
+    tag = "auth",
+    request_body = RefreshRequest,
+    responses(
+        (status = 204, description = "Refresh token revoked; the same token can no longer be exchanged at /auth/refresh"),
+        (status = 401, description = "Invalid or expired refresh token", body = ErrorBody),
+        (status = 503, description = "Redis unavailable", body = ErrorBody),
+    )
+)]
+pub async fn logout(
+    State(state): State<AppState>,
+    Json(body): Json<RefreshRequest>,
+) -> Result<StatusCode, ApiError> {
+    let auth = state
+        .auth_settings
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("auth settings not configured"))?;
+    let claims = decode_refresh_claims(&body.refresh_token, auth)?;
+    let redis_client = state
+        .redis_client
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("redis not configured"))?;
+
+    let ttl_secs = auth.refresh_ttl_days * 86400;
+    mark_refresh_token_used(redis_client, &claims.jti, ttl_secs, false).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/me",
+    tag = "auth",
+    responses(
+        (status = 200, description = "Current user", body = UserResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn get_me(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<UserResponse>, ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let bark = load_user_bark(pool, user.id).await?;
+    Ok(Json(to_user_response(&user, &bark)))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/v1/auth/me",
+    tag = "auth",
+    request_body = UserUpdate,
+    responses(
+        (status = 200, description = "User updated", body = UserResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_me(
     State(state): State<AppState>,
     user: AuthUser,
@@ -451,11 +608,16 @@ pub async fn update_me(
     if let Some(ref ds) = body.display_settings {
         validate_display_settings(ds)?;
     }
+    // bark 地址校验(https + 拒绝内网,与 notify 发送侧同一套判定)。
+    if let Some(ref url) = body.bark_url {
+        crate::notify::split_bark_url(url).map_err(ApiError::unprocessable)?;
+    }
 
     let mut set_clauses = Vec::new();
     let mut bind_index = 1u32;
     let mut binds_str: Vec<String> = Vec::new();
     let mut binds_json: Vec<serde_json::Value> = Vec::new();
+    let mut binds_bool: Vec<bool> = Vec::new();
 
     if let Some(ref name) = body.username {
         bind_index += 1;
@@ -475,30 +637,59 @@ pub async fn update_me(
                 .map_err(|_| ApiError::bad_request("invalid display settings"))?,
         );
     }
+    if let Some(ref url) = body.bark_url {
+        bind_index += 1;
+        set_clauses.push(format!("bark_url = ${bind_index}"));
+        binds_str.push(url.clone());
+    }
+    if let Some(enabled) = body.bark_enabled {
+        bind_index += 1;
+        set_clauses.push(format!("bark_enabled = ${bind_index}"));
+        binds_bool.push(enabled);
+    }
+    if let Some(notify_chat) = body.bark_notify_chat {
+        bind_index += 1;
+        set_clauses.push(format!("bark_notify_chat = ${bind_index}"));
+        binds_bool.push(notify_chat);
+    }
 
     if set_clauses.is_empty() {
-        return Ok(Json(to_user_response(&user)));
+        let bark = load_user_bark(pool, user.id).await?;
+        return Ok(Json(to_user_response(&user, &bark)));
     }
 
     set_clauses.push("updated_at = now()".to_owned());
     let sql = format!(
         "UPDATE users SET {} WHERE id = $1 \
-         RETURNING id, email, username, timezone, display_settings, status, role, last_online_at",
+         RETURNING id, email, username, timezone, display_settings, status, role, last_online_at, \
+         bark_url, bark_enabled, bark_notify_chat",
         set_clauses.join(", ")
     );
 
     let mut query = sqlx::query(&sql).bind(user.id);
     let mut si = 0;
     let ji = 0;
+    let mut bi = 0;
     if body.username.is_some() {
         query = query.bind(&binds_str[si]);
         si += 1;
     }
     if body.timezone.is_some() {
         query = query.bind(&binds_str[si]);
+        si += 1;
     }
     if body.display_settings.is_some() {
         query = query.bind(&binds_json[ji]);
+    }
+    if body.bark_url.is_some() {
+        query = query.bind(&binds_str[si]);
+    }
+    if body.bark_enabled.is_some() {
+        query = query.bind(binds_bool[bi]);
+        bi += 1;
+    }
+    if body.bark_notify_chat.is_some() {
+        query = query.bind(binds_bool[bi]);
     }
 
     let row = query.fetch_one(pool).await?;
@@ -513,10 +704,76 @@ pub async fn update_me(
         role: row.get("role"),
         last_online_at: row.get("last_online_at"),
     };
+    let bark = BarkFields {
+        url: row.get("bark_url"),
+        enabled: row.get("bark_enabled"),
+        notify_chat: row.get("bark_notify_chat"),
+    };
 
-    Ok(Json(to_user_response(&updated)))
+    Ok(Json(to_user_response(&updated, &bark)))
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub struct BarkTestResponse {
+    pub ok: bool,
+}
+
+/// 发一条测试 Bark 推送(配置页闭环):未配置 / 未启用 409,
+/// 地址非法 422,网关失败 502。
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/me/bark-test",
+    tag = "auth",
+    responses(
+        (status = 200, description = "Test push delivered", body = BarkTestResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "Bark push not configured or disabled", body = ErrorBody),
+        (status = 422, description = "Stored bark url is invalid", body = ErrorBody),
+        (status = 502, description = "Bark gateway rejected the push", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn test_bark(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<BarkTestResponse>, ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let bark = load_user_bark(pool, user.id).await?;
+    let Some(url) = bark.url else {
+        return Err(ApiError::conflict("Bark push not configured"));
+    };
+    if !bark.enabled {
+        return Err(ApiError::conflict("Bark push not enabled"));
+    }
+    let (base, device_key) = crate::notify::split_bark_url(&url).map_err(ApiError::unprocessable)?;
+    let payload =
+        crate::notify::bark_push_payload(&device_key, "BlackBox 测试推送", "推送配置成功,事件触发时你会在这里收到通知");
+    let response = reqwest::Client::new()
+        .post(format!("{base}/push"))
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|_| ApiError::internal("Bark gateway unreachable"))?;
+    if !response.status().is_success() {
+        return Err(ApiError::internal(format!(
+            "Bark gateway returned {}",
+            response.status()
+        )));
+    }
+    Ok(Json(BarkTestResponse { ok: true }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/register-status",
+    tag = "auth",
+    responses(
+        (status = 200, description = "Whether public registration is enabled", body = RegistrationStatusResponse),
+    )
+)]
 pub async fn register_status(
     State(state): State<AppState>,
 ) -> Result<Json<RegistrationStatusResponse>, ApiError> {
@@ -534,6 +791,126 @@ pub async fn register_status(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn auth_test_state() -> AppState {
+        let mut state = AppState::test_stub();
+        state.auth_settings = Some(AuthTokenSettings::hs256("test-secret", 15, 7));
+        state
+    }
+
+    #[tokio::test]
+    async fn logout_rejects_invalid_refresh_token() {
+        let err = logout(
+            State(auth_test_state()),
+            Json(RefreshRequest {
+                refresh_token: "not-a-token".to_owned(),
+            }),
+        )
+        .await
+        .expect_err("invalid token should reject");
+
+        assert_eq!(err.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(err.detail, "Invalid refresh token");
+    }
+
+    #[tokio::test]
+    async fn logout_rejects_access_token() {
+        let auth = AuthTokenSettings::hs256("test-secret", 15, 7);
+        let access = create_access_token(&Uuid::new_v4().to_string(), "user", &auth)
+            .expect("access token should build");
+        let err = logout(
+            State(auth_test_state()),
+            Json(RefreshRequest {
+                refresh_token: access,
+            }),
+        )
+        .await
+        .expect_err("access token should reject");
+
+        assert_eq!(err.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(err.detail, "Invalid refresh token");
+    }
+
+    #[tokio::test]
+    async fn logout_without_redis_mirrors_refresh_not_configured_error() {
+        let auth = AuthTokenSettings::hs256("test-secret", 15, 7);
+        let refresh_token = create_refresh_token(&Uuid::new_v4().to_string(), "user", &auth)
+            .expect("refresh token should build");
+        let err = logout(
+            State(auth_test_state()),
+            Json(RefreshRequest { refresh_token }),
+        )
+        .await
+        .expect_err("missing redis should fail");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "redis not configured");
+    }
+
+    /// Integration check against a real Redis (skipped silently when
+    /// unreachable): after logout, the exact `SET ... NX` claim that the
+    /// refresh handler performs must fail, which is what makes refresh
+    /// answer 401 "Token has been revoked" for the logged-out token.
+    #[tokio::test]
+    async fn logout_marks_refresh_token_used_so_refresh_replay_claim_fails() {
+        let redis_url = std::env::var("BLACKBOX_TEST_REDIS_URL")
+            .unwrap_or_else(|_| "redis://127.0.0.1:6379/0".to_owned());
+        let Ok(client) = redis::Client::open(redis_url) else {
+            eprintln!("skipping logout redis test: invalid redis url");
+            return;
+        };
+        let Ok(mut conn) = client.get_multiplexed_async_connection().await else {
+            eprintln!("skipping logout redis test: redis unreachable");
+            return;
+        };
+
+        let auth = AuthTokenSettings::hs256("test-secret", 15, 7);
+        let refresh_token = create_refresh_token(&Uuid::new_v4().to_string(), "user", &auth)
+            .expect("refresh token should build");
+        let claims = decode_token(&refresh_token, &auth).expect("claims should decode");
+        let replay_key = blackbox_auth::refresh_replay_key(&claims.jti);
+
+        let _: i64 = redis::cmd("DEL")
+            .arg(&replay_key)
+            .query_async(&mut conn)
+            .await
+            .expect("cleanup should succeed");
+
+        let mut state = auth_test_state();
+        state.redis_client = Some(client);
+
+        let status = logout(State(state), Json(RefreshRequest { refresh_token }))
+            .await
+            .expect("logout should succeed");
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let ttl_secs = auth.refresh_ttl_days * 86400;
+        let was_set: bool = redis::cmd("SET")
+            .arg(&replay_key)
+            .arg("1")
+            .arg("EX")
+            .arg(ttl_secs)
+            .arg("NX")
+            .query_async(&mut conn)
+            .await
+            .expect("replay claim should run");
+        assert!(
+            !was_set,
+            "refresh NX replay claim must fail once logout marked the jti"
+        );
+        let ttl: i64 = redis::cmd("TTL")
+            .arg(&replay_key)
+            .query_async(&mut conn)
+            .await
+            .expect("ttl should read");
+        assert!(ttl > 0, "replay marker should carry the refresh ttl");
+
+        let _: i64 = redis::cmd("DEL")
+            .arg(&replay_key)
+            .query_async(&mut conn)
+            .await
+            .expect("cleanup should succeed");
+    }
 
     #[test]
     fn validate_register_accepts_normal_input() {

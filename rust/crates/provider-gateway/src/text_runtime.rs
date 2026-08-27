@@ -69,6 +69,15 @@ pub struct TextRuntimeImage {
     pub data: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextRuntimeGenerationOptions<'a> {
+    pub max_tokens: u32,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub reasoning_effort: Option<&'a str>,
+    pub thinking_mode: &'a str,
+}
+
 #[derive(Debug, Error)]
 pub enum TextRuntimeError {
     #[error("adapter {0} does not support text generation")]
@@ -517,30 +526,28 @@ fn openai_generate_payload(
     resolved: &ResolvedTextRuntime,
     prompt: &str,
     images: &[TextRuntimeImage],
-    max_tokens: u32,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    reasoning_effort: Option<&str>,
-    thinking_mode: &str,
+    options: TextRuntimeGenerationOptions<'_>,
 ) -> Result<serde_json::Value, TextRuntimeError> {
     let mut payload = serde_json::json!({
         "model": resolved.model,
         "messages": openai_messages_payload(prompt, images),
     });
-    if let Some(temperature) = temperature {
+    if let Some(temperature) = options.temperature {
         payload["temperature"] = serde_json::json!(temperature);
     }
-    if let Some(top_p) = top_p {
+    if let Some(top_p) = options.top_p {
         payload["top_p"] = serde_json::json!(top_p);
     }
     if resolved.adapter_kind == AdapterKind::OfficialOpenAi {
-        payload["max_completion_tokens"] = serde_json::json!(max_tokens);
+        payload["max_completion_tokens"] = serde_json::json!(options.max_tokens);
     } else {
-        payload["max_tokens"] = serde_json::json!(max_tokens);
+        payload["max_tokens"] = serde_json::json!(options.max_tokens);
     }
-    if let Some(reasoning_effort) =
-        resolve_openai_reasoning_effort_with_mode(&resolved.model, reasoning_effort, thinking_mode)?
-    {
+    if let Some(reasoning_effort) = resolve_openai_reasoning_effort_with_mode(
+        &resolved.model,
+        options.reasoning_effort,
+        options.thinking_mode,
+    )? {
         payload["reasoning_effort"] = serde_json::json!(reasoning_effort);
     }
     Ok(payload)
@@ -586,105 +593,41 @@ async fn parse_http_error(response: reqwest::Response) -> TextRuntimeError {
     TextRuntimeError::HttpStatus { status, body }
 }
 
-pub async fn execute_text_runtime(
-    client: &Client,
-    resolved: ResolvedTextRuntime,
-    prompt: &str,
-    max_tokens: u32,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    reasoning_effort: Option<&str>,
-    enable_thinking: bool,
-) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    execute_text_runtime_with_images_and_thinking_mode(
-        client,
-        resolved,
-        prompt,
-        &[],
-        max_tokens,
-        temperature,
-        top_p,
-        reasoning_effort,
-        if enable_thinking { "enabled" } else { "auto" },
-    )
-    .await
-}
-
 pub async fn execute_text_runtime_with_images(
     client: &Client,
     resolved: ResolvedTextRuntime,
     prompt: &str,
     images: &[TextRuntimeImage],
-    max_tokens: u32,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    reasoning_effort: Option<&str>,
-    enable_thinking: bool,
+    options: TextRuntimeGenerationOptions<'_>,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    execute_text_runtime_with_images_and_thinking_mode(
-        client,
-        resolved,
-        prompt,
-        images,
-        max_tokens,
-        temperature,
-        top_p,
-        reasoning_effort,
-        if enable_thinking { "enabled" } else { "auto" },
-    )
-    .await
+    execute_text_runtime_with_images_and_thinking_mode(client, resolved, prompt, images, options)
+        .await
 }
 
 pub async fn execute_text_runtime_with_thinking_mode(
     client: &Client,
     resolved: ResolvedTextRuntime,
     prompt: &str,
-    max_tokens: u32,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    reasoning_effort: Option<&str>,
-    thinking_mode: &str,
+    options: TextRuntimeGenerationOptions<'_>,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    execute_text_runtime_with_images_and_thinking_mode(
-        client,
-        resolved,
-        prompt,
-        &[],
-        max_tokens,
-        temperature,
-        top_p,
-        reasoning_effort,
-        thinking_mode,
-    )
-    .await
+    execute_text_runtime_with_images_and_thinking_mode(client, resolved, prompt, &[], options).await
 }
 
-pub async fn execute_text_runtime_with_images_and_thinking_mode(
+async fn execute_text_runtime_with_images_and_thinking_mode(
     client: &Client,
     resolved: ResolvedTextRuntime,
     prompt: &str,
     images: &[TextRuntimeImage],
-    max_tokens: u32,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    reasoning_effort: Option<&str>,
-    thinking_mode: &str,
+    options: TextRuntimeGenerationOptions<'_>,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    if !matches!(thinking_mode, "auto" | "enabled" | "disabled") {
-        return Err(TextRuntimeError::InvalidThinkingMode(thinking_mode.to_string()).into());
+    if !matches!(options.thinking_mode, "auto" | "enabled" | "disabled") {
+        return Err(
+            TextRuntimeError::InvalidThinkingMode(options.thinking_mode.to_string()).into(),
+        );
     }
     let response = match resolved.adapter_kind {
         AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
-            let payload = openai_generate_payload(
-                &resolved,
-                prompt,
-                images,
-                max_tokens,
-                temperature,
-                top_p,
-                reasoning_effort,
-                thinking_mode,
-            )?;
+            let payload = openai_generate_payload(&resolved, prompt, images, options)?;
             let response = client
                 .post(openai_generate_url(resolved.base_url.as_deref()))
                 .bearer_auth(&resolved.api_key)
@@ -722,22 +665,22 @@ pub async fn execute_text_runtime_with_images_and_thinking_mode(
         }
         AdapterKind::Gemini => {
             let mut generation_config = serde_json::json!({
-                "maxOutputTokens": max_tokens,
+                "maxOutputTokens": options.max_tokens,
             });
-            if let Some(temperature) = temperature {
+            if let Some(temperature) = options.temperature {
                 generation_config["temperature"] = serde_json::json!(temperature);
             }
-            if let Some(top_p) = top_p {
+            if let Some(top_p) = options.top_p {
                 generation_config["topP"] = serde_json::json!(top_p);
             }
-            if reasoning_effort.is_some() || thinking_mode != "auto" {
+            if options.reasoning_effort.is_some() || options.thinking_mode != "auto" {
                 let mut thinking_config = serde_json::json!({});
-                if let Some(reasoning_effort) = reasoning_effort {
+                if let Some(reasoning_effort) = options.reasoning_effort {
                     thinking_config["thinkingLevel"] = serde_json::json!(reasoning_effort);
                 }
-                if thinking_mode == "enabled" {
+                if options.thinking_mode == "enabled" {
                     thinking_config["thinkingBudget"] = serde_json::json!(-1);
-                } else if thinking_mode == "disabled" {
+                } else if options.thinking_mode == "disabled" {
                     thinking_config["thinkingBudget"] = serde_json::json!(0);
                 }
                 generation_config["thinkingConfig"] = thinking_config;
@@ -793,20 +736,20 @@ pub async fn execute_text_runtime_with_images_and_thinking_mode(
             let mut payload = serde_json::json!({
                 "model": resolved.model,
                 "messages": claude_messages_payload(prompt, images),
-                "max_tokens": max_tokens,
+                "max_tokens": options.max_tokens,
             });
-            if let Some(temperature) = temperature {
+            if let Some(temperature) = options.temperature {
                 payload["temperature"] = serde_json::json!(temperature);
             }
-            if let Some(top_p) = top_p {
+            if let Some(top_p) = options.top_p {
                 payload["top_p"] = serde_json::json!(top_p);
             }
-            if let Some(reasoning_effort) = reasoning_effort {
+            if let Some(reasoning_effort) = options.reasoning_effort {
                 payload["output_config"] = serde_json::json!({"effort": reasoning_effort});
             }
-            if thinking_mode == "enabled" {
+            if options.thinking_mode == "enabled" {
                 payload["thinking"] = serde_json::json!({"type": "adaptive"});
-            } else if thinking_mode == "disabled" {
+            } else if options.thinking_mode == "disabled" {
                 payload["thinking"] = serde_json::json!({"type": "disabled"});
             }
             let response = client
@@ -863,9 +806,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        TextRuntimeImage, TextRuntimePricing, TextRuntimeRequest, claude_messages_payload,
-        gemini_parts_payload, openai_generate_payload, openai_messages_payload,
-        resolve_openai_reasoning_effort, resolve_text_runtime_request,
+        TextRuntimeGenerationOptions, TextRuntimeImage, TextRuntimePricing, TextRuntimeRequest,
+        claude_messages_payload, gemini_parts_payload, openai_generate_payload,
+        openai_messages_payload, resolve_openai_reasoning_effort, resolve_text_runtime_request,
     };
     use crate::model_policy::AdapterKind;
 
@@ -991,11 +934,13 @@ mod tests {
             &resolved,
             "Reply with OK",
             &[],
-            128,
-            Some(0.7),
-            Some(0.9),
-            Some("high"),
-            "auto",
+            TextRuntimeGenerationOptions {
+                max_tokens: 128,
+                temperature: Some(0.7),
+                top_p: Some(0.9),
+                reasoning_effort: Some("high"),
+                thinking_mode: "auto",
+            },
         )
         .expect("payload should materialize");
 

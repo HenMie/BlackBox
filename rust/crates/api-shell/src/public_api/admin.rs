@@ -241,6 +241,11 @@ pub struct AdminUserUpdateRequest {
     pub username: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct AdminUserPasswordResetRequest {
+    pub password: String,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminModelPresetQuery {
     pub preset_type: Option<String>,
@@ -613,6 +618,12 @@ fn admin_user_update_query() -> &'static str {
 
 fn admin_user_delete_query() -> &'static str {
     "DELETE FROM users WHERE id = $1"
+}
+
+fn admin_user_password_reset_query() -> &'static str {
+    "UPDATE users \
+     SET password_hash = $1, updated_at = NOW() \
+     WHERE id = $2"
 }
 
 fn admin_user_character_banks_query() -> &'static str {
@@ -1207,6 +1218,12 @@ fn validate_admin_user_update(body: &AdminUserUpdateRequest) -> Result<(), ApiEr
     Ok(())
 }
 
+fn validate_admin_user_password_reset(
+    body: &AdminUserPasswordResetRequest,
+) -> Result<(), ApiError> {
+    validate_len(&body.password, "password", 8, None)
+}
+
 fn validate_nonnegative_price(value: f64, field: &str) -> Result<(), ApiError> {
     if value < 0.0 {
         return Err(ApiError::unprocessable(format!(
@@ -1238,11 +1255,28 @@ fn admin_user_delete_audit_detail(user: &AdminUserRow) -> Value {
     })
 }
 
+fn admin_user_password_reset_audit_detail(user: &AdminUserRow) -> Value {
+    serde_json::json!({
+        "email": user.email,
+        "username": user.username,
+    })
+}
+
+#[derive(Debug, PartialEq)]
+struct AdminUserUpdateChanges {
+    next_username: String,
+    next_role: String,
+    next_status: String,
+    audit_changes: Value,
+    audit_action: Option<&'static str>,
+    changed: bool,
+}
+
 fn admin_user_update_changes(
     current: &AdminUserRow,
     body: &AdminUserUpdateRequest,
     admin_id: Uuid,
-) -> Result<(String, String, String, Value, Option<&'static str>, bool), ApiError> {
+) -> Result<AdminUserUpdateChanges, ApiError> {
     let mut changes = serde_json::Map::new();
 
     let mut next_role = current.role.clone();
@@ -1287,14 +1321,14 @@ fn admin_user_update_changes(
         None
     };
 
-    Ok((
+    Ok(AdminUserUpdateChanges {
         next_username,
         next_role,
         next_status,
-        Value::Object(changes),
-        action,
+        audit_changes: Value::Object(changes),
+        audit_action: action,
         changed,
-    ))
+    })
 }
 
 fn validate_admin_model_preset_create(
@@ -2436,8 +2470,15 @@ pub async fn update_admin_user(
     validate_admin_user_update(&body)?;
     let pool = db_pool(&state)?;
     let current = load_admin_user_row(pool, user_id).await?;
-    let (next_username, next_role, next_status, changes, action, changed) =
-        admin_user_update_changes(&current, &body, admin.0.id)?;
+    let changes = admin_user_update_changes(&current, &body, admin.0.id)?;
+    let AdminUserUpdateChanges {
+        next_username,
+        next_role,
+        next_status,
+        audit_changes,
+        audit_action,
+        changed,
+    } = changes;
     if current.role == "admin" && next_role != "admin" && count_admin_users(pool).await? <= 1 {
         return Err(ApiError::bad_request("Cannot remove the last admin"));
     }
@@ -2459,14 +2500,57 @@ pub async fn update_admin_user(
         .map_err(|_| ApiError::internal("Failed to update admin user"))?
         .ok_or_else(|| ApiError::not_found("User not found"))?;
     let response = admin_user_response_from_row(admin_user_row_from_pg(row));
-    if let Some(action) = action {
-        audit_admin_user_in_tx(&mut tx, &admin, &headers, action, user_id, &changes).await?;
+    if let Some(action) = audit_action {
+        audit_admin_user_in_tx(&mut tx, &admin, &headers, action, user_id, &audit_changes).await?;
     }
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("Failed to update admin user"))?;
 
     Ok(Json(response))
+}
+
+pub async fn reset_admin_user_password(
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminUserPasswordResetRequest>,
+) -> Result<StatusCode, ApiError> {
+    validate_admin_user_password_reset(&body)?;
+    let pool = db_pool(&state)?;
+    let current = load_admin_user_row(pool, user_id).await?;
+    let password_hash = hash_password(&body.password, state.bcrypt_cost)
+        .map_err(|_| ApiError::internal("Failed to hash admin user password"))?;
+
+    // Session invalidation is intentionally skipped: refresh tokens are
+    // stateless JWTs revoked per-jti in Redis on use/logout (see
+    // public_api::auth), so there is no per-user session or refresh-token
+    // table to purge. Outstanding tokens expire on their own TTL.
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+    sqlx::query(admin_user_password_reset_query())
+        .bind(&password_hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+    audit_admin_user_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "user.password_reset",
+        user_id,
+        &admin_user_password_reset_audit_detail(&current),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn delete_admin_user(
@@ -3239,50 +3323,52 @@ mod tests {
         AdminModelPresetUpdateRequest, AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserCreateRequest,
-        AdminUserListQuery, AdminUserListResponse, AdminUserResponse, AdminUserRow,
-        AdminUserUpdateRequest, ErrorLogCleanupRequest, ErrorLogCleanupResponse,
-        ErrorLogDeleteRequest, ErrorLogDeleteResponse, ErrorLogLevelCountRow, ErrorLogListQuery,
-        ErrorLogListResponse, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
-        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
-        admin_audit_log_response_from_row, admin_model_preset_audit_insert_query,
-        admin_model_preset_create_audit_detail, admin_model_preset_create_query,
-        admin_model_preset_delete_audit_detail, admin_model_preset_delete_query,
-        admin_model_preset_detail_query, admin_model_preset_list_query,
-        admin_model_preset_response_from_row, admin_model_preset_update_query,
-        admin_model_preset_validation_query, admin_model_preset_validation_update_query,
-        admin_model_task_default_audit_insert_query, admin_model_task_default_insert_query,
-        admin_model_task_default_list_query, admin_model_task_default_response,
-        admin_model_task_default_update_query, admin_model_task_defaults_delete_for_preset_query,
-        admin_stats_query, admin_stats_response_from_row, admin_user_admin_count_query,
-        admin_user_audit_insert_query, admin_user_count_query, admin_user_create_audit_detail,
-        admin_user_create_query, admin_user_delete_audit_detail, admin_user_delete_query,
-        admin_user_detail_query, admin_user_list_query, admin_user_response_from_row,
-        admin_user_update_changes, admin_user_update_query, build_admin_model_preset_update_plan,
-        cleanup_error_logs, create_admin_model_preset, create_admin_user,
-        decrypt_admin_model_preset_key, default_display_settings, delete_admin_model_preset,
-        delete_admin_user, delete_error_logs, error_log_by_level_query,
-        error_log_cleanup_task_payload, error_log_delete_before_date_query, error_log_detail_query,
-        error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
-        error_log_stats_response_from_rows, error_log_total_query,
-        global_model_preset_for_task_default_query, ip_address_from_headers, read_admin_audit_logs,
-        read_admin_model_preset, read_admin_model_presets, read_admin_model_task_default,
-        read_admin_model_task_defaults, read_admin_stats, read_admin_user, read_admin_users,
-        read_error_log, read_error_log_stats, read_error_logs, read_hindsight_config,
-        read_system_settings, response_from_row, system_settings_audit_insert_query,
-        system_settings_insert_default_query, system_settings_query,
-        system_settings_update_registration_query, update_admin_model_preset,
-        update_admin_model_task_default, update_admin_user, update_system_settings,
-        validate_admin_model_preset, validate_admin_model_preset_create,
+        AdminUserListQuery, AdminUserListResponse, AdminUserPasswordResetRequest,
+        AdminUserResponse, AdminUserRow,
+        AdminUserUpdateChanges, AdminUserUpdateRequest, ErrorLogCleanupRequest,
+        ErrorLogCleanupResponse, ErrorLogDeleteRequest, ErrorLogDeleteResponse,
+        ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse,
+        ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
+        admin_audit_log_list_query, admin_audit_log_response_from_row,
+        admin_model_preset_audit_insert_query, admin_model_preset_create_audit_detail,
+        admin_model_preset_create_query, admin_model_preset_delete_audit_detail,
+        admin_model_preset_delete_query, admin_model_preset_detail_query,
+        admin_model_preset_list_query, admin_model_preset_response_from_row,
+        admin_model_preset_update_query, admin_model_preset_validation_query,
+        admin_model_preset_validation_update_query, admin_model_task_default_audit_insert_query,
+        admin_model_task_default_insert_query, admin_model_task_default_list_query,
+        admin_model_task_default_response, admin_model_task_default_update_query,
+        admin_model_task_defaults_delete_for_preset_query, admin_stats_query,
+        admin_stats_response_from_row, admin_user_admin_count_query, admin_user_audit_insert_query,
+        admin_user_count_query, admin_user_create_audit_detail, admin_user_create_query,
+        admin_user_delete_audit_detail, admin_user_delete_query, admin_user_detail_query,
+        admin_user_list_query, admin_user_password_reset_audit_detail,
+        admin_user_password_reset_query, admin_user_response_from_row, admin_user_update_changes,
+        admin_user_update_query, build_admin_model_preset_update_plan, cleanup_error_logs,
+        create_admin_model_preset, create_admin_user, decrypt_admin_model_preset_key,
+        default_display_settings, delete_admin_model_preset, delete_admin_user, delete_error_logs,
+        error_log_by_level_query, error_log_cleanup_task_payload,
+        error_log_delete_before_date_query, error_log_detail_query, error_log_last_24h_query,
+        error_log_list_query, error_log_response_from_row, error_log_stats_response_from_rows,
+        error_log_total_query, global_model_preset_for_task_default_query, ip_address_from_headers,
+        read_admin_audit_logs, read_admin_model_preset, read_admin_model_presets,
+        read_admin_model_task_default, read_admin_model_task_defaults, read_admin_stats,
+        read_admin_user, read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
+        read_hindsight_config, read_system_settings, response_from_row,
+        system_settings_audit_insert_query, system_settings_insert_default_query,
+        system_settings_query, system_settings_update_registration_query,
+        update_admin_model_preset, update_admin_model_task_default, update_admin_user,
+        update_system_settings, validate_admin_model_preset, validate_admin_model_preset_create,
         validate_admin_model_preset_update, validate_admin_model_task_default_preset,
         validate_admin_model_task_default_preset_availability, validate_admin_user_create,
-        validate_admin_user_update, validate_error_log_cleanup_retention_days,
+        validate_admin_user_password_reset, validate_admin_user_update,
+        validate_error_log_cleanup_retention_days,
     };
     use crate::{
         app::AppState,
         hindsight::{HindsightError, HindsightPort},
         public_api::middleware::{AdminUser, AuthUser},
     };
-    use blackbox_runtime_kernel::RuntimeMode;
     use sqlx::{Postgres, QueryBuilder};
     use std::collections::BTreeMap;
 
@@ -3322,7 +3408,7 @@ mod tests {
     }
 
     fn state_with_encryption_key() -> AppState {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        let mut state = AppState::test_stub();
         state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
         state
     }
@@ -3505,7 +3591,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_system_settings_public_handler_prep_matches_python_response_shape() {
+    fn admin_system_settings_public_handler_prep_matches_current_response_shape() {
         let response = response_from_row(SystemSettingsRow {
             allow_public_registration: true,
             model_catalog_sync_interval_hours: 24,
@@ -3526,7 +3612,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_hindsight_config_returns_injected_environment_summary() {
-        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        let mut state = AppState::test_stub();
         state.hindsight = Arc::new(HealthyHindsight);
         state.hindsight_deployment_config.version = "0.9.1-test".to_string();
 
@@ -3567,7 +3653,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_stats_public_handler_prep_matches_python_response_shape() {
+    fn admin_stats_public_handler_prep_matches_current_response_shape() {
         let response = admin_stats_response_from_row(AdminStatsRow {
             total_users: 42,
             active_users: 39,
@@ -3607,7 +3693,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_user_detail_public_handler_prep_matches_python_response_shape() {
+    fn admin_user_detail_public_handler_prep_matches_current_response_shape() {
         let response = admin_user_response_from_row(sample_admin_user_row());
 
         assert_eq!(response, sample_admin_user_response());
@@ -3628,7 +3714,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_user_list_public_handler_prep_matches_python_response_shape() {
+    fn admin_user_list_public_handler_prep_matches_current_response_shape() {
         let response = AdminUserListResponse {
             items: vec![admin_user_response_from_row(sample_admin_user_row())],
             total: 1,
@@ -3686,12 +3772,12 @@ mod tests {
     #[test]
     fn admin_user_list_public_handler_prep_validates_query_bounds() {
         let err = super::validate_admin_user_pagination(Some(0), Some(20))
-            .expect_err("page zero should be rejected like Python Query(ge=1)");
+            .expect_err("page zero should be rejected like current Query(ge=1)");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "page must be at least 1");
 
         let err = super::validate_admin_user_pagination(Some(1), Some(101))
-            .expect_err("per_page above 100 should be rejected like Python Query(le=100)");
+            .expect_err("per_page above 100 should be rejected like current Query(le=100)");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "per_page must be between 1 and 100");
 
@@ -3702,7 +3788,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_user_create_public_handler_prep_matches_python_defaults_and_validation() {
+    fn admin_user_create_public_handler_prep_matches_current_defaults_and_validation() {
         let body = AdminUserCreateRequest {
             email: "USER@EXAMPLE.COM".to_string(),
             password: "password123".to_string(),
@@ -3739,7 +3825,7 @@ mod tests {
             ..body
         };
         let err = validate_admin_user_create(&invalid_email)
-            .expect_err("invalid email should match Python EmailStr rejection");
+            .expect_err("invalid email should match current EmailStr rejection");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "invalid email address");
 
@@ -3750,29 +3836,36 @@ mod tests {
             role: "user".to_string(),
         };
         let err = validate_admin_user_create(&short_password)
-            .expect_err("short password should match Python min_length=8");
+            .expect_err("short password should match current min_length=8");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "password must be at least 8 character(s)");
     }
 
     #[test]
-    fn admin_user_update_public_handler_prep_matches_python_guards_and_audit_changes() {
+    fn admin_user_update_public_handler_prep_matches_current_guards_and_audit_changes() {
         let current = sample_admin_user_row();
         let role_body = AdminUserUpdateRequest {
             role: Some("admin".to_string()),
             status: None,
             username: None,
         };
-        let (next_username, next_role, next_status, changes, action, changed) =
-            admin_user_update_changes(&current, &role_body, sample_admin().0.id)
-                .expect("role change for another user should pass");
+        let changes = admin_user_update_changes(&current, &role_body, sample_admin().0.id)
+            .expect("role change for another user should pass");
+        let AdminUserUpdateChanges {
+            next_username,
+            next_role,
+            next_status,
+            audit_changes,
+            audit_action,
+            changed,
+        } = changes;
         assert_eq!(next_username, current.username);
         assert_eq!(next_role, "admin");
         assert_eq!(next_status, current.status);
-        assert_eq!(action, Some("user.role_change"));
+        assert_eq!(audit_action, Some("user.role_change"));
         assert!(changed);
         assert_eq!(
-            changes,
+            audit_changes,
             json!({
                 "role": {
                     "from": "user",
@@ -3786,14 +3879,13 @@ mod tests {
             status: Some("disabled".to_string()),
             username: None,
         };
-        let (_, _, next_status, changes, action, changed) =
-            admin_user_update_changes(&current, &status_body, sample_admin().0.id)
-                .expect("status change for another user should pass");
-        assert_eq!(next_status, "disabled");
-        assert_eq!(action, Some("user.status_change"));
-        assert!(changed);
+        let changes = admin_user_update_changes(&current, &status_body, sample_admin().0.id)
+            .expect("status change for another user should pass");
+        assert_eq!(changes.next_status, "disabled");
+        assert_eq!(changes.audit_action, Some("user.status_change"));
+        assert!(changes.changed);
         assert_eq!(
-            changes,
+            changes.audit_changes,
             json!({
                 "status": {
                     "from": "active",
@@ -3807,21 +3899,19 @@ mod tests {
             status: None,
             username: Some("Renamed".to_string()),
         };
-        let (next_username, _, _, changes, action, changed) =
-            admin_user_update_changes(&current, &username_body, sample_admin().0.id)
-                .expect("username-only change should pass without audit action");
-        assert_eq!(next_username, "Renamed");
-        assert_eq!(changes, json!({}));
-        assert_eq!(action, None);
-        assert!(changed);
+        let changes = admin_user_update_changes(&current, &username_body, sample_admin().0.id)
+            .expect("username-only change should pass without audit action");
+        assert_eq!(changes.next_username, "Renamed");
+        assert_eq!(changes.audit_changes, json!({}));
+        assert_eq!(changes.audit_action, None);
+        assert!(changes.changed);
 
         let no_change_body = AdminUserUpdateRequest::default();
-        let (_, _, _, changes, action, changed) =
-            admin_user_update_changes(&current, &no_change_body, sample_admin().0.id)
-                .expect("empty update should be a no-op like Python");
-        assert_eq!(changes, json!({}));
-        assert_eq!(action, None);
-        assert!(!changed);
+        let changes = admin_user_update_changes(&current, &no_change_body, sample_admin().0.id)
+            .expect("empty update should be a no-op");
+        assert_eq!(changes.audit_changes, json!({}));
+        assert_eq!(changes.audit_action, None);
+        assert!(!changes.changed);
 
         let self_role_body = AdminUserUpdateRequest {
             role: Some(current.role.clone()),
@@ -3829,7 +3919,7 @@ mod tests {
             username: None,
         };
         let err = admin_user_update_changes(&current, &self_role_body, current.id)
-            .expect_err("Python forbids self role updates even when unchanged");
+            .expect_err("current forbids self role updates even when unchanged");
         assert_eq!(err.status, StatusCode::FORBIDDEN);
         assert_eq!(err.detail, "Cannot change your own role");
 
@@ -3839,7 +3929,7 @@ mod tests {
             username: None,
         };
         let err = admin_user_update_changes(&current, &self_status_body, current.id)
-            .expect_err("Python forbids self status changes");
+            .expect_err("current forbids self status changes");
         assert_eq!(err.status, StatusCode::FORBIDDEN);
         assert_eq!(err.detail, "Cannot change your own status");
 
@@ -3854,7 +3944,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_user_delete_public_handler_prep_matches_python_audit_and_sql() {
+    fn admin_user_delete_public_handler_prep_matches_current_audit_and_sql() {
         let current = sample_admin_user_row();
 
         assert_eq!(
@@ -3875,7 +3965,40 @@ mod tests {
     }
 
     #[test]
-    fn admin_user_update_public_handler_prep_validates_python_field_bounds() {
+    fn admin_user_password_reset_public_handler_prep_matches_validation_sql_and_audit() {
+        let body = AdminUserPasswordResetRequest {
+            password: "newpassword123".to_string(),
+        };
+        validate_admin_user_password_reset(&body).expect("valid reset body should pass");
+
+        let short = AdminUserPasswordResetRequest {
+            password: "short".to_string(),
+        };
+        let err = validate_admin_user_password_reset(&short)
+            .expect_err("short password should match current min_length=8");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "password must be at least 8 character(s)");
+
+        let query = admin_user_password_reset_query();
+        assert!(query.contains("UPDATE users"));
+        assert!(query.contains("SET password_hash = $1"));
+        assert!(query.contains("updated_at = NOW()"));
+        assert!(query.contains("WHERE id = $2"));
+
+        // The audit detail must never carry the new password, plain or hashed.
+        let detail = admin_user_password_reset_audit_detail(&sample_admin_user_row());
+        assert_eq!(
+            detail,
+            json!({
+                "email": "user@example.com",
+                "username": "User",
+            })
+        );
+        assert!(!detail.to_string().contains("password"));
+    }
+
+    #[test]
+    fn admin_user_update_public_handler_prep_validates_current_field_bounds() {
         let valid = AdminUserUpdateRequest {
             role: Some("admin".to_string()),
             status: Some("active".to_string()),
@@ -3888,7 +4011,7 @@ mod tests {
             status: None,
             username: Some("".to_string()),
         })
-        .expect_err("empty username should match Python min_length=1");
+        .expect_err("empty username should match current min_length=1");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "username must be at least 1 character(s)");
 
@@ -3903,7 +4026,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_model_preset_public_handler_prep_matches_python_response_shape() {
+    fn admin_model_preset_public_handler_prep_matches_current_response_shape() {
         let response =
             admin_model_preset_response_from_row(sample_admin_model_preset_row(None, "text"));
 
@@ -3994,7 +4117,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_model_preset_write_sidecar_validates_payload_like_python_schema() {
+    fn admin_model_preset_write_sidecar_validates_payload_like_current_schema() {
         let err = validate_admin_model_preset_create(&AdminModelPresetCreateRequest {
             name: "".to_string(),
             provider: "openai".to_string(),
@@ -4029,7 +4152,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_model_preset_update_plan_records_python_audit_changes() {
+    fn admin_model_preset_update_plan_records_current_audit_changes() {
         let current = AdminModelPresetMutationRow {
             name: "Default Chat".to_string(),
             provider: "openai".to_string(),
@@ -4076,7 +4199,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_model_preset_audit_details_match_python_service_shape() {
+    fn admin_model_preset_audit_details_match_current_service_shape() {
         let response = sample_admin_model_preset_response("text", true);
         assert_eq!(
             admin_model_preset_create_audit_detail(&response),
@@ -4121,7 +4244,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_model_task_default_public_handler_prep_matches_python_response_shape() {
+    fn admin_model_task_default_public_handler_prep_matches_current_response_shape() {
         let response = admin_model_task_default_response(
             "main_chat",
             Some(&sample_admin_model_task_default_row()),
@@ -4286,7 +4409,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_audit_log_public_handler_prep_matches_python_response_shape() {
+    fn admin_audit_log_public_handler_prep_matches_current_response_shape() {
         let response = admin_audit_log_response_from_row(AdminAuditLogRow {
             id: sample_audit_id(),
             admin_id: Some(sample_user_id()),
@@ -4347,7 +4470,7 @@ mod tests {
     }
 
     #[test]
-    fn error_log_stats_public_handler_prep_matches_python_response_shape() {
+    fn error_log_stats_public_handler_prep_matches_current_response_shape() {
         let response = error_log_stats_response_from_rows(
             12,
             vec![
@@ -4397,7 +4520,7 @@ mod tests {
     }
 
     #[test]
-    fn error_log_detail_public_handler_prep_matches_python_response_shape() {
+    fn error_log_detail_public_handler_prep_matches_current_response_shape() {
         let response = error_log_response_from_row(sample_error_log_row());
 
         assert_eq!(response, sample_error_log_response());
@@ -4420,7 +4543,7 @@ mod tests {
     }
 
     #[test]
-    fn error_log_list_public_handler_prep_matches_python_response_shape() {
+    fn error_log_list_public_handler_prep_matches_current_response_shape() {
         let response = ErrorLogListResponse {
             items: vec![error_log_response_from_row(sample_error_log_row())],
             total: 1,
@@ -4490,11 +4613,11 @@ mod tests {
     }
 
     #[test]
-    fn error_log_cleanup_public_handler_prep_matches_taskiq_payload_shape() {
+    fn error_log_cleanup_public_handler_matches_queue_payload_shape() {
         validate_error_log_cleanup_retention_days(1).expect("minimum should pass");
         validate_error_log_cleanup_retention_days(365).expect("maximum should pass");
         let err = validate_error_log_cleanup_retention_days(366)
-            .expect_err("retention_days above Python Field(le=365) should be rejected");
+            .expect_err("retention_days above current Field(le=365) should be rejected");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "retention_days must be between 1 and 365");
 
@@ -4528,12 +4651,12 @@ mod tests {
     #[test]
     fn error_log_list_public_handler_prep_validates_query_bounds() {
         let err = super::validate_error_log_pagination(Some(0), Some(20))
-            .expect_err("page zero should be rejected like Python Query(ge=1)");
+            .expect_err("page zero should be rejected like current Query(ge=1)");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "page must be at least 1");
 
         let err = super::validate_error_log_pagination(Some(1), Some(101))
-            .expect_err("per_page above 100 should be rejected like Python Query(le=100)");
+            .expect_err("per_page above 100 should be rejected like current Query(le=100)");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "per_page must be between 1 and 100");
 
@@ -4545,14 +4668,11 @@ mod tests {
 
     #[tokio::test]
     async fn read_system_settings_valid_request_reaches_db_pool_boundary() {
-        let err = read_system_settings(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_admin(),
-        )
-        .await
-        .expect_err(
-            "valid admin request should reach db pool boundary while sidecar has no db pool",
-        );
+        let err = read_system_settings(State(AppState::test_stub()), sample_admin())
+            .await
+            .expect_err(
+                "valid admin request should reach db pool boundary while sidecar has no db pool",
+            );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -4561,7 +4681,7 @@ mod tests {
     #[tokio::test]
     async fn update_system_settings_valid_request_reaches_db_pool_boundary() {
         let err = update_system_settings(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminSystemSettingsUpdateRequest {
@@ -4582,7 +4702,7 @@ mod tests {
     async fn read_admin_audit_logs_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_audit_logs(
             Query(AdminAuditLogQuery::default()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4597,7 +4717,7 @@ mod tests {
     #[tokio::test]
     async fn read_error_log_stats_valid_request_reaches_db_pool_boundary() {
         let err = read_error_log_stats(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4613,7 +4733,7 @@ mod tests {
     async fn read_error_log_valid_request_reaches_db_pool_boundary() {
         let err = read_error_log(
             Path(sample_error_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4629,7 +4749,7 @@ mod tests {
     async fn read_error_logs_valid_request_reaches_db_pool_boundary() {
         let err = read_error_logs(
             Query(ErrorLogListQuery::default()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4644,7 +4764,7 @@ mod tests {
     #[tokio::test]
     async fn delete_error_logs_valid_request_reaches_db_pool_boundary() {
         let err = delete_error_logs(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             Json(ErrorLogDeleteRequest {
                 ids: Some(vec![sample_error_id()]),
@@ -4663,7 +4783,7 @@ mod tests {
     #[tokio::test]
     async fn cleanup_error_logs_valid_request_reaches_redis_boundary() {
         let err = cleanup_error_logs(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             Json(ErrorLogCleanupRequest { retention_days: 30 }),
         )
@@ -4677,7 +4797,7 @@ mod tests {
     #[tokio::test]
     async fn cleanup_error_logs_rejects_invalid_retention_before_redis() {
         let err = cleanup_error_logs(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             Json(ErrorLogCleanupRequest {
                 retention_days: 366,
@@ -4692,14 +4812,11 @@ mod tests {
 
     #[tokio::test]
     async fn read_admin_stats_valid_request_reaches_db_pool_boundary() {
-        let err = read_admin_stats(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_admin(),
-        )
-        .await
-        .expect_err(
-            "valid admin request should reach db pool boundary while sidecar has no db pool",
-        );
+        let err = read_admin_stats(State(AppState::test_stub()), sample_admin())
+            .await
+            .expect_err(
+                "valid admin request should reach db pool boundary while sidecar has no db pool",
+            );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -4709,7 +4826,7 @@ mod tests {
     async fn read_admin_user_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_user(
             Path(sample_user_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4725,7 +4842,7 @@ mod tests {
     async fn read_admin_users_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_users(
             Query(AdminUserListQuery::default()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4740,7 +4857,7 @@ mod tests {
     #[tokio::test]
     async fn create_admin_user_valid_request_reaches_db_pool_boundary() {
         let err = create_admin_user(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminUserCreateRequest {
@@ -4763,7 +4880,7 @@ mod tests {
     async fn update_admin_user_valid_request_reaches_db_pool_boundary() {
         let err = update_admin_user(
             Path(sample_user_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminUserUpdateRequest {
@@ -4785,7 +4902,7 @@ mod tests {
     async fn delete_admin_user_self_guard_runs_before_db_pool_boundary() {
         let err = delete_admin_user(
             Path(sample_admin().0.id),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
         )
@@ -4800,7 +4917,7 @@ mod tests {
     async fn delete_admin_user_valid_request_reaches_db_pool_boundary() {
         let err = delete_admin_user(
             Path(sample_user_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
         )
@@ -4816,7 +4933,7 @@ mod tests {
     #[tokio::test]
     async fn read_admin_model_presets_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_model_presets(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             Query(AdminModelPresetQuery::default()),
         )
@@ -4833,7 +4950,7 @@ mod tests {
     async fn read_admin_model_preset_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_model_preset(
             Path(sample_model_preset_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4881,7 +4998,7 @@ mod tests {
     #[tokio::test]
     async fn create_admin_model_preset_rejects_invalid_payload_before_db_pool() {
         let err = create_admin_model_preset(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminModelPresetCreateRequest {
@@ -4934,7 +5051,7 @@ mod tests {
     async fn update_admin_model_preset_rejects_invalid_payload_before_db_pool() {
         let err = update_admin_model_preset(
             Path(sample_model_preset_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminModelPresetUpdateRequest {
@@ -4956,7 +5073,7 @@ mod tests {
     async fn delete_admin_model_preset_valid_request_reaches_db_pool_boundary() {
         let err = delete_admin_model_preset(
             Path(sample_model_preset_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
         )
@@ -4973,7 +5090,7 @@ mod tests {
     async fn validate_admin_model_preset_valid_request_reaches_db_pool_boundary() {
         let err = validate_admin_model_preset(
             Path(sample_model_preset_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -4989,7 +5106,7 @@ mod tests {
     async fn decrypt_admin_model_preset_key_valid_request_reaches_db_pool_boundary() {
         let err = decrypt_admin_model_preset_key(
             Path(sample_model_preset_id()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -5004,7 +5121,7 @@ mod tests {
     #[tokio::test]
     async fn read_admin_model_task_defaults_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_model_task_defaults(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -5020,7 +5137,7 @@ mod tests {
     async fn read_admin_model_task_default_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_model_task_default(
             Path("main_chat".to_string()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
@@ -5036,11 +5153,11 @@ mod tests {
     async fn read_admin_model_task_default_rejects_invalid_task_type_before_db_pool() {
         let err = read_admin_model_task_default(
             Path("bogus".to_string()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
         )
         .await
-        .expect_err("invalid task_type should fail before db pool lookup like Python route");
+        .expect_err("invalid task_type should fail before db pool lookup like current route");
 
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert!(err.detail.contains("Invalid task_type"));
@@ -5051,7 +5168,7 @@ mod tests {
     async fn update_admin_model_task_default_valid_request_reaches_db_pool_boundary() {
         let err = update_admin_model_task_default(
             Path("main_chat".to_string()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminModelTaskDefaultUpdateRequest {
@@ -5071,7 +5188,7 @@ mod tests {
     async fn update_admin_model_task_default_rejects_invalid_task_type_before_db_pool() {
         let err = update_admin_model_task_default(
             Path("bogus".to_string()),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_admin(),
             HeaderMap::new(),
             Json(AdminModelTaskDefaultUpdateRequest {
@@ -5079,7 +5196,7 @@ mod tests {
             }),
         )
         .await
-        .expect_err("invalid task_type should fail before db pool lookup like Python route");
+        .expect_err("invalid task_type should fail before db pool lookup like current route");
 
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert!(err.detail.contains("Invalid task_type"));

@@ -1,1 +1,0 @@
-<verbatim stdout/stderr or operator transcript>

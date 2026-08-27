@@ -1,5 +1,0 @@
-{
-  "artifact_path": "storage/backups/<user_id>/<backup_name>.tar.gz",
-  "visible_after_write": false,
-  "notes": "fill with exact observation"
-}

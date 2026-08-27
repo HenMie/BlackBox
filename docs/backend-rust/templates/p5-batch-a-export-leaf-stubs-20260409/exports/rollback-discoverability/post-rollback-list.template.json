@@ -1,7 +1,0 @@
-{
-  "rollback_target": "python",
-  "artifact_path": "storage/exports/<user_id>/<job_id>.tar.gz",
-  "list_status": "unknown",
-  "visible_after_rollback": false,
-  "notes": "fill with exact observation"
-}

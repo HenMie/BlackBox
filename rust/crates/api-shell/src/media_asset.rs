@@ -206,9 +206,9 @@ pub async fn create_media_asset(
     let asset_id = Uuid::new_v4();
     let row = sqlx::query(
         "INSERT INTO media_assets
-         (id, user_id, filename, storage_path, mime_type, file_size, checksum, width, height)
+         (id, user_id, filename, storage_key, mime_type, file_size, checksum, width, height)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING id, user_id, filename, storage_path, mime_type, file_size, checksum, width, height, created_at",
+         RETURNING id, user_id, filename, storage_key AS storage_path, mime_type, file_size, checksum, width, height, created_at",
     )
     .bind(asset_id)
     .bind(request.user_id)
@@ -232,7 +232,7 @@ pub async fn delete_media_asset(
     validate_media_asset_delete_request(request)?;
     let result = sqlx::query(
         "DELETE FROM media_assets
-         WHERE id = $1 AND user_id = $2 AND storage_path = $3",
+         WHERE id = $1 AND user_id = $2 AND storage_key = $3",
     )
     .bind(request.asset_id)
     .bind(request.user_id)
@@ -253,7 +253,7 @@ pub async fn list_media_assets(
 ) -> Result<MediaAssetListResponseContract, MediaAssetError> {
     validate_media_asset_list_request(request)?;
     let rows = sqlx::query(
-        "SELECT id, user_id, filename, storage_path, mime_type, file_size, checksum, width, height, created_at
+        "SELECT id, user_id, filename, storage_key AS storage_path, mime_type, file_size, checksum, width, height, created_at
          FROM media_assets
          WHERE user_id = $1
          ORDER BY created_at DESC",
@@ -276,7 +276,7 @@ pub async fn lookup_media_asset(
 ) -> Result<Option<MediaAssetCreateResponseContract>, MediaAssetError> {
     validate_media_asset_lookup_request(request)?;
     let row = sqlx::query(
-        "SELECT id, user_id, filename, storage_path, mime_type, file_size, checksum, width, height, created_at
+        "SELECT id, user_id, filename, storage_key AS storage_path, mime_type, file_size, checksum, width, height, created_at
          FROM media_assets
          WHERE id = $1",
     )

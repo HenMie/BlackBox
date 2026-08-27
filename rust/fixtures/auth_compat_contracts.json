@@ -1,0 +1,15 @@
+{
+  "bcrypt_prefixes": ["$2a$", "$2b$"],
+  "jwt_required_claims": ["sub", "role", "exp", "jti", "type"],
+  "access_type": "access",
+  "refresh_type": "refresh",
+  "refresh_longer_than_access_by_seconds": 3600,
+  "refresh_replay_key_prefix": "used_rt:",
+  "encryption_key_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "aes_roundtrip_plaintext": "fixture-api-key",
+  "key_hints": [
+    {"api_key": "short", "expected_hint": "****"},
+    {"api_key": "sk-1234567890", "expected_hint": "sk-1...7890"},
+    {"api_key": "密钥abc12345", "expected_hint": "密钥ab...2345"}
+  ]
+}

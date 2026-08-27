@@ -5,8 +5,9 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeImage, TextRuntimeResolver,
-    TextRuntimeServiceError, execute_text_runtime_with_images, resolve_text_runtime_request,
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
+    TextRuntimeImage, TextRuntimeResolver, TextRuntimeServiceError,
+    execute_text_runtime_with_images, resolve_text_runtime_request,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -14,6 +15,7 @@ use sqlx::{PgPool, Row};
 use std::path::PathBuf;
 use uuid::Uuid;
 
+use super::error::ErrorBody;
 use super::{error::ApiError, middleware::AuthUser};
 use crate::app::AppState;
 
@@ -44,22 +46,24 @@ where
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StickerPackCreate {
     pub name: String,
     pub cover_url: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StickerPackUpdate {
     pub name: Option<String>,
+    /// 省略保持原值;`null` 清除;传值设置。
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub cover_url: NullablePatchField<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct StickerPackResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -68,21 +72,23 @@ pub struct StickerPackResponse {
     pub cover_url: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StickerCreate {
     pub media_asset_id: Uuid,
     pub tags: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StickerUpdate {
+    /// 省略保持原值;`null` 视为清空(被校验拒绝);传值设置。
     #[serde(default)]
+    #[schema(value_type = Option<String>, required = false)]
     pub tags: NullablePatchField<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct StickerResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -91,7 +97,7 @@ pub struct StickerResponse {
     pub tags: String,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct StickerPackWithStickers {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -111,7 +117,7 @@ pub struct StickerMatchQuery {
     pub keyword: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutoTagRequest {
     pub media_asset_id: Uuid,
@@ -119,12 +125,12 @@ pub struct AutoTagRequest {
     pub locale: String,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct AutoTagResponse {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct StickerMatchResult {
     pub sticker_id: Uuid,
     pub media_asset_id: Uuid,
@@ -306,7 +312,8 @@ async fn get_owned_media_asset_row(
     user_id: Uuid,
 ) -> Result<MediaAssetRow, ApiError> {
     let row = sqlx::query(
-        "SELECT file_size, mime_type, storage_path \
+        // media_assets 实际列名是 storage_key(仓库其他模块均用别名对齐)。
+        "SELECT file_size, mime_type, storage_key AS storage_path \
              FROM media_assets WHERE id = $1 AND user_id = $2 LIMIT 1",
     )
     .bind(media_asset_id)
@@ -548,6 +555,18 @@ fn next_sticker_tags(
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/stickers/packs",
+    tag = "stickers",
+    request_body = StickerPackCreate,
+    responses(
+        (status = 201, description = "Sticker pack created", body = StickerPackResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_pack(
     State(state): State<AppState>,
     user: AuthUser,
@@ -573,6 +592,16 @@ pub async fn create_pack(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/stickers/packs",
+    tag = "stickers",
+    responses(
+        (status = 200, description = "Sticker packs ordered by creation time", body = [StickerPackResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_packs(
     State(state): State<AppState>,
     user: AuthUser,
@@ -594,6 +623,18 @@ pub async fn list_packs(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/stickers/packs/{pack_id}",
+    tag = "stickers",
+    params(("pack_id" = Uuid, Path, description = "Sticker pack id")),
+    responses(
+        (status = 200, description = "Sticker pack with its stickers ordered by creation time", body = StickerPackWithStickers),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Pack not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_pack(
     Path(pack_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -623,6 +664,20 @@ pub async fn get_pack(
     }))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/stickers/packs/{pack_id}",
+    tag = "stickers",
+    params(("pack_id" = Uuid, Path, description = "Sticker pack id")),
+    request_body = StickerPackUpdate,
+    responses(
+        (status = 200, description = "Sticker pack updated", body = StickerPackResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Pack not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_pack(
     Path(pack_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -651,6 +706,18 @@ pub async fn update_pack(
     Ok(Json(response_from_pack(pack_row_from_pg(row))))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/stickers/packs/{pack_id}",
+    tag = "stickers",
+    params(("pack_id" = Uuid, Path, description = "Sticker pack id")),
+    responses(
+        (status = 204, description = "Sticker pack deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Pack not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_pack(
     Path(pack_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -667,6 +734,21 @@ pub async fn delete_pack(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/stickers/packs/{pack_id}/stickers",
+    tag = "stickers",
+    params(("pack_id" = Uuid, Path, description = "Sticker pack id")),
+    request_body = StickerCreate,
+    responses(
+        (status = 201, description = "Sticker added to the pack", body = StickerResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Pack or media asset not found", body = ErrorBody),
+        (status = 413, description = "Media asset exceeds the sticker size limit", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn add_sticker(
     Path(pack_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -696,6 +778,20 @@ pub async fn add_sticker(
     ))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/stickers/stickers/{sticker_id}",
+    tag = "stickers",
+    params(("sticker_id" = Uuid, Path, description = "Sticker id")),
+    request_body = StickerUpdate,
+    responses(
+        (status = 200, description = "Sticker updated", body = StickerResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Sticker not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_sticker(
     Path(sticker_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -717,6 +813,18 @@ pub async fn update_sticker(
     Ok(Json(response_from_sticker(sticker_row_from_pg(row))))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/stickers/stickers/{sticker_id}",
+    tag = "stickers",
+    params(("sticker_id" = Uuid, Path, description = "Sticker id")),
+    responses(
+        (status = 204, description = "Sticker deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Sticker not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_sticker(
     Path(sticker_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -732,6 +840,20 @@ pub async fn delete_sticker(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/stickers/auto-tag",
+    tag = "stickers",
+    request_body = AutoTagRequest,
+    responses(
+        (status = 200, description = "Generated tags for the image", body = AutoTagResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Media asset not found", body = ErrorBody),
+        (status = 409, description = "Vision model resolution or configuration failed", body = ErrorBody),
+        (status = 422, description = "Locale or media type validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn auto_tag(
     State(state): State<AppState>,
     user: AuthUser,
@@ -781,11 +903,13 @@ pub async fn auto_tag(
         resolved,
         &auto_tag_prompt(&body.locale),
         &[image],
-        200,
-        Some(0.3),
-        None,
-        None,
-        false,
+        TextRuntimeGenerationOptions {
+            max_tokens: 200,
+            temperature: Some(0.3),
+            top_p: None,
+            reasoning_effort: None,
+            thinking_mode: "auto",
+        },
     )
     .await
     .map_err(|_| ApiError::internal("Sticker auto-tag generation failed"))?;
@@ -796,6 +920,18 @@ pub async fn auto_tag(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/stickers/search",
+    tag = "stickers",
+    params(("q" = String, Query, description = "Tag search keyword")),
+    responses(
+        (status = 200, description = "Stickers whose tags match the query", body = [StickerResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Query validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn search_stickers(
     Query(query): Query<StickerSearchQuery>,
     State(state): State<AppState>,
@@ -824,6 +960,18 @@ pub async fn search_stickers(
     ))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/stickers/match",
+    tag = "stickers",
+    params(("keyword" = String, Query, description = "Keyword to match a sticker against")),
+    responses(
+        (status = 200, description = "Best-matching sticker for the keyword, or null", body = Option<StickerMatchResult>),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Query validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn match_sticker(
     Query(query): Query<StickerMatchQuery>,
     State(state): State<AppState>,
@@ -866,7 +1014,6 @@ mod tests {
         validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
-    use blackbox_runtime_kernel::RuntimeMode;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -896,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn sticker_public_handler_prep_matches_python_score_semantics() {
+    fn sticker_public_handler_prep_matches_current_score_semantics() {
         assert_eq!(compute_match_score("happy, cat", "happy"), 1.0);
         assert!(compute_match_score("happy-cat", "happy") > 0.5);
         assert_eq!(compute_match_score("sad", "happy"), 0.0);
@@ -972,7 +1119,7 @@ mod tests {
     }
 
     #[test]
-    fn sticker_public_handler_prep_rejects_python_size_limit() {
+    fn sticker_public_handler_prep_rejects_current_size_limit() {
         let err = validate_sticker_file_size(6 * 1024 * 1024).expect_err("large file should fail");
         assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
         assert!(err.detail.contains("5MB"));
@@ -981,7 +1128,7 @@ mod tests {
     #[tokio::test]
     async fn create_pack_rejects_blank_name_before_db_pool() {
         let err = create_pack(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(StickerPackCreate {
                 name: "".to_string(),
@@ -1000,7 +1147,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(StickerPackUpdate {
                 name: Some("x".repeat(101)),
@@ -1019,7 +1166,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(StickerCreate {
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
@@ -1035,14 +1182,11 @@ mod tests {
 
     #[tokio::test]
     async fn list_packs_valid_request_reaches_db_pool_boundary() {
-        let err = list_packs(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
-            sample_user(),
-        )
-        .await
-        .expect_err(
-            "valid list request should reach db pool boundary while handler remains unmounted",
-        );
+        let err = list_packs(State(AppState::test_stub()), sample_user())
+            .await
+            .expect_err(
+                "valid list request should reach db pool boundary while handler remains unmounted",
+            );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -1054,7 +1198,7 @@ mod tests {
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000000816").expect("uuid should parse"),
             ),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1072,7 +1216,7 @@ mod tests {
             Query(StickerSearchQuery {
                 q: "happy".to_string(),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1090,7 +1234,7 @@ mod tests {
             Query(StickerMatchQuery {
                 keyword: "happy".to_string(),
             }),
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
         )
         .await
@@ -1120,7 +1264,7 @@ mod tests {
     #[tokio::test]
     async fn auto_tag_rejects_invalid_locale_before_db_pool() {
         let err = auto_tag(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AutoTagRequest {
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
@@ -1137,7 +1281,7 @@ mod tests {
     #[tokio::test]
     async fn auto_tag_valid_request_reaches_db_pool_boundary() {
         let err = auto_tag(
-            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            State(AppState::test_stub()),
             sample_user(),
             Json(AutoTagRequest {
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
