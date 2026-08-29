@@ -87,8 +87,23 @@ struct ChatView: View {
         .toolbarBackground(.regularMaterial, for: .navigationBar)
         .task { await prepareAndLoad() }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, let store else { return }
-            Task { await store.handleBecameActive() }
+            guard let store else { return }
+            switch phase {
+            case .active:
+                Task { await store.handleBecameActive() }
+            case .inactive, .background:
+                store.handleBecameInactive()
+            @unknown default:
+                break
+            }
+        }
+        .onChange(of: appState.isNetworkReachable) { _, reachable in
+            guard let store else { return }
+            if reachable {
+                Task { await store.handleNetworkRecovered() }
+            } else {
+                store.handleNetworkBecameUnavailable()
+            }
         }
         .onChange(of: store?.readCount) { _, count in
             if let count { onMarkRead(count) }
@@ -377,11 +392,13 @@ struct ChatView: View {
             Button {
                 store.retryFailed()
             } label: {
-                Text("连接失败,点这里重试")
+                Text(store.recoveryFailureReason ?? "连接失败,点这里重试")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
         default:
             EmptyView()
@@ -467,9 +484,21 @@ struct ChatView: View {
 
     private func prepareAndLoad() async {
         if store == nil {
+            let transport = BlackBoxChatTransport(client: appState.client)
+            let cache: (any ChatMessageCaching)?
+            let pendingRuns: any PendingRunPersisting
+            if let container = appState.modelContainer {
+                cache = SwiftDataChatMessageCache(container: container)
+                pendingRuns = SwiftDataPendingRunStore(container: container)
+            } else {
+                cache = nil
+                pendingRuns = UnavailablePendingRunStore()
+            }
             store = ChatStore(
-                client: appState.client,
-                container: appState.modelContainer,
+                transport: transport,
+                cache: cache,
+                pendingRuns: pendingRuns,
+                ownerUserId: { [weak appState] in appState?.identity.userId },
                 conversationId: target.conversationId,
                 serverMessageCount: target.messageCount,
                 onSessionExpired: { appState.noteSessionExpired() },
@@ -493,6 +522,9 @@ struct ChatView: View {
             )
         }
         guard let store else { return }
+        if !appState.isNetworkReachable {
+            store.handleNetworkBecameUnavailable()
+        }
         // 消息历史与模型选择器并行加载(药丸尽快显示真实模型名)。
         let selectorTask = Task { await modelSelector?.loadIfNeeded() }
         await store.load()

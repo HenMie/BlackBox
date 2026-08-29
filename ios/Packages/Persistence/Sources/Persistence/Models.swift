@@ -145,10 +145,66 @@ public final class CachedCharacter {
     }
 }
 
+/// 未完成聊天 run 的可恢复请求意图。
+///
+/// 图片仅以已上传后的 `partsJSON` 中媒体资产 ID 形式保存，绝不写入相册原始字节。
+/// 记录按账号、会话和用户消息归属查询；`id` 使用三者复合键，便于同一请求更新状态。
+@Model
+public final class PendingRun {
+    /// owner + conversation + user message 的复合稳定键；幂等键单独保存，
+    /// 避免不同账号恰好生成相同 key 时互相覆盖。
+    @Attribute(.unique) public var id: String
+    public var ownerUserId: String
+    public var conversationId: String
+    public var userMessageId: String
+    public var assistantMessageId: String
+    public var idempotencyKey: String
+    public var parentId: String?
+    public var partsJSON: String
+    public var state: String
+    public var failureReason: String?
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: String,
+        ownerUserId: String,
+        conversationId: String,
+        userMessageId: String,
+        assistantMessageId: String,
+        idempotencyKey: String,
+        parentId: String? = nil,
+        partsJSON: String,
+        state: String,
+        failureReason: String? = nil,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.ownerUserId = ownerUserId
+        self.conversationId = conversationId
+        self.userMessageId = userMessageId
+        self.assistantMessageId = assistantMessageId
+        self.idempotencyKey = idempotencyKey
+        self.parentId = parentId
+        self.partsJSON = partsJSON
+        self.state = state
+        self.failureReason = failureReason
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
 public enum PersistenceModelContainer {
     /// App 使用的 ModelContainer 配置(纯模型层,不含 sync 逻辑)。
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema([CachedConversation.self, CachedMessage.self, CachedCharacter.self, CursorStore.self])
+        let schema = Schema([
+            CachedConversation.self,
+            CachedMessage.self,
+            CachedCharacter.self,
+            CursorStore.self,
+            PendingRun.self,
+        ])
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
         return try ModelContainer(for: schema, configurations: [configuration])
     }

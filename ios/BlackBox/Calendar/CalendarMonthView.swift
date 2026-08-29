@@ -40,10 +40,14 @@ struct CalendarMonthView: View {
                     store = CalendarStore(
                         client: appState.client,
                         characterId: character.id,
+                        timeZone: appState.timezoneSelection.timeZone,
                         onSessionExpired: { appState.noteSessionExpired() }
                     )
                 }
                 await store?.load()
+            }
+            .onChange(of: appState.timezoneSelection) { _, selection in
+                Task { await store?.updateTimeZone(selection.timeZone) }
             }
             .navigationDestination(item: $diaryTarget) { entry in
                 DiaryDetailView(entry: entry, characterName: character.name)
@@ -52,6 +56,7 @@ struct CalendarMonthView: View {
                 AnniversaryFormView(
                     character: character,
                     editing: item,
+                    timeZone: appState.timezoneSelection.timeZone,
                     onSaved: {
                         editingTarget = nil
                         Task { await store?.reload() }
@@ -69,6 +74,7 @@ struct CalendarMonthView: View {
                 AnniversaryFormView(
                     character: character,
                     editing: nil,
+                    timeZone: appState.timezoneSelection.timeZone,
                     initialDate: target.date,
                     onSaved: {
                         creatingOnDate = nil
@@ -115,7 +121,11 @@ struct CalendarMonthView: View {
                             .frame(height: 44)
                     }
                 } else if let store {
-                    let cells = CalendarGrid.cells(year: store.year, month: store.month)
+                    let cells = CalendarGrid.cells(
+                        year: store.year,
+                        month: store.month,
+                        timeZone: store.timeZone
+                    )
                     let today = store.todayString
                     ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
                         dayCell(cell, today: today, skeleton: false)
@@ -180,7 +190,7 @@ struct CalendarMonthView: View {
 
     private var weekdaySymbols: [String] {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        calendar.timeZone = store?.timeZone ?? appState.timezoneSelection.timeZone
         var symbols = calendar.veryShortWeekdaySymbols
         if calendar.firstWeekday > 1 {
             let head = symbols.prefix(calendar.firstWeekday - 1)
@@ -267,9 +277,9 @@ struct CalendarMonthView: View {
 /// 新建 / 编辑纪念日(title + 日期 + 备注),编辑态带删除与记忆同步状态。
 struct AnniversaryFormView: View {
     let character: CharacterSummary
-    /// 编辑目标(nil = 新建);CalendarItem 的 id 不含纪念日 id,
-    /// 编辑落库前需按 code 还原:anniversary:{id}。
+    /// 编辑目标(nil = 新建);纪念日真实 UUID 保存在 CalendarItem.eventId。
     let editing: CalendarItem?
+    let timeZone: TimeZone
     var initialDate: String?
     let onSaved: () -> Void
     let onDeleted: () -> Void
@@ -287,19 +297,8 @@ struct AnniversaryFormView: View {
     @State private var syncStatus: String?
     @State private var toast: BBToastMessage?
 
-    private static let inputFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
-
     private var editingId: String? {
-        // code 形如 "anniversary:{uuid}"。
-        guard let code = editing?.id.split(separator: ":", maxSplits: 1).last,
-              editing?.id.hasPrefix("anniversary:") == true else { return nil }
-        return String(code)
+        editing?.eventId
     }
 
     var body: some View {
@@ -360,6 +359,8 @@ struct AnniversaryFormView: View {
                 }
             }
             .onAppear(perform: fillInitial)
+            .environment(\.calendar, pickerCalendar)
+            .environment(\.timeZone, timeZone)
             .alert("删除纪念日?", isPresented: $showDeleteConfirm) {
                 Button("删除", role: .destructive) {
                     Task { await remove() }
@@ -437,15 +438,22 @@ struct AnniversaryFormView: View {
         title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var pickerCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = Locale(identifier: "zh_CN")
+        return calendar
+    }
+
     private func fillInitial() {
         if let editing {
             title = editing.title
             note = editing.note ?? ""
-            if let parsed = Self.inputFormatter.date(from: editing.date) {
+            if let parsed = CalendarStore.date(from: editing.date, timeZone: timeZone) {
                 date = parsed
             }
             syncStatus = editing.memorySyncStatus
-        } else if let initialDate, let parsed = Self.inputFormatter.date(from: initialDate) {
+        } else if let initialDate, let parsed = CalendarStore.date(from: initialDate, timeZone: timeZone) {
             date = parsed
         }
     }
@@ -454,7 +462,7 @@ struct AnniversaryFormView: View {
         guard !isSaving, !trimmedTitle.isEmpty else { return }
         isSaving = true
         defer { isSaving = false }
-        let dateString = Self.inputFormatter.string(from: date)
+        let dateString = CalendarStore.dateString(for: date, timeZone: timeZone)
         let noteText = note.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if let editingId {

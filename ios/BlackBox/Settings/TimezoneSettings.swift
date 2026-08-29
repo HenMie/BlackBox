@@ -40,6 +40,14 @@ enum TimezoneSelection: Equatable {
         }
     }
 
+    /// 日历和日期表单共用的有效 IANA 时区。
+    var timeZone: TimeZone {
+        guard let value = TimeZone(identifier: identifier) else {
+            preconditionFailure("Invalid IANA time zone: \(identifier)")
+        }
+        return value
+    }
+
     /// 设置行的 value 文案。
     var displayTitle: String {
         switch self {
@@ -155,12 +163,11 @@ struct TimezonePickerView: View {
     private func choose(_ target: TimezoneSelection) {
         guard !isSaving, target != selection else { return }
         selection = target
-        target.persist()
         isSaving = true
         Task {
             defer { isSaving = false }
             do {
-                try await appState.client.updateMe(timezone: target.identifier)
+                try await appState.updateTimezoneSelection(target)
                 dismiss()
             } catch APIError.unauthenticated {
                 appState.noteSessionExpired()

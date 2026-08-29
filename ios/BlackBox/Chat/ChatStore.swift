@@ -1,8 +1,6 @@
 import Foundation
-import SwiftData
 import UIKit
 import Networking
-import Persistence
 import DesignSystem
 
 /// P4 聊天页数据层:历史(B5 desc 倒序分页 + SwiftData 缓存)、
@@ -65,10 +63,12 @@ final class ChatStore {
 
     /// 一次在飞 run 的上下文(手动重试时复用)。
     private struct ActiveRun {
+        let ownerUserId: String
         let userMessageId: String
         let assistantMessageId: String
         let idempotencyKey: String
         let parentId: String?
+        let createdAt: Date
         var parts: [Components.Schemas.MessagePart] = []
         var fullText = ""
         var recallCount = 0
@@ -76,10 +76,14 @@ final class ChatStore {
         var tokenUsage: (prompt: Int, completion: Int)?
         /// 模型 / 上游 error 事件内容;nil 表示尚未收到。
         var modelError: String?
+        var recoveryState: PendingRunState = .pending
+        var failureReason: String?
     }
 
-    private let client: BlackBoxClient
-    private let container: ModelContainer?
+    private let transport: any ChatTransporting
+    private let cache: (any ChatMessageCaching)?
+    private let pendingRuns: any PendingRunPersisting
+    private let ownerUserId: () -> String?
     private let conversationId: String
     private let onSessionExpired: () -> Void
     private let onStreamingChange: (Bool) -> Void
@@ -94,6 +98,8 @@ final class ChatStore {
     private(set) var messages: [ChatMessage] = []
     private(set) var headId: String?
     private(set) var streamPhase: StreamPhase = .idle
+    /// 可见的恢复失败原因，供聊天页 banner 与人工重试入口使用。
+    private(set) var recoveryFailureReason: String?
     private(set) var queue: [QueuedMessage] = []
     var toast: BBToastMessage?
 
@@ -139,18 +145,33 @@ final class ChatStore {
     /// 在飞的 consume 任务。刻意不随 store 释放而取消:切回列表页流式仍继续
     /// (列表呼吸圆点同步亮着),这与 F8"切后台恢复自动续上"同向。
     private var streamTask: Task<Void, Never>?
+    /// 409 still-in-progress 在前台继续以同一幂等键拉转录，不设置额外次数上限。
+    private var pendingRecoveryTask: Task<Void, Never>?
+    /// 每次启动或取消一个 SSE 消费任务都会递增。旧任务即使晚到，也不能
+    /// 覆盖同一 ChatStore 中已经开始的新 run。
+    private var streamGeneration = 0
+    /// 成功事件后的服务端历史对账期间，暂不允许新 run 覆盖本地消息窗口。
+    private var isReconcilingRun = false
+    private var appIsActive = true
+    private var networkIsReachable = true
+    /// 最近一次权威历史页中的消息状态，用于确定 run 是否真的完成。
+    private var serverMessageStatusById: [String: String] = [:]
 
     init(
-        client: BlackBoxClient,
-        container: ModelContainer?,
+        transport: any ChatTransporting,
+        cache: (any ChatMessageCaching)?,
+        pendingRuns: any PendingRunPersisting,
+        ownerUserId: @escaping () -> String?,
         conversationId: String,
         serverMessageCount: Int? = nil,
         defaults: UserDefaults = .standard,
         onSessionExpired: @escaping () -> Void,
         onStreamingChange: @escaping (Bool) -> Void = { _ in }
     ) {
-        self.client = client
-        self.container = container
+        self.transport = transport
+        self.cache = cache
+        self.pendingRuns = pendingRuns
+        self.ownerUserId = ownerUserId
         self.conversationId = conversationId
         self.serverMessageCount = serverMessageCount
         self.defaults = defaults
@@ -180,6 +201,10 @@ final class ChatStore {
         streamPhase == .awaitingReply || streamPhase == .streaming || streamPhase == .reconnecting
     }
 
+    private var currentOwnerUserId: String? {
+        ownerUserId()
+    }
+
     func branchInfo(of message: ChatMessage) -> (index: Int, count: Int)? {
         let siblings = ChatTree.siblings(of: message, in: messages)
         guard siblings.count > 1, let index = siblings.firstIndex(where: { $0.id == message.id }) else { return nil }
@@ -193,13 +218,45 @@ final class ChatStore {
             loadFromCache()
             if messages.isEmpty { phase = .loading }
         }
-        await refreshFromNetwork()
+        if await refreshFromNetwork() {
+            await recoverPendingRunIfNeeded()
+        }
     }
 
-    /// 切后台回前台:空闲时静默刷新一次(断线中的流由 RunStreamer 自动重放)。
+    /// 切后台回前台:先以服务端历史对账，再安全地恢复仍未完成的同键 run。
     func handleBecameActive() async {
-        guard streamPhase == .idle else { return }
-        await refreshFromNetwork()
+        let wasInactive = !appIsActive
+        appIsActive = true
+        if wasInactive { cancelInFlightRunForRecovery() }
+        if await refreshFromNetwork() {
+            await recoverPendingRunIfNeeded()
+        }
+    }
+
+    /// App 即将进入后台时停止本进程的流消费，但保留已落盘的请求意图。
+    func handleBecameInactive() {
+        appIsActive = false
+        pendingRecoveryTask?.cancel()
+        pendingRecoveryTask = nil
+        cancelInFlightRunForRecovery()
+    }
+
+    /// 可达性变为不可用时不再继续恢复任务；现有 SSE 也由同一持久化意图接管。
+    func handleNetworkBecameUnavailable() {
+        networkIsReachable = false
+        pendingRecoveryTask?.cancel()
+        pendingRecoveryTask = nil
+        cancelInFlightRunForRecovery()
+    }
+
+    /// 仅由 App 级网络状态的「不可用 -> 可用」边沿调用。
+    func handleNetworkRecovered() async {
+        networkIsReachable = true
+        guard appIsActive else { return }
+        cancelInFlightRunForRecovery()
+        if await refreshFromNetwork() {
+            await recoverPendingRunIfNeeded()
+        }
     }
 
     /// 向上滚动到顶:先吃内存窗口(渐进展示手感),窗口用尽再拉更早一页(B5)。
@@ -214,7 +271,7 @@ final class ChatStore {
         isLoadingEarlier = true
         defer { isLoadingEarlier = false }
         do {
-            let page = try await client.listMessages(
+            let page = try await transport.listMessages(
                 conversationId: conversationId,
                 cursor: earlierCursor,
                 limit: Self.historyPageSize,
@@ -242,10 +299,12 @@ final class ChatStore {
     /// 网络对账:只拉最新一页(desc),整窗替换已加载历史。
     /// 更早的已翻页历史被丢弃(滚动锚点钉在底部,最新页覆盖视野内全部内容);
     /// 删除单条走 removeLocal + 本次刷新,旧窗里的陈旧消息随替换清掉。
-    private func refreshFromNetwork() async {
+    @discardableResult
+    private func refreshFromNetwork() async -> Bool {
         do {
-            let page = try await client.listMessages(
+            let page = try await transport.listMessages(
                 conversationId: conversationId,
+                cursor: nil,
                 limit: Self.historyPageSize,
                 order: .desc
             )
@@ -259,6 +318,10 @@ final class ChatStore {
                 serverMessageCount! += fresh.filter { !known.contains($0.id) }.count
             }
             messages = fresh.reversed().map(ChatMessage.init)
+            serverMessageStatusById = Dictionary(
+                fresh.map { ($0.id, $0.status) },
+                uniquingKeysWith: { first, _ in first }
+            )
             // 分支头以服务端为准(可能为 null = 空会话);乐观期不会走到这里
             // (刷新仅发生在空闲/收尾,见 loadEarlierIfNeeded 注释)。
             headId = page.headId
@@ -269,12 +332,15 @@ final class ChatStore {
             writeCache(page.messages)
             phase = .loaded
             isShowingStaleCache = false
+            return true
         } catch APIError.unauthenticated {
             onSessionExpired()
+            return false
         } catch {
             if messages.isEmpty { loadFromCache() }
             isShowingStaleCache = !messages.isEmpty
             phase = messages.isEmpty ? .failed : .loaded
+            return false
         }
     }
 
@@ -284,7 +350,11 @@ final class ChatStore {
     func send(text: String, image: PendingImage? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || image != nil else { return }
-        if streamPhase != .idle {
+        guard activeRun?.ownerUserId == nil || activeRun?.ownerUserId == currentOwnerUserId else {
+            recoveryFailureReason = "账号已切换，请重新打开会话"
+            return
+        }
+        if streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
             queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: trimmed, image: image))
             return
         }
@@ -293,7 +363,11 @@ final class ChatStore {
 
     /// 发送贴纸(三期):点选即发,不动输入栏草稿;流式中进队列(同 P4 语义)。
     func send(stickerMediaId: String) {
-        if streamPhase != .idle {
+        guard activeRun?.ownerUserId == nil || activeRun?.ownerUserId == currentOwnerUserId else {
+            recoveryFailureReason = "账号已切换，请重新打开会话"
+            return
+        }
+        if streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
             queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: "", image: nil, stickerMediaId: stickerMediaId))
             return
         }
@@ -306,14 +380,18 @@ final class ChatStore {
     }
 
     private func performSend(text: String, image: PendingImage?, stickerMediaId: String? = nil) async {
+        guard let owner = currentOwnerUserId else {
+            toast = BBToastMessage("账号信息尚未就绪，暂时不能发送", isError: true)
+            return
+        }
         var parts: [Components.Schemas.MessagePart] = []
         var localImageData: Data?
         if let image {
             do {
-                let asset = try await client.uploadFile(data: image.data, filename: image.filename)
+                let asset = try await transport.uploadFile(data: image.data, filename: image.filename)
                 parts.append(.image(
                     mediaId: asset.id,
-                    displayURL: client.mediaURL(forMediaId: asset.id),
+                    displayURL: transport.mediaURL(forMediaId: asset.id),
                     filename: asset.filename,
                     mimeType: asset.mimeType
                 ))
@@ -329,19 +407,22 @@ final class ChatStore {
                     text: text, localImageData: image.data, status: .failed
                 ))
                 activeRun = ActiveRun(
+                    ownerUserId: owner,
                     userMessageId: failedId,
                     assistantMessageId: UUID().uuidString.lowercased(),
                     idempotencyKey: IdempotencyKey.make(),
-                    parentId: activePath.last?.id
+                    parentId: activePath.last?.id,
+                    createdAt: .now
                 )
                 failedRunPayload = (text: text, image: image)
                 streamPhase = .failed
+                recoveryFailureReason = "图片上传失败，请点击重试"
                 return
             }
         }
         if let stickerMediaId { parts.append(.sticker(mediaId: stickerMediaId)) }
         if !text.isEmpty { parts.append(.text(text)) }
-        startRun(
+        _ = startRun(
             parts: parts,
             parentId: activePath.last?.id,
             userMessageId: UUID().uuidString.lowercased(),
@@ -360,9 +441,7 @@ final class ChatStore {
         // 模型/上游错误:我的消息已在服务端,以同一 user_message_id 起新 run
         // (长出新的 TA 兄弟分支)。
         if lastModelError != nil, let run = activeRun {
-            removeLocal(id: run.assistantMessageId)
-            lastModelError = nil
-            startRun(
+            let didStart = startRun(
                 parts: run.parts,
                 parentId: run.parentId,
                 userMessageId: run.userMessageId,
@@ -372,6 +451,10 @@ final class ChatStore {
                 optimisticImageData: nil,
                 existingUserMessage: true
             )
+            if didStart {
+                removeLocal(id: run.assistantMessageId)
+                lastModelError = nil
+            }
             return
         }
         guard streamPhase == .failed, let run = activeRun else { return }
@@ -384,10 +467,26 @@ final class ChatStore {
             streamTask = Task { await self.performSend(text: payload.text, image: payload.image) }
             return
         }
+        if run.recoveryState == .needsManualRetry {
+            let didStart = startRun(
+                parts: run.parts,
+                parentId: run.parentId,
+                userMessageId: UUID().uuidString.lowercased(),
+                assistantMessageId: UUID().uuidString.lowercased(),
+                idempotencyKey: IdempotencyKey.make(),
+                optimisticText: run.parts.compactMap(\.textValue).joined(separator: "\n"),
+                optimisticImageData: nil,
+                optimisticStickerIds: run.parts.compactMap(\.stickerMediaId)
+            )
+            if didStart {
+                removePendingRun(for: run)
+            }
+            return
+        }
         // 传输失败:同 key 同 id 重放(幂等安全)。我的乐观气泡已在,重置状态。
         updateLocal(id: run.userMessageId) { $0.status = .sending }
         removeLocal(id: run.assistantMessageId)
-        startRun(
+        _ = startRun(
             parts: run.parts,
             parentId: run.parentId,
             userMessageId: run.userMessageId,
@@ -395,7 +494,8 @@ final class ChatStore {
             idempotencyKey: run.idempotencyKey,
             optimisticText: nil,
             optimisticImageData: nil,
-            existingUserMessage: true
+            existingUserMessage: true,
+            createdAt: run.createdAt
         )
     }
 
@@ -415,9 +515,26 @@ final class ChatStore {
         optimisticText: String?,
         optimisticImageData: Data?,
         optimisticStickerIds: [String] = [],
-        existingUserMessage: Bool = false
-    ) {
-        if !existingUserMessage, optimisticText != nil || !optimisticStickerIds.isEmpty {
+        existingUserMessage: Bool = false,
+        createdAt: Date? = nil
+    ) -> Bool {
+        guard let owner = currentOwnerUserId else {
+            toast = BBToastMessage("账号信息尚未就绪，暂时不能发送", isError: true)
+            return false
+        }
+        var run = ActiveRun(
+            ownerUserId: owner,
+            userMessageId: userMessageId,
+            assistantMessageId: assistantMessageId,
+            idempotencyKey: idempotencyKey,
+            parentId: parentId,
+            createdAt: createdAt ?? .now
+        )
+        run.parts = parts
+        guard persist(run: run, state: .pending, failureReason: nil) else {
+            return false
+        }
+        if !existingUserMessage {
             appendLocal(ChatMessage(
                 localId: userMessageId, parentId: parentId, role: .user,
                 text: optimisticText ?? "", localImageData: optimisticImageData,
@@ -425,71 +542,113 @@ final class ChatStore {
             ))
         }
         headId = userMessageId
-        activeRun = ActiveRun(
-            userMessageId: userMessageId,
-            assistantMessageId: assistantMessageId,
-            idempotencyKey: idempotencyKey,
-            parentId: parentId
-        )
-        activeRun?.parts = parts
+        activeRun = run
         streamingSegments = []
         revealedSegmentCount = 0
         streamingAssistantId = nil
         lastModelError = nil
+        recoveryFailureReason = nil
         streamPhase = .awaitingReply
         onStreamingChange(true)
-
-        let stream = client.streamRun(
-            conversationId: conversationId,
-            parts: parts,
-            parentId: parentId,
-            userMessageId: userMessageId,
-            assistantMessageId: assistantMessageId,
-            idempotencyKey: idempotencyKey
-        ) { [weak self] _, _ in
-            // RunStreamer 每次整体重放前回调:横幅转"连接中…"(F8)。
-            Task { @MainActor in self?.noteReconnecting() }
-        }
-        streamTask = Task { await self.consume(stream: stream) }
+        beginStreaming(run)
+        return true
     }
 
-    private func noteReconnecting() {
-        guard streamPhase == .awaitingReply || streamPhase == .streaming else { return }
+    private func beginStreaming(_ run: ActiveRun) {
+        guard isCurrentRun(run) else { return }
+        guard persist(run: run, state: .recovering, failureReason: nil) else {
+            streamPhase = .failed
+            updateLocal(id: run.userMessageId) { $0.status = .failed }
+            recoveryFailureReason = "待恢复消息保存失败，请稍后重试"
+            onStreamingChange(false)
+            return
+        }
+        streamGeneration &+= 1
+        let generation = streamGeneration
+        let stream = transport.streamRun(
+            conversationId: conversationId,
+            parts: run.parts,
+            parentId: run.parentId,
+            userMessageId: run.userMessageId,
+            assistantMessageId: run.assistantMessageId,
+            idempotencyKey: run.idempotencyKey
+        ) { [weak self] _, _ in
+            // RunStreamer 每次整体重放前回调:横幅转"连接中…"(F8)。
+            Task { @MainActor in self?.noteReconnecting(for: run, generation: generation) }
+        }
+        streamTask = Task { [weak self] in
+            await self?.consume(stream: stream, run: run, generation: generation)
+        }
+    }
+
+    private func noteReconnecting(for run: ActiveRun, generation: Int) {
+        guard isCurrentRun(run, generation: generation),
+              streamPhase == .awaitingReply || streamPhase == .streaming else { return }
         streamPhase = .reconnecting
     }
 
-    private func consume(stream: AsyncThrowingStream<RunEvent, any Error>) async {
+    private func consume(
+        stream: AsyncThrowingStream<RunEvent, any Error>,
+        run: ActiveRun,
+        generation: Int
+    ) async {
+        guard isCurrentRun(run, generation: generation) else { return }
         do {
             for try await event in stream {
+                guard isCurrentRun(run, generation: generation) else {
+                    discardStaleRunIfAccountChanged(run)
+                    return
+                }
                 // 任何事件到达都说明连接已恢复。
                 if streamPhase == .reconnecting { streamPhase = .streaming }
-                handle(event: event)
+                handle(event: event, for: run, generation: generation)
                 if event.isTerminal { break }
             }
         } catch is CancellationError {
             return
         } catch APIError.unauthenticated {
-            streamPhase = .failed
-            if let run = activeRun {
-                updateLocal(id: run.userMessageId) { $0.status = .failed }
+            guard isCurrentRun(run, generation: generation) else {
+                discardStaleRunIfAccountChanged(run)
+                return
             }
+            streamPhase = .failed
+            recoveryFailureReason = "登录已失效，请重新登录后恢复发送"
+            updateLocal(id: run.userMessageId) { $0.status = .failed }
+            markRunFailed(run, state: .needsLogin, reason: "登录已失效，请重新登录后恢复发送", generation: generation)
             onStreamingChange(false)
             onSessionExpired()
             return
         } catch {
+            guard isCurrentRun(run, generation: generation) else {
+                discardStaleRunIfAccountChanged(run)
+                return
+            }
+            if isInProgressConflict(error), appIsActive, networkIsReachable {
+                clearVolatileAssistant(for: run)
+                streamPhase = .reconnecting
+                markRunFailed(run, state: .recovering, reason: "服务器仍在处理中，正在恢复", generation: generation)
+                scheduleInProgressRecovery(run, generation: generation)
+                return
+            }
             // 重放预算耗尽 / 硬错误:横幅"连接失败,点这里重试",我的气泡红点。
             streamPhase = .failed
-            if let run = activeRun {
-                updateLocal(id: run.userMessageId) { $0.status = .failed }
-            }
+            updateLocal(id: run.userMessageId) { $0.status = .failed }
+            let state: PendingRunState = isNonRetryableConflict(error) ? .needsManualRetry : .failed
+            let reason = failureReason(for: error)
+            recoveryFailureReason = reason
+            markRunFailed(run, state: state, reason: reason, generation: generation)
             onStreamingChange(false)
             return
         }
-        await finalizeRun()
+        guard isCurrentRun(run, generation: generation) else {
+            discardStaleRunIfAccountChanged(run)
+            return
+        }
+        await finalizeRun(for: run, generation: generation)
     }
 
-    private func handle(event: RunEvent) {
-        guard var run = activeRun else { return }
+    private func handle(event: RunEvent, for expectedRun: ActiveRun, generation: Int) {
+        guard isCurrentRun(expectedRun, generation: generation), var run = activeRun else { return }
         switch event.type {
         case "message_start":
             streamPhase = .streaming
@@ -536,8 +695,12 @@ final class ChatStore {
     }
 
     /// done 后的收尾:成功 →  reconcile 历史 + 排空队列;模型错误 → TA 位错误卡。
-    private func finalizeRun() async {
-        guard let run = activeRun else { return }
+    private func finalizeRun(for run: ActiveRun, generation: Int) async {
+        guard isCurrentRun(run, generation: generation), let currentRun = activeRun else {
+            discardStaleRunIfAccountChanged(run)
+            return
+        }
+        let run = currentRun
         revealTask?.cancel()
         revealTask = nil
         onStreamingChange(false)
@@ -548,6 +711,7 @@ final class ChatStore {
             updateLocal(id: run.assistantMessageId) { $0.status = .complete; $0.text = "" }
             streamPhase = .idle
             lastModelError = modelError
+            markRunFailed(run, state: .modelError, reason: modelError, generation: generation)
             return
         }
 
@@ -557,18 +721,307 @@ final class ChatStore {
         if let usage = run.tokenUsage { tokenUsageByMessage[run.assistantMessageId] = usage }
         if let inspect = run.promptInspect { promptInspectByMessage[run.assistantMessageId] = inspect }
         streamPhase = .idle
+        recoveryFailureReason = nil
         streamingAssistantId = nil
         streamingSegments = []
         activeRun = nil
         failedRunPayload = nil
 
         // 服务端对账(权威 createdAt / parts / metadata)+ 写缓存。
-        await refreshFromNetwork()
+        isReconcilingRun = true
+        let didReconcile = await refreshFromNetwork()
+        let canFinish = currentOwnerUserId == run.ownerUserId && streamGeneration == generation
+        if canFinish, didReconcile,
+           run.recoveryState != .modelError,
+           serverMessageStatusById[run.assistantMessageId] == "complete" {
+            removePendingRun(for: run)
+        }
+        isReconcilingRun = false
+        guard canFinish else { return }
 
         // 排空队列:当前回复完成后自动发出下一条(P4)。
         if !queue.isEmpty {
             let next = queue.removeFirst()
             await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
+        }
+    }
+
+    // MARK: - Pending run 恢复
+
+    /// App 启动/回前台/网络恢复时调用。先检查权威历史，再只重放未完成的同一请求。
+    private func recoverPendingRunIfNeeded() async {
+        guard appIsActive, networkIsReachable, streamPhase == .idle,
+              let owner = currentOwnerUserId else { return }
+        let pending: [PendingRunPayload]
+        do {
+            pending = try pendingRuns.pendingRuns(ownerUserId: owner, conversationId: conversationId)
+        } catch {
+            toast = BBToastMessage("待恢复消息读取失败，请稍后重试", isError: true)
+            return
+        }
+        guard let payload = pending.first else { return }
+
+        if payload.state != .modelError,
+           payload.state != .needsManualRetry,
+           payload.state != .needsLogin,
+           serverMessageStatusById[payload.assistantMessageId] == "complete" {
+            removePendingRun(for: payload)
+            return
+        }
+        if Date.now.timeIntervalSince(payload.createdAt) >= 24 * 60 * 60 {
+            let expired = payload.updating(
+                state: .needsManualRetry,
+                failureReason: "这条消息已超过服务端幂等窗口，请手动重新发送"
+            )
+            guard savePending(expired) else { return }
+            restoreFailedRun(expired)
+            return
+        }
+
+        switch payload.state {
+        case .needsManualRetry, .needsLogin, .modelError:
+            restoreFailedRun(payload)
+        case .pending, .recovering, .failed:
+            clearVolatileAssistant(
+                for: ActiveRun(
+                    ownerUserId: payload.ownerUserId,
+                    userMessageId: payload.userMessageId,
+                    assistantMessageId: payload.assistantMessageId,
+                    idempotencyKey: payload.idempotencyKey,
+                    parentId: payload.parentId,
+                    createdAt: payload.createdAt,
+                    parts: payload.parts
+                )
+            )
+            if !messages.contains(where: { $0.id == payload.userMessageId }) {
+                appendLocal(ChatMessage(
+                    localId: payload.userMessageId,
+                    parentId: payload.parentId,
+                    role: .user,
+                    text: payload.parts.compactMap(\.textValue).joined(separator: "\n"),
+                    stickerIds: payload.parts.compactMap(\.stickerMediaId),
+                    status: .sending
+                ))
+            }
+            var run = ActiveRun(
+                ownerUserId: payload.ownerUserId,
+                userMessageId: payload.userMessageId,
+                assistantMessageId: payload.assistantMessageId,
+                idempotencyKey: payload.idempotencyKey,
+                parentId: payload.parentId,
+                createdAt: payload.createdAt,
+                parts: payload.parts
+            )
+            run.recoveryState = .recovering
+            activeRun = run
+            headId = run.userMessageId
+            streamingSegments = []
+            revealedSegmentCount = 0
+            streamingAssistantId = nil
+            lastModelError = nil
+            streamPhase = .awaitingReply
+            onStreamingChange(true)
+            beginStreaming(run)
+        }
+    }
+
+    private func restoreFailedRun(_ payload: PendingRunPayload) {
+        clearVolatileAssistant(
+            for: ActiveRun(
+                ownerUserId: payload.ownerUserId,
+                userMessageId: payload.userMessageId,
+                assistantMessageId: payload.assistantMessageId,
+                idempotencyKey: payload.idempotencyKey,
+                parentId: payload.parentId,
+                createdAt: payload.createdAt,
+                parts: payload.parts
+            )
+        )
+        let isModelError = payload.state == .modelError
+        if !messages.contains(where: { $0.id == payload.userMessageId }) {
+            appendLocal(ChatMessage(
+                localId: payload.userMessageId,
+                parentId: payload.parentId,
+                role: .user,
+                text: payload.parts.compactMap(\.textValue).joined(separator: "\n"),
+                stickerIds: payload.parts.compactMap(\.stickerMediaId),
+                status: isModelError ? .complete : .failed
+            ))
+        } else {
+            updateLocal(id: payload.userMessageId) { $0.status = isModelError ? .complete : .failed }
+        }
+        var run = ActiveRun(
+            ownerUserId: payload.ownerUserId,
+            userMessageId: payload.userMessageId,
+            assistantMessageId: payload.assistantMessageId,
+            idempotencyKey: payload.idempotencyKey,
+            parentId: payload.parentId,
+            createdAt: payload.createdAt,
+            parts: payload.parts
+        )
+        run.recoveryState = payload.state
+        run.failureReason = payload.failureReason
+        run.modelError = isModelError ? payload.failureReason : nil
+        if isModelError {
+            appendLocal(ChatMessage(
+                localId: payload.assistantMessageId,
+                parentId: payload.userMessageId,
+                role: .assistant,
+                text: "",
+                status: .complete
+            ))
+        }
+        activeRun = run
+        headId = isModelError ? run.assistantMessageId : run.userMessageId
+        streamingAssistantId = payload.state == .modelError ? run.assistantMessageId : nil
+        lastModelError = run.modelError
+        recoveryFailureReason = payload.failureReason
+        streamPhase = payload.state == .needsLogin ? .failed : (payload.state == .modelError ? .idle : .failed)
+    }
+
+    private func scheduleInProgressRecovery(_ run: ActiveRun, generation: Int) {
+        guard pendingRecoveryTask == nil else { return }
+        pendingRecoveryTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
+            guard self.appIsActive, self.networkIsReachable,
+                  self.isCurrentRun(run, generation: generation),
+                  self.streamPhase == .reconnecting else { return }
+            self.clearVolatileAssistant(for: run)
+            self.streamPhase = .awaitingReply
+            self.onStreamingChange(true)
+            self.pendingRecoveryTask = nil
+            self.beginStreaming(run)
+        }
+    }
+
+    private func cancelInFlightRunForRecovery() {
+        streamGeneration &+= 1
+        pendingRecoveryTask?.cancel()
+        pendingRecoveryTask = nil
+        streamTask?.cancel()
+        streamTask = nil
+        guard activeRun != nil else { return }
+        revealTask?.cancel()
+        revealTask = nil
+        streamingSegments = []
+        revealedSegmentCount = 0
+        streamingAssistantId = nil
+        streamPhase = .idle
+        onStreamingChange(false)
+    }
+
+    private func clearVolatileAssistant(for run: ActiveRun) {
+        guard currentOwnerUserId == run.ownerUserId,
+              activeRun == nil || activeRun?.idempotencyKey == run.idempotencyKey else { return }
+        removeLocal(id: run.assistantMessageId)
+        revealTask?.cancel()
+        revealTask = nil
+        streamingSegments = []
+        revealedSegmentCount = 0
+        streamingAssistantId = nil
+        if activeRun?.idempotencyKey == run.idempotencyKey {
+            activeRun?.fullText = ""
+        }
+    }
+
+    private func isCurrentRun(_ run: ActiveRun, generation: Int? = nil) -> Bool {
+        guard currentOwnerUserId == run.ownerUserId,
+              activeRun?.idempotencyKey == run.idempotencyKey else { return false }
+        if let generation { return streamGeneration == generation }
+        return true
+    }
+
+    /// 账号切换后旧 stream 可能仍有一个晚到事件。只丢弃其内存状态，
+    /// 不清理旧账号的 PendingRun，也不改动当前账号的消息树。
+    private func discardStaleRunIfAccountChanged(_ run: ActiveRun) {
+        guard currentOwnerUserId != run.ownerUserId,
+              activeRun?.idempotencyKey == run.idempotencyKey else { return }
+        activeRun = nil
+        streamPhase = .idle
+        streamingAssistantId = nil
+        streamingSegments = []
+        revealedSegmentCount = 0
+        onStreamingChange(false)
+    }
+
+    private func isInProgressConflict(_ error: Error) -> Bool {
+        guard case let APIError.http(statusCode, _, message, _) = error else { return false }
+        return statusCode == 409 && message.lowercased().contains("in progress")
+    }
+
+    private func isNonRetryableConflict(_ error: Error) -> Bool {
+        guard case let APIError.http(statusCode, _, message, _) = error else { return false }
+        return statusCode == 409 && !message.lowercased().contains("in progress")
+    }
+
+    private func failureReason(for error: Error) -> String {
+        if let apiError = error as? APIError { return apiError.description }
+        return error.localizedDescription
+    }
+
+    private func markRunFailed(
+        _ run: ActiveRun,
+        state: PendingRunState,
+        reason: String?,
+        generation: Int? = nil
+    ) {
+        guard isCurrentRun(run, generation: generation), var current = activeRun else { return }
+        current.recoveryState = state
+        current.failureReason = reason
+        activeRun = current
+        recoveryFailureReason = reason
+        _ = persist(run: current, state: state, failureReason: reason)
+    }
+
+    private func savePending(_ payload: PendingRunPayload) -> Bool {
+        do {
+            try pendingRuns.save(payload)
+            return true
+        } catch {
+            toast = BBToastMessage("待恢复消息保存失败，请稍后重试", isError: true)
+            return false
+        }
+    }
+
+    @discardableResult
+    private func persist(run: ActiveRun, state: PendingRunState, failureReason: String?) -> Bool {
+        savePending(PendingRunPayload(
+            ownerUserId: run.ownerUserId,
+            conversationId: conversationId,
+            userMessageId: run.userMessageId,
+            assistantMessageId: run.assistantMessageId,
+            idempotencyKey: run.idempotencyKey,
+            parentId: run.parentId,
+            parts: run.parts,
+            state: state,
+            failureReason: failureReason,
+            createdAt: run.createdAt,
+            updatedAt: .now
+        ))
+    }
+
+    private func removePendingRun(for run: ActiveRun) {
+        removePendingRun(ownerUserId: run.ownerUserId, conversationId: conversationId, userMessageId: run.userMessageId)
+    }
+
+    private func removePendingRun(for payload: PendingRunPayload) {
+        removePendingRun(ownerUserId: payload.ownerUserId, conversationId: payload.conversationId, userMessageId: payload.userMessageId)
+    }
+
+    private func removePendingRun(ownerUserId: String, conversationId: String, userMessageId: String) {
+        do {
+            try pendingRuns.remove(
+                ownerUserId: ownerUserId,
+                conversationId: conversationId,
+                userMessageId: userMessageId
+            )
+        } catch {
+            toast = BBToastMessage("完成状态已确认，但待恢复记录清理失败", isError: true)
         }
     }
 
@@ -624,7 +1077,7 @@ final class ChatStore {
         headId = newLeaf
         Task {
             do {
-                try await client.updateBranchHead(conversationId: conversationId, messageId: newLeaf)
+                try await transport.updateBranchHead(conversationId: conversationId, messageId: newLeaf)
             } catch APIError.unauthenticated {
                 onSessionExpired()
             } catch {
@@ -641,9 +1094,9 @@ final class ChatStore {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, streamPhase == .idle else { return }
         do {
-            try await client.editMessage(conversationId: conversationId, messageId: message.id, parts: [.text(trimmed)])
+            _ = try await transport.editMessage(conversationId: conversationId, messageId: message.id, parts: [.text(trimmed)])
             updateLocal(id: message.id) { $0.text = trimmed }
-            startRun(
+            _ = startRun(
                 parts: [.text(trimmed)],
                 parentId: message.parentId,
                 userMessageId: message.id,
@@ -667,9 +1120,9 @@ final class ChatStore {
         guard !parts.isEmpty else { return }
         do {
             // 先把分支头移到分叉点,保证 run 的 parent 兼容性校验通过。
-            try await client.updateBranchHead(conversationId: conversationId, messageId: message.parentId)
+            try await transport.updateBranchHead(conversationId: conversationId, messageId: message.parentId)
             let newUserId = UUID().uuidString.lowercased()
-            try await client.upsertMessage(
+            _ = try await transport.upsertMessage(
                 conversationId: conversationId,
                 messageId: newUserId,
                 parentId: message.parentId,
@@ -677,7 +1130,7 @@ final class ChatStore {
             )
             branchChoices[ChatTree.anchorKey(forParentId: message.parentId)] = newUserId
             persistBranchChoices()
-            startRun(
+            _ = startRun(
                 parts: parts,
                 parentId: message.parentId,
                 userMessageId: newUserId,
@@ -696,7 +1149,7 @@ final class ChatStore {
     /// 删除消息(单条;子消息由后端改挂到其父)。删除即生效,toast 反馈(P10)。
     func delete(_ message: ChatMessage) async {
         do {
-            try await client.deleteMessage(conversationId: conversationId, messageId: message.id)
+            try await transport.deleteMessage(conversationId: conversationId, messageId: message.id)
             await refreshFromNetwork()
             toast = BBToastMessage("已删除")
         } catch APIError.unauthenticated {
@@ -726,19 +1179,16 @@ final class ChatStore {
     // MARK: - 缓存
 
     private func loadFromCache() {
-        guard let container else { return }
-        let context = ModelContext(container)
-        let conversationId = self.conversationId
-        let cached = (try? context.fetch(FetchDescriptor<CachedMessage>(
-            predicate: #Predicate { $0.conversationId == conversationId }
-        ))) ?? []
+        guard let cache else { return }
+        let cached: [CachedMessageLike]
+        do {
+            cached = try cache.loadMessages(conversationId: conversationId)
+        } catch {
+            toast = BBToastMessage("本地消息缓存读取失败", isError: true)
+            return
+        }
         guard !cached.isEmpty else { return }
-        messages = cached.map {
-            ChatMessage(cached: CachedMessageLike(
-                id: $0.id, parentId: $0.parentId, role: $0.role,
-                text: $0.textContent, createdAt: $0.createdAt
-            ))
-        }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        messages = cached.map(ChatMessage.init(cached:)).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         headId = messages.last?.id
         // 缓存只有一页窗口,是否有更早历史未知:乐观假设有,等首次网络刷新校准
         // (earlierCursor 此时为 nil,loadEarlierIfNeeded 会等刷新回来再拉)。
@@ -747,30 +1197,12 @@ final class ChatStore {
     }
 
     private func writeCache(_ responses: [Components.Schemas.StoredMessageResponse]) {
-        guard let container else { return }
-        let context = ModelContext(container)
-        let conversationId = self.conversationId
-        let existing = (try? context.fetch(FetchDescriptor<CachedMessage>(
-            predicate: #Predicate { $0.conversationId == conversationId }
-        ))) ?? []
-        existing.forEach(context.delete)
-        for response in responses {
-            var text = response.textContent
-            if text.isEmpty, !response.imageReferences.isEmpty { text = "[图片]" }
-            context.insert(CachedMessage(
-                id: response.id,
-                conversationId: response.conversationId,
-                parentId: response.parentId,
-                role: response.role,
-                status: response.status,
-                formatVersion: Int(response.formatVersion),
-                textContent: text,
-                metadataJSON: nil,
-                createdAt: response.createdAt,
-                updatedAt: response.updatedAt
-            ))
+        guard let cache else { return }
+        do {
+            try cache.replaceMessages(responses, conversationId: conversationId)
+        } catch {
+            toast = BBToastMessage("本地消息缓存写入失败", isError: true)
         }
-        try? context.save()
     }
 
     // MARK: - 分支选择持久化

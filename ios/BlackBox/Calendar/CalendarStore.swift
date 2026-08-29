@@ -11,10 +11,16 @@ enum CalendarGrid {
         let isInMonth: Bool
     }
 
-    static func cells(year: Int, month: Int, firstWeekday: Int = 1) -> [Cell] {
+    static func cells(
+        year: Int,
+        month: Int,
+        firstWeekday: Int = 1,
+        timeZone: TimeZone = .current
+    ) -> [Cell] {
         precondition((1...12).contains(month), "month must be 1-12")
         var calendar = Calendar(identifier: .gregorian)
         calendar.firstWeekday = firstWeekday
+        calendar.timeZone = timeZone
         guard let firstOfMonth = calendar.date(from: DateComponents(year: year, month: month, day: 1)) else {
             return []
         }
@@ -73,6 +79,8 @@ struct CalendarItem: Identifiable, Equatable {
     let title: String
     /// YYYY-MM-DD。
     let date: String
+    /// 纪念日接口的真实 UUID;节日为 nil。
+    let eventId: String?
     let note: String?
     /// 纪念日才有:记忆同步状态(pending/processing/completed/failed)。
     let memorySyncStatus: String?
@@ -84,6 +92,14 @@ struct CalendarItem: Identifiable, Equatable {
             : .festival(isLunar: response.isLunar == true)
         title = response.title
         date = response.date
+        if response._type == "anniversary" {
+            let prefix = "anniversary:"
+            eventId = response.code.hasPrefix(prefix)
+                ? String(response.code.dropFirst(prefix.count))
+                : response.code
+        } else {
+            eventId = nil
+        }
         note = response.note
         memorySyncStatus = response.memorySyncStatus
     }
@@ -102,26 +118,33 @@ final class CalendarStore {
     private let client: BlackBoxClient
     let characterId: String
     private let onSessionExpired: () -> Void
+    private let now: () -> Date
+    /// 只接受最后一次月份/时区请求的响应，避免快速操作时旧请求覆盖新月份。
+    private var loadGeneration = 0
 
     private(set) var phase: Phase = .loading
     private(set) var year: Int
     private(set) var month: Int
+    private(set) var timeZone: TimeZone
     private(set) var items: [CalendarItem] = []
     private(set) var diaryDates: Set<String> = []
 
     init(
         client: BlackBoxClient,
         characterId: String,
+        timeZone: TimeZone = .current,
+        now: @escaping () -> Date = { .now },
         onSessionExpired: @escaping () -> Void
     ) {
-        let now = Date.now
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        calendar.timeZone = timeZone
         self.client = client
         self.characterId = characterId
+        self.timeZone = timeZone
+        self.now = now
         self.onSessionExpired = onSessionExpired
-        self.year = calendar.component(.year, from: now)
-        self.month = calendar.component(.month, from: now)
+        self.year = calendar.component(.year, from: now())
+        self.month = calendar.component(.month, from: now())
     }
 
     /// 按日期索引的项(点格弹详情用)。
@@ -133,28 +156,52 @@ final class CalendarStore {
         diaryDates.contains(date)
     }
 
-    /// 今天的 YYYY-MM-DD(高亮用,本地时区)。
+    /// 今天的 YYYY-MM-DD(高亮用,所选时区)。
     var todayString: String {
+        Self.dateString(for: now(), timeZone: timeZone)
+    }
+
+    static func dateString(for date: Date, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let year = components.year, let month = components.month, let day = components.day else {
+            preconditionFailure("Unable to convert date in time zone \(timeZone.identifier)")
+        }
+        return CalendarGrid.dateString(year: year, month: month, day: day)
+    }
+
+    static func date(from dateString: String, timeZone: TimeZone) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        calendar.locale = Locale(identifier: "en_US_POSIX")
         let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.locale = calendar.locale
+        formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = .current
-        return formatter.string(from: .now)
+        return formatter.date(from: dateString)
     }
 
     func load() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        let requestedYear = year
+        let requestedMonth = month
         do {
             // 日历项与日记打点并行;日记打点失败不阻断(打点缺失仅少提示)。
-            async let monthItems = try client.calendarMonth(characterId: characterId, year: Int32(year), month: Int32(month))
-            async let diaryList = try? client.listDiaryDates(characterId: characterId, year: Int32(year), month: Int32(month))
+            async let monthItems = try client.calendarMonth(characterId: characterId, year: Int32(requestedYear), month: Int32(requestedMonth))
+            async let diaryList = try? client.listDiaryDates(characterId: characterId, year: Int32(requestedYear), month: Int32(requestedMonth))
             let (response, diaryDateList) = try await (monthItems, diaryList)
+            guard generation == loadGeneration, year == requestedYear, month == requestedMonth else { return }
             items = response.items.map(CalendarItem.init)
             diaryDates = Set(diaryDateList ?? [])
             phase = .loaded
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
+            guard generation == loadGeneration else { return }
             phase = items.isEmpty ? .failed : .loaded
         }
     }
@@ -169,9 +216,20 @@ final class CalendarStore {
 
     func jumpToToday() async {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        year = calendar.component(.year, from: .now)
-        month = calendar.component(.month, from: .now)
+        calendar.timeZone = timeZone
+        year = calendar.component(.year, from: now())
+        month = calendar.component(.month, from: now())
+        phase = .loading
+        await load()
+    }
+
+    func updateTimeZone(_ timeZone: TimeZone) async {
+        guard self.timeZone != timeZone else { return }
+        self.timeZone = timeZone
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        year = calendar.component(.year, from: now())
+        month = calendar.component(.month, from: now())
         phase = .loading
         await load()
     }

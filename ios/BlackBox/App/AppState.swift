@@ -1,7 +1,26 @@
 import Foundation
+import Network
+import SwiftUI
 import SwiftData
 import Networking
 import Persistence
+
+private final class ReachabilityMonitor: @unchecked Sendable {
+    private let monitor: NWPathMonitor
+
+    init(queue: DispatchQueue, onChange: @escaping @Sendable (Bool) -> Void) {
+        let monitor = NWPathMonitor()
+        self.monitor = monitor
+        monitor.pathUpdateHandler = { path in
+            onChange(path.status == .satisfied)
+        }
+        monitor.start(queue: queue)
+    }
+
+    deinit {
+        monitor.cancel()
+    }
+}
 
 /// App 级状态:启动分流(F0)与登录失效处理(F8)。
 /// 只持有一个 BlackBoxClient 实例,全 App 共享(内部含 token 生命周期与 SSE 重连)。
@@ -17,6 +36,8 @@ final class AppState {
     }
 
     private(set) var authState: AuthState = .checking
+    /// App 级网络可达性；仅用于恢复边沿，不阻止离线浏览。
+    private(set) var isNetworkReachable = true
     let client: BlackBoxClient
     /// SwiftData 容器(会话/角色本地缓存);创建失败时退化为内存容器,缓存失效不阻断使用。
     let modelContainer: ModelContainer?
@@ -24,6 +45,8 @@ final class AppState {
     let avatarImages: AvatarImageStore
     /// 全局身份状态(身份 × 伙伴 × 会话):当前身份 / 身份列表 / 按 user id 隔离持久化。
     let identity: IdentityStore
+    private(set) var timezoneSelection: TimezoneSelection
+    private(set) var isTimezoneSyncPending: Bool
 
     /// 主 Tab 选择(空态"去伙伴页" / "换个身份聊"跳对话 Tab 用)。
     enum MainTab: Hashable {
@@ -42,9 +65,13 @@ final class AppState {
 
     /// 登录成功记住邮箱(下次预填,密码不记,P1 边界)。
     private static let lastEmailKey = "bb.lastLoginEmail"
+    private static let timezoneSyncPendingKey = "bb.timezoneSyncPending"
     var lastLoginEmail: String? {
         UserDefaults.standard.string(forKey: Self.lastEmailKey)
     }
+
+    private var networkMonitor: ReachabilityMonitor?
+    private let networkMonitorQueue = DispatchQueue(label: "com.blackbox.network-monitor")
 
     init() {
         let raw = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String
@@ -55,7 +82,16 @@ final class AppState {
         self.modelContainer = (try? PersistenceModelContainer.makeContainer())
             ?? (try? PersistenceModelContainer.makeContainer(inMemory: true))
         self.identity = IdentityStore(client: client)
+        let defaults = UserDefaults.standard
+        self.timezoneSelection = TimezoneSelection.load(defaults: defaults)
+        self.isTimezoneSyncPending = defaults.bool(forKey: Self.timezoneSyncPendingKey)
         identity.onSessionExpired = { [weak self] in self?.noteSessionExpired() }
+        let monitor = ReachabilityMonitor(queue: networkMonitorQueue) { [weak self] reachable in
+            Task { @MainActor [weak self] in
+                self?.updateNetworkReachability(reachable)
+            }
+        }
+        self.networkMonitor = monitor
     }
 
     /// F0 启动分流:refresh token 存在则静默续期(access token 只在内存,
@@ -79,7 +115,7 @@ final class AppState {
         if authState == .authenticated {
             await identity.load()
             await checkMomentsUnread()
-            syncTimezoneIfNeeded()
+            await syncTimezoneIfNeeded()
         }
     }
 
@@ -90,19 +126,66 @@ final class AppState {
         Task {
             await identity.load()
             await checkMomentsUnread()
-            syncTimezoneIfNeeded()
+            await syncTimezoneIfNeeded()
         }
     }
 
-    /// 时区同步:「跟随系统」偏好下,把设备当前时区上报 users.timezone
-    /// (动态自动发布的定点/日界、日记日界都按它对齐);失败静默,下次
-    /// 启动再试。手动选定的时区在选择时已同步,不在此覆盖。
-    private func syncTimezoneIfNeeded() {
-        guard case .system = TimezoneSelection.load() else { return }
-        let identifier = TimeZone.current.identifier
-        Task {
-            _ = try? await client.updateMe(timezone: identifier)
+    /// 保存并同步时区。网络失败时本地选择立即生效，并保留待同步状态。
+    func updateTimezoneSelection(_ selection: TimezoneSelection) async throws {
+        timezoneSelection = selection
+        selection.persist()
+        do {
+            try await client.updateMe(timezone: selection.identifier)
+            setTimezoneSyncPending(false)
+        } catch {
+            setTimezoneSyncPending(true)
+            throw error
         }
+    }
+
+    /// 启动、回前台和网络恢复时重试自定义时区；跟随系统同步当前设备时区。
+    func syncTimezoneIfNeeded() async {
+        guard authState == .authenticated else { return }
+        let selection = timezoneSelection
+        guard isNetworkReachable else {
+            setTimezoneSyncPending(true)
+            return
+        }
+        let shouldSync: Bool
+        switch selection {
+        case .system:
+            shouldSync = true
+        case .custom:
+            shouldSync = isTimezoneSyncPending
+        }
+        guard shouldSync else { return }
+        do {
+            try await client.updateMe(timezone: selection.identifier)
+            setTimezoneSyncPending(false)
+        } catch APIError.unauthenticated {
+            setTimezoneSyncPending(true)
+            noteSessionExpired()
+        } catch {
+            setTimezoneSyncPending(true)
+        }
+    }
+
+    /// RootView 在回前台时调用，覆盖没有打开聊天页的场景。
+    func handleScenePhase(_ phase: ScenePhase) {
+        guard phase == .active else { return }
+        Task { await syncTimezoneIfNeeded() }
+    }
+
+    private func setTimezoneSyncPending(_ pending: Bool) {
+        isTimezoneSyncPending = pending
+        UserDefaults.standard.set(pending, forKey: Self.timezoneSyncPendingKey)
+    }
+
+    private func updateNetworkReachability(_ reachable: Bool) {
+        let wasReachable = isNetworkReachable
+        isNetworkReachable = reachable
+        guard reachable, !wasReachable else { return }
+        Task { await syncTimezoneIfNeeded() }
     }
 
     /// F8:任意已认证请求拿到 APIError.unauthenticated(refresh 链路已失败)时,
