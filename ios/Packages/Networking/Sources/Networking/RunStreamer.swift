@@ -10,6 +10,12 @@ public struct RunEvent: Sendable, Equatable {
     /// 各事件的负载,自由形态 JSON。
     public let data: JSONValue?
 
+    public init(eventId: Int?, type: String, data: JSONValue?) {
+        self.eventId = eventId
+        self.type = type
+        self.data = data
+    }
+
     /// 是否为终止帧。
     public var isTerminal: Bool { type == "done" }
 }
