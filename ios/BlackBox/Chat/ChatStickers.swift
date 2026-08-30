@@ -366,7 +366,8 @@ struct StickerManageView: View {
     }
 
     private func packSection(_ pack: StickerPickerStore.PackItem) -> some View {
-        Section {
+        let pickerLabel = isUploading && pendingPackId == pack.id ? "正在添加…" : "从相册添加贴纸"
+        return Section {
             ForEach(pack.stickers) { sticker in
                 Button {
                     editedTags = sticker.tags
@@ -398,7 +399,7 @@ struct StickerManageView: View {
             PhotosPicker(selection: $pickedItem, matching: .images) {
                 HStack(spacing: 8) {
                     Image(systemName: "plus.circle")
-                    Text(isUploading && pendingPackId == pack.id ? "正在添加…" : "从相册添加贴纸")
+                    Text(pickerLabel)
                 }
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbAccent)

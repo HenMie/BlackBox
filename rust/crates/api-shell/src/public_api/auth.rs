@@ -120,6 +120,7 @@ pub struct UserUpdate {
     pub username: Option<String>,
     pub timezone: Option<String>,
     #[serde(default, deserialize_with = "deserialize_optional_display_settings")]
+    #[schema(value_type = DisplaySettings, required = false)]
     pub display_settings: Option<DisplaySettings>,
     /// Bark 推送地址(仅设置,不清除;停用走 bark_enabled=false)。
     pub bark_url: Option<String>,

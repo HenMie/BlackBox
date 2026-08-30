@@ -63,11 +63,9 @@ final class DebugViewModel {
     private let client: BlackBoxClient
     private var conversationId: String?
 
-    init() {
-        let raw = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String
-        let baseURL = raw.flatMap(URL.init(string:)) ?? URL(string: "http://127.0.0.1:8080")!
-        self.client = BlackBoxClient(baseURL: baseURL)
-        self.statusLine = "目标: \(baseURL.absoluteString)"
+    init(configuration: AppConfiguration = .required()) {
+        self.client = BlackBoxClient(baseURL: configuration.apiBaseURL)
+        self.statusLine = "目标: \(configuration.apiBaseURL.absoluteString)"
     }
 
     private func refreshTokenPreview() async {

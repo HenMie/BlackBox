@@ -2,6 +2,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use blackbox_provider_gateway::{
@@ -966,7 +967,8 @@ pub async fn search_stickers(
     tag = "stickers",
     params(("keyword" = String, Query, description = "Keyword to match a sticker against")),
     responses(
-        (status = 200, description = "Best-matching sticker for the keyword, or null", body = Option<StickerMatchResult>),
+        (status = 200, description = "Best-matching sticker for the keyword", body = StickerMatchResult),
+        (status = 204, description = "No sticker matched the keyword"),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 422, description = "Query validation failed", body = ErrorBody),
     ),
@@ -976,7 +978,7 @@ pub async fn match_sticker(
     Query(query): Query<StickerMatchQuery>,
     State(state): State<AppState>,
     user: AuthUser,
-) -> Result<Json<Option<StickerMatchResult>>, ApiError> {
+) -> Result<Response, ApiError> {
     validate_query_value(&query.keyword, "keyword")?;
     let pool = db_pool(&state)?;
     let rows = sqlx::query(
@@ -988,16 +990,24 @@ pub async fn match_sticker(
     .fetch_all(pool)
     .await
     .map_err(|_| ApiError::internal("Failed to match sticker"))?;
-    Ok(Json(best_sticker_match(
+    Ok(sticker_match_response(best_sticker_match(
         rows.into_iter().map(sticker_row_from_pg).collect(),
         &query.keyword,
     )))
+}
+
+fn sticker_match_response(result: Option<StickerMatchResult>) -> Response {
+    match result {
+        Some(result) => Json(result).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use axum::{
         Json,
+        body::to_bytes,
         extract::{Path, Query, State},
         http::StatusCode,
     };
@@ -1006,12 +1016,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AutoTagRequest, NullablePatchField, StickerCreate, StickerMatchQuery, StickerPackCreate,
-        StickerPackUpdate, StickerRow, StickerSearchQuery, StickerUpdate, add_sticker, auto_tag,
-        auto_tag_prompt, best_sticker_match, compute_match_score, create_pack,
-        escaped_like_pattern, get_pack, list_packs, match_sticker, next_cover_url,
-        next_sticker_tags, parse_auto_tag_response, search_stickers, update_pack,
-        validate_sticker_file_size,
+        AutoTagRequest, NullablePatchField, StickerCreate, StickerMatchQuery, StickerMatchResult,
+        StickerPackCreate, StickerPackUpdate, StickerRow, StickerSearchQuery, StickerUpdate,
+        add_sticker, auto_tag, auto_tag_prompt, best_sticker_match, compute_match_score,
+        create_pack, escaped_like_pattern, get_pack, list_packs, match_sticker, next_cover_url,
+        next_sticker_tags, parse_auto_tag_response, search_stickers, sticker_match_response,
+        update_pack, validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
 
@@ -1244,6 +1254,43 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn sticker_match_response_returns_json_for_a_match() {
+        let result = StickerMatchResult {
+            sticker_id: Uuid::parse_str("00000000-0000-0000-0000-000000000815")
+                .expect("uuid should parse"),
+            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000816")
+                .expect("uuid should parse"),
+            tags: "happy wave".to_string(),
+            score: 0.75,
+        };
+
+        let response = sticker_match_response(Some(result));
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body should be readable");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).expect("body should be JSON"),
+            json!({
+                "sticker_id": "00000000-0000-0000-0000-000000000815",
+                "media_asset_id": "00000000-0000-0000-0000-000000000816",
+                "tags": "happy wave",
+                "score": 0.75,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn sticker_match_response_returns_no_content_without_a_match() {
+        let response = sticker_match_response(None);
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body should be readable");
+        assert!(body.is_empty());
     }
 
     #[test]

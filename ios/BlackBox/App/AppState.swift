@@ -73,10 +73,8 @@ final class AppState {
     private var networkMonitor: ReachabilityMonitor?
     private let networkMonitorQueue = DispatchQueue(label: "com.blackbox.network-monitor")
 
-    init() {
-        let raw = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String
-        let baseURL = raw.flatMap(URL.init(string:)) ?? URL(string: "http://127.0.0.1:8080")!
-        let client = BlackBoxClient(baseURL: baseURL)
+    init(configuration: AppConfiguration = .required()) {
+        let client = BlackBoxClient(baseURL: configuration.apiBaseURL)
         self.client = client
         self.avatarImages = AvatarImageStore(client: client)
         self.modelContainer = (try? PersistenceModelContainer.makeContainer())

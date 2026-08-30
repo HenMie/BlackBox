@@ -59,6 +59,5 @@ data/
 
 # iOS: XcodeGen 生成的工程与派生文件
 ios/BlackBox.xcodeproj/
-ios/BlackBox/Info.plist
 ios/Packages/*/.build/
 xcuserdata/

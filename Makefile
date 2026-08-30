@@ -1,8 +1,12 @@
-.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy
+.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios archive-ios ios-archive-gate
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yml
 BLACKBOX_ENV_FILE ?= .env
 RUST_MANIFEST := rust/Cargo.toml
+IOS_SCHEME_DEV := BlackBox-Dev
+IOS_PHONE_DESTINATION ?= platform=iOS Simulator,name=iPhone 17,OS=latest
+IOS_TABLET_DESTINATION ?= platform=iOS Simulator,name=iPad Pro 13-inch (M5),OS=latest
+IOS_ARCHIVE_PATH ?= build/ios/BlackBox.xcarchive
 
 help: ## Show this help
 	@echo ""
@@ -19,8 +23,10 @@ help: ## Show this help
 	@echo "  make test-backend    Run the Rust workspace test suite"
 	@echo "  make test-frontend   Run frontend unit tests"
 	@echo "  make test-e2e        Run Playwright E2E tests"
+	@echo "  make test-ios        Run deterministic Networking and app tests"
+	@echo "  make ios-archive-gate IOS_API_BASE_URL=https://host"
 	@echo ""
-	@echo "Prerequisites: Rust 1.90+, Docker Desktop, GNU Make"
+	@echo "Prerequisites: Rust 1.90+, Docker Desktop, GNU Make; Xcode 26.6+ and XcodeGen 2.46.0 for iOS"
 
 dev-setup: ## First-time project setup
 	cargo fetch --manifest-path $(RUST_MANIFEST)
@@ -94,4 +100,22 @@ test-frontend: ## Run frontend unit tests
 test-e2e: ## Run Playwright E2E tests
 	cd e2e && npx playwright test
 
-test: test-backend ## Run the Rust backend test suite
+test: test-backend test-frontend ## Run backend and frontend unit tests
+
+ios-generate: ## Generate the iOS Xcode project
+	cd ios && xcodegen generate
+
+check-ios-contract: ## Verify generated and vendored iOS OpenAPI contracts
+	./scripts/check-ios-contract.sh
+
+test-ios: ios-generate ## Run deterministic iOS package and app tests
+	cd ios/Packages/Networking && swift test --skip 'IntegrationTests'
+	cd ios && xcodebuild -project BlackBox.xcodeproj -scheme $(IOS_SCHEME_DEV) \
+		-destination '$(IOS_PHONE_DESTINATION)' \
+		-destination '$(IOS_TABLET_DESTINATION)' test
+
+archive-ios: ios-generate ## Produce and validate an unsigned Prod archive
+	IOS_API_BASE_URL='$(IOS_API_BASE_URL)' IOS_ARCHIVE_PATH='$(IOS_ARCHIVE_PATH)' \
+		./scripts/archive-ios.sh
+
+ios-archive-gate: check-ios-contract test-ios archive-ios ## Run the complete unsigned iOS archive gate

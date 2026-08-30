@@ -145,3 +145,49 @@ impl Modify for SecurityAddon {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    use utoipa::OpenApi;
+
+    use super::ApiDoc;
+
+    #[test]
+    fn ios_contract_uses_non_nullable_optional_display_settings() {
+        let document = serde_json::to_value(ApiDoc::openapi()).expect("OpenAPI should serialize");
+        let schema = document
+            .pointer("/components/schemas/UserUpdate/properties/display_settings")
+            .expect("display_settings schema should exist");
+
+        assert_eq!(
+            schema.get("$ref").and_then(Value::as_str),
+            Some("#/components/schemas/DisplaySettings")
+        );
+        assert!(schema.get("oneOf").is_none());
+        let required = document
+            .pointer("/components/schemas/UserUpdate/required")
+            .and_then(Value::as_array);
+        assert!(
+            !required.is_some_and(|fields| fields.iter().any(|field| field == "display_settings"))
+        );
+    }
+
+    #[test]
+    fn sticker_match_contract_separates_match_and_no_match_responses() {
+        let document = serde_json::to_value(ApiDoc::openapi()).expect("OpenAPI should serialize");
+        let responses = document
+            .pointer("/paths/~1api~1v1~1stickers~1match/get/responses")
+            .expect("sticker match responses should exist");
+        let ok_schema = responses
+            .pointer("/200/content/application~1json/schema")
+            .expect("200 response schema should exist");
+
+        assert_eq!(
+            ok_schema.get("$ref").and_then(Value::as_str),
+            Some("#/components/schemas/StickerMatchResult")
+        );
+        assert!(ok_schema.get("oneOf").is_none());
+        assert!(responses.get("204").is_some());
+    }
+}

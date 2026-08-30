@@ -61,6 +61,7 @@ jobs:
           cargo run --manifest-path rust/Cargo.toml -p blackbox-migrate
           cargo run --manifest-path rust/Cargo.toml -p blackbox-migrate
           cargo test --manifest-path rust/Cargo.toml --workspace
+          ./scripts/check-ios-contract.sh
 
   test-frontend:
     name: Frontend Tests
@@ -82,6 +83,39 @@ jobs:
       - name: Run tests
         working-directory: frontend
         run: npm test
+
+  test-ios:
+    name: iOS Contract and Tests
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install XcodeGen 2.46.0
+        env:
+          XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+        run: |
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Apple toolchain
+        run: |
+          xcodebuild -version
+          test "$(xcodegen --version)" = "Version: 2.46.0"
+
+      - name: Check iOS contract
+        run: make check-ios-contract
+
+      - name: Run iOS tests
+        run: make test-ios
 
   compose-worker-smoke:
     name: Compose Worker Smoke

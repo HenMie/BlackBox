@@ -1,7 +1,8 @@
 name: BlackBox
 options:
-  bundleIdPrefix: com.blackbox
+  bundleIdPrefix: com.henmie
   createIntermediateGroups: true
+  minimumXcodeGenVersion: 2.46.0
 
 configs:
   Dev: debug
@@ -15,6 +16,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "1"
 
 packages:
   DesignSystem:
@@ -35,22 +38,22 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: BlackBox
-    info:
-      path: BlackBox/Info.plist
-      properties:
-        CFBundleDisplayName: BlackBox
-        API_BASE_URL: $(API_BASE_URL)
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-        # 脚手架阶段:统一允许本地 http。Prod 上线前应移除并走 https。
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+        excludes:
+          - Info.plist
+          - Info-Dev.plist
+          - Info-Prod.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.blackbox.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.henmie.blackbox
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Dev:
+          INFOPLIST_FILE: BlackBox/Info-Dev.plist
+        Prod:
+          INFOPLIST_FILE: BlackBox/Info-Prod.plist
+          SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     dependencies:
       - package: DesignSystem
       - package: Networking
@@ -64,7 +67,7 @@ targets:
       - path: BlackBoxTests
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.blackbox.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.henmie.blackbox.tests
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: BlackBox

@@ -1,3 +1,2 @@
-// Prod 环境:占位地址,上线前替换。
-// 注意:xcconfig 中 // 会被当作注释,用 $(/) 转义斜杠。
-API_BASE_URL = https:/$(/)/api.example.com
+// Prod 环境不提交服务地址。归档时通过 IOS_API_BASE_URL 注入 API_BASE_URL。
+API_BASE_URL =

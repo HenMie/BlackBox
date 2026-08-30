@@ -1,8 +1,8 @@
 # BlackBox
 
 BlackBox 的生产后端是 Rust workspace，客户端契约面为 `/api/v1`。本仓库
-仍保留 `frontend/` 源码供独立演进，但它不属于部署拓扑。后端运行、迁移、
-队列和定时任务不依赖任何 Python 或 Node.js 文件。
+同时维护 Next.js Web 客户端和 SwiftUI iOS 客户端。后端运行、迁移、队列和
+定时任务不依赖任何 Python 或 Node.js 文件。
 
 ## 后端运行单元
 
@@ -25,6 +25,28 @@ make bootstrap-admin ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='use-a-real-se
 `make dev` 启动 PostgreSQL、Redis、Hindsight、Rust API、worker 和 scheduler。
 生产部署使用 `docker-compose.yml` 的 Rust-only 服务拓扑，不包含 Web 前端。
 
+## 客户端
+
+- `frontend/`：Next.js 16 Web 客户端，单元测试由 Vitest 执行，浏览器流程在
+  `e2e/` 中由 Playwright 执行。
+- `ios/`：iOS 26+ SwiftUI 客户端。Xcode 工程由 XcodeGen 2.46.0 根据
+  `ios/project.yml` 生成，应用版本为 `0.5.0 (1)`，Bundle ID 为
+  `com.henmie.blackbox`。
+
+iOS 无签名归档门禁会校验 OpenAPI、在 iPhone 和 iPad 模拟器运行测试，并验证
+Prod archive 的配置、图标、网络策略和无签名状态：
+
+```sh
+make ios-archive-gate \
+  IOS_API_BASE_URL=https://api.example.com \
+  IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive
+```
+
+Prod 地址只接受构建时显式注入的绝对 HTTPS URL。门禁不会覆盖已有 archive；
+需要重新归档时应显式选择新路径或自行处理旧产物。详见
+[`ios/README.md`](ios/README.md) 和
+[`docs/ios/archive-gate.md`](docs/ios/archive-gate.md)。
+
 ## API 约定
 
 错误响应统一包含 `code`、`message`、`request_id`、`retryable` 和可选
@@ -39,9 +61,10 @@ rename，读取按用户权限校验。
 ## 验证
 
 ```sh
-cd rust && cargo fmt --all -- --check
-cd rust && cargo clippy --workspace --all-targets --all-features -- -D warnings
-cd rust && cargo test --workspace
+make test
+make check-ios-contract
+make test-ios
 ```
 
-前端源码与前端测试不属于本次 Rust-only 后端重构范围。
+Rust 的独立格式、lint 和测试命令仍可通过 `make fmt`、`make clippy` 和
+`make test-backend` 执行。
