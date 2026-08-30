@@ -75,8 +75,9 @@ enum MomentTimeText {
         let seconds = now.timeIntervalSince(date)
         if seconds < 60 { return "刚刚" }
         if seconds < 3600 { return "\(Int(seconds / 60))分钟前" }
-        if calendar.isDateInToday(date) { return "\(Int(seconds / 3600))小时前" }
-        if calendar.isDate(date, equalTo: now, toGranularity: .day) { return "刚刚" }
+        if calendar.isDate(date, equalTo: now, toGranularity: .day) {
+            return "\(Int(seconds / 3600))小时前"
+        }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(date, inSameDayAs: yesterday) {
             return "昨天"

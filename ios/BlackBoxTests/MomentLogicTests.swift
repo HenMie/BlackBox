@@ -81,10 +81,10 @@ final class MomentLogicTests: XCTestCase {
     // MARK: - 相对时间文本
 
     func testTimeTextBuckets() {
-        let now = Date.now
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        let clock = calendar.startOfDay(for: now).addingTimeInterval(12 * 3600) // 今天 12:00
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: .init(year: 2026, month: 8, day: 31, hour: 12))!
+        let clock = now
 
         XCTAssertEqual(MomentTimeText.string(for: now.addingTimeInterval(-30), now: now, calendar: calendar), "刚刚")
         XCTAssertEqual(MomentTimeText.string(for: now.addingTimeInterval(-300), now: now, calendar: calendar), "5分钟前")
