@@ -24,7 +24,10 @@ struct LoginView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if sessionExpired {
-                        Label("登录已过期,请重新登录", systemImage: "info.circle")
+                        Label(
+                            AuthErrorMapper.sessionExpiredMessage(revocationCode: appState.sessionRevocationCode),
+                            systemImage: "info.circle"
+                        )
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
                             .padding(.top, 8)

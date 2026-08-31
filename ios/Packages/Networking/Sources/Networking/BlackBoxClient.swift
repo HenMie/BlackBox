@@ -134,7 +134,18 @@ public struct BlackBoxClient: Sendable {
         case .noContent(_), .unauthorized(_):
             await session.tokenStore.clear()
             return
-        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 退出所有设备:吊销当前账号的全部会话(含本机,bearer 认证)。
+    /// 拿到 204 或 401 后都丢弃本地 token 对;网络等瞬时错误原样上抛,不清本机。
+    public func logoutAll() async throws {
+        let output = try await client.logoutAll(.init())
+        switch output {
+        case .noContent(_), .unauthorized(_):
+            await session.tokenStore.clear()
+            return
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -151,7 +162,11 @@ public struct BlackBoxClient: Sendable {
     /// 测试专用:绕过协调器,直接用指定 refresh token 调 /auth/refresh,
     /// 用于验证"一次性 refresh token 重放返回 401"。
     public func refreshWithTokenForTesting(_ refreshToken: String, urlSession: URLSession = .shared) async throws {
-        _ = try await RefreshService(baseURL: baseURL, urlSession: urlSession).refresh(refreshToken: refreshToken)
+        do {
+            _ = try await RefreshService(baseURL: baseURL, urlSession: urlSession).refresh(refreshToken: refreshToken)
+        } catch is RefreshFailure {
+            throw APIError.unauthenticated
+        }
     }
 
     // MARK: - Characters

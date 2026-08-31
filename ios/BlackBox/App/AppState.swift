@@ -36,6 +36,9 @@ final class AppState {
     }
 
     private(set) var authState: AuthState = .checking
+    /// 最近一次 refresh 失败的稳定错误码(auth_session_revoked /
+    /// auth_account_disabled 等),仅用于登录页文案映射,不含敏感细节。
+    private(set) var sessionRevocationCode: String?
     /// App 级网络可达性；仅用于恢复边沿，不阻止离线浏览。
     private(set) var isNetworkReachable = true
     let client: BlackBoxClient
@@ -73,8 +76,12 @@ final class AppState {
     private var networkMonitor: ReachabilityMonitor?
     private let networkMonitorQueue = DispatchQueue(label: "com.blackbox.network-monitor")
 
-    init(configuration: AppConfiguration = .required()) {
-        let client = BlackBoxClient(baseURL: configuration.apiBaseURL)
+    convenience init(configuration: AppConfiguration = .required()) {
+        self.init(client: BlackBoxClient(baseURL: configuration.apiBaseURL))
+    }
+
+    /// 测试用:注入自定义 client(stub URLSession / 内存 token 存储)。
+    init(client: BlackBoxClient) {
         self.client = client
         self.avatarImages = AvatarImageStore(client: client)
         self.modelContainer = (try? PersistenceModelContainer.makeContainer())
@@ -105,6 +112,7 @@ final class AppState {
             authState = .authenticated
         } catch APIError.unauthenticated {
             // F8:refresh 被吊销,静默退回登录页 + 一行说明;本地缓存不清,重登后回来。
+            sessionRevocationCode = await client.session.lastRefreshFailureCode
             authState = .unauthenticated(sessionExpired: true)
         } catch {
             // 网络等瞬时错误:不退登,按已登录进入(离线容忍),后续请求各自报错/重试。
@@ -120,6 +128,7 @@ final class AppState {
     /// 登录 / 注册成功(注册成功即登录,F1)。
     func didLogin(email: String) {
         UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
+        sessionRevocationCode = nil
         authState = .authenticated
         Task {
             await identity.load()
@@ -190,6 +199,7 @@ final class AppState {
     /// 各数据层调用此入口静默退回登录页(本地数据不清)。
     func noteSessionExpired() {
         authState = .unauthenticated(sessionExpired: true)
+        Task { sessionRevocationCode = await client.session.lastRefreshFailureCode }
     }
 
     /// 红点探针(静默,失败不亮):拉 feed 首条对比本地 last_seen。
@@ -226,6 +236,17 @@ final class AppState {
         // 只清当前用户的身份状态(其他用户的持久化隔离保留)。
         identity.clear()
         try? await client.logout()
+        sessionRevocationCode = nil
+        authState = .unauthenticated(sessionExpired: false)
+    }
+
+    /// 退出所有设备(设置页):logout-all 吊销当前账号全部会话(含本机)。
+    /// 204/401 时 client 层已清本机 token;网络等瞬时错误保留本机会话并上抛,
+    /// 由调用方提示重试。
+    func signOutEverywhere() async throws {
+        try await client.logoutAll()
+        identity.clear()
+        sessionRevocationCode = nil
         authState = .unauthenticated(sessionExpired: false)
     }
 }

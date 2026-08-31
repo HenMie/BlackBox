@@ -23,7 +23,9 @@ struct SettingsView: View {
     @State private var showBarkSettings = false
     @State private var showTimezonePicker = false
     @State private var showLogoutConfirm = false
+    @State private var showLogoutAllConfirm = false
     @State private var isSigningOut = false
+    @State private var isSigningOutAll = false
     @State private var toast: BBToastMessage?
 
     /// 时区偏好(行 value 展示);启动同步逻辑见 AppState。
@@ -79,6 +81,14 @@ struct SettingsView: View {
         } message: {
             Text("本地缓存的会话与消息会保留在这台设备上,重新登录后还在")
         }
+        .alert("退出所有设备?", isPresented: $showLogoutAllConfirm) {
+            Button("退出所有设备", role: .destructive) {
+                Task { await signOutEverywhere() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("包括这台设备在内,所有已登录的设备都会退出,需要重新登录")
+        }
         .bbToast($toast)
     }
 
@@ -115,6 +125,14 @@ struct SettingsView: View {
                     BBSettingsRow(title: "身份管理", systemImage: "person.2", showsChevron: true) {
                         showIdentityManagement = true
                     }
+                }
+                BBRowDivider()
+                BBSettingsRow(
+                    title: isSigningOutAll ? "正在退出…" : "退出所有设备",
+                    systemImage: "rectangle.portrait.and.arrow.right",
+                    isDestructive: true
+                ) {
+                    showLogoutAllConfirm = true
                 }
                 BBRowDivider()
                 BBSettingsRow(
@@ -290,6 +308,19 @@ struct SettingsView: View {
         isSigningOut = true
         defer { isSigningOut = false }
         await appState.signOut()
+    }
+
+    /// 退出所有设备:请求在飞时禁用重复进入;成功与 401 都会清理本机
+    /// (client 层语义),网络等瞬时错误保留本机会话,toast 提示重试。
+    private func signOutEverywhere() async {
+        guard !isSigningOutAll else { return }
+        isSigningOutAll = true
+        defer { isSigningOutAll = false }
+        do {
+            try await appState.signOutEverywhere()
+        } catch {
+            toast = BBToastMessage("操作没成功,检查网络后稍后再试")
+        }
     }
 }
 

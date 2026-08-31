@@ -53,6 +53,9 @@ public final class InMemoryRefreshTokenStorage: RefreshTokenStorage, @unchecked 
 public actor TokenStore {
     private var accessToken: String?
     private let storage: any RefreshTokenStorage
+    /// 会话代际:setTokens / clear 都递增。refresh 在飞期间会话被清理或换账号时,
+    /// 旧会话的迟到完成不得写回新会话(见 `setTokens(_:ifUnchangedSince:)`)。
+    public private(set) var generation: UInt64 = 0
 
     public init(storage: any RefreshTokenStorage = KeychainRefreshTokenStorage()) {
         self.storage = storage
@@ -71,11 +74,24 @@ public actor TokenStore {
     public func setTokens(_ pair: TokenPair) throws {
         try storage.save(pair.refreshToken)
         accessToken = pair.accessToken
+        generation &+= 1
+    }
+
+    /// 仅当代际未变时写回(refresh 开始时的快照)。代际已变 = 期间发生了
+    /// 清理 / 重新登录,迟到的新 token 对直接丢弃,返回 false。
+    @discardableResult
+    public func setTokens(_ pair: TokenPair, ifUnchangedSince generation: UInt64) throws -> Bool {
+        guard self.generation == generation else { return false }
+        try storage.save(pair.refreshToken)
+        accessToken = pair.accessToken
+        self.generation &+= 1
+        return true
     }
 
     public func clear() {
         try? storage.save(nil)
         accessToken = nil
+        generation &+= 1
     }
 
     /// 调试/测试用:把 access token 换成一个必定过期的值,

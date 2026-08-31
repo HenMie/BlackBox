@@ -132,6 +132,10 @@ BLACKBOX_TEST_BASE_URL=http://127.0.0.1:8080 swift test \
   --filter Phase3IntegrationTests
 ```
 
+`--filter IntegrationTests` 同时覆盖 `SessionRevocationIntegrationTests`
+（login → refresh → logout、logout-all 多设备吊销、refresh 重放吊销整个
+session family），只需可达的 Rust 后端，不依赖模型服务。
+
 Networking 的 token 生命周期、401 串行刷新、幂等写入与 SSE 重连由确定性单测
 覆盖；app target 的状态机、格式化和配置解析由 `BlackBoxTests` 覆盖。
 
