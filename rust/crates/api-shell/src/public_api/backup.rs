@@ -91,6 +91,7 @@ fn map_materialized_detail_error(status_code: u16, detail: String) -> ApiError {
     ApiError {
         status: StatusCode::from_u16(status_code).unwrap_or(StatusCode::BAD_REQUEST),
         detail,
+        code: None,
     }
 }
 
@@ -325,6 +326,7 @@ pub async fn trigger_restore(
             status: StatusCode::from_u16(detail.status_code)
                 .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             detail: detail.detail,
+            code: None,
         });
     }
 
@@ -417,6 +419,7 @@ fn map_export_download_not_ready_error(
         status: StatusCode::from_u16(detail.status_code)
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         detail: detail.detail,
+        code: None,
     }
 }
 
@@ -427,6 +430,7 @@ fn map_export_download_missing_file_error(
         status: StatusCode::from_u16(detail.status_code)
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         detail: detail.detail,
+        code: None,
     }
 }
 

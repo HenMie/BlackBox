@@ -1,9 +1,12 @@
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{Duration, TimeZone, Utc};
+use hmac::{Hmac, Mac};
 use jsonwebtoken::{
     Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode,
     errors::Error as JwtError,
 };
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -137,6 +140,16 @@ pub fn refresh_replay_key(jti: &str) -> String {
     format!("used_rt:{jti}")
 }
 
+/// Returns a keyed digest suitable for storing a refresh token server-side.
+/// The raw token is intentionally never persisted or included in diagnostics.
+pub fn refresh_token_hash(token: &str, secret_key: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret_key.as_bytes())
+        .expect("HMAC-SHA256 accepts keys of every length");
+    mac.update(b"blackbox-refresh-token-v1\0");
+    mac.update(token.as_bytes());
+    URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
@@ -145,7 +158,7 @@ mod tests {
 
     use super::{
         AuthTokenSettings, create_access_token, create_refresh_token, decode_token, exp_to_utc,
-        refresh_replay_key,
+        refresh_replay_key, refresh_token_hash,
     };
     use chrono::Utc;
 
@@ -241,5 +254,14 @@ mod tests {
             .as_str()
             .expect("prefix should be string");
         assert_eq!(refresh_replay_key("abc"), format!("{prefix}abc"));
+    }
+
+    #[test]
+    fn refresh_token_hash_is_keyed_and_does_not_expose_token() {
+        let token = "header.payload.signature";
+        let digest = refresh_token_hash(token, "test-secret");
+        assert_ne!(digest, token);
+        assert_eq!(digest, refresh_token_hash(token, "test-secret"));
+        assert_ne!(digest, refresh_token_hash(token, "other-secret"));
     }
 }

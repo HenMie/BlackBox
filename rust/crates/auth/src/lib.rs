@@ -7,6 +7,6 @@ pub use crypto::{
 };
 pub use jwt::{
     AuthTokenClaims, AuthTokenError, AuthTokenSettings, TokenKind, create_access_token,
-    create_refresh_token, decode_token, refresh_replay_key,
+    create_refresh_token, decode_token, refresh_replay_key, refresh_token_hash,
 };
 pub use password::{PasswordError, hash_password, verify_password};

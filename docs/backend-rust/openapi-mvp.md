@@ -42,18 +42,33 @@ prompts、model-presets）；本文档补充 OpenAPI 表达不了的流式协议
 
 - `POST /auth/register`（201）与 `POST /auth/login`（200）返回
   `TokenResponse { access_token, refresh_token, token_type: "bearer" }`。
-- `POST /auth/refresh`：**refresh token 一次性使用，零重放窗口**。服务端以
-  jti 为键在 Redis 做 `SET NX` 登记，任何 refresh token 第二次使用直接返回
-  401（`Token has been revoked`）。**客户端必须串行化刷新**：同一时刻只允许
-  一个 refresh 请求在飞，拿到新 token 对后原子替换本地存储；并发刷新会导致
-  后到的请求 401 并可能被误判为 token 被盗。
+- `POST /auth/refresh`：**refresh token 一次性使用，零重放窗口**。会话与
+  refresh token 持久化在 PostgreSQL（`auth_sessions` / `auth_refresh_tokens`，
+  仅存 token 的 keyed HMAC 摘要，不存明文）；refresh 在同一事务内
+  `SELECT ... FOR UPDATE` 锁定当前 token，标记 `used_at` 后签发同会话的新
+  token。任何 refresh token 第二次使用返回 401 `auth_refresh_replayed` 并吊销
+  整个会话 family。**客户端必须串行化刷新**：同一时刻只允许一个 refresh 请求
+  在飞，拿到新 token 对后原子替换本地存储；并发刷新只有一个成功，另一个收到
+  401 重放错误。
+- refresh / logout 的 401 为不可重试语义（`retryable=false`），稳定错误码：
+  `auth_refresh_revoked`（未知或已轮换掉的 token）、`auth_refresh_replayed`
+  （检测到重放，family 已吊销）、`auth_session_revoked`（logout / logout-all /
+  管理员吊销的会话）、`auth_account_disabled`（账号被禁用）。收到任一 401 后
+  客户端必须重新登录。
 - access token 过期后一律走 refresh，401 `unauthorized` 即触发刷新流程。
-- `POST /auth/logout`（204）：登出并吊销 refresh token。请求体与 refresh 相同
-  （`{ "refresh_token": "..." }`），不需要 access token。服务端校验签名 / exp /
-  token 类型后，把该 jti 写入与 refresh 相同的 `used_rt:{jti}` Redis 标记
-  （`SET EX <refresh_ttl>`，幂等，可重复调用）。此后该 refresh token 再调
-  `/auth/refresh` 一律 401。token 无效或过期返回 401；Redis 不可用返回 503。
-  客户端在拿到 204 或 401 后都应丢弃本地 token 对。
+- `POST /auth/logout`（204）：登出并吊销该 refresh token 所属会话。请求体与
+  refresh 相同（`{ "refresh_token": "..." }`），不需要 access token。服务端校验
+  签名 / exp / token 类型与 token 摘要后吊销会话。此后该会话的 refresh token
+  再调 `/auth/refresh` 一律 401 `auth_session_revoked`；重复 logout 同一会话
+  也返回 401 `auth_session_revoked`。客户端在拿到 204 或 401 后都应丢弃本地
+  token 对。
+- `POST /auth/logout-all`（204，需 access token）：吊销当前用户全部会话，
+  所有设备的 refresh token 立即失效（401 `auth_session_revoked`）。
+- 一次性兼容说明：本次改造部署后，之前签发的 refresh token 没有对应数据库
+  会话记录，会在 refresh 时收到 401 `auth_refresh_revoked`——用户需重新登录，
+  服务端不做隐式会话补建。
+- 过期 / 已吊销记录保留超过 refresh TTL 后由 scheduler 的 auth 清理任务
+  （每日）删除。
 
 ## 4. 分页：cursor 与 offset
 
@@ -331,10 +346,9 @@ data: <单行 JSON>
   整个更新与审计写入包在一个事务里。允许管理员重置自己的密码。
 - 审计：`admin_audit_logs` 记录 `user.password_reset`，detail 只含目标用户的
   `email` / `username`，**不写入新密码**（明文或哈希）。
-- 会话失效：refresh token 是无状态 JWT，按 jti 在 Redis 做一次性使用登记，
-  不存在可按用户撤销的会话表，因此重置密码后不做会话清理；已签发的
-  access / refresh token 按各自 TTL 自然过期，refresh token 被使用后即作废
-  （见第 3 节）。
+- 会话失效：密码更新与吊销该用户全部会话（`auth_sessions`）在同一事务提交，
+  旧 refresh token 立即 401 `auth_session_revoked`；用户用新密码重新登录即可。
+  access token 仍在原短 TTL 内有效，但无法再换出新 token（见第 3 节）。
 
 ## 17. Moments（动态，二期，iOS 接入前置）
 

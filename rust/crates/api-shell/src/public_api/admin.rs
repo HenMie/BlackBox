@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AdminUser};
+use super::{auth::revoke_user_sessions, error::ApiError, middleware::AdminUser};
 use crate::{
     MODEL_ASSIGNMENT_TASK_TYPES,
     app::AppState,
@@ -635,6 +635,7 @@ fn map_hindsight_error(error: HindsightError) -> ApiError {
     ApiError {
         status: error.status(),
         detail: error.public_detail(),
+        code: None,
     }
 }
 
@@ -2485,6 +2486,7 @@ pub async fn update_admin_user(
     if !changed {
         return Ok(Json(admin_user_response_from_row(current)));
     }
+    let should_revoke_sessions = current.status != "disabled" && next_status == "disabled";
 
     let mut tx = pool
         .begin()
@@ -2500,6 +2502,9 @@ pub async fn update_admin_user(
         .map_err(|_| ApiError::internal("Failed to update admin user"))?
         .ok_or_else(|| ApiError::not_found("User not found"))?;
     let response = admin_user_response_from_row(admin_user_row_from_pg(row));
+    if should_revoke_sessions {
+        revoke_user_sessions(&mut tx, user_id, "account_disabled").await?;
+    }
     if let Some(action) = audit_action {
         audit_admin_user_in_tx(&mut tx, &admin, &headers, action, user_id, &audit_changes).await?;
     }
@@ -2523,10 +2528,6 @@ pub async fn reset_admin_user_password(
     let password_hash = hash_password(&body.password, state.bcrypt_cost)
         .map_err(|_| ApiError::internal("Failed to hash admin user password"))?;
 
-    // Session invalidation is intentionally skipped: refresh tokens are
-    // stateless JWTs revoked per-jti in Redis on use/logout (see
-    // public_api::auth), so there is no per-user session or refresh-token
-    // table to purge. Outstanding tokens expire on their own TTL.
     let mut tx = pool
         .begin()
         .await
@@ -2537,6 +2538,7 @@ pub async fn reset_admin_user_password(
         .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to reset admin user password"))?;
+    revoke_user_sessions(&mut tx, user_id, "password_reset").await?;
     audit_admin_user_in_tx(
         &mut tx,
         &admin,
@@ -2599,6 +2601,7 @@ pub async fn delete_admin_user(
         .begin()
         .await
         .map_err(|_| ApiError::internal("Failed to delete admin user"))?;
+    revoke_user_sessions(&mut tx, user_id, "user_deleted").await?;
     audit_admin_user_in_tx(
         &mut tx,
         &admin,

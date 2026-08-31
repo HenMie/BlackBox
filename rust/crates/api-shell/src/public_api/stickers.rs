@@ -225,6 +225,7 @@ fn validate_sticker_file_size(file_size: i64) -> Result<(), ApiError> {
         return Err(ApiError {
             status: StatusCode::PAYLOAD_TOO_LARGE,
             detail: format!("Sticker file exceeds maximum size of {STICKER_MAX_SIZE_MB}MB"),
+            code: None,
         });
     }
     Ok(())

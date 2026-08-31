@@ -79,6 +79,7 @@ pub async fn sync_now(
         .map_err(|error| ApiError {
             status: StatusCode::BAD_GATEWAY,
             detail: error.to_string(),
+            code: None,
         })
 }
 

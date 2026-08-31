@@ -21,63 +21,61 @@ pub struct ErrorBody {
 pub struct ApiError {
     pub status: StatusCode,
     pub detail: String,
+    /// Optional stable public code. `None` keeps the status-based legacy code.
+    pub code: Option<&'static str>,
 }
 
 impl ApiError {
-    pub fn unauthorized(detail: impl Into<String>) -> Self {
+    fn with_status(status: StatusCode, detail: impl Into<String>) -> Self {
         Self {
-            status: StatusCode::UNAUTHORIZED,
+            status,
             detail: detail.into(),
+            code: None,
         }
+    }
+
+    pub fn with_code(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            status,
+            detail: detail.into(),
+            code: Some(code),
+        }
+    }
+
+    pub fn unauthorized(detail: impl Into<String>) -> Self {
+        Self::with_status(StatusCode::UNAUTHORIZED, detail)
+    }
+
+    pub fn unauthorized_with_code(code: &'static str, detail: impl Into<String>) -> Self {
+        Self::with_code(StatusCode::UNAUTHORIZED, code, detail)
     }
 
     pub fn forbidden(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::FORBIDDEN,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::FORBIDDEN, detail)
     }
 
     pub fn conflict(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::CONFLICT,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::CONFLICT, detail)
     }
 
     pub fn bad_request(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::BAD_REQUEST,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::BAD_REQUEST, detail)
     }
 
     pub fn not_found(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::NOT_FOUND,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::NOT_FOUND, detail)
     }
 
     pub fn internal(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::INTERNAL_SERVER_ERROR,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::INTERNAL_SERVER_ERROR, detail)
     }
 
     pub fn unavailable(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::SERVICE_UNAVAILABLE, detail)
     }
 
     pub fn unprocessable(detail: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::UNPROCESSABLE_ENTITY,
-            detail: detail.into(),
-        }
+        Self::with_status(StatusCode::UNPROCESSABLE_ENTITY, detail)
     }
 }
 
@@ -89,7 +87,7 @@ impl IntoResponse for ApiError {
                 self.status,
                 StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
             );
-        let code = match self.status {
+        let code = self.code.unwrap_or(match self.status {
             StatusCode::BAD_REQUEST => "bad_request",
             StatusCode::UNAUTHORIZED => "unauthorized",
             StatusCode::FORBIDDEN => "forbidden",
@@ -98,7 +96,7 @@ impl IntoResponse for ApiError {
             StatusCode::UNPROCESSABLE_ENTITY => "validation_error",
             _ if retryable => "service_unavailable",
             _ => "request_error",
-        };
+        });
         let body = Json(ErrorBody {
             code,
             message: self.detail.clone(),

@@ -489,6 +489,7 @@ async fn stream_public_upload_file(
                 return Err(ApiError {
                     status: StatusCode::PAYLOAD_TOO_LARGE,
                     detail: format!("File exceeds maximum size of {max_upload_size_mb}MB"),
+                    code: None,
                 });
             }
             file_size = new_len;
@@ -606,6 +607,7 @@ async fn read_public_upload_file(
                 return Err(ApiError {
                     status: StatusCode::PAYLOAD_TOO_LARGE,
                     detail: format!("File exceeds maximum size of {max_upload_size_mb}MB"),
+                    code: None,
                 });
             }
             bytes.extend_from_slice(&chunk);

@@ -36,6 +36,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/logout", post(auth::logout))
+        .route("/api/v1/auth/logout-all", post(auth::logout_all))
         .route("/api/v1/auth/me", get(auth::get_me).patch(auth::update_me))
         .route("/api/v1/auth/me/bark-test", post(auth::test_bark))
         .route("/api/v1/auth/register-status", get(auth::register_status))

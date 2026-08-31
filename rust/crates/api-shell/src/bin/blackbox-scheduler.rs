@@ -1,6 +1,6 @@
 use blackbox_api_shell::{
-    ApiShellConfig, BackendRuntimeConfig, run_backup_cron_scheduler,
-    run_moments_diary_cron_scheduler,
+    ApiShellConfig, BackendRuntimeConfig, run_auth_session_cleanup_scheduler,
+    run_backup_cron_scheduler, run_moments_diary_cron_scheduler,
 };
 use tokio::task::JoinSet;
 
@@ -22,16 +22,25 @@ async fn main() {
                 .await
                 .expect("social scheduler should run");
         }
+        "auth" => {
+            run_auth_session_cleanup_scheduler(&runtime_config)
+                .await
+                .expect("auth cleanup scheduler should run");
+        }
         "all" => run_all(runtime_config).await,
-        _ => panic!("unsupported BLACKBOX_SCHEDULER_KIND: {kind}; expected all, backup, or social"),
+        _ => panic!(
+            "unsupported BLACKBOX_SCHEDULER_KIND: {kind}; expected all, backup, social, or auth"
+        ),
     }
 }
 
 async fn run_all(config: BackendRuntimeConfig) {
     let mut schedulers = JoinSet::new();
     let backup = config.clone();
+    let auth = config.clone();
     schedulers.spawn(async move { run_backup_cron_scheduler(&backup).await.map(|_| ()) });
     schedulers.spawn(async move { run_moments_diary_cron_scheduler(&config).await.map(|_| ()) });
+    schedulers.spawn(async move { run_auth_session_cleanup_scheduler(&auth).await });
 
     match schedulers.join_next().await {
         Some(Ok(Ok(()))) => panic!("scheduler exited unexpectedly"),

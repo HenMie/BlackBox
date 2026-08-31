@@ -27,6 +27,7 @@ use super::{
         auth::login,
         auth::refresh,
         auth::logout,
+        auth::logout_all,
         auth::get_me,
         auth::update_me,
         auth::test_bark,

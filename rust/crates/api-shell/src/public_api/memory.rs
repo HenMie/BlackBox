@@ -169,6 +169,7 @@ fn map_hindsight_error(error: HindsightError) -> ApiError {
     ApiError {
         status: error.status(),
         detail: error.public_detail(),
+        code: None,
     }
 }
 

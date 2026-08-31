@@ -13,6 +13,7 @@ pub mod async_job_import_success;
 pub mod async_job_required_model_fields;
 pub mod async_job_restore_error;
 pub mod async_job_restore_start;
+pub mod auth_session_cleanup;
 pub mod backend_runtime;
 pub mod backup_cron_schedule;
 pub mod backup_list;
@@ -110,6 +111,7 @@ pub use async_job_restore_start::{
     RestoreStartContracts, RestoreStartMaterializeRequest, RestoreStartResponseContract,
     materialize_restore_start_response, restore_start_contracts,
 };
+pub use auth_session_cleanup::{cleanup_expired_auth_sessions, run_auth_session_cleanup_scheduler};
 pub use backend_runtime::{
     BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE, BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
     BackendBackupExecuteRequest, BackendBackupExecuteResponse, BackendBackupStartRequest,

@@ -1,11 +1,11 @@
 use axum::{Json, extract::State, http::StatusCode};
 use blackbox_auth::{
     AuthTokenClaims, AuthTokenSettings, create_access_token, create_refresh_token, decode_token,
-    hash_password, verify_password,
+    hash_password, refresh_token_hash, verify_password,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use super::error::{ApiError, ErrorBody};
@@ -17,6 +17,10 @@ const DUMMY_HASH: &str = "$2b$12$LJ3m4ys3Lk0TSwHgHXcPheHg7v6XlmVXv5N3kXqLv0mRIj5
 const DISPLAY_FONT_SCALES: &[&str] = &["sm", "md", "lg", "xl"];
 const DISPLAY_CHAT_TIMESTAMP_FORMATS: &[&str] = &["time_only", "time_with_date", "relative"];
 const DISPLAY_THEME_PRESETS: &[&str] = &["warm_gold", "ink_amber", "moss_jade"];
+const AUTH_REFRESH_REVOKED_CODE: &str = "auth_refresh_revoked";
+const AUTH_REFRESH_REPLAYED_CODE: &str = "auth_refresh_replayed";
+const AUTH_SESSION_REVOKED_CODE: &str = "auth_session_revoked";
+const AUTH_ACCOUNT_DISABLED_CODE: &str = "auth_account_disabled";
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RegisterRequest {
@@ -211,6 +215,97 @@ fn make_tokens(
     })
 }
 
+fn refresh_claim_jti(claims: &AuthTokenClaims) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(&claims.jti).map_err(|_| ApiError::unauthorized("Invalid refresh token"))
+}
+
+fn refresh_claim_expiry(claims: &AuthTokenClaims) -> Result<DateTime<Utc>, ApiError> {
+    DateTime::from_timestamp(claims.exp, 0)
+        .ok_or_else(|| ApiError::internal("Issued refresh token has an invalid expiry"))
+}
+
+async fn issue_session_tokens(
+    pool: &PgPool,
+    user_id: Uuid,
+    role: &str,
+    auth: &AuthTokenSettings,
+) -> Result<TokenResponse, ApiError> {
+    let tokens = make_tokens(&user_id.to_string(), role, auth)?;
+    let claims = decode_token(&tokens.refresh_token, auth)
+        .map_err(|_| ApiError::internal("Failed to decode issued refresh token"))?;
+    let jti = refresh_claim_jti(&claims)
+        .map_err(|_| ApiError::internal("Issued refresh token has an invalid identifier"))?;
+    let expires_at = refresh_claim_expiry(&claims)?;
+    let session_id = Uuid::new_v4();
+    let token_hash = refresh_token_hash(&tokens.refresh_token, &auth.secret_key);
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create auth session"))?;
+    sqlx::query("INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ($1, $2, $3)")
+        .bind(session_id)
+        .bind(user_id)
+        .bind(expires_at)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create auth session"))?;
+    sqlx::query(
+        "INSERT INTO auth_refresh_tokens (jti, session_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(jti)
+    .bind(session_id)
+    .bind(token_hash)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to store refresh token"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create auth session"))?;
+
+    Ok(tokens)
+}
+
+pub(crate) async fn revoke_user_sessions(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    reason: &str,
+) -> Result<u64, ApiError> {
+    sqlx::query(
+        "UPDATE auth_sessions \
+         SET revoked_at = COALESCE(revoked_at, NOW()), \
+             revoke_reason = COALESCE(revoke_reason, $2) \
+         WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await
+    .map(|result| result.rows_affected())
+    .map_err(|_| ApiError::internal("Failed to revoke user sessions"))
+}
+
+async fn revoke_session(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: Uuid,
+    reason: &str,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE auth_sessions \
+         SET revoked_at = COALESCE(revoked_at, NOW()), \
+             revoke_reason = COALESCE(revoke_reason, $2) \
+         WHERE id = $1",
+    )
+    .bind(session_id)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to revoke auth session"))?;
+    Ok(())
+}
+
 fn decode_refresh_claims(
     token: &str,
     auth: &AuthTokenSettings,
@@ -227,28 +322,6 @@ fn decode_refresh_claims(
     }
 
     Ok(claims)
-}
-
-async fn mark_refresh_token_used(
-    redis_client: &redis::Client,
-    jti: &str,
-    ttl_secs: i64,
-    nx: bool,
-) -> Result<bool, ApiError> {
-    let mut conn = redis_client
-        .get_multiplexed_async_connection()
-        .await
-        .map_err(|e| ApiError::unavailable(format!("redis: {e}")))?;
-
-    let replay_key = blackbox_auth::refresh_replay_key(jti);
-    let mut cmd = redis::cmd("SET");
-    cmd.arg(&replay_key).arg("1").arg("EX").arg(ttl_secs);
-    if nx {
-        cmd.arg("NX");
-    }
-    cmd.query_async(&mut conn)
-        .await
-        .map_err(|e| ApiError::unavailable(format!("redis: {e}")))
 }
 
 fn validate_register_request(req: &RegisterRequest) -> Result<(), ApiError> {
@@ -393,7 +466,7 @@ pub async fn register(
     .execute(pool)
     .await?;
 
-    let tokens = make_tokens(&user_id.to_string(), "user", auth)?;
+    let tokens = issue_session_tokens(pool, user_id, "user", auth).await?;
     Ok((StatusCode::CREATED, Json(tokens)))
 }
 
@@ -452,7 +525,7 @@ pub async fn login(
         .execute(pool)
         .await?;
 
-    let tokens = make_tokens(&user_id.to_string(), &role, auth)?;
+    let tokens = issue_session_tokens(pool, user_id, &role, auth).await?;
     Ok(Json(tokens))
 }
 
@@ -463,8 +536,7 @@ pub async fn login(
     request_body = RefreshRequest,
     responses(
         (status = 200, description = "Token pair rotated", body = TokenResponse),
-        (status = 401, description = "Invalid or revoked refresh token; refresh tokens are single-use, so clients must serialize refresh calls", body = ErrorBody),
-        (status = 503, description = "Redis unavailable", body = ErrorBody),
+        (status = 401, description = "Non-retryable refresh failure; client must log in again. Stable codes: auth_refresh_revoked (unknown/rotated-away token), auth_refresh_replayed (replay detected; session family revoked), auth_session_revoked (logout / logout-all / admin revocation), auth_account_disabled", body = ErrorBody),
     )
 )]
 pub async fn refresh(
@@ -472,45 +544,161 @@ pub async fn refresh(
     Json(body): Json<RefreshRequest>,
 ) -> Result<Json<TokenResponse>, ApiError> {
     let (pool, auth) = pool_and_auth(&state)?;
-    let redis_client = state
-        .redis_client
-        .as_ref()
-        .ok_or_else(|| ApiError::internal("redis not configured"))?;
-
     let claims = decode_refresh_claims(&body.refresh_token, auth)?;
-
-    let user_id: Uuid = claims
+    let user_id = claims
         .sub
-        .parse()
+        .parse::<Uuid>()
         .map_err(|_| ApiError::unauthorized("Invalid refresh token"))?;
+    let jti = refresh_claim_jti(&claims)?;
+    let presented_hash = refresh_token_hash(&body.refresh_token, &auth.secret_key);
 
-    let row = sqlx::query("SELECT id, status, role FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to rotate refresh token"))?;
+    let row = sqlx::query(
+        "SELECT rt.session_id, rt.token_hash, rt.used_at, rt.revoked_at AS token_revoked_at, \
+                s.user_id, s.expires_at AS session_expires_at, s.revoked_at AS session_revoked_at, \
+                u.status, u.role \
+         FROM auth_refresh_tokens rt \
+         JOIN auth_sessions s ON s.id = rt.session_id \
+         JOIN users u ON u.id = s.user_id \
+         WHERE rt.jti = $1 \
+         FOR UPDATE",
+    )
+    .bind(jti)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load refresh token"))?;
 
-    let (user_status, role): (String, String) = match row {
-        Some(r) => (r.get("status"), r.get("role")),
-        None => return Err(ApiError::unauthorized("User not found or disabled")),
+    let Some(row) = row else {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REVOKED_CODE,
+            "Refresh token has been revoked",
+        ));
     };
 
+    let session_id: Uuid = row.get("session_id");
+    let stored_hash: String = row.get("token_hash");
+    if stored_hash != presented_hash {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REVOKED_CODE,
+            "Refresh token has been revoked",
+        ));
+    }
+
+    // 检查顺序:账号状态 > 会话级吊销 > token 级吊销 > 重放 > 过期。
+    // 管理员禁用/重置密码会同事务吊销会话,禁用账号优先报
+    // auth_account_disabled;logout/logout-all/管理员吊销的会话报
+    // auth_session_revoked;未知 jti 与 hash 不匹配保留 auth_refresh_revoked。
+    let user_status: String = row.get("status");
     if user_status != "active" && user_status != "restoring" {
-        return Err(ApiError::unauthorized("User not found or disabled"));
+        revoke_session(&mut tx, session_id, "account_disabled").await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to revoke disabled account session"))?;
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_ACCOUNT_DISABLED_CODE,
+            "Account is disabled",
+        ));
     }
 
-    sqlx::query("UPDATE users SET last_online_at = $1 WHERE id = $2")
-        .bind(Utc::now())
-        .bind(user_id)
-        .execute(pool)
-        .await?;
+    let session_revoked_at: Option<DateTime<Utc>> = row.get("session_revoked_at");
+    if session_revoked_at.is_some() {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_SESSION_REVOKED_CODE,
+            "Session has been revoked",
+        ));
+    }
 
+    let token_revoked_at: Option<DateTime<Utc>> = row.get("token_revoked_at");
+    if token_revoked_at.is_some() {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REVOKED_CODE,
+            "Refresh token has been revoked",
+        ));
+    }
+
+    if row.get::<Option<DateTime<Utc>>, _>("used_at").is_some() {
+        revoke_session(&mut tx, session_id, "refresh_replayed").await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to revoke replayed session"))?;
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REPLAYED_CODE,
+            "Refresh token replay detected",
+        ));
+    }
+
+    let session_expires_at: DateTime<Utc> = row.get("session_expires_at");
+    if session_expires_at <= Utc::now() {
+        revoke_session(&mut tx, session_id, "expired").await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to revoke expired session"))?;
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REVOKED_CODE,
+            "Refresh token has been revoked",
+        ));
+    }
+
+    let role: String = row.get("role");
     let tokens = make_tokens(&user_id.to_string(), &role, auth)?;
-    let ttl_secs = auth.refresh_ttl_days * 86400;
-    let was_set = mark_refresh_token_used(redis_client, &claims.jti, ttl_secs, true).await?;
+    let new_claims = decode_token(&tokens.refresh_token, auth)
+        .map_err(|_| ApiError::internal("Failed to decode issued refresh token"))?;
+    let new_jti = refresh_claim_jti(&new_claims)
+        .map_err(|_| ApiError::internal("Issued refresh token has an invalid identifier"))?;
+    let new_expires_at = refresh_claim_expiry(&new_claims)?;
+    let new_hash = refresh_token_hash(&tokens.refresh_token, &auth.secret_key);
+    let now = Utc::now();
 
-    if !was_set {
-        return Err(ApiError::unauthorized("Token has been revoked"));
+    let updated = sqlx::query(
+        "UPDATE auth_refresh_tokens SET used_at = $2 \
+         WHERE jti = $1 AND used_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(jti)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to rotate refresh token"))?;
+    if updated.rows_affected() != 1 {
+        revoke_session(&mut tx, session_id, "refresh_replayed").await?;
+        tx.commit()
+            .await
+            .map_err(|_| ApiError::internal("Failed to revoke replayed session"))?;
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REPLAYED_CODE,
+            "Refresh token replay detected",
+        ));
     }
+
+    sqlx::query(
+        "INSERT INTO auth_refresh_tokens (jti, session_id, token_hash, issued_at, expires_at) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(new_jti)
+    .bind(session_id)
+    .bind(new_hash)
+    .bind(now)
+    .bind(new_expires_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to store rotated refresh token"))?;
+    sqlx::query("UPDATE auth_sessions SET last_seen_at = $2 WHERE id = $1")
+        .bind(session_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update auth session"))?;
+    sqlx::query("UPDATE users SET last_online_at = $1 WHERE id = $2")
+        .bind(now)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update user activity"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to rotate refresh token"))?;
 
     Ok(Json(tokens))
 }
@@ -522,27 +710,94 @@ pub async fn refresh(
     request_body = RefreshRequest,
     responses(
         (status = 204, description = "Refresh token revoked; the same token can no longer be exchanged at /auth/refresh"),
-        (status = 401, description = "Invalid or expired refresh token", body = ErrorBody),
-        (status = 503, description = "Redis unavailable", body = ErrorBody),
+        (status = 401, description = "Non-retryable: invalid/expired token (auth_refresh_revoked) or the session was already revoked (auth_session_revoked); client must log in again", body = ErrorBody),
     )
 )]
 pub async fn logout(
     State(state): State<AppState>,
     Json(body): Json<RefreshRequest>,
 ) -> Result<StatusCode, ApiError> {
+    // 先验签再要求 DB:无效 token 的 401 不依赖数据库可用性。
     let auth = state
         .auth_settings
         .as_ref()
         .ok_or_else(|| ApiError::internal("auth settings not configured"))?;
     let claims = decode_refresh_claims(&body.refresh_token, auth)?;
-    let redis_client = state
-        .redis_client
+    let pool = state
+        .db_pool
         .as_ref()
-        .ok_or_else(|| ApiError::internal("redis not configured"))?;
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let jti = refresh_claim_jti(&claims)?;
+    let presented_hash = refresh_token_hash(&body.refresh_token, &auth.secret_key);
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to revoke auth session"))?;
+    let row = sqlx::query(
+        "SELECT rt.session_id, rt.token_hash, s.revoked_at AS session_revoked_at \
+         FROM auth_refresh_tokens rt \
+         JOIN auth_sessions s ON s.id = rt.session_id \
+         WHERE rt.jti = $1 \
+         FOR UPDATE",
+    )
+    .bind(jti)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load refresh token"))?;
+    let Some(row) = row else {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REVOKED_CODE,
+            "Refresh token has been revoked",
+        ));
+    };
+    let stored_hash: String = row.get("token_hash");
+    if stored_hash != presented_hash {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_REFRESH_REVOKED_CODE,
+            "Refresh token has been revoked",
+        ));
+    }
+    let session_revoked_at: Option<DateTime<Utc>> = row.get("session_revoked_at");
+    if session_revoked_at.is_some() {
+        return Err(ApiError::unauthorized_with_code(
+            AUTH_SESSION_REVOKED_CODE,
+            "Session has been revoked",
+        ));
+    }
+    revoke_session(&mut tx, row.get("session_id"), "logout").await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to revoke auth session"))?;
 
-    let ttl_secs = auth.refresh_ttl_days * 86400;
-    mark_refresh_token_used(redis_client, &claims.jti, ttl_secs, false).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/logout-all",
+    tag = "auth",
+    responses(
+        (status = 204, description = "All refresh-token sessions revoked"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn logout_all(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to revoke auth sessions"))?;
+    revoke_user_sessions(&mut tx, user.id, "logout_all").await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to revoke auth sessions"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -793,6 +1048,9 @@ pub async fn register_status(
 }
 
 #[cfg(test)]
+mod auth_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -833,87 +1091,6 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::UNAUTHORIZED);
         assert_eq!(err.detail, "Invalid refresh token");
-    }
-
-    #[tokio::test]
-    async fn logout_without_redis_mirrors_refresh_not_configured_error() {
-        let auth = AuthTokenSettings::hs256("test-secret", 15, 7);
-        let refresh_token = create_refresh_token(&Uuid::new_v4().to_string(), "user", &auth)
-            .expect("refresh token should build");
-        let err = logout(
-            State(auth_test_state()),
-            Json(RefreshRequest { refresh_token }),
-        )
-        .await
-        .expect_err("missing redis should fail");
-
-        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(err.detail, "redis not configured");
-    }
-
-    /// Integration check against a real Redis (skipped silently when
-    /// unreachable): after logout, the exact `SET ... NX` claim that the
-    /// refresh handler performs must fail, which is what makes refresh
-    /// answer 401 "Token has been revoked" for the logged-out token.
-    #[tokio::test]
-    async fn logout_marks_refresh_token_used_so_refresh_replay_claim_fails() {
-        let redis_url = std::env::var("BLACKBOX_TEST_REDIS_URL")
-            .unwrap_or_else(|_| "redis://127.0.0.1:6379/0".to_owned());
-        let Ok(client) = redis::Client::open(redis_url) else {
-            eprintln!("skipping logout redis test: invalid redis url");
-            return;
-        };
-        let Ok(mut conn) = client.get_multiplexed_async_connection().await else {
-            eprintln!("skipping logout redis test: redis unreachable");
-            return;
-        };
-
-        let auth = AuthTokenSettings::hs256("test-secret", 15, 7);
-        let refresh_token = create_refresh_token(&Uuid::new_v4().to_string(), "user", &auth)
-            .expect("refresh token should build");
-        let claims = decode_token(&refresh_token, &auth).expect("claims should decode");
-        let replay_key = blackbox_auth::refresh_replay_key(&claims.jti);
-
-        let _: i64 = redis::cmd("DEL")
-            .arg(&replay_key)
-            .query_async(&mut conn)
-            .await
-            .expect("cleanup should succeed");
-
-        let mut state = auth_test_state();
-        state.redis_client = Some(client);
-
-        let status = logout(State(state), Json(RefreshRequest { refresh_token }))
-            .await
-            .expect("logout should succeed");
-        assert_eq!(status, StatusCode::NO_CONTENT);
-
-        let ttl_secs = auth.refresh_ttl_days * 86400;
-        let was_set: bool = redis::cmd("SET")
-            .arg(&replay_key)
-            .arg("1")
-            .arg("EX")
-            .arg(ttl_secs)
-            .arg("NX")
-            .query_async(&mut conn)
-            .await
-            .expect("replay claim should run");
-        assert!(
-            !was_set,
-            "refresh NX replay claim must fail once logout marked the jti"
-        );
-        let ttl: i64 = redis::cmd("TTL")
-            .arg(&replay_key)
-            .query_async(&mut conn)
-            .await
-            .expect("ttl should read");
-        assert!(ttl > 0, "replay marker should carry the refresh ttl");
-
-        let _: i64 = redis::cmd("DEL")
-            .arg(&replay_key)
-            .query_async(&mut conn)
-            .await
-            .expect("cleanup should succeed");
     }
 
     #[test]
