@@ -82,6 +82,7 @@ use super::{
         diary::list_diary_entries,
         diary::list_diary_dates,
         diary::generate_diary,
+        diary::retry_diary_memory_sync,
         moments::generate_moment,
         moments::get_moments_feed,
         moments::like_moment,

@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::{Path, Query, State},
 };
 use blackbox_provider_gateway::{
     ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
@@ -72,6 +72,9 @@ pub struct DiaryEntryResponse {
     pub content: String,
     pub scope: String,
     pub created_at: DateTime<Utc>,
+    pub memory_sync_status: String,
+    pub memory_operation_id: Option<Uuid>,
+    pub memory_sync_error: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -94,6 +97,9 @@ struct DiaryEntryRow {
     content: String,
     scope: String,
     created_at: DateTime<Utc>,
+    memory_sync_status: String,
+    memory_operation_id: Option<Uuid>,
+    memory_sync_error: Option<String>,
 }
 
 fn db_pool(state: &AppState) -> Result<&PgPool, ApiError> {
@@ -146,6 +152,9 @@ fn row_to_diary_entry(row: sqlx::postgres::PgRow) -> DiaryEntryRow {
         content: row.get("content"),
         scope: row.get("scope"),
         created_at: row.get("created_at"),
+        memory_sync_status: row.get("memory_sync_status"),
+        memory_operation_id: row.get("memory_operation_id"),
+        memory_sync_error: row.get("memory_sync_error"),
     }
 }
 
@@ -158,17 +167,29 @@ fn response_from_entry(row: DiaryEntryRow) -> DiaryEntryResponse {
         content: row.content,
         scope: row.scope,
         created_at: row.created_at,
+        memory_sync_status: row.memory_sync_status,
+        memory_operation_id: row.memory_operation_id,
+        memory_sync_error: row.memory_sync_error,
     }
 }
 
 fn diary_entry_by_date_query() -> &'static str {
-    "SELECT id, user_id, character_id, entry_date, content, scope, created_at \
+    "SELECT id, user_id, character_id, entry_date, content, scope, created_at, \
+            memory_sync_status, memory_operation_id, memory_sync_error \
      FROM ai_diary_entries \
      WHERE user_id = $1 AND character_id = $2 AND entry_date = $3 LIMIT 1"
 }
 
+fn diary_entry_by_id_query() -> &'static str {
+    "SELECT id, user_id, character_id, entry_date, content, scope, created_at, \
+            memory_sync_status, memory_operation_id, memory_sync_error \
+     FROM ai_diary_entries \
+     WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
 fn diary_entries_range_query() -> &'static str {
-    "SELECT id, user_id, character_id, entry_date, content, scope, created_at \
+    "SELECT id, user_id, character_id, entry_date, content, scope, created_at, \
+            memory_sync_status, memory_operation_id, memory_sync_error \
      FROM ai_diary_entries \
      WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
      ORDER BY entry_date DESC"
@@ -205,9 +226,11 @@ fn diary_interactions_query() -> String {
 }
 
 fn insert_diary_entry_query() -> &'static str {
-    "INSERT INTO ai_diary_entries (id, user_id, character_id, entry_date, content, scope) \
-     VALUES ($1, $2, $3, $4, $5, 'diary') \
-     RETURNING id, user_id, character_id, entry_date, content, scope, created_at"
+    "INSERT INTO ai_diary_entries \
+     (id, user_id, character_id, entry_date, content, scope, memory_sync_status) \
+     VALUES ($1, $2, $3, $4, $5, 'diary', 'pending') \
+     RETURNING id, user_id, character_id, entry_date, content, scope, created_at, \
+               memory_sync_status, memory_operation_id, memory_sync_error"
 }
 
 fn normalize_cache_prompt_tokens(
@@ -481,7 +504,9 @@ async fn load_recent_memory_context(
         return Ok(String::new());
     }
     let bank_id = memory_bank_id(user_id, character_id);
-    state
+    // Hindsight 不可用时降级为空记忆上下文:日记生成不依赖记忆召回,
+    // 仅 DB 等非 Hindsight 错误向上传播。
+    if let Err(error) = state
         .hindsight
         .bank_request(
             ReqwestMethod::PUT,
@@ -491,8 +516,11 @@ async fn load_recent_memory_context(
             Some(json!({"name": character.get::<String, _>("name")})),
         )
         .await
-        .map_err(map_hindsight_error)?;
-    let response = state.hindsight.bank_request(
+    {
+        eprintln!("Hindsight bank upsert failed, diary memory recall degraded: {error}");
+        return Ok(String::new());
+    }
+    let response = match state.hindsight.bank_request(
         ReqwestMethod::POST,
         &bank_id,
         &["memories", "recall"],
@@ -503,11 +531,17 @@ async fn load_recent_memory_context(
             "max_tokens": 2048,
             "prefer_observations": true
         })),
-    ).await.map_err(map_hindsight_error)?;
-    let results = response
-        .get("results")
-        .and_then(Value::as_array)
-        .ok_or_else(|| ApiError::internal("Hindsight recall response is missing results"))?;
+    ).await {
+        Ok(response) => response,
+        Err(error) => {
+            eprintln!("Hindsight memory recall failed, diary memory context degraded: {error}");
+            return Ok(String::new());
+        }
+    };
+    let Some(results) = response.get("results").and_then(Value::as_array) else {
+        eprintln!("Hindsight recall response is missing results, diary memory context degraded");
+        return Ok(String::new());
+    };
     Ok(results
         .iter()
         .filter_map(|item| item.get("text").and_then(Value::as_str))
@@ -518,19 +552,61 @@ async fn load_recent_memory_context(
         .join("\n"))
 }
 
+/// retain 失败落库 failed + 公开安全错误(不含 URL / token / 内部细节),
+/// 完整错误只进服务端日志;与 calendar 的状态机语义对齐。
+async fn mark_diary_sync_failed(
+    pool: &PgPool,
+    entry_id: Uuid,
+    error: &HindsightError,
+) -> Result<(), ApiError> {
+    eprintln!("Hindsight diary memory sync failed: {error}");
+    sqlx::query(
+        "UPDATE ai_diary_entries
+         SET memory_sync_status = 'failed', memory_operation_id = NULL,
+             memory_sync_error = $2
+         WHERE id = $1",
+    )
+    .bind(entry_id)
+    .bind(error.public_detail())
+    .execute(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to record diary memory sync failure"))?;
+    Ok(())
+}
+
+async fn get_user_diary_entry(
+    pool: &PgPool,
+    user_id: Uuid,
+    entry_id: Uuid,
+) -> Result<DiaryEntryRow, ApiError> {
+    let row = sqlx::query(diary_entry_by_id_query())
+        .bind(entry_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load diary entry"))?
+        .ok_or_else(|| ApiError::not_found("Diary entry not found"))?;
+    Ok(row_to_diary_entry(row))
+}
+
+/// retain 作为状态机:条目已落库,Hindsight 失败不再让生成失败,
+/// 只把状态更新为 failed 并返回条目;仅 DB 错误向上传播。
+/// 角色 memory_enabled=false 时不写入记忆,状态保持插入时的 'pending'
+/// (与 calendar 纪念日的语义一致)。
 async fn retain_diary_memory(
     state: &AppState,
+    pool: &PgPool,
     user_id: Uuid,
-    entry: &DiaryEntryResponse,
-) -> Result<(), ApiError> {
+    entry: &DiaryEntryRow,
+) -> Result<DiaryEntryRow, ApiError> {
     let row = sqlx::query("SELECT name, COALESCE(memory_enabled, FALSE) AS memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
-        .bind(entry.character_id).bind(user_id).fetch_one(db_pool(state)?).await
+        .bind(entry.character_id).bind(user_id).fetch_one(pool).await
         .map_err(|_| ApiError::internal("Failed to load diary memory character"))?;
     if !row.get::<bool, _>("memory_enabled") {
-        return Ok(());
+        return Ok(entry.clone());
     }
     let bank_id = memory_bank_id(user_id, entry.character_id);
-    state
+    if let Err(error) = state
         .hindsight
         .bank_request(
             ReqwestMethod::PUT,
@@ -540,8 +616,11 @@ async fn retain_diary_memory(
             Some(json!({"name": row.get::<String, _>("name")})),
         )
         .await
-        .map_err(map_hindsight_error)?;
-    state
+    {
+        mark_diary_sync_failed(pool, entry.id, &error).await?;
+        return get_user_diary_entry(pool, user_id, entry.id).await;
+    }
+    let result = state
         .hindsight
         .bank_request(
             ReqwestMethod::POST,
@@ -559,8 +638,113 @@ async fn retain_diary_memory(
                 "update_mode": "replace"
             }]})),
         )
-        .await
-        .map_err(map_hindsight_error)?;
+        .await;
+    match result {
+        Ok(response) => {
+            let returned_id = response
+                .get("operation_id")
+                .and_then(Value::as_str)
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .unwrap_or(entry.id);
+            sqlx::query(
+                "UPDATE ai_diary_entries
+                 SET memory_sync_status = 'processing', memory_operation_id = $2,
+                     memory_sync_error = NULL
+                 WHERE id = $1",
+            )
+            .bind(entry.id)
+            .bind(returned_id)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to record diary memory operation"))?;
+        }
+        Err(error) => {
+            mark_diary_sync_failed(pool, entry.id, &error).await?;
+        }
+    }
+    get_user_diary_entry(pool, user_id, entry.id).await
+}
+
+/// 读路径上对账 'processing' 的异步 retain 操作(对齐 calendar 的
+/// refresh_anniversary_sync_statuses);Hindsight 不可用时降级跳过,
+/// 不影响日记读取。
+async fn refresh_diary_sync_statuses(
+    state: &AppState,
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+) -> Result<(), ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, memory_operation_id FROM ai_diary_entries
+         WHERE user_id = $1 AND character_id = $2
+           AND memory_sync_status = 'processing' AND memory_operation_id IS NOT NULL",
+    )
+    .bind(user_id)
+    .bind(character_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load pending diary memory operations"))?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+
+    let bank_id = memory_bank_id(user_id, character_id);
+    for row in rows {
+        let entry_id: Uuid = row.get("id");
+        let operation_id: Uuid = row.get("memory_operation_id");
+        let operation = match state
+            .hindsight
+            .bank_request(
+                ReqwestMethod::GET,
+                &bank_id,
+                &["operations", &operation_id.to_string()],
+                &[],
+                None,
+            )
+            .await
+        {
+            Ok(operation) => operation,
+            Err(error) => {
+                eprintln!("Hindsight diary operation refresh skipped: {error}");
+                continue;
+            }
+        };
+        match operation.get("status").and_then(Value::as_str) {
+            Some("completed") => {
+                sqlx::query(
+                    "UPDATE ai_diary_entries SET memory_sync_status = 'completed',
+                     memory_sync_error = NULL WHERE id = $1",
+                )
+                .bind(entry_id)
+                .execute(pool)
+                .await
+                .map_err(|_| ApiError::internal("Failed to complete diary memory sync"))?;
+            }
+            Some("failed" | "cancelled") => {
+                let detail = operation
+                    .get("error_message")
+                    .or_else(|| operation.get("error"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("Hindsight operation failed");
+                sqlx::query(
+                    "UPDATE ai_diary_entries SET memory_sync_status = 'failed',
+                     memory_sync_error = $2 WHERE id = $1",
+                )
+                .bind(entry_id)
+                .bind(detail)
+                .execute(pool)
+                .await
+                .map_err(|_| ApiError::internal("Failed to record diary memory failure"))?;
+            }
+            Some("pending" | "processing" | "running") => {}
+            Some(status) => {
+                eprintln!("Hindsight diary operation returned unknown status {status}");
+            }
+            None => {
+                eprintln!("Hindsight diary operation response is missing status");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -622,6 +806,7 @@ pub async fn get_diary_by_date(
     user: AuthUser,
 ) -> Result<Json<DiaryEntryResponse>, ApiError> {
     let pool = db_pool(&state)?;
+    refresh_diary_sync_statuses(&state, pool, user.id, query.character_id).await?;
     let row = sqlx::query(diary_entry_by_date_query())
         .bind(user.id)
         .bind(query.character_id)
@@ -657,6 +842,7 @@ pub async fn list_diary_entries(
 ) -> Result<Json<DiaryListResponse>, ApiError> {
     validate_diary_list_range(query.from_date, query.to_date)?;
     let pool = db_pool(&state)?;
+    refresh_diary_sync_statuses(&state, pool, user.id, query.character_id).await?;
     let rows = sqlx::query(diary_entries_range_query())
         .bind(user.id)
         .bind(query.character_id)
@@ -792,9 +978,74 @@ pub async fn generate_diary_closeout(
                 ApiError::internal("Failed to create diary entry")
             }
         })?;
-    let entry = response_from_entry(row_to_diary_entry(row));
-    retain_diary_memory(state, user.id, &entry).await?;
-    Ok(entry)
+    let entry = row_to_diary_entry(row);
+    let entry = retain_diary_memory(state, pool, user.id, &entry).await?;
+    Ok(response_from_entry(entry))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/diary/{entry_id}/memory-sync",
+    tag = "diary",
+    params(
+        ("entry_id" = Uuid, Path, description = "Diary entry id"),
+    ),
+    responses(
+        (status = 200, description = "Memory sync retry scheduled", body = DiaryEntryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Diary entry not found", body = ErrorBody),
+        (status = 409, description = "Memory disabled or nothing to retry", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn retry_diary_memory_sync(
+    Path(entry_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<DiaryEntryResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let entry = get_user_diary_entry(pool, user.id, entry_id).await?;
+    let character = sqlx::query("SELECT COALESCE(memory_enabled, FALSE) AS memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
+        .bind(entry.character_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load diary memory character"))?
+        .ok_or_else(|| ApiError::not_found("Character not found"))?;
+    if !character.get::<bool, _>("memory_enabled") {
+        return Err(ApiError::conflict("Memory is disabled for this character"));
+    }
+    if entry.memory_sync_status == "failed"
+        && let Some(operation_id) = entry.memory_operation_id
+    {
+        let bank_id = memory_bank_id(user.id, entry.character_id);
+        state
+            .hindsight
+            .bank_request(
+                ReqwestMethod::POST,
+                &bank_id,
+                &["operations", &operation_id.to_string(), "retry"],
+                &[],
+                None,
+            )
+            .await
+            .map_err(map_hindsight_error)?;
+        sqlx::query(
+            "UPDATE ai_diary_entries SET memory_sync_status = 'processing',
+                 memory_sync_error = NULL WHERE id = $1",
+        )
+        .bind(entry_id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to record diary memory retry"))?;
+        let entry = get_user_diary_entry(pool, user.id, entry_id).await?;
+        return Ok(Json(response_from_entry(entry)));
+    }
+    if entry.memory_sync_status == "failed" || entry.memory_sync_status == "pending" {
+        let entry = retain_diary_memory(&state, pool, user.id, &entry).await?;
+        return Ok(Json(response_from_entry(entry)));
+    }
+    Err(ApiError::conflict("Memory sync has nothing to retry"))
 }
 
 #[cfg(test)]
@@ -844,6 +1095,9 @@ mod tests {
             created_at: DateTime::parse_from_rfc3339("2026-02-09T12:00:00Z")
                 .expect("timestamp should parse")
                 .with_timezone(&Utc),
+            memory_sync_status: "completed".to_string(),
+            memory_operation_id: None,
+            memory_sync_error: None,
         }
     }
 
@@ -1022,6 +1276,10 @@ mod tests {
         assert!(joined.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
         assert!(joined.contains("INSERT INTO ai_diary_entries"));
         assert!(joined.contains("'diary'"));
+        assert!(by_date.contains("memory_sync_status"));
+        assert!(range.contains("memory_sync_status"));
+        assert!(joined.contains("memory_operation_id"));
+        assert!(joined.contains("memory_sync_error"));
         assert!(!joined.contains("SELECT *"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
@@ -1063,5 +1321,489 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    // ---- Hindsight 降级与记忆同步状态机(依赖 dev 数据库,连不上则跳过)----
+
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+    use axum::extract::Path;
+    use serde_json::Value;
+    use sqlx::PgPool;
+
+    use super::{
+        get_user_diary_entry, load_recent_memory_context, retain_diary_memory,
+        retry_diary_memory_sync,
+    };
+    use crate::hindsight::{HindsightError, HindsightPort};
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct RecordedHindsightRequest {
+        method: String,
+        path: Vec<String>,
+    }
+
+    /// 可脚本化的 Hindsight 假实现:fail=true 时所有请求返回 502;
+    /// GET operations/* 返回指定的 operation_status,其余返回固定 operation_id。
+    struct ScriptedHindsight {
+        fail: bool,
+        operation_id: Uuid,
+        operation_status: Option<String>,
+        requests: Arc<Mutex<Vec<RecordedHindsightRequest>>>,
+    }
+
+    impl ScriptedHindsight {
+        fn succeeding(
+            operation_status: Option<&str>,
+        ) -> (Self, Arc<Mutex<Vec<RecordedHindsightRequest>>>) {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self {
+                    fail: false,
+                    operation_id: Uuid::new_v4(),
+                    operation_status: operation_status.map(ToString::to_string),
+                    requests: Arc::clone(&requests),
+                },
+                requests,
+            )
+        }
+
+        fn failing() -> Self {
+            Self {
+                fail: true,
+                operation_id: Uuid::new_v4(),
+                operation_status: None,
+                requests: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl HindsightPort for ScriptedHindsight {
+        async fn health_ready(&self) -> Result<Value, HindsightError> {
+            Ok(json!({"status": "healthy"}))
+        }
+
+        async fn bank_request(
+            &self,
+            method: reqwest::Method,
+            _bank_id: &str,
+            path: &[&str],
+            _query: &[(String, String)],
+            _body: Option<Value>,
+        ) -> Result<Value, HindsightError> {
+            self.requests
+                .lock()
+                .expect("requests lock")
+                .push(RecordedHindsightRequest {
+                    method: method.to_string(),
+                    path: path.iter().map(ToString::to_string).collect(),
+                });
+            if self.fail {
+                return Err(HindsightError::Http {
+                    status: StatusCode::BAD_GATEWAY,
+                    detail: "bank bb-secret at http://hindsight.internal:8888 exploded".to_string(),
+                });
+            }
+            if method == reqwest::Method::GET && path.first() == Some(&"operations") {
+                return Ok(json!({
+                    "status": self.operation_status.as_deref().unwrap_or("completed"),
+                }));
+            }
+            Ok(json!({
+                "operation_id": self.operation_id.to_string(),
+                "results": [{"text": "昨天一起做饭。"}],
+            }))
+        }
+    }
+
+    async fn test_pool() -> Option<PgPool> {
+        let url = std::env::var("BLACKBOX_TEST_DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://blackbox:blackbox@localhost:5432/blackbox".to_owned());
+        let pool = match sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+        {
+            Ok(pool) => pool,
+            Err(err) => {
+                eprintln!("skipping diary memory db test: postgres unreachable: {err}");
+                return None;
+            }
+        };
+        if let Err(err) = sqlx::query("SELECT 1").execute(&pool).await {
+            eprintln!("skipping diary memory db test: probe query failed: {err}");
+            return None;
+        }
+        Some(pool)
+    }
+
+    fn state_with(pool: &PgPool, hindsight: Arc<dyn HindsightPort>) -> AppState {
+        let mut state = AppState::test_stub();
+        state.db_pool = Some(pool.clone());
+        state.hindsight = hindsight;
+        state
+    }
+
+    fn user_for(id: Uuid) -> AuthUser {
+        AuthUser {
+            id,
+            email: "diary-memory@example.com".to_string(),
+            username: "diary-memory".to_string(),
+            timezone: "Asia/Shanghai".to_string(),
+            display_settings: json!({}),
+            status: "active".to_string(),
+            role: "user".to_string(),
+            last_online_at: Some(Utc::now()),
+        }
+    }
+
+    async fn insert_memory_test_character(pool: &PgPool, memory_enabled: bool) -> (Uuid, Uuid) {
+        let user_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, username, timezone, status) \
+             VALUES ($1, $2, 'x', $3, 'UTC', 'active')",
+        )
+        .bind(user_id)
+        .bind(format!("diary-memory-{user_id}@example.com"))
+        .bind(format!("diary-memory-{user_id}"))
+        .execute(pool)
+        .await
+        .expect("test user should insert");
+        sqlx::query(
+            "INSERT INTO ai_characters (id, user_id, name, is_default, memory_enabled) \
+             VALUES ($1, $2, 'Diary Memory', FALSE, $3)",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .bind(memory_enabled)
+        .execute(pool)
+        .await
+        .expect("test character should insert");
+        (user_id, character_id)
+    }
+
+    async fn insert_memory_test_entry(
+        pool: &PgPool,
+        user_id: Uuid,
+        character_id: Uuid,
+        status: &str,
+        operation_id: Option<Uuid>,
+    ) -> Uuid {
+        let entry_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ai_diary_entries \
+             (id, user_id, character_id, entry_date, content, scope, \
+              memory_sync_status, memory_operation_id) \
+             VALUES ($1, $2, $3, $4, 'memory sync test entry', 'diary', $5, $6)",
+        )
+        .bind(entry_id)
+        .bind(user_id)
+        .bind(character_id)
+        .bind(NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"))
+        .bind(status)
+        .bind(operation_id)
+        .execute(pool)
+        .await
+        .expect("test diary entry should insert");
+        entry_id
+    }
+
+    async fn cleanup_memory_test_user(pool: &PgPool, user_id: Uuid) {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(pool)
+            .await
+            .expect("test user cleanup should succeed");
+    }
+
+    #[tokio::test]
+    async fn diary_memory_recall_failure_degrades_to_empty_context() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let state = state_with(&pool, Arc::new(ScriptedHindsight::failing()));
+
+        let context = load_recent_memory_context(
+            &state,
+            &pool,
+            user_id,
+            character_id,
+            NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"),
+        )
+        .await
+        .expect("recall failure must degrade instead of failing diary generation");
+
+        assert_eq!(context, "", "recall failure yields an empty memory context");
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn diary_retain_failure_marks_failed_without_failing_generation() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let entry_id =
+            insert_memory_test_entry(&pool, user_id, character_id, "pending", None).await;
+        let entry = get_user_diary_entry(&pool, user_id, entry_id)
+            .await
+            .expect("entry should load");
+        let state = state_with(&pool, Arc::new(ScriptedHindsight::failing()));
+
+        let updated = retain_diary_memory(&state, &pool, user_id, &entry)
+            .await
+            .expect("retain failure must not fail diary generation");
+
+        assert_eq!(updated.memory_sync_status, "failed");
+        assert_eq!(updated.memory_operation_id, None);
+        let error = updated
+            .memory_sync_error
+            .expect("failed status keeps an error");
+        assert_eq!(error, "Hindsight returned HTTP 502 Bad Gateway");
+        assert!(
+            !error.contains("hindsight.internal") && !error.contains("bb-secret"),
+            "memory_sync_error 必须是公开安全的,不含 URL / 内部标识"
+        );
+        let persisted = get_user_diary_entry(&pool, user_id, entry_id)
+            .await
+            .expect("entry should reload");
+        assert_eq!(persisted.memory_sync_status, "failed");
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn diary_retain_success_marks_processing_with_operation_id() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let entry_id =
+            insert_memory_test_entry(&pool, user_id, character_id, "pending", None).await;
+        let entry = get_user_diary_entry(&pool, user_id, entry_id)
+            .await
+            .expect("entry should load");
+        let (stub, requests) = ScriptedHindsight::succeeding(None);
+        let operation_id = stub.operation_id;
+        let state = state_with(&pool, Arc::new(stub));
+
+        let updated = retain_diary_memory(&state, &pool, user_id, &entry)
+            .await
+            .expect("retain success should return the entry");
+
+        assert_eq!(updated.memory_sync_status, "processing");
+        assert_eq!(updated.memory_operation_id, Some(operation_id));
+        assert_eq!(updated.memory_sync_error, None);
+        let paths: Vec<Vec<String>> = requests
+            .lock()
+            .expect("requests lock")
+            .iter()
+            .map(|request| request.path.clone())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![Vec::<String>::new(), vec!["memories".to_string()]]
+        );
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn diary_retain_skipped_when_memory_disabled_keeps_pending() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, false).await;
+        let entry_id =
+            insert_memory_test_entry(&pool, user_id, character_id, "pending", None).await;
+        let entry = get_user_diary_entry(&pool, user_id, entry_id)
+            .await
+            .expect("entry should load");
+        let (stub, requests) = ScriptedHindsight::succeeding(None);
+        let state = state_with(&pool, Arc::new(stub));
+
+        let updated = retain_diary_memory(&state, &pool, user_id, &entry)
+            .await
+            .expect("disabled memory should skip retain");
+
+        assert_eq!(updated.memory_sync_status, "pending");
+        assert!(
+            requests.lock().expect("requests lock").is_empty(),
+            "memory_enabled=false 不产生任何 Hindsight 请求"
+        );
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn get_diary_by_date_reconciles_processing_operation_on_read() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let operation_id = Uuid::new_v4();
+        let entry_id = insert_memory_test_entry(
+            &pool,
+            user_id,
+            character_id,
+            "processing",
+            Some(operation_id),
+        )
+        .await;
+        let (stub, requests) = ScriptedHindsight::succeeding(Some("completed"));
+        let state = state_with(&pool, Arc::new(stub));
+
+        let Json(response) = get_diary_by_date(
+            Query(super::DiaryByDateQuery {
+                character_id,
+                entry_date: NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"),
+            }),
+            State(state),
+            user_for(user_id),
+        )
+        .await
+        .expect("read should succeed");
+
+        assert_eq!(response.id, entry_id);
+        assert_eq!(response.memory_sync_status, "completed");
+        {
+            let recorded = requests.lock().expect("requests lock");
+            assert_eq!(recorded.len(), 1);
+            assert_eq!(recorded[0].method, "GET");
+            assert_eq!(
+                recorded[0].path,
+                vec!["operations".to_string(), operation_id.to_string()]
+            );
+        }
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn retry_diary_memory_sync_rejects_when_memory_disabled() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, false).await;
+        let entry_id =
+            insert_memory_test_entry(&pool, user_id, character_id, "failed", Some(Uuid::new_v4()))
+                .await;
+        let (stub, _) = ScriptedHindsight::succeeding(None);
+        let state = state_with(&pool, Arc::new(stub));
+
+        let err = retry_diary_memory_sync(Path(entry_id), State(state), user_for(user_id))
+            .await
+            .expect_err("memory disabled must conflict");
+
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(err.detail, "Memory is disabled for this character");
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn retry_diary_memory_sync_rejects_other_users_entry() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let entry_id = insert_memory_test_entry(&pool, user_id, character_id, "failed", None).await;
+        let (stub, _) = ScriptedHindsight::succeeding(None);
+        let state = state_with(&pool, Arc::new(stub));
+
+        let err = retry_diary_memory_sync(Path(entry_id), State(state), user_for(Uuid::new_v4()))
+            .await
+            .expect_err("other user's entry must not be found");
+
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Diary entry not found");
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn retry_diary_memory_sync_retries_failed_operation() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let operation_id = Uuid::new_v4();
+        let entry_id =
+            insert_memory_test_entry(&pool, user_id, character_id, "failed", Some(operation_id))
+                .await;
+        let (stub, requests) = ScriptedHindsight::succeeding(None);
+        let state = state_with(&pool, Arc::new(stub));
+
+        let Json(response) =
+            retry_diary_memory_sync(Path(entry_id), State(state), user_for(user_id))
+                .await
+                .expect("failed operation retry should succeed");
+
+        assert_eq!(response.memory_sync_status, "processing");
+        assert_eq!(response.memory_sync_error, None);
+        {
+            let recorded = requests.lock().expect("requests lock");
+            assert_eq!(recorded.len(), 1);
+            assert_eq!(recorded[0].method, "POST");
+            assert_eq!(
+                recorded[0].path,
+                vec![
+                    "operations".to_string(),
+                    operation_id.to_string(),
+                    "retry".to_string()
+                ]
+            );
+        }
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn retry_diary_memory_sync_full_retain_when_no_operation_id() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let entry_id = insert_memory_test_entry(&pool, user_id, character_id, "failed", None).await;
+        let (stub, requests) = ScriptedHindsight::succeeding(None);
+        let operation_id = stub.operation_id;
+        let state = state_with(&pool, Arc::new(stub));
+
+        let Json(response) =
+            retry_diary_memory_sync(Path(entry_id), State(state), user_for(user_id))
+                .await
+                .expect("retain retry should succeed");
+
+        assert_eq!(response.memory_sync_status, "processing");
+        assert_eq!(response.memory_operation_id, Some(operation_id));
+        let paths: Vec<Vec<String>> = requests
+            .lock()
+            .expect("requests lock")
+            .iter()
+            .map(|request| request.path.clone())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![Vec::<String>::new(), vec!["memories".to_string()]]
+        );
+        cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[tokio::test]
+    async fn retry_diary_memory_sync_rejects_completed_entry() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
+        let entry_id =
+            insert_memory_test_entry(&pool, user_id, character_id, "completed", None).await;
+        let (stub, requests) = ScriptedHindsight::succeeding(None);
+        let state = state_with(&pool, Arc::new(stub));
+
+        let err = retry_diary_memory_sync(Path(entry_id), State(state), user_for(user_id))
+            .await
+            .expect_err("completed entry has nothing to retry");
+
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(err.detail, "Memory sync has nothing to retry");
+        assert!(requests.lock().expect("requests lock").is_empty());
+        cleanup_memory_test_user(&pool, user_id).await;
     }
 }

@@ -262,6 +262,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route("/api/v1/diary", get(diary::get_diary_by_date))
         .route("/api/v1/diary/generate", post(diary::generate_diary))
+        .route(
+            "/api/v1/diary/{entry_id}/memory-sync",
+            post(diary::retry_diary_memory_sync),
+        )
         .route("/api/v1/diary/list", get(diary::list_diary_entries))
         .route("/api/v1/diary/dates", get(diary::list_diary_dates))
         .route("/api/v1/moments/generate", post(moments::generate_moment))

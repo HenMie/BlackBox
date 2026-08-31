@@ -22,6 +22,10 @@ flows live in `e2e/tests`, with page objects in `e2e/pages` and fixtures in
 - `make dev` — start Docker infrastructure, apply SQLx migrations, and launch
   the Rust API, worker, and scheduler.
 - `make dev-migrate` — apply SQLx migrations against the dev database.
+  Note: `blackbox-migrate` embeds the migration list at compile time, so an
+  incremental `cargo run` may not pick up a newly added migration file;
+  `touch rust/crates/migrate/src/main.rs` (or use a clean build) before
+  running it after adding a migration.
 - `make test` — run backend and frontend unit suites.
 - `make test-backend` / `make test-frontend` / `make test-e2e` — run a single
   test layer.

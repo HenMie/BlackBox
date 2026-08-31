@@ -226,6 +226,17 @@ data: <单行 JSON>
 - `POST /diary/generate`：为指定 `target_date` 触发生成。已存在或当日无互动时
   返回 409（detail 分别为 `... already_exists` / `... no_interactions`），
   客户端应把 409 视为「已生成/无需生成」而非错误。
+- **Hindsight 降级（五期）**：日记生成不再因记忆服务故障失败。记忆召回失败时
+  以空记忆上下文继续生成；写回（retain）失败时日记正常返回，
+  `DiaryEntryResponse.memory_sync_status` 落为 `failed` 并带公开安全的
+  `memory_sync_error`（不含 URL / 内部标识）。状态机与日历纪念日一致：
+  `pending` →（retain 受理）→ `processing`（带 `memory_operation_id`）→
+  `completed` / `failed`；`memory_enabled=false` 时保持 `pending` 且不发请求。
+  读端点（`GET /diary`、`GET /diary/list`）会对账 `processing` 操作，
+  Hindsight 不可用时降级跳过、不影响读取。
+- `POST /diary/{entry_id}/memory-sync`：重试记忆同步（对齐纪念日语义）。
+  记忆未启用或 `completed`/`processing` 返回 409；`failed` 且有 operation_id
+  时走 Hindsight operation retry，否则重新 retain。
 - iOS 二期只消费只读端点；generate 已一并入档备用。
 
 ## 10. Usage（token 消耗统计，二期）
