@@ -33,13 +33,27 @@ final class StickerPickerStore {
 
     private let client: BlackBoxClient
     let onSessionExpired: () -> Void
+    /// 搜索防抖间隔(测试可注入 0)。
+    private let searchDebounce: Duration
 
     private(set) var packs: [PackItem] = []
     private(set) var phase: Phase = .loading
     var selectedPackId: String?
 
-    init(client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
+    /// 面板搜索(三期 search/match 端点):非 nil 表示处于搜索态,
+    /// 空数组 + matchResult 共同决定"无结果 / 最佳匹配推荐"的展示。
+    private(set) var searchResults: [StickerItem]?
+    private(set) var matchResult: StickerItem?
+    private var searchTask: Task<Void, Never>?
+    private var searchGeneration = 0
+
+    init(
+        client: BlackBoxClient,
+        searchDebounce: Duration = .milliseconds(300),
+        onSessionExpired: @escaping () -> Void
+    ) {
         self.client = client
+        self.searchDebounce = searchDebounce
         self.onSessionExpired = onSessionExpired
     }
 
@@ -75,6 +89,48 @@ final class StickerPickerStore {
             onSessionExpired()
         } catch {
             phase = packs.isEmpty ? .failed : .loaded
+        }
+    }
+
+    // MARK: - 面板搜索(search 端点;无结果时 match 端点兜底推荐)
+
+    /// 更新搜索词:空词退出搜索态;非空词防抖后跨包搜索,
+    /// search 无结果时再用 match 找一张最佳匹配。代际递增丢弃迟到响应。
+    func updateSearch(_ text: String) {
+        searchGeneration += 1
+        let generation = searchGeneration
+        searchTask?.cancel()
+        let keyword = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else {
+            searchResults = nil
+            matchResult = nil
+            return
+        }
+        searchTask = Task { [client, searchDebounce, onSessionExpired] in
+            do {
+                try await Task.sleep(for: searchDebounce)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            do {
+                let found = try await client.searchStickers(q: keyword).map { sticker in
+                    StickerItem(id: sticker.id, mediaId: sticker.mediaAssetId, tags: sticker.tags)
+                }
+                var matched: StickerItem?
+                if found.isEmpty, let best = try await client.matchSticker(keyword: keyword) {
+                    matched = StickerItem(id: best.stickerId, mediaId: best.mediaAssetId, tags: best.tags)
+                }
+                guard !Task.isCancelled, searchGeneration == generation else { return }
+                searchResults = found
+                matchResult = matched
+            } catch APIError.unauthenticated {
+                onSessionExpired()
+            } catch {
+                guard !Task.isCancelled, searchGeneration == generation else { return }
+                searchResults = []
+                matchResult = nil
+            }
         }
     }
 
@@ -151,6 +207,7 @@ struct StickerPickerView: View {
 
     @State private var store: StickerPickerStore?
     @State private var showManage = false
+    @State private var searchText = ""
 
     var body: some View {
         Group {
@@ -176,6 +233,9 @@ struct StickerPickerView: View {
     private var pickerContent: some View {
         VStack(spacing: 0) {
             header
+            if store?.phase == .loaded {
+                searchField
+            }
             switch store?.phase ?? .loading {
             case .loading:
                 ProgressView()
@@ -189,10 +249,89 @@ struct StickerPickerView: View {
                     actionTitle: "重试"
                 ) { Task { await store?.load() } }
             case .loaded:
-                grid
+                if let store, store.searchResults != nil {
+                    searchResultsView(store)
+                } else {
+                    grid
+                }
             }
         }
         .background(Color.bbBackground)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.caption)
+                .foregroundStyle(Color.bbSubtext)
+            TextField("搜索贴纸标签", text: $searchText)
+                .font(.bbCaption)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onChange(of: searchText) { _, text in
+                    store?.updateSearch(text)
+                }
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    /// 搜索态:跨包结果网格;无结果但有 match 时给"最接近的一张";
+    /// 两者都空则明确空态(不清空搜索词,用户可继续改)。
+    @ViewBuilder
+    private func searchResultsView(_ store: StickerPickerStore) -> some View {
+        let results = store.searchResults ?? []
+        if !results.isEmpty {
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                    ForEach(results) { sticker in
+                        StickerGridCell(mediaId: sticker.mediaId)
+                            .onTapGesture {
+                                onPick(sticker.mediaId)
+                                dismiss()
+                            }
+                            .accessibilityLabel("发送贴纸")
+                    }
+                }
+                .padding(12)
+            }
+        } else if let matched = store.matchResult {
+            VStack(spacing: 10) {
+                Text("标签没有完全匹配,这张最接近")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                StickerGridCell(mediaId: matched.mediaId)
+                    .frame(width: 120)
+                    .onTapGesture {
+                        onPick(matched.mediaId)
+                        dismiss()
+                    }
+                    .accessibilityLabel("发送推荐贴纸")
+                Spacer()
+            }
+            .padding(.top, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            BBEmptyState(
+                symbol: "magnifyingglass",
+                title: "没有匹配的贴纸",
+                message: "换个关键词,或去管理里给贴纸补上标签"
+            )
+        }
     }
 
     private var header: some View {

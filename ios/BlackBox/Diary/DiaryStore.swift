@@ -8,20 +8,24 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
     let date: String
     let content: String
     let createdAt: Date
+    /// 记忆同步状态(pending/processing/completed/failed;五期 Hindsight 降级)。
+    let memorySyncStatus: String
 
     init(_ response: Components.Schemas.DiaryEntryResponse) {
         id = response.id
         date = response.entryDate
         content = response.content
         createdAt = response.createdAt
+        memorySyncStatus = response.memorySyncStatus
     }
 
     /// Preview / 测试用。
-    init(id: String, date: String, content: String, createdAt: Date = .now) {
+    init(id: String, date: String, content: String, createdAt: Date = .now, memorySyncStatus: String = "completed") {
         self.id = id
         self.date = date
         self.content = content
         self.createdAt = createdAt
+        self.memorySyncStatus = memorySyncStatus
     }
 
     /// 卡片摘要:剥掉 Markdown 标记噪音(标题/引用/列表前缀),压成纯文本截断。
@@ -75,6 +79,8 @@ final class DiaryStore {
     private let onSessionExpired: () -> Void
 
     let diaryEnabled: Bool
+    /// 记忆关闭时同步状态恒为 pending,不展示任何同步入口。
+    let memoryEnabled: Bool
     private(set) var phase: Phase = .loading
     private(set) var entries: [DiaryEntrySummary] = []
 
@@ -82,11 +88,13 @@ final class DiaryStore {
         client: BlackBoxClient,
         characterId: String,
         diaryEnabled: Bool,
+        memoryEnabled: Bool = true,
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
         self.characterId = characterId
         self.diaryEnabled = diaryEnabled
+        self.memoryEnabled = memoryEnabled
         self.onSessionExpired = onSessionExpired
     }
 
@@ -112,5 +120,23 @@ final class DiaryStore {
 
     private static func todayString() -> String {
         Date.now.formatted(.iso8601.year().month().day())
+    }
+
+    /// 重试某条日记的记忆同步;成功时替换列表中的条目并返回最新值,
+    /// 失败返回 nil(401 统一走 session 过期)。
+    @discardableResult
+    func retryMemorySync(entryId: String) async -> DiaryEntrySummary? {
+        do {
+            let updated = DiaryEntrySummary(try await client.retryDiaryMemorySync(entryId: entryId))
+            if let index = entries.firstIndex(where: { $0.id == entryId }) {
+                entries[index] = updated
+            }
+            return updated
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return nil
+        } catch {
+            return nil
+        }
     }
 }

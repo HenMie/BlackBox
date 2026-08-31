@@ -433,6 +433,21 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 重试失败的日记记忆同步(409 = 记忆关闭 / 无可重试;五期 Hindsight 降级)。
+    @discardableResult
+    public func retryDiaryMemorySync(
+        entryId: String
+    ) async throws -> Components.Schemas.DiaryEntryResponse {
+        let output = try await client.retryDiaryMemorySync(.init(path: .init(entryId: entryId)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Data 备份 / 导出(二期 A3,异步 job 模式)
     //
     // 安全决策:手机端只做备份列表 / 创建备份 / 导出 + 分享;restore 与 import
@@ -1345,6 +1360,29 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 按标签搜索我的贴纸(跨包,创建时间升序;空关键词 422)。
+    public func searchStickers(q: String) async throws -> [Components.Schemas.StickerResponse] {
+        let output = try await client.searchStickers(.init(query: .init(q: q)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 关键词最佳匹配贴纸(204 = 无匹配,返回 nil)。
+    public func matchSticker(keyword: String) async throws -> Components.Schemas.StickerMatchResult? {
+        let output = try await client.matchSticker(.init(query: .init(keyword: keyword)))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case .noContent(_): return nil
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Calendar(三期,日历 / 纪念日)
 
     /// 月历项:内置节日(festivals_enabled 时并入)+ 纪念日(带惰性刷新的
@@ -1472,7 +1510,14 @@ public struct BlackBoxClient: Sendable {
     // MARK: - Error mapping
 
     static func mapError(_ body: Components.Schemas.ErrorBody, statusCode: Int) -> APIError {
-        .http(statusCode: statusCode, code: body.code, message: body.message, retryable: body.retryable)
+        // AuthMiddleware 在 refresh 失败时下发的合成 401(哨兵 code,见
+        // AuthMiddleware.sessionExpiredUnauthorized):映射为 .unauthenticated,
+        // 让各数据层的 catch APIError.unauthenticated 正常命中(中间件直接抛错
+        // 会被 OpenAPIRuntime 包成 ClientError,catch 匹配不到)。
+        if statusCode == 401, body.code == "auth_session_expired" {
+            return .unauthenticated
+        }
+        return .http(statusCode: statusCode, code: body.code, message: body.message, retryable: body.retryable)
     }
 
     static func mapUndocumented(statusCode: Int, payload: OpenAPIRuntime.UndocumentedPayload) async throws -> APIError {

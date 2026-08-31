@@ -23,7 +23,12 @@ struct DiaryListView: View {
             .task { await prepareAndLoad() }
             .refreshable { await store?.load() }
             .navigationDestination(item: $detailTarget) { entry in
-                DiaryDetailView(entry: entry, characterName: character.name)
+                DiaryDetailView(
+                    entry: entry,
+                    characterName: character.name,
+                    memoryEnabled: character.memoryEnabled,
+                    store: store
+                )
             }
     }
 
@@ -117,6 +122,7 @@ struct DiaryListView: View {
                 client: appState.client,
                 characterId: character.id,
                 diaryEnabled: character.diaryEnabled,
+                memoryEnabled: character.memoryEnabled,
                 onSessionExpired: { appState.noteSessionExpired() }
             )
         }
