@@ -140,4 +140,59 @@ final class SessionRevocationIntegrationTests: XCTestCase {
         let code = await client.session.lastRefreshFailureCode
         XCTAssertEqual(code, "auth_session_revoked")
     }
+
+    /// admin 将用户设为 disabled:该用户全部会话被同事务吊销,
+    /// refresh 返回 401(auth_account_disabled),本机 token 清空。
+    /// 需要 BLACKBOX_TEST_ADMIN_EMAIL / BLACKBOX_TEST_ADMIN_PASSWORD
+    /// (make bootstrap-admin 创建的 dev 管理员),未配置时 graceful skip。
+    func testAdminDisableRevokesSession() async throws {
+        guard let adminEmail = ProcessInfo.processInfo.environment["BLACKBOX_TEST_ADMIN_EMAIL"],
+              let adminPassword = ProcessInfo.processInfo.environment["BLACKBOX_TEST_ADMIN_PASSWORD"],
+              !adminEmail.isEmpty, !adminPassword.isEmpty
+        else {
+            throw XCTSkip("未配置 BLACKBOX_TEST_ADMIN_EMAIL/PASSWORD,跳过 admin 真链路")
+        }
+
+        let victim = makeClient()
+        try await requireBackend(victim)
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        let victimEmail = "it-sr-admin-\(suffix)@example.com"
+        try await victim.register(
+            email: victimEmail,
+            password: "test-pass-\(suffix)",
+            username: "it-sr-admin-\(suffix)"
+        )
+        let victimId = try await victim.me().id
+
+        let admin = makeClient()
+        try await admin.login(email: adminEmail, password: adminPassword)
+        let adminAccessToken = await admin.session.tokenStore.currentAccessToken
+        let adminToken = try XCTUnwrap(adminAccessToken)
+
+        // admin 将 victim 设为 disabled(原始请求:iOS 不消费 admin 契约)。
+        var patch = URLRequest(url: baseURL.appendingPathComponent("api/v1/admin/users/\(victimId)"))
+        patch.httpMethod = "PATCH"
+        patch.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        patch.setValue("Bearer \(adminToken)", forHTTPHeaderField: "Authorization")
+        patch.httpBody = Data(#"{"status":"disabled"}"#.utf8)
+        let (_, patchResponse) = try await URLSession(configuration: .ephemeral).data(for: patch)
+        XCTAssertEqual((patchResponse as? HTTPURLResponse)?.statusCode, 200, "admin 禁用用户应成功")
+        defer {
+            // 收尾:删除临时用户(级联清掉会话记录),失败不影响测试结果。
+            var delete = URLRequest(url: baseURL.appendingPathComponent("api/v1/admin/users/\(victimId)"))
+            delete.httpMethod = "DELETE"
+            delete.setValue("Bearer \(adminToken)", forHTTPHeaderField: "Authorization")
+            Task { _ = try? await URLSession(configuration: .ephemeral).data(for: delete) }
+        }
+
+        // victim 的 refresh 立即 401,稳定错误码 auth_account_disabled,本机清空。
+        await expectUnauthenticated(
+            { try await victim.session.refreshNow() },
+            "被禁用用户的 refresh 应返回 401"
+        )
+        let loggedIn = await victim.isLoggedIn
+        XCTAssertFalse(loggedIn, "refresh 401 后本机 token 应被清空")
+        let code = await victim.session.lastRefreshFailureCode
+        XCTAssertEqual(code, "auth_account_disabled")
+    }
 }
