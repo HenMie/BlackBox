@@ -3,21 +3,23 @@ import Networking
 import DesignSystem
 
 /// P4 消息行:气泡(我=杏茶淡染 / TA=暖白)+ TA 侧头像 + 分支 ‹ i/n ›
-/// + 流式逐段淡入 + ✦ 记忆提示 / 消耗小字 + 失败红点 + 长按菜单(F7/P10)。
+/// + 真实增量正文 + ✦ 记忆提示 / 消耗小字 + 失败红点 + 长按菜单(F7/P10)。
 struct MessageRowView: View {
     let message: ChatMessage
     let characterName: String
     let characterAvatarUrl: String?
     /// 分支信息(同组兄弟 >1 时非空)。
     let branch: (index: Int, count: Int)?
-    /// 流式渲染段(非 nil 时代替 text,逐段淡入)。
-    let streamingSegments: [String]?
+    /// 正文直接使用消息中的最新文本；仅空正文时展示生成指示。
+    let isStreaming: Bool
     /// 本次 run 的记忆召回条数(>0 显示 ✦)。
     let recallCount: Int?
     /// 消耗文案(设置开关开 + 本次有 token_usage 时非 nil)。
     let tokenUsageText: String?
     /// 此条是模型错误卡(TA 位错误说明 + [重试])。
     let modelError: String?
+    /// TA 侧头像是否显示(同一段连续 TA 消息只在末尾一条显示,头像位留空保持对齐)。
+    var showsAvatar: Bool = true
 
     var onSwitchBranch: (Int) -> Void = { _ in }
     var onRetry: () -> Void = {}
@@ -29,16 +31,18 @@ struct MessageRowView: View {
     var onTapImage: (ChatMessage.ImageRef) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AvatarImageStore.self) private var avatarImages
-    /// 最新一段流式文本的淡入进度。
-    @State private var newestSegmentFaded = true
 
     var body: some View {
         VStack(alignment: message.isMine ? .trailing : .leading, spacing: 4) {
             HStack(alignment: .bottom, spacing: 8) {
                 if !message.isMine {
-                    CharacterAvatarView(name: characterName, avatarUrl: characterAvatarUrl, size: 30)
+                    if showsAvatar {
+                        CharacterAvatarView(name: characterName, avatarUrl: characterAvatarUrl, size: 30)
+                    } else {
+                        // 连续 TA 消息的中间条:头像位留空,气泡列保持对齐。
+                        Color.clear.frame(width: 30, height: 30)
+                    }
                 }
                 if message.isMine { Spacer(minLength: 48) }
                 bubbleColumn
@@ -66,7 +70,7 @@ struct MessageRowView: View {
             if let branch {
                 branchPager(branch)
             }
-            if message.status == .failed {
+            if message.isMine, message.status == .failed {
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
                         Circle().fill(Color.bbDanger).frame(width: 6, height: 6)
@@ -82,88 +86,63 @@ struct MessageRowView: View {
 
     @ViewBuilder
     private var bubble: some View {
-        if let modelError {
-            // 模型/上游错误:错误说明 + [重试],不伪装成 TA 说的话(F8)。
-            VStack(alignment: .leading, spacing: 8) {
-                BBInlineError(modelError)
-                Button("重试", action: onRetry)
-                    .font(.bbCaption.weight(.medium))
-                    .foregroundStyle(Color.bbAccent)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(message.images.enumerated()), id: \.offset) { _, image in imageThumbnail(image) }
+            ForEach(message.stickerIds, id: \.self) { mediaId in stickerBubble(mediaId) }
+            if let localImageData = message.localImageData, let uiImage = UIImage(data: localImageData) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 220, maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .padding(4)
-        } else if let streamingSegments {
-            streamingBubble(streamingSegments)
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(message.images.enumerated()), id: \.offset) { _, image in
-                    imageThumbnail(image)
-                }
-                ForEach(message.stickerIds, id: \.self) { mediaId in
-                    stickerBubble(mediaId)
-                }
-                if let localImageData = message.localImageData, let uiImage = UIImage(data: localImageData) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 220, maxHeight: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                if !message.text.isEmpty {
-                    BBBubble(message.text, style: message.isMine ? .outgoing : .incoming)
-                }
+            if !message.text.isEmpty {
+                BBBubble(message.text, style: message.isMine ? .outgoing : .incoming)
+            } else if isStreaming {
+                BBBubble("…", style: .incoming)
+                    .overlay { BreathingDot().padding(6) }
+                    .accessibilityLabel("正在生成回复")
             }
-        }
-    }
-
-    /// 流式气泡:空内容 = 呼吸圆点;有内容 = 逐段淡入(减弱动效时整段直接出现)。
-    @ViewBuilder
-    private func streamingBubble(_ segments: [String]) -> some View {
-        if segments.isEmpty {
-            BBBubble("…", style: .incoming)
-                .overlay { BreathingDot().padding(6) }
-                .accessibilityLabel("正在输入")
-        } else {
-            composedStreamingText(segments)
-                .bbMessageTextStyle()
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    Color.bbCard,
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
-                .onChange(of: segments.count) { _, _ in
-                    guard !reduceMotion else { return }
-                    newestSegmentFaded = false
-                    withAnimation(.easeIn(duration: 0.25)) {
-                        newestSegmentFaded = true
+            if !message.isMine, let failureDescription {
+                VStack(alignment: .leading, spacing: 8) {
+                    BBInlineError(failureDescription)
+                    if message.status != .unknown {
+                        Button("重试", action: onRetry)
+                            .font(.bbCaption.weight(.medium))
+                            .foregroundStyle(Color.bbAccent)
                     }
                 }
+                .padding(4)
+            }
         }
     }
 
-    /// 逐段拼接(AttributedString,iOS 26 起 Text 拼接已废弃);
-    /// 最新一段随 newestSegmentFaded 状态做淡入。
-    private func composedStreamingText(_ segments: [String]) -> Text {
-        var composed = AttributedString("")
-        for (index, segment) in segments.enumerated() {
-            var part = AttributedString(segment)
-            let isNewest = index == segments.count - 1
-            part.foregroundColor = Color.bbInk.opacity(isNewest && !newestSegmentFaded ? 0 : 1)
-            composed.append(part)
+    private var failureDescription: String? {
+        if let modelError { return modelError }
+        switch message.status {
+        case .error: return message.errorMessage ?? "生成失败，已保留收到的内容"
+        case .incomplete: return message.errorMessage ?? "回复未完成，已保留收到的内容"
+        case .cancelled: return "生成已取消"
+        case .unknown: return message.errorMessage ?? "无法识别消息状态"
+        default: return nil
         }
-        return Text(composed)
     }
 
     /// 气泡内图片缩略,点击全屏(P4)。
     private func imageThumbnail(_ image: ChatMessage.ImageRef) -> some View {
         Button {
-            onTapImage(image)
+            if avatarImages.failure(forAvatarUrl: image.url) != nil, let id = image.mediaId {
+                avatarImages.retry(mediaId: id)
+            } else { onTapImage(image) }
         } label: {
             Group {
                 if let uiImage = avatarImages.image(forAvatarUrl: image.url) {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
+                } else if avatarImages.failure(forAvatarUrl: image.url) != nil {
+                    Label("图片加载失败，点按重试", systemImage: "arrow.clockwise")
+                        .font(.bbCaption)
                 } else {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(Color.bbSeparator)
@@ -181,13 +160,16 @@ struct MessageRowView: View {
     /// 点击复用全屏查看通道。
     private func stickerBubble(_ mediaId: String) -> some View {
         Button {
-            onTapImage(.sticker(mediaId: mediaId))
+            if avatarImages.failure(forMediaId: mediaId) != nil { avatarImages.retry(mediaId: mediaId) }
+            else { onTapImage(.sticker(mediaId: mediaId)) }
         } label: {
             Group {
                 if let uiImage = avatarImages.image(forMediaId: mediaId) {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
+                } else if avatarImages.failure(forMediaId: mediaId) != nil {
+                    Label("加载失败，点按重试", systemImage: "arrow.clockwise").font(.bbCaption)
                 } else {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Color.bbSeparator.opacity(0.4))
@@ -240,7 +222,7 @@ struct MessageRowView: View {
     /// TA 气泡下方:✦ 记忆召回提示 + 消耗小字(灰褐次要色,设计基调 §0)。
     @ViewBuilder
     private var metadataLine: some View {
-        if !message.isMine, modelError == nil, recallCount != nil || tokenUsageText != nil {
+        if !message.isMine, recallCount != nil || tokenUsageText != nil {
             HStack(spacing: 10) {
                 if let recallCount, recallCount > 0 {
                     Button(action: onShowRecall) {
@@ -337,19 +319,19 @@ struct QueuedMessageRow: View {
             MessageRowView(
                 message: ChatMessage(localId: "1", parentId: nil, role: .assistant, text: "今天过得怎么样?和我说说吧。", status: .complete),
                 characterName: "小满", characterAvatarUrl: nil,
-                branch: (1, 2), streamingSegments: nil,
+                branch: (1, 2), isStreaming: false,
                 recallCount: 2, tokenUsageText: "消耗 128 tokens", modelError: nil
             )
             MessageRowView(
                 message: ChatMessage(localId: "2", parentId: "1", role: .user, text: "还不错,下午喝了杏茶。", status: .complete),
                 characterName: "小满", characterAvatarUrl: nil,
-                branch: nil, streamingSegments: nil,
+                branch: nil, isStreaming: false,
                 recallCount: nil, tokenUsageText: nil, modelError: nil
             )
             MessageRowView(
-                message: ChatMessage(localId: "3", parentId: "2", role: .assistant, text: "", status: .running),
+                message: ChatMessage(localId: "3", parentId: "2", role: .assistant, text: "听起来是个不错的下午,茶温得刚刚好。", status: .running),
                 characterName: "小满", characterAvatarUrl: nil,
-                branch: nil, streamingSegments: ["听起来是个不错的下午,", "茶温得刚刚好。"],
+                branch: nil, isStreaming: true,
                 recallCount: nil, tokenUsageText: nil, modelError: nil
             )
             QueuedMessageRow(queued: .init(id: "q1", text: "等下跟你说个事", image: nil)) {}
@@ -367,19 +349,19 @@ struct QueuedMessageRow: View {
             MessageRowView(
                 message: ChatMessage(localId: "1", parentId: nil, role: .assistant, text: "今天过得怎么样?和我说说吧。", status: .complete),
                 characterName: "小满", characterAvatarUrl: nil,
-                branch: (2, 3), streamingSegments: nil,
+                branch: (2, 3), isStreaming: false,
                 recallCount: 1, tokenUsageText: nil, modelError: nil
             )
             MessageRowView(
                 message: ChatMessage(localId: "2", parentId: "1", role: .user, text: "发送失败的样子", status: .failed),
                 characterName: "小满", characterAvatarUrl: nil,
-                branch: nil, streamingSegments: nil,
+                branch: nil, isStreaming: false,
                 recallCount: nil, tokenUsageText: nil, modelError: nil
             )
             MessageRowView(
                 message: ChatMessage(localId: "3", parentId: "2", role: .assistant, text: "", status: .complete),
                 characterName: "小满", characterAvatarUrl: nil,
-                branch: nil, streamingSegments: nil,
+                branch: nil, isStreaming: false,
                 recallCount: nil, tokenUsageText: nil, modelError: "模型暂时不可用,稍后再试"
             )
         }

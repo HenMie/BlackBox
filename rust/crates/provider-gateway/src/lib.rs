@@ -1,5 +1,6 @@
 pub mod model_policy;
 pub mod text_runtime;
+pub mod text_stream;
 pub mod validation;
 
 pub use model_policy::{
@@ -11,6 +12,9 @@ pub use text_runtime::{
     TextRuntimeResolver, TextRuntimeResponse, TextRuntimeServiceError,
     execute_text_runtime_with_images, execute_text_runtime_with_thinking_mode,
     resolve_text_runtime_request,
+};
+pub use text_stream::{
+    TextRuntimeStream, TextRuntimeUsage, TextStreamEvent, execute_text_runtime_stream,
 };
 pub use validation::{
     ValidationError, ValidationProbe, official_validation_candidates,

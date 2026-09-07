@@ -18,6 +18,7 @@ pub mod moments;
 pub mod openapi;
 pub mod prompts;
 pub mod providers;
+pub mod run_journal;
 pub mod stickers;
 pub mod structured_messages;
 pub mod token_usage;
@@ -107,6 +108,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/conversations/{conversation_id}/runs",
             post(structured_messages::create_run),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/runs/{assistant_message_id}/cancel",
+            post(run_journal::cancel_run),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages/delete-from",

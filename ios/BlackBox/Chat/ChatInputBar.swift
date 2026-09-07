@@ -2,64 +2,89 @@ import SwiftUI
 import PhotosUI
 import DesignSystem
 
-/// P4 输入栏:玻璃材质;占位"和 TA 说点什么…";图片入口(相册选图,
-/// 预览后发送);➤ 杏茶实心圆钮。流式中也可输入并发送(进排队)。
-struct ChatInputBar: View {
+/// P4 输入栏(上下两段式):上半是输入区,下半是功能排——
+/// 图片 / 贴纸 / 模型选择药丸(以 accessory 注入)居左,➤ 杏茶实心圆钮居右。
+/// 玻璃材质 + 发丝线勾边;流式中也可输入并发送(进排队)。
+struct ChatInputBar<Accessory: View>: View {
     @Binding var text: String
     /// 选图完成(进入预览)。
     var onPickImage: (ChatStore.PendingImage) -> Void
     var onSend: () -> Void
     /// 贴纸面板入口(三期)。
     var onSticker: () -> Void = {}
+    /// 功能排左侧的附加内容(模型选择药丸;没有传 EmptyView)。
+    @ViewBuilder var accessory: () -> Accessory
 
     @State private var pickedItem: PhotosPickerItem?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            PhotosPicker(selection: $pickedItem, matching: .images) {
-                Image(systemName: "photo")
-                    .font(.title3)
-                    .foregroundStyle(Color.bbSubtext)
-                    .frame(width: 36, height: 36)
-            }
-            .accessibilityLabel("发送图片")
-
-            Button(action: onSticker) {
-                Image(systemName: "sticker")
-                    .font(.title3)
-                    .foregroundStyle(Color.bbSubtext)
-                    .frame(width: 36, height: 36)
-            }
-            .accessibilityLabel("发送贴纸")
-
+        VStack(alignment: .leading, spacing: 2) {
+            // 上半:输入区。
             TextField("和 TA 说点什么…", text: $text, axis: .vertical)
                 .font(.bbMessage)
                 .lineLimit(1 ... 5)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
 
-            Button(action: onSend) {
-                Image(systemName: "arrow.up")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.bbOnAccent)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        canSend ? Color.bbAccent : Color.bbSubtext.opacity(0.35),
-                        in: Circle()
-                    )
+            // 下半:功能排(图片 / 贴纸 / 模型药丸 … 发送)。
+            HStack(spacing: 4) {
+                PhotosPicker(selection: $pickedItem, matching: .images) {
+                    Image(systemName: "photo")
+                        .font(.body)
+                        .foregroundStyle(Color.bbSubtext)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("发送图片")
+
+                Button(action: onSticker) {
+                    Image(systemName: "face.smiling")
+                        .font(.body)
+                        .foregroundStyle(Color.bbSubtext)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("发送贴纸")
+
+                accessory()
+                    .padding(.leading, 2)
+
+                Spacer(minLength: 8)
+
+                Button(action: onSend) {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.bbOnAccent)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            canSend ? Color.bbAccent : Color.bbSubtext.opacity(0.35),
+                            in: Circle()
+                        )
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(!canSend)
+                // 可发状态切换是一颗小弹簧:按下之前就让人知道"活了"。
+                .animation(reduceMotion ? nil : .spring(duration: 0.25), value: canSend)
+                .accessibilityLabel("发送")
             }
-            .disabled(!canSend)
-            .accessibilityLabel("发送")
+            .padding(.horizontal, 8)
+            .padding(.bottom, 6)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
         .background(
             .regularMaterial,
             in: RoundedRectangle(cornerRadius: 22, style: .continuous)
         )
+        .overlay {
+            // 玻璃之上勾一圈发丝线,输入栏从纸面上浮起来的边界更清晰。
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
         .onChange(of: pickedItem) { _, item in
@@ -88,10 +113,26 @@ struct ChatInputBar: View {
     }
 }
 
+/// 无功能附加内容的便捷初始化(预览、测试用)。
+extension ChatInputBar where Accessory == EmptyView {
+    init(
+        text: Binding<String>,
+        onPickImage: @escaping (ChatStore.PendingImage) -> Void,
+        onSend: @escaping () -> Void,
+        onSticker: @escaping () -> Void = {}
+    ) {
+        self.init(text: text, onPickImage: onPickImage, onSend: onSend, onSticker: onSticker) {
+            EmptyView()
+        }
+    }
+}
+
 #Preview("浅色") {
     VStack {
         Spacer()
-        ChatInputBar(text: .constant("今天过得怎么样?"), onPickImage: { _ in }, onSend: {})
+        ChatInputBar(text: .constant("今天过得怎么样?"), onPickImage: { _ in }, onSend: {}) {
+            ModelSelectorPill(title: "默认模型", action: {})
+        }
         ChatInputBar(text: .constant(""), onPickImage: { _ in }, onSend: {})
     }
     .background(Color.bbBackground)
@@ -101,7 +142,9 @@ struct ChatInputBar: View {
 #Preview("深色") {
     VStack {
         Spacer()
-        ChatInputBar(text: .constant("今天过得怎么样?"), onPickImage: { _ in }, onSend: {})
+        ChatInputBar(text: .constant("今天过得怎么样?"), onPickImage: { _ in }, onSend: {}) {
+            ModelSelectorPill(title: "默认模型", action: {})
+        }
         ChatInputBar(text: .constant(""), onPickImage: { _ in }, onSend: {})
     }
     .background(Color.bbBackground)

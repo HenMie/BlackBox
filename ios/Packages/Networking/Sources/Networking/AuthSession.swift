@@ -26,7 +26,7 @@ struct RefreshService: Sendable {
         let retryable: Bool?
     }
 
-    /// 成功返回新 token 对;401/503 抛 RefreshFailure(AuthSession 记录错误码、
+    /// 成功返回新 token 对;401 抛 RefreshFailure(AuthSession 记录错误码、
     /// 清空 token 后对外抛 APIError.unauthenticated);其余错误原样上抛。
     /// refresh token 只进请求体,不出现在任何错误描述里。
     func refresh(refreshToken: String) async throws -> TokenPair {
@@ -53,10 +53,8 @@ struct RefreshService: Sendable {
             } catch {
                 throw APIError.decoding("refresh 响应解析失败: \(error.localizedDescription)")
             }
-        case 401, 503:
-            // 一次性 refresh token 被重放/吊销,或 Redis 不可用:
-            // 按契约客户端都应丢弃本地 token 对。稳定错误码随 RefreshFailure 上抛,
-            // 供 AuthSession 分类记录。
+        case 401:
+            // 只有认证失败能使会话失效，服务暂时不可用不能等同于吊销。
             let body = try? JSONDecoder().decode(ErrorBodyPayload.self, from: data)
             throw RefreshFailure(statusCode: http.statusCode, code: body?.code)
         default:
@@ -71,26 +69,16 @@ struct RefreshService: Sendable {
     }
 }
 
-/// 最近一次 refresh 失败的稳定错误码,按次记录(不含敏感信息)。
-private actor RefreshFailureLog {
-    private(set) var code: String?
-
-    func record(_ code: String?) {
-        self.code = code
-    }
-}
-
 /// 认证会话:聚合 TokenStore / RefreshCoordinator / refresh 执行体,
 /// 对 middleware 与 facade 暴露高层操作。
 public final class AuthSession: Sendable {
     public let tokenStore: TokenStore
     private let coordinator = RefreshCoordinator()
     private let refreshHandler: @Sendable (String) async throws -> TokenPair
-    private let failureLog = RefreshFailureLog()
 
     /// 最近一次 refresh 失败的稳定错误码(契约 §3),仅用于日志分类与本地文案映射。
     public var lastRefreshFailureCode: String? {
-        get async { await failureLog.code }
+        get async { await tokenStore.lastRefreshFailureCode }
     }
 
     convenience init(tokenStore: TokenStore, baseURL: URL, urlSession: URLSession) {
@@ -107,63 +95,56 @@ public final class AuthSession: Sendable {
     /// 收到 401 后的处理:
     /// - 若 access token 在失败请求之后已被别的并发请求刷新过,直接返回(调用方用新 token 重放即可);
     /// - 否则经 RefreshCoordinator 串行刷新并原子替换本地 token;
-    /// - refresh 失败(401/503)记录稳定错误码、清空本地 token,抛 unauthenticated;
-    /// - 刷新完成前会话已被清理/换账号时,迟到的 token 对不写回新会话。
-    func refreshAfterUnauthorized(failedAccessToken: String?) async throws {
-        if let current = await tokenStore.currentAccessToken,
+    /// - refresh 401 只清理原会话；换账号后的旧请求以取消结束，不重放到新账号。
+    func refreshAfterUnauthorized(failedAccessToken: String?, sessionGeneration: UInt64? = nil) async throws {
+        let snapshot = try await tokenStore.snapshot()
+        if let sessionGeneration, snapshot.sessionGeneration != sessionGeneration {
+            throw CancellationError()
+        }
+        if let current = snapshot.accessToken,
            failedAccessToken == nil || current != failedAccessToken {
             return
         }
-        guard let refreshToken = await tokenStore.currentRefreshToken() else {
-            await tokenStore.clear()
-            throw APIError.unauthenticated
-        }
-        let generation = await tokenStore.generation
-        do {
-            let pair = try await coordinator.refresh { [refreshHandler, tokenStore, failureLog] in
-                do {
-                    let pair = try await refreshHandler(refreshToken)
-                    // 代际未变才写回;已变说明期间发生了清理/重新登录,
-                    // 旧会话的结果丢弃(服务端已轮换,本地新会话不受影响)。
-                    _ = try await tokenStore.setTokens(pair, ifUnchangedSince: generation)
-                    return pair
-                } catch let failure as RefreshFailure {
-                    await failureLog.record(failure.code)
-                    throw APIError.unauthenticated
-                }
-            }
-            _ = pair
-        } catch let error as APIError {
-            if case .unauthenticated = error {
-                await tokenStore.clear()
-            }
-            throw error
-        }
+        try await refresh(snapshot: snapshot)
     }
 
     /// 主动刷新(集成测试 / 调试界面用)。
     public func refreshNow() async throws {
-        guard let refreshToken = await tokenStore.currentRefreshToken() else {
+        try await refresh(snapshot: tokenStore.snapshot())
+    }
+
+    private func refresh(snapshot: TokenStore.Snapshot) async throws {
+        guard snapshot.refreshToken != nil else {
+            try await tokenStore.clear(ifSessionUnchangedSince: snapshot.sessionGeneration)
             throw APIError.unauthenticated
         }
-        let generation = await tokenStore.generation
-        do {
-            let pair = try await coordinator.refresh { [refreshHandler, tokenStore, failureLog] in
-                do {
-                    let pair = try await refreshHandler(refreshToken)
-                    _ = try await tokenStore.setTokens(pair, ifUnchangedSince: generation)
-                    return pair
-                } catch let failure as RefreshFailure {
-                    await failureLog.record(failure.code)
-                    throw APIError.unauthenticated
+        _ = try await coordinator.refresh(sessionGeneration: snapshot.sessionGeneration) { [refreshHandler, tokenStore] in
+            let latest = try await tokenStore.snapshot()
+            guard latest.sessionGeneration == snapshot.sessionGeneration else {
+                throw CancellationError()
+            }
+            // 进入串行区之前可能已完成一次轮换，不能再次消费捕获的旧 refresh token。
+            if latest.generation != snapshot.generation,
+               let access = latest.accessToken, let refresh = latest.refreshToken {
+                return TokenPair(accessToken: access, refreshToken: refresh)
+            }
+            guard let refreshToken = latest.refreshToken else { throw APIError.unauthenticated }
+            do {
+                let pair = try await refreshHandler(refreshToken)
+                guard try await tokenStore.setTokens(pair, ifUnchangedSince: latest.generation) else {
+                    throw CancellationError()
                 }
+                return pair
+            } catch let failure as RefreshFailure {
+                guard try await tokenStore.clear(
+                    ifSessionUnchangedSince: latest.sessionGeneration,
+                    failureCode: failure.code
+                ) else { throw CancellationError() }
+                throw APIError.unauthenticated
             }
-            _ = pair
-        } catch let error as APIError {
-            if case .unauthenticated = error {
-                await tokenStore.clear()
-            }
-            throw error
+        }
+        guard await tokenStore.sessionGeneration == snapshot.sessionGeneration else {
+            throw CancellationError()
         }
     }
 }

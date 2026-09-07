@@ -80,6 +80,11 @@ final class ChatTreeTests: XCTestCase {
         XCTAssertEqual(path.map(\.id), ["a", "b2", "d"])
     }
 
+    func testLatestHistoryWindowIsVisibleWithAnUnloadedParent() {
+        let messages = [message("m50", parent: "m49", order: 50), message("m51", parent: "m50", order: 51)]
+        XCTAssertEqual(ChatTree.activePath(messages: messages, headId: "m51", choices: [:]).map(\.id), ["m50", "m51"])
+    }
+
     func testActivePathEmptyMessages() {
         XCTAssertTrue(ChatTree.activePath(messages: [], headId: nil, choices: [:]).isEmpty)
     }

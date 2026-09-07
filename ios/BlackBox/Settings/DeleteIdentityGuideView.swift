@@ -83,7 +83,7 @@ struct DeleteIdentityGuideView: View {
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("删除「\(identity.username)」")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
@@ -159,7 +159,9 @@ struct DeleteIdentityGuideView: View {
                         .textCase(nil)
                 }
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
             .scrollContentBackground(.hidden)
         }
     }

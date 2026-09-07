@@ -15,10 +15,19 @@ struct CharacterDetailView: View {
     var onEdited: (CharacterSummary) -> Void = { _ in }
     /// 伙伴被删除(编辑页内二次确认后):上层负责把本页弹出导航栈。
     var onDeleted: () -> Void = {}
+    /// 聊天页头像 zoom 转场的命名空间与源 ID(从伙伴列表进入时为 nil,无转场)。
+    var zoomNamespace: Namespace.ID? = nil
+    var zoomSourceID: String = "partnerAvatar"
 
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: CharacterDetailStore
+    /// 区块错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var appeared = false
+    /// 光环呼吸(慢速 2.8s 往返,减弱动效下常亮)。
+    @State private var haloBreathing = false
     @State private var editTarget: CharacterSummary?
     @State private var showMemoryList = false
     @State private var showDiaryList = false
@@ -36,10 +45,14 @@ struct CharacterDetailView: View {
         client: BlackBoxClient,
         onSessionExpired: @escaping () -> Void,
         onEdited: @escaping (CharacterSummary) -> Void = { _ in },
-        onDeleted: @escaping () -> Void = {}
+        onDeleted: @escaping () -> Void = {},
+        zoomNamespace: Namespace.ID? = nil,
+        zoomSourceID: String = "partnerAvatar"
     ) {
         self.onEdited = onEdited
         self.onDeleted = onDeleted
+        self.zoomNamespace = zoomNamespace
+        self.zoomSourceID = zoomSourceID
         _store = State(initialValue: CharacterDetailStore(
             character: character,
             client: client,
@@ -48,14 +61,28 @@ struct CharacterDetailView: View {
     }
 
     var body: some View {
+        // 从聊天页头像进入:系统 zoom 导航转场(头像放大展开成本页);
+        // 从伙伴列表进入:保持系统默认推入。
+        if let zoomNamespace {
+            detailContent
+                .navigationTransition(.zoom(sourceID: zoomSourceID, in: zoomNamespace))
+        } else {
+            detailContent
+        }
+    }
+
+    /// 页面主体(zoom 转场修饰按命名空间有无在外层套用)。
+    private var detailContent: some View {
         ScrollView {
             VStack(spacing: 20) {
                 profileCard
                     .padding(.top, 28)
+                    .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
                 BBPrimaryButton("和 TA 聊天", isLoading: store.isStartingChat) {
                     Task { await openChat() }
                 }
                 .padding(.horizontal, 48)
+                .bbStaggeredEntrance(appeared: appeared, order: 1, reduceMotion: reduceMotion)
                 // §5「换个身份聊」:仅多身份用户可见(单身份零噪音)。
                 if appState.identity.showsIdentityUI {
                     Button("换个身份聊") { showIdentitySheet = true }
@@ -64,16 +91,27 @@ struct CharacterDetailView: View {
                 }
                 personaSection
                     .padding(.horizontal, 16)
+                    .bbStaggeredEntrance(appeared: appeared, order: 2, reduceMotion: reduceMotion)
                 memorySection
                     .padding(.horizontal, 16)
+                    .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
                 diarySection
                     .padding(.horizontal, 16)
+                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
                 momentsSection
                     .padding(.horizontal, 16)
+                    .bbStaggeredEntrance(appeared: appeared, order: 5, reduceMotion: reduceMotion)
             }
             .padding(.bottom, 32)
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
+        .onAppear {
+            appeared = true
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
+                haloBreathing = true
+            }
+        }
         .navigationTitle(store.character.name)
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
@@ -118,7 +156,11 @@ struct CharacterDetailView: View {
             )
         }
         .navigationDestination(item: $diaryDetailTarget) { entry in
-            DiaryDetailView(entry: entry, characterName: store.character.name)
+            DiaryDetailView(
+                entry: entry, characterName: store.character.name,
+                memoryEnabled: store.character.memoryEnabled,
+                onRetryMemorySync: { await store.diary.retryMemorySync(entryId: $0) }
+            )
         }
         .navigationDestination(item: $chatTarget) { target in
             ChatView(target: target)
@@ -153,6 +195,14 @@ struct CharacterDetailView: View {
                 avatarUrl: store.character.avatarUrl,
                 size: 96
             )
+            .background {
+                // 笔记本封面的徽章:一圈杏茶淡染光环托起头像(全页唯一装饰性主色),
+                // 2.8s 慢呼吸,减弱动效时常亮。
+                Circle()
+                    .fill(Color.bbAccentTint(for: colorScheme))
+                    .frame(width: 116, height: 116)
+                    .scaleEffect(haloBreathing ? 1.05 : 1.0)
+            }
             Text(store.character.name)
                 .font(.bbLargeTitle)
                 .foregroundStyle(Color.bbInk)
@@ -165,11 +215,11 @@ struct CharacterDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "共同记忆 X 条 · 相识于 <创建日期>";记忆区不可用时只保留相识日期(不撒谎)。
+    /// "✦ 共同记忆 X 条 · 相识于 <创建日期>";记忆区不可用时只保留相识日期(不撒谎)。
     private var subtitle: String {
         let met = store.character.createdAt.formatted(.dateTime.year().month().day())
         if store.memories.phase == .loaded, !store.memories.isMemoryDisabled {
-            return "共同记忆 \(store.memories.totalCount) 条 · 相识于 \(met)"
+            return "✦ 共同记忆 \(store.memories.totalCount) 条 · 相识于 \(met)"
         }
         return "相识于 \(met)"
     }
@@ -182,6 +232,19 @@ struct CharacterDetailView: View {
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbSubtext)
             Text(title)
+                .font(.bbListTitle)
+                .foregroundStyle(Color.bbInk)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 记忆区专用标题:✦ 是记忆召回的品牌语义符号(§8),这里用它代替 SF Symbol。
+    private var memorySectionHeader: some View {
+        HStack(spacing: 6) {
+            Text("✦")
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbAccent)
+            Text("TA 的记忆")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
         }
@@ -240,6 +303,11 @@ struct CharacterDetailView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     // MARK: - 记忆预览
@@ -247,7 +315,7 @@ struct CharacterDetailView: View {
     private var memorySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                sectionHeader("TA 的记忆", systemImage: "brain")
+                memorySectionHeader
                 Spacer()
                 if store.memories.phase == .loaded, !store.memories.items.isEmpty {
                     Button {
@@ -284,6 +352,11 @@ struct CharacterDetailView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     private var memorySkeleton: some View {
@@ -364,7 +437,7 @@ struct CharacterDetailView: View {
             case .failed:
                 // 行内错误重试,只影响该区块。
                 Button {
-                    Task { await store.diary.load() }
+                    Task { await store.diary.load(timeZone: appState.timezoneSelection.timeZone) }
                 } label: {
                     memoryMessage("日记没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
                 }
@@ -383,6 +456,11 @@ struct CharacterDetailView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     /// 最新 3 条预览:日期 + 开头几行,点行进详情。
@@ -449,6 +527,11 @@ struct CharacterDetailView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     /// 催更按钮:同步 LLM 生成,进行中显示"TA 正在想…"(按钮禁用防重复)。
@@ -531,7 +614,7 @@ struct CharacterDetailView: View {
 
     private func prepareAndLoad() async {
         async let memories: () = store.memories.load()
-        async let diary: () = store.diary.load()
+        async let diary: () = store.diary.load(timeZone: appState.timezoneSelection.timeZone)
         async let persona: () = store.loadPersonaTemplate()
         async let moments: () = store.moments.load()
         _ = await (memories, diary, persona, moments)

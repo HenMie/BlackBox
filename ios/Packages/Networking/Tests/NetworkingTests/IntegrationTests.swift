@@ -1,11 +1,12 @@
 import Foundation
+import OpenAPIURLSession
 import XCTest
 @testable import Networking
 
 /// 打本地 Rust 后端(http://127.0.0.1:8080)的端到端集成测试。
 ///
-/// 后端不可达时整体 graceful skip;run 步骤在"无可用模型"4xx 下单独 skip,
-/// 但之前的 register / login / me / 建角色 / 建会话 / 消息列表步骤必须全部通过。
+/// 手动选择真实环境后运行。不可达、模型错误或终态缺失均报告失败，
+/// 不以跳过或 error 事件替代完整聊天成功证据。
 final class IntegrationTests: XCTestCase {
 
     private var baseURL: URL {
@@ -14,6 +15,78 @@ final class IntegrationTests: XCTestCase {
             return url
         }
         return URL(string: "http://127.0.0.1:8080")!
+    }
+
+    func testMediaBytesReplayAndAccountIsolation() async throws {
+        func registeredClient() async throws -> BlackBoxClient {
+            let client = BlackBoxClient(
+                baseURL: baseURL,
+                refreshTokenStorage: InMemoryRefreshTokenStorage(),
+                urlSession: URLSession(configuration: .ephemeral)
+            )
+            let suffix = UUID().uuidString.prefix(8).lowercased()
+            try await client.register(email: "it-media-\(suffix)@example.com", password: "test-pass-\(suffix)", username: "it-media-\(suffix)")
+            return client
+        }
+        let owner = try await registeredClient()
+        let stranger = try await registeredClient()
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        let key = IdempotencyKey.make()
+        let uploaded = try await owner.uploadFile(data: png, filename: "acceptance.png", idempotencyKey: key)
+        XCTAssertEqual(uploaded.mimeType, "image/png")
+        let replayed = try await owner.uploadFile(data: png, filename: "acceptance.png", idempotencyKey: key)
+        XCTAssertEqual(replayed.id, uploaded.id)
+        let received = try await owner.mediaData(id: uploaded.id)
+        XCTAssertEqual(received, png)
+        do {
+            _ = try await stranger.mediaData(id: uploaded.id)
+            XCTFail("另一个账号不应读取媒体")
+        } catch let APIError.http(statusCode, _, _, retryable) {
+            XCTAssertEqual(statusCode, 404)
+            XCTAssertFalse(retryable)
+        }
+        try await owner.logout()
+        try await stranger.logout()
+    }
+
+    func testDiaryGenerationAndListRoundTrip() async throws {
+        let urlSession = URLSession(configuration: .ephemeral)
+        let client = BlackBoxClient(baseURL: baseURL, refreshTokenStorage: InMemoryRefreshTokenStorage(), urlSession: urlSession)
+        let suffix = UUID().uuidString.prefix(8).lowercased()
+        try await client.register(email: "it-diary-\(suffix)@example.com", password: "test-pass-\(suffix)", username: "it-diary-\(suffix)")
+        _ = try await client.updateMe(timezone: "UTC")
+        let character = try await client.createCharacter(name: "集成测试日记角色")
+        let conversation = try await client.createConversation(characterId: character.id, title: "日记上下文")
+        let message = try await client.upsertMessage(conversationId: conversation.id, messageId: UUID().uuidString, parts: [.text("今天一起去公园散步，看见了盛开的花，心情很好。")])
+        try await client.updateBranchHead(conversationId: conversation.id, messageId: message.id)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let date = formatter.string(from: Date())
+        let generatedClient = Client(
+            serverURL: baseURL,
+            configuration: .init(dateTranscoder: LenientISO8601DateTranscoder()),
+            transport: URLSessionTransport(configuration: .init(session: urlSession)),
+            middlewares: [AuthMiddleware(session: client.session)]
+        )
+        let output = try await generatedClient.generateDiary(body: .json(.init(characterId: character.id, targetDate: date)))
+        guard case let .ok(response) = output else {
+            XCTFail("真实日记生成未返回 200: \(String(describing: output))")
+            return
+        }
+        let entry = try response.body.json
+        XCTAssertFalse(entry.content.isEmpty)
+        XCTAssertEqual(entry.entryDate, date)
+        XCTAssertEqual(entry.characterId, character.id)
+        let listed = try await client.listDiaryEntries(characterId: character.id, from: date, to: date)
+        XCTAssertEqual(listed.entries.first(where: { $0.id == entry.id })?.content, entry.content)
+        let operationId = try XCTUnwrap(entry.memoryOperationId)
+        try await waitForMemoryOperation(characterId: character.id, operationId: operationId, client: client, urlSession: urlSession)
+        let completed = try await client.listDiaryEntries(characterId: character.id, from: date, to: date)
+        XCTAssertEqual(completed.entries.first(where: { $0.id == entry.id })?.memorySyncStatus, "completed")
+        try await client.deleteCharacter(id: character.id)
+        try await client.logout()
     }
 
     func testFullAuthChatFlow() async throws {
@@ -25,11 +98,7 @@ final class IntegrationTests: XCTestCase {
         )
 
         // 0. 可达性探测
-        do {
-            _ = try await client.registerStatus()
-        } catch {
-            throw XCTSkip("后端不可达(\(baseURL)): \(error.localizedDescription),跳过集成测试")
-        }
+        _ = try await client.registerStatus()
 
         // 1. 注册(随机邮箱)
         let suffix = UUID().uuidString.prefix(8).lowercased()
@@ -37,7 +106,7 @@ final class IntegrationTests: XCTestCase {
         let password = "test-pass-\(suffix)"
         let username = "it-\(suffix)"
         try await client.register(email: email, password: password, username: username)
-        let loggedInAfterRegister = await client.isLoggedIn
+        let loggedInAfterRegister = try await client.isLoggedIn
         XCTAssertTrue(loggedInAfterRegister)
 
         // 2. 登录
@@ -81,26 +150,37 @@ final class IntegrationTests: XCTestCase {
         XCTAssertTrue(afterDelete.messages.isEmpty)
         XCTAssertNil(afterDelete.headId)
 
-        // 6. 发起 run 收 SSE,直到 done 或 error
-        do {
-            var eventTypes: [String] = []
-            for try await event in client.streamRun(conversationId: conversation.id, text: "你好,集成测试") {
-                eventTypes.append(event.type)
-                if event.type == "done" || event.type == "error" { break }
+        // 6. A successful acceptance requires body text and a committed done.
+        var sawDone = false
+        var receivedText = ""
+        var memoryOperationId: String?
+        for try await event in client.streamRun(conversationId: conversation.id, text: "你好,请用一句话介绍这次集成测试") {
+            if event.type == "error" {
+                throw APIError.transport("真实模型返回 error 事件: \(String(describing: event.data))")
             }
-            XCTAssertTrue(
-                eventTypes.contains("done") || eventTypes.contains("error"),
-                "SSE 流应以 done 或 error 收尾,实际事件: \(eventTypes)"
-            )
-        } catch let error as APIError where error.isLikelyNoModelAvailable {
-            throw XCTSkip("后端无可用模型 preset,跳过 run 步骤: \(error)")
+            if event.type == "content_chunk", case let .object(data) = event.data,
+               case let .string(text) = data["content"] { receivedText += text }
+            if event.type == "memory_retain", case let .object(data) = event.data,
+               case let .string(operationId) = data["operation_id"] { memoryOperationId = operationId }
+            if event.type == "done" {
+                guard case let .object(data) = event.data, data["status"] == .string("complete") else {
+                    throw APIError.decoding("真实聊天 run 未以 complete 终态结束")
+                }
+                sawDone = true
+            }
         }
+        XCTAssertTrue(sawDone)
+        XCTAssertFalse(receivedText.isEmpty)
+        let history = try await client.listMessages(conversationId: conversation.id)
+        XCTAssertEqual(history.messages.last(where: { $0.role == "assistant" })?.textContent, receivedText)
+        try await waitForMemoryOperation(characterId: character.id, operationId: XCTUnwrap(memoryOperationId), client: client, urlSession: urlSession)
+        try await client.deleteCharacter(id: character.id)
 
         // 7. logout
-        let oldRefreshToken = await client.session.tokenStore.currentRefreshToken()
+        let oldRefreshToken = try await client.session.tokenStore.currentRefreshToken()
         XCTAssertNotNil(oldRefreshToken)
         try await client.logout()
-        let loggedInAfterLogout = await client.isLoggedIn
+        let loggedInAfterLogout = try await client.isLoggedIn
         XCTAssertFalse(loggedInAfterLogout)
 
         // 8. refresh 重放应 401(一次性 refresh token,logout 已吊销)
@@ -112,9 +192,30 @@ final class IntegrationTests: XCTestCase {
         }
     }
 
+    // Real extraction includes an asynchronous worker and model call, so allow 120s.
+    private func waitForMemoryOperation(characterId: String, operationId: String, client: BlackBoxClient, urlSession: URLSession) async throws {
+        let deadline = Date().addingTimeInterval(120)
+        while Date() < deadline {
+            let accessToken = await client.session.tokenStore.currentAccessToken
+            let token = try XCTUnwrap(accessToken)
+            var request = URLRequest(url: baseURL.appending(path: "api/v1/memory/\(characterId)/operations/\(operationId)"))
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await urlSession.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            let operation = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let status = try XCTUnwrap(operation["status"] as? String)
+            if status == "completed" { return }
+            if status == "failed" || status == "cancelled" {
+                throw APIError.transport("Memory operation \(status): \(operation["error_message"] ?? "")")
+            }
+            try await Task.sleep(for: .seconds(2))
+        }
+        throw APIError.transport("Memory operation did not complete within 120s")
+    }
+
     /// 三期动态真链路:generate(手动催更)→ feed 回读(混合 / 单伙伴过滤)→
     /// 点赞 toggle → 评论(归因身份)→ TA 的 AI 回复异步落库(轮询 interactions,
-    /// 依赖本地 dev worker 在跑)。无可用模型时 generate 步骤整体 skip。
+    /// 依赖所选环境的 worker 在跑)。无可用模型或上游失败均记录为验收失败。
     func testMomentsFeedInteractionFlow() async throws {
         let urlSession = URLSession(configuration: .ephemeral)
         let client = BlackBoxClient(
@@ -124,11 +225,7 @@ final class IntegrationTests: XCTestCase {
         )
 
         // 0. 可达性探测
-        do {
-            _ = try await client.registerStatus()
-        } catch {
-            throw XCTSkip("后端不可达(\(baseURL)): \(error.localizedDescription),跳过集成测试")
-        }
+        _ = try await client.registerStatus()
 
         // 1. 注册 + 身份(评论归因用:取默认身份,注册即自带)
         let suffix = UUID().uuidString.prefix(8).lowercased()
@@ -146,16 +243,8 @@ final class IntegrationTests: XCTestCase {
         // 2. 建伙伴
         let character = try await client.createCharacter(name: "集成测试动态角色")
 
-        // 3. 手动催更(trigger=manual;无模型 preset 时 409 整体 skip;
-        //    上游模型网关 5xx(如代理 502)按环境不可用 skip,稍后重跑)
-        let moment: Components.Schemas.MomentResponse
-        do {
-            moment = try await client.generateMoment(characterId: character.id, triggerType: "manual")
-        } catch let error as APIError where error.isLikelyNoModelAvailable {
-            throw XCTSkip("后端无可用模型 preset,跳过动态集成测试: \(error)")
-        } catch let error as APIError where error.isTransientUpstreamFailure {
-            throw XCTSkip("上游模型网关临时故障(5xx),环境不可用,稍后重跑: \(error)")
-        }
+        // 3. Model/environment failures remain failed acceptance results.
+        let moment = try await client.generateMoment(characterId: character.id, triggerType: "manual")
         XCTAssertEqual(moment.characterId, character.id)
         XCTAssertEqual(moment.triggerType, "manual")
         XCTAssertFalse(moment.content.isEmpty, "生成的动态应有正文")
@@ -175,8 +264,8 @@ final class IntegrationTests: XCTestCase {
         // 6. 点赞 toggle:赞上 → feed 回读 user_liked + 计数;再 toggle 取消
         let liked = try await client.likeMoment(momentId: moment.id)
         XCTAssertTrue(liked, "首次点赞应返回 liked=true")
-        var reread = try await client.momentsFeed(characterId: character.id, limit: 5)
-        var row = reread.moments.first { $0.id == moment.id }
+        let reread = try await client.momentsFeed(characterId: character.id, limit: 5)
+        let row = reread.moments.first { $0.id == moment.id }
         XCTAssertEqual(row?.userLiked, true)
         XCTAssertEqual(row?.likeCount, 1, "点赞后计数应为 1")
         let unliked = try await client.likeMoment(momentId: moment.id)
@@ -203,7 +292,7 @@ final class IntegrationTests: XCTestCase {
         var reply: Components.Schemas.MomentInteractionResponse?
         while reply == nil && Date.now < deadline {
             let rows = try await client.listMomentInteractions(momentId: moment.id)
-            reply = rows.first { $0.actorType == "character" && $0.interactionType == "comment" }
+            reply = rows.first { $0.actorType == "ai" && $0.interactionType == "comment" }
             if reply == nil {
                 try await Task.sleep(for: .seconds(2))
             }

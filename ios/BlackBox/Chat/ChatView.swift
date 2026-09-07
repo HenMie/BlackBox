@@ -25,8 +25,14 @@ struct ChatView: View {
     @State private var modelSelector: ModelSelectorStore?
     /// A4 查看层:"查看设定与消耗"弹层的 prompt 区(按会话懒加载)。
     @State private var promptContext: ConversationPromptStore?
+    /// 智能贴纸推荐:按草稿关键词匹配"我的贴纸",输入栏上方浮出推荐条。
+    @State private var suggestionStore: StickerSuggestionStore?
+    /// 头像 → 伙伴主页的 zoom 转场命名空间(顶栏头像为源,主页为落点)。
+    @Namespace private var partnerZoom
     @State private var showModelPicker = false
     @State private var draft = ""
+    /// 发送轻触觉反馈触发器(点发送 +1)。
+    @State private var sendHaptic = 0
     @State private var previewImage: ChatStore.PendingImage?
     @State private var fullscreenImage: ChatMessage.ImageRef?
     @State private var showStickerPicker = false
@@ -41,6 +47,8 @@ struct ChatView: View {
     @State private var showTeaching = false
     /// 显示消耗开关(P8 设置页绑同一个 key,默认关)。
     @AppStorage("bb.showTokenUsage") private var showTokenUsage = false
+    /// 空态错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var emptyAppeared = false
 
     /// 写死的破冰提示词(P4 空态,客户端写死 3 条)。
     private static let icebreakers = ["今天过得怎么样?", "给我讲讲你吧", "最近有什么开心的事?"]
@@ -55,31 +63,49 @@ struct ChatView: View {
             if let store {
                 connectionBanner(store)
                 content(store)
-                // A5 模型选择器入口:输入栏上方左对齐的小药丸。
-                if let modelSelector {
-                    ModelSelectorPill(
-                        title: modelSelector.pillTitle,
-                        isDisabled: modelSelector.isSelectionDisabled
-                    ) {
-                        showModelPicker = true
-                    }
+                // 智能贴纸推荐:草稿关键词命中时浮出,点选即发(不动草稿)。
+                if let error = suggestionStore?.errorMessage {
+                    Text(error).font(.bbCaption).foregroundStyle(Color.bbSubtext)
+                }
+                if let suggestionStore, let suggestion = suggestionStore.suggestion {
+                    StickerSuggestionStrip(
+                        sticker: suggestion,
+                        onPick: {
+                            store.send(stickerMediaId: suggestion.mediaId)
+                            suggestionStore.notePicked()
+                            sendHaptic += 1
+                        },
+                        onDismiss: { suggestionStore.dismiss() }
+                    )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
                 }
                 ChatInputBar(text: $draft) { image in
                     previewImage = image
                 } onSend: {
                     store.send(text: draft)
                     draft = ""
+                    sendHaptic += 1
                 } onSticker: {
                     showStickerPicker = true
+                } accessory: {
+                    // A5 模型选择器:功能排左侧的药丸(按会话切换)。
+                    if let modelSelector {
+                        ModelSelectorPill(
+                            title: modelSelector.pillTitle,
+                            isDisabled: modelSelector.isSelectionDisabled
+                        ) {
+                            showModelPicker = true
+                        }
+                    }
                 }
             } else {
                 Spacer()
             }
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
         .toolbar(.hidden, for: .tabBar)
@@ -108,6 +134,11 @@ struct ChatView: View {
         .onChange(of: store?.readCount) { _, count in
             if let count { onMarkRead(count) }
         }
+        .onChange(of: draft) { _, text in
+            suggestionStore?.update(draft: text)
+        }
+        // 推荐条浮出/收起:0.25s 小弹簧,减弱动效时直出直没。
+        .animation(reduceMotion ? nil : .spring(duration: 0.25), value: suggestionStore?.suggestion)
         .onChange(of: store?.recallCountByMessage.count) { _, count in
             // 首次出现 ✦:一次性教学气泡。
             if let count, count > 0, !teachingDone { showTeaching = true }
@@ -125,7 +156,9 @@ struct ChatView: View {
                     onDeleted: {
                         detailCharacter = nil
                         onCharacterDeleted()
-                    }
+                    },
+                    zoomNamespace: partnerZoom,
+                    zoomSourceID: "partnerAvatar"
                 )
             }
         .sheet(item: $previewImage) { image in
@@ -175,6 +208,11 @@ struct ChatView: View {
             get: { store?.toast },
             set: { store?.toast = $0 }
         ))
+        // 发送 = 轻点触;一轮流式落地 = 成功轻触(只在 true→false 沿触发)。
+        .sensoryFeedback(.impact(weight: .light), trigger: sendHaptic)
+        .sensoryFeedback(.success, trigger: store?.isStreaming ?? false) { old, new in
+            old && !new
+        }
         .overlay { teachingOverlay }
     }
 
@@ -235,18 +273,32 @@ struct ChatView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// 空态:3 条写死破冰提示词气泡,点了就发(F4)。
+    /// 空态:✦ 签名 + TA 头像 + 3 条写死破冰提示词(TA 位气泡样式,点了就发,F4)。
+    /// 首次出现错落入场(✦ → 头像 → 标题 → 破冰词),减弱动效时直接到位。
     private func emptyState(_ store: ChatStore) -> some View {
         VStack(spacing: 14) {
             Spacer()
             Text("✦")
-                .font(.system(size: 26))
+                .font(.system(size: 22))
                 .foregroundStyle(Color.bbAccent.opacity(0.18))
+                .opacity(emptyAppeared ? 1 : 0)
+                .animation(reduceMotion ? nil : .spring(duration: 0.45), value: emptyAppeared)
+            CharacterAvatarView(
+                name: target.characterName,
+                avatarUrl: target.characterAvatarUrl,
+                size: 64
+            )
+            .opacity(emptyAppeared ? 1 : 0)
+            .offset(y: emptyAppeared ? 0 : 10)
+            .animation(reduceMotion ? nil : .spring(duration: 0.45).delay(0.06), value: emptyAppeared)
             Text("和 \(target.characterName) 说点什么吧")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
+                .opacity(emptyAppeared ? 1 : 0)
+                .offset(y: emptyAppeared ? 0 : 10)
+                .animation(reduceMotion ? nil : .spring(duration: 0.45).delay(0.12), value: emptyAppeared)
             VStack(spacing: 10) {
-                ForEach(Self.icebreakers, id: \.self) { prompt in
+                ForEach(Array(Self.icebreakers.enumerated()), id: \.element) { index, prompt in
                     Button {
                         store.send(text: prompt)
                     } label: {
@@ -259,8 +311,19 @@ struct ChatView: View {
                                 Color.bbCard,
                                 in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                             )
+                            .overlay {
+                                // 与 TA 气泡同款发丝线:破冰词是 TA 递过来的第一句话。
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(Color.bbSeparator, lineWidth: 0.5)
+                            }
                     }
                     .buttonStyle(.plain)
+                    .opacity(emptyAppeared ? 1 : 0)
+                    .offset(y: emptyAppeared ? 0 : 12)
+                    .animation(
+                        reduceMotion ? nil : .spring(duration: 0.45).delay(0.18 + Double(index) * 0.06),
+                        value: emptyAppeared
+                    )
                 }
             }
             .padding(.top, 8)
@@ -268,13 +331,14 @@ struct ChatView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity)
+        .onAppear { emptyAppeared = true }
     }
 
     // MARK: - 消息流
 
     private func messageList(_ store: ChatStore) -> some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 0) {
                 if store.isShowingStaleCache {
                     Text("内容可能不是最新")
                         .font(.bbCaption)
@@ -305,34 +369,65 @@ struct ChatView: View {
     }
 
     /// 消息行 + >5 分钟间隔的灰褐时间标(P4)。
+    /// 同侧连续消息聚成一簇:簇内收紧到 3、簇间松开 12;
+    /// TA 侧头像只落在簇尾一条(中间条头像位留空保持对齐)。
     @ViewBuilder
     private func messageRows(_ store: ChatStore) -> some View {
         let displayed = store.displayedMessages
         ForEach(Array(displayed.enumerated()), id: \.element.id) { index, message in
-            if index > 0,
-               message.createdAt.timeIntervalSince(displayed[index - 1].createdAt) > 5 * 60 {
+            let gapBefore = index > 0
+                && message.createdAt.timeIntervalSince(displayed[index - 1].createdAt) > 5 * 60
+            let sameSideAsPrev = index > 0 && displayed[index - 1].isMine == message.isMine
+            let groupedWithPrev = sameSideAsPrev && !gapBefore
+            let gapAfter = index < displayed.count - 1
+                && displayed[index + 1].createdAt.timeIntervalSince(message.createdAt) > 5 * 60
+            let isClusterTail = index == displayed.count - 1
+                || displayed[index + 1].isMine != message.isMine
+                || gapAfter
+            if gapBefore {
                 timeMark(message.createdAt)
             }
-            row(for: message, store: store)
+            let isLatest = index == displayed.count - 1
+            if isLatest {
+                // 最新一条从输入栏方向"长"出来:上浮 + 淡入 + 从角落展开;
+                // 历史分页从顶部插入的行不吃这个定向转场。
+                row(for: message, store: store, showsAvatar: message.isMine || isClusterTail)
+                    .padding(.top, index == 0 ? 0 : (groupedWithPrev ? 3 : 12))
+                    .transition(
+                        .move(edge: .bottom)
+                        .combined(with: .opacity)
+                        .combined(with: .scale(
+                            scale: 0.92,
+                            anchor: message.isMine ? .bottomTrailing : .bottomLeading
+                        ))
+                    )
+            } else {
+                row(for: message, store: store, showsAvatar: message.isMine || isClusterTail)
+                    .padding(.top, index == 0 ? 0 : (groupedWithPrev ? 3 : 12))
+            }
         }
     }
 
-    private func row(for message: ChatMessage, store: ChatStore) -> some View {
+    private func row(for message: ChatMessage, store: ChatStore, showsAvatar: Bool) -> some View {
         let isStreamingThis = store.streamingAssistantId == message.id && store.isStreaming
         // 模型错误卡锚在本次 run 的 assistant 占位上(重试前 streamingAssistantId 保持)。
         let modelError = store.streamingAssistantId == message.id ? store.lastModelError : nil
         let usage = store.tokenUsageByMessage[message.id]
+            ?? message.promptTokens.flatMap { prompt in message.completionTokens.map { (prompt: prompt, completion: $0) } }
+        let usageText = usage.map { "消耗 \($0.prompt + $0.completion) tokens" }
+            ?? (message.usageStatus == "unknown" ? "用量未知" : nil)
         return MessageRowView(
             message: message,
             characterName: target.characterName,
             characterAvatarUrl: target.characterAvatarUrl,
             branch: store.branchInfo(of: message),
-            streamingSegments: isStreamingThis ? Array(store.streamingSegments.prefix(store.revealedSegmentCount)) : nil,
-            recallCount: store.recallCountByMessage[message.id],
-            tokenUsageText: showTokenUsage ? usage.map { "消耗 \($0.prompt + $0.completion) tokens" } : nil,
+            isStreaming: isStreamingThis,
+            recallCount: store.recallCountByMessage[message.id] ?? message.recallCount,
+            tokenUsageText: showTokenUsage ? usageText : nil,
             modelError: modelError,
+            showsAvatar: showsAvatar,
             onSwitchBranch: { delta in store.switchBranch(of: message, delta: delta) },
-            onRetry: { store.retryFailed() },
+            onRetry: { message.isMine ? store.retryFailed() : store.retryReply(to: message) },
             onEdit: { editTarget = message },
             onDelete: { Task { await store.delete(message) } },
             onReopenBranch: { Task { await store.reopenBranch(from: message) } },
@@ -348,6 +443,7 @@ struct ChatView: View {
             QueuedMessageRow(queued: queued) {
                 store.cancelQueued(queued)
             }
+            .padding(.top, 12)
         }
     }
 
@@ -361,6 +457,7 @@ struct ChatView: View {
                 Spacer()
             }
             .padding(.horizontal, 12)
+            .padding(.top, 12)
         }
     }
 
@@ -369,8 +466,15 @@ struct ChatView: View {
             .font(.bbCaption)
             .monospacedDigit()
             .foregroundStyle(Color.bbSubtext)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
             .padding(.vertical, 4)
+            .background(Color.bbCard, in: Capsule())
+            .overlay {
+                Capsule().stroke(Color.bbSeparator, lineWidth: 0.5)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 12)
+            .padding(.bottom, 2)
     }
 
     // MARK: - 断线横幅(F8)
@@ -410,28 +514,37 @@ struct ChatView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 8) {
-                CharacterAvatarView(name: target.characterName, avatarUrl: target.characterAvatarUrl, size: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(target.characterName)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.bbInk)
-                        .lineLimit(1)
-                    // 状态行只有一行,轮换显示:流式中「正在输入…」优先;
-                    // 非默认身份时否则显示防呆小字「以 X 的身份」(§3.3),
-                    // 默认身份不显示(单身份 / 默认身份零噪音)。
-                    if store?.isStreaming == true {
-                        Text("正在输入…")
-                            .font(.caption)
-                            .foregroundStyle(Color.bbSubtext)
-                    } else if let current = appState.identity.current, !current.isDefault {
-                        Text("以 \(current.username) 的身份")
-                            .font(.caption)
-                            .foregroundStyle(Color.bbSubtext)
+            // 整个标题区可点进伙伴主页;头像是 zoom 转场的源元素(像翻开 TA 的笔记本)。
+            Button {
+                Task { await openCharacterDetail() }
+            } label: {
+                HStack(spacing: 8) {
+                    CharacterAvatarView(name: target.characterName, avatarUrl: target.characterAvatarUrl, size: 30)
+                        .matchedTransitionSource(id: "partnerAvatar", in: partnerZoom)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(target.characterName)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.bbInk)
+                            .lineLimit(1)
+                        // 状态行只有一行,轮换显示:流式中「正在输入…」优先;
+                        // 非默认身份时否则显示防呆小字「以 X 的身份」(§3.3),
+                        // 默认身份不显示(单身份 / 默认身份零噪音)。
+                        if store?.isStreaming == true {
+                            Text("正在输入…")
+                                .font(.caption)
+                                .foregroundStyle(Color.bbSubtext)
+                        } else if let current = appState.identity.current, !current.isDefault {
+                            Text("以 \(current.username) 的身份")
+                                .font(.caption)
+                                .foregroundStyle(Color.bbSubtext)
+                        }
                     }
                 }
             }
+            .buttonStyle(.plain)
+            .disabled(isOpeningDetail)
             .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(target.characterName),打开伙伴主页")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
@@ -518,6 +631,12 @@ struct ChatView: View {
             promptContext = ConversationPromptStore(
                 client: appState.client,
                 characterId: target.characterId,
+                onSessionExpired: { appState.noteSessionExpired() }
+            )
+        }
+        if suggestionStore == nil {
+            suggestionStore = StickerSuggestionStore(
+                client: appState.client,
                 onSessionExpired: { appState.noteSessionExpired() }
             )
         }
@@ -610,18 +729,21 @@ extension ChatMessage.ImageRef: Identifiable {
     NavigationStack {
         VStack(spacing: 0) {
             ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(messages) { message in
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         MessageRowView(
                             message: message,
                             characterName: "小满",
                             characterAvatarUrl: nil,
                             branch: nil,
-                            streamingSegments: nil,
+                            isStreaming: false,
                             recallCount: nil,
                             tokenUsageText: nil,
-                            modelError: nil
+                            modelError: nil,
+                            showsAvatar: message.isMine || index == messages.count - 1
+                                || messages[index + 1].isMine != message.isMine
                         )
+                        .padding(.top, index == 0 ? 0 : (messages[index - 1].isMine == message.isMine ? 3 : 12))
                     }
                 }
                 .padding(.vertical, 12)

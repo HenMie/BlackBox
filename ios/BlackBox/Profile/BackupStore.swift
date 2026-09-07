@@ -39,6 +39,12 @@ final class BackupStore {
     private let client: BlackBoxClient
     private let defaults: UserDefaults
     private let onSessionExpired: () -> Void
+    private let persistedJobKey: String
+    private let timeZone: TimeZone
+    private var lifecycle = 0
+    private var isVisible = false
+    private(set) var isStartingJob = false
+    private var isFinalizing = false
 
     private(set) var phase: Phase = .loading
     private(set) var backups: [Components.Schemas.BackupInfoContract] = []
@@ -51,10 +57,14 @@ final class BackupStore {
 
     init(
         client: BlackBoxClient,
+        ownerUserId: String,
+        timeZone: TimeZone = .current,
         defaults: UserDefaults = .standard,
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
+        self.persistedJobKey = "bb.activeDataJob.\(ServerIdentity.storageKey(for: client.baseURL)).\(ownerUserId)"
+        self.timeZone = timeZone
         self.defaults = defaults
         self.onSessionExpired = onSessionExpired
     }
@@ -62,8 +72,12 @@ final class BackupStore {
     // MARK: - 加载
 
     func load() async {
+        isVisible = true
+        let generation = lifecycle
         do {
-            backups = try await client.listBackups()
+            let loaded = try await client.listBackups()
+            guard generation == lifecycle else { return }
+            backups = loaded
             phase = .loaded
         } catch APIError.unauthenticated {
             onSessionExpired()
@@ -71,14 +85,17 @@ final class BackupStore {
         } catch {
             phase = backups.isEmpty ? .failed : .loaded
         }
+        guard generation == lifecycle else { return }
         await resumeUnfinishedJobIfNeeded()
     }
 
     /// 进入页面:上次离开时未完结的 job 继续轮询(已完结的补收尾)。
     private func resumeUnfinishedJobIfNeeded() async {
-        guard activeJob == nil, let stored = loadPersistedJob() else { return }
         do {
+            guard let stored = try activeJob ?? loadPersistedJob() else { return }
+            let generation = lifecycle
             let status = try await client.dataJobStatus(jobId: stored.id)
+            guard generation == lifecycle, isVisible else { return }
             activeJob = ActiveJob(
                 id: stored.id,
                 kind: stored.kind,
@@ -95,17 +112,18 @@ final class BackupStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch {
-            // 状态查不到(网络/404):清掉持久化,不阻塞页面。
-            clearPersistedJob()
+            toast = BBToastMessage("任务状态未确认，恢复记录已保留，请刷新重试", isError: true)
         }
     }
 
     // MARK: - 创建备份
 
     func createBackup() async {
-        guard activeJob?.isRunning != true else { return }
+        guard activeJob?.isRunning != true, !isStartingJob, !isFinalizing else { return }
+        isStartingJob = true
+        defer { isStartingJob = false }
         do {
-            let response = try await client.startBackup(targetDate: Self.todayString())
+            let response = try await client.startBackup(targetDate: CalendarStore.dateString(for: .now, timeZone: timeZone))
             activeJob = ActiveJob(id: response.jobId, kind: .backup, status: response.status)
             persistJob()
             startPolling()
@@ -121,7 +139,9 @@ final class BackupStore {
     // MARK: - 导出 + 分享
 
     func startExport() async {
-        guard activeJob?.isRunning != true else { return }
+        guard activeJob?.isRunning != true, !isStartingJob, !isFinalizing else { return }
+        isStartingJob = true
+        defer { isStartingJob = false }
         exportedFileURL = nil
         do {
             let response = try await client.startExport()
@@ -140,6 +160,7 @@ final class BackupStore {
     // MARK: - 轮询(2s,页面消失停)
 
     private func startPolling() {
+        guard isVisible else { return }
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -153,14 +174,18 @@ final class BackupStore {
 
     /// 页面消失:停轮询(job 在服务端继续跑,下次进来接着追)。
     func stopPolling() {
+        isVisible = false
+        lifecycle &+= 1
         pollTask?.cancel()
         pollTask = nil
     }
 
     private func pollOnce() async {
         guard var job = activeJob else { return }
+        let generation = lifecycle
         do {
             let status = try await client.dataJobStatus(jobId: job.id)
+            guard generation == lifecycle, isVisible, activeJob?.id == job.id else { return }
             job.status = status.status
             job.errorMessage = status.errorMessage
             activeJob = job
@@ -173,16 +198,19 @@ final class BackupStore {
             stopPolling()
             onSessionExpired()
         } catch {
-            // 单次轮询失败不算失败,下轮继续(网络抖动)。
+            guard generation == lifecycle else { return }
+            toast = BBToastMessage("任务状态暂时无法更新，正在重试", isError: true)
         }
     }
 
     /// completed 收尾:备份 → toast + 刷新列表;导出 → 下载落盘 → 弹分享。
     private func finalizeCompletedJob() async {
-        guard let job = activeJob else { return }
-        clearPersistedJob()
+        guard let job = activeJob, !isFinalizing else { return }
+        isFinalizing = true
+        defer { isFinalizing = false }
         switch job.kind {
         case .backup:
+            clearPersistedJob()
             activeJob = nil
             toast = BBToastMessage("备份已完成")
             do {
@@ -190,14 +218,15 @@ final class BackupStore {
             } catch APIError.unauthenticated {
                 onSessionExpired()
             } catch {
-                // 列表刷新失败不打断:下次进页面再刷。
+                toast = BBToastMessage("备份已完成，列表刷新失败，请重新加载", isError: true)
             }
         case .export:
             do {
                 let data = try await client.downloadExport(jobId: job.id)
-                let filename = "blackbox-export-\(Self.timestampString()).tar.gz"
+                let filename = "blackbox-export-\(job.id).tar.gz"
                 let url = FileManager.default.temporaryDirectory.appending(path: filename)
                 try data.write(to: url, options: .atomic)
+                clearPersistedJob()
                 exportedFileURL = url
                 activeJob = nil
                 toast = BBToastMessage("导出完成,可以分享了")
@@ -205,11 +234,11 @@ final class BackupStore {
                 activeJob = nil
                 onSessionExpired()
             } catch {
-                // 下载失败保留失败态,行内给重试出口(重新导出走 startExport)。
                 activeJob = ActiveJob(
-                    id: job.id, kind: .export, status: "failed",
-                    errorMessage: "文件没下载下来,再试一次导出"
+                    id: job.id, kind: .export, status: "completed",
+                    errorMessage: "导出已完成，文件下载失败，请重试下载"
                 )
+                toast = BBToastMessage("导出文件未下载，恢复记录已保留", isError: true)
             }
         }
     }
@@ -221,33 +250,30 @@ final class BackupStore {
         let kind: ActiveJob.Kind
     }
 
-    private static let persistedJobKey = "bb.activeDataJob"
-
     private func persistJob() {
-        guard let activeJob,
-              let data = try? JSONEncoder().encode(PersistedJob(id: activeJob.id, kind: activeJob.kind)) else { return }
-        defaults.set(data, forKey: Self.persistedJobKey)
+        guard let activeJob else { return }
+        do {
+            defaults.set(try JSONEncoder().encode(PersistedJob(id: activeJob.id, kind: activeJob.kind)), forKey: persistedJobKey)
+        } catch {
+            toast = BBToastMessage("任务已启动，但本地恢复记录保存失败", isError: true)
+        }
     }
 
-    private func loadPersistedJob() -> ActiveJob? {
-        guard let data = defaults.data(forKey: Self.persistedJobKey),
-              let stored = try? JSONDecoder().decode(PersistedJob.self, from: data) else { return nil }
+    private func loadPersistedJob() throws -> ActiveJob? {
+        guard let data = defaults.data(forKey: persistedJobKey) else { return nil }
+        let stored = try JSONDecoder().decode(PersistedJob.self, from: data)
         return ActiveJob(id: stored.id, kind: stored.kind, status: "pending")
     }
 
-    private func clearPersistedJob() {
-        defaults.removeObject(forKey: Self.persistedJobKey)
-    }
+    private func clearPersistedJob() { defaults.removeObject(forKey: persistedJobKey) }
 
-    private static func todayString() -> String {
-        Date.now.formatted(.iso8601.year().month().day())
-    }
+    func retryDownload() async { await finalizeCompletedJob() }
 
-    private static func timestampString() -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter.string(from: .now)
+    func dismissExportedFile() {
+        guard let url = exportedFileURL else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+            exportedFileURL = nil
+        } catch { toast = BBToastMessage("临时导出文件清理失败", isError: true) }
     }
 }

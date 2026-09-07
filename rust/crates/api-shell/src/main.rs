@@ -17,6 +17,12 @@ async fn main() {
         .db_pool
         .clone()
         .expect("API model catalog requires a database pool");
+    let recovered = blackbox_api_shell::public_api::run_journal::recover_abandoned_runs(&db_pool)
+        .await
+        .expect("interrupted chat runs must be reconciled before accepting requests");
+    if recovered > 0 {
+        eprintln!("recovered {recovered} interrupted chat runs");
+    }
     initialize_model_catalog(&db_pool)
         .await
         .expect("model catalog startup sync should succeed or have a usable snapshot");

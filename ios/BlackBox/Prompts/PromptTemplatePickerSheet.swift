@@ -16,7 +16,7 @@ struct PromptTemplatePickerSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .background(Color.bbBackground)
+                .bbPaperBackdrop()
                 .navigationTitle("人格模板")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -47,8 +47,10 @@ struct PromptTemplatePickerSheet: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.bbSeparator)
                     .frame(height: 18)
+                    .listRowSeparator(.hidden)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             .accessibilityHidden(true)
         case .failed:
@@ -127,6 +129,7 @@ struct PromptTemplatePickerSheet: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
         .refreshable { await store.load() }
     }

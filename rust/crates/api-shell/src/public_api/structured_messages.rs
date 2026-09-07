@@ -12,6 +12,8 @@ use sqlx::{FromRow, PgPool, Postgres, QueryBuilder, Row, Transaction, postgres::
 use uuid::Uuid;
 
 use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
+use super::idempotency::{RunClaim, claim_run};
+use super::run_journal::{PgRunJournal, RunIdentity};
 use super::{
     error::{ApiError, ErrorBody},
     idempotency::{
@@ -888,11 +890,23 @@ pub async fn create_run(
     let idempotency_key = required_key(&headers)?;
     let request_hash = request_hash(&body)?;
     let operation = format!("conversation.run:{conversation_id}");
+    let mut journal = PgRunJournal::acquire(
+        pool,
+        RunIdentity {
+            user_id: user.id,
+            conversation_id,
+            user_message_id: body.user_message_id,
+            assistant_message_id: body.assistant_message_id,
+            operation: operation.clone(),
+            key: idempotency_key.clone(),
+        },
+    )
+    .await?;
     let references = message_asset_references(&body.parts)?;
     let parts = serde_json::to_value(&body.parts)
         .map_err(|err| ApiError::unprocessable(format!("Invalid message parts: {err}")))?;
     let mut tx = pool.begin().await?;
-    match claim_idempotency(
+    match claim_run(
         &mut tx,
         user.id,
         &operation,
@@ -901,8 +915,16 @@ pub async fn create_run(
     )
     .await?
     {
-        IdempotencyClaim::New => {}
-        IdempotencyClaim::Replay { status, body } => {
+        RunClaim::New => {}
+        RunClaim::InProgress => {
+            tx.commit().await?;
+            let frames = journal.recover_interrupted().await?;
+            return Ok(super::conversations::assistant_stream_response_with_status(
+                StatusCode::OK,
+                frames,
+            ));
+        }
+        RunClaim::Replay { status, body } => {
             tx.commit().await?;
             let stored: StoredRunResponse = serde_json::from_value(body)
                 .map_err(|_| ApiError::internal("Stored run idempotent response is invalid"))?;
@@ -915,6 +937,18 @@ pub async fn create_run(
     let conversation = lock_owned_conversation(&mut tx, conversation_id, user.id)
         .await?
         .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    let assistant_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM chat_messages WHERE id = $1)")
+            .bind(body.assistant_message_id)
+            .fetch_one(tx.as_mut())
+            .await?;
+    if assistant_exists {
+        return Err(ApiError::with_code(
+            StatusCode::CONFLICT,
+            "run_message_already_exists",
+            "Assistant message already exists; reconcile message history before starting another run",
+        ));
+    }
     if let Some(parent_id) = body.parent_id {
         ensure_message_belongs(&mut tx, conversation_id, parent_id).await?;
     }
@@ -1015,6 +1049,7 @@ pub async fn create_run(
     .bind(body.user_message_id)
     .execute(tx.as_mut())
     .await?;
+    journal.initialize(&mut tx).await?;
     tx.commit().await?;
 
     match super::conversations::run_structured_chat(
@@ -1026,11 +1061,7 @@ pub async fn create_run(
             user_message_id: body.user_message_id,
             assistant_message_id: body.assistant_message_id,
             replace_memory_document: replace_memory,
-            idempotency: super::conversations::RunStreamIdempotency {
-                user_id: user.id,
-                operation: operation.clone(),
-                key: idempotency_key.clone(),
-            },
+            journal: Box::new(journal),
         },
     )
     .await

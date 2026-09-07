@@ -1,105 +1,56 @@
-import {
-  DataStreamEncoder,
-  type AssistantStreamChunk,
-} from "assistant-stream";
 import { describe, expect, it, vi } from "vitest";
-
 import { decodeAssistantRun } from "@/lib/assistant-ui/stream";
 
-function encodedStream(chunks: readonly AssistantStreamChunk[]) {
-  return new ReadableStream<AssistantStreamChunk>({
-    start(controller) {
-      for (const chunk of chunks) controller.enqueue(chunk);
-      controller.close();
-    },
-  }).pipeThrough(new DataStreamEncoder());
+function event(id: number, type: string, data: Record<string, unknown> = {}) {
+  return `id: ${id}\nevent: ${type}\ndata: ${JSON.stringify({ protocol_version: 1, event_id: id, type, data: { message_id: "assistant", ...data } })}\n\n`;
+}
+const done = (id: number, status = "complete", finishReason = "stop") => event(id, "done", { status, finishReason });
+function stream(text: string) {
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({ start(controller) {
+    for (const byte of new TextEncoder().encode(text)) controller.enqueue(new Uint8Array([byte]));
+    controller.close();
+  } });
 }
 
-describe("assistant-ui stream decoder", () => {
-  it("decodes reasoning, text, and data through assistant-stream", async () => {
-    const onDataPart = vi.fn();
+describe("Rust chat SSE decoder", () => {
+  it("preserves split UTF-8 text, data events and explicit unknown usage", async () => {
+    const callback = vi.fn();
     const updates = [];
-    const body = encodedStream([
-      { type: "part-start", path: [], part: { type: "reasoning" } },
-      { type: "text-delta", path: [0], textDelta: "思考" },
-      { type: "part-finish", path: [0] },
-      { type: "part-start", path: [], part: { type: "text" } },
-      { type: "text-delta", path: [1], textDelta: "你好" },
-      { type: "part-finish", path: [1] },
-      {
-        type: "part-start",
-        path: [],
-        part: {
-          type: "data",
-          name: "memory-recall",
-          data: { status: "completed" },
-        },
-      },
-      { type: "part-finish", path: [2] },
-      {
-        type: "part-start",
-        path: [],
-        part: {
-          type: "data",
-          name: "memory-retain",
-          data: { status: "completed", operation_id: "operation-1" },
-        },
-      },
-      { type: "part-finish", path: [3] },
-      {
-        type: "message-finish",
-        path: [],
-        finishReason: "stop",
-        usage: { inputTokens: 3, outputTokens: 2 },
-      },
-    ]);
-
-    for await (const update of decodeAssistantRun(body, onDataPart)) {
-      updates.push(update);
-    }
-
-    expect(onDataPart).toHaveBeenCalledTimes(2);
-    expect(onDataPart).toHaveBeenCalledWith("memory-recall", {
-      status: "completed",
-    });
-    expect(onDataPart).toHaveBeenCalledWith("memory-retain", {
-      status: "completed",
-      operation_id: "operation-1",
-    });
-    expect(updates.at(-1)).toMatchObject({
-      status: { type: "complete", reason: "stop" },
-      content: [
-        { type: "reasoning", text: "思考" },
-        { type: "text", text: "你好" },
-        {
-          type: "data",
-          name: "memory-recall",
-          data: { status: "completed" },
-        },
-        {
-          type: "data",
-          name: "memory-retain",
-          data: { status: "completed", operation_id: "operation-1" },
-        },
-      ],
-    });
+    for await (const update of decodeAssistantRun(stream(
+      event(1, "message_start") + event(2, "content_chunk", { content: "你好👋" })
+      + event(3, "memory_retain", { status: "processing", operation_id: "op" })
+      + event(4, "content_chunk", { content: "\n**世界**" })
+      + event(5, "token_usage", { status: "unknown", prompt_tokens: null, completion_tokens: null }) + done(6),
+    ), callback)) updates.push(update);
+    expect(updates.at(-1)).toMatchObject({ status: { type: "complete" }, content: expect.arrayContaining([{ type: "text", text: "你好👋\n**世界**" }]), metadata: { custom: { usage_status: "unknown" } } });
+    expect(callback).toHaveBeenCalledWith("memory-retain", expect.objectContaining({ operation_id: "op" }));
   });
 
-  it("surfaces protocol error frames as an incomplete run", async () => {
+  it("yields first text while the upstream remains open", async () => {
+    let source!: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>;
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>({ start(controller) { source = controller; } });
+    const iterator = decodeAssistantRun(body, vi.fn());
+    source.enqueue(new TextEncoder().encode(event(1, "content_chunk", { content: "first" })));
+    expect((await iterator.next()).value).toMatchObject({ content: [{ text: "first" }], status: { type: "running" } });
+    source.enqueue(new TextEncoder().encode(done(2)));
+    source.close();
+    expect((await iterator.next()).value).toMatchObject({ status: { type: "complete" } });
+    await iterator.return();
+  });
+
+  it("retains partial text when the model fails", async () => {
     const updates = [];
-    const body = encodedStream([
-      { type: "part-start", path: [], part: { type: "text" } },
-      { type: "text-delta", path: [0], textDelta: "partial" },
-      { type: "error", path: [], error: "provider failed" },
-    ]);
+    for await (const update of decodeAssistantRun(stream(event(1, "content_chunk", { content: "partial" })
+      + event(2, "error", { error: "provider failed" }) + done(3, "error", "error")), vi.fn())) updates.push(update);
+    expect(updates.at(-1)).toMatchObject({ status: { type: "incomplete", reason: "error", error: "provider failed" }, content: [{ text: "partial" }] });
+  });
 
-    for await (const update of decodeAssistantRun(body, vi.fn())) {
-      updates.push(update);
-    }
-
-    expect(updates.at(-1)).toMatchObject({
-      status: { type: "incomplete", reason: "error" },
-      content: [{ type: "text", text: "partial" }],
-    });
+  it.each([
+    event(1, "content_chunk", { content: "partial" }),
+    event(1, "error", { error: "failure" }),
+    "data: [DONE]\n\n", event(1, "done"), done(2),
+    done(1).replace("event: done", "event: heartbeat"),
+  ])("rejects missing or malformed terminal evidence", async (transcript) => {
+    await expect(async () => { for await (const update of decodeAssistantRun(stream(transcript), vi.fn())) void update; }).rejects.toThrow();
   });
 });

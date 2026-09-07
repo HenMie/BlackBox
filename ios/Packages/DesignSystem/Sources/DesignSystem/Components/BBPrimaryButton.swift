@@ -34,7 +34,9 @@ public struct BBPrimaryButton: View {
             .frame(height: 50)
             .foregroundStyle(Color.bbOnAccent)
             .background(Color.bbAccent, in: Capsule())
-            .opacity(isDisabled || isLoading ? 0.55 : 1)
+            // Disabled controls remain contrast-safe; the disabled trait and hit testing
+            // provide the state cue without washing white text into the background.
+            .opacity(isLoading ? 0.75 : 1)
         }
         .disabled(isDisabled || isLoading)
         .accessibilityHint(isLoading ? "进行中" : "")

@@ -4,7 +4,7 @@ import XCTest
 
 /// 会话吊销真链路集成测试(打本地 Rust 后端,默认 http://127.0.0.1:8080)。
 /// 手动验证通道,与 IntegrationTests 同样不参与 make test-ios;
-/// 后端不可达时整体 graceful skip,可达时不用 skip 代替契约断言。
+/// 后端不可达也报告失败，不用 skip 代替契约断言。
 final class SessionRevocationIntegrationTests: XCTestCase {
 
     private var baseURL: URL {
@@ -24,11 +24,7 @@ final class SessionRevocationIntegrationTests: XCTestCase {
     }
 
     private func requireBackend(_ client: BlackBoxClient) async throws {
-        do {
-            _ = try await client.registerStatus()
-        } catch {
-            throw XCTSkip("后端不可达(\(baseURL)): \(error.localizedDescription),跳过集成测试")
-        }
+        _ = try await client.registerStatus()
     }
 
     private func registerThrowaway(_ client: BlackBoxClient, tag: String) async throws {
@@ -61,15 +57,15 @@ final class SessionRevocationIntegrationTests: XCTestCase {
         try await registerThrowaway(client, tag: "flow")
 
         // refresh:一次性 token 轮换,本地落新 token 对。
-        let before = await client.session.tokenStore.currentRefreshToken()
+        let before = try await client.session.tokenStore.currentRefreshToken()
         try await client.session.refreshNow()
-        let rotated = await client.session.tokenStore.currentRefreshToken()
+        let rotated = try await client.session.tokenStore.currentRefreshToken()
         XCTAssertNotNil(rotated)
         XCTAssertNotEqual(before, rotated, "refresh 应轮换出新的 refresh token")
 
         // logout:吊销当前会话并清本机。
         try await client.logout()
-        let loggedIn = await client.isLoggedIn
+        let loggedIn = try await client.isLoggedIn
         XCTAssertFalse(loggedIn)
 
         // 重放已吊销的 refresh token:401。
@@ -95,7 +91,7 @@ final class SessionRevocationIntegrationTests: XCTestCase {
 
         // B 退出所有设备:204,本机清空。
         try await deviceB.logoutAll()
-        let bLoggedIn = await deviceB.isLoggedIn
+        let bLoggedIn = try await deviceB.isLoggedIn
         XCTAssertFalse(bLoggedIn, "logout-all 后本机 token 应立即清空")
 
         // A 的会话同样被吊销:refresh 401,本地 token 清空,稳定错误码记录。
@@ -103,7 +99,7 @@ final class SessionRevocationIntegrationTests: XCTestCase {
             { try await deviceA.session.refreshNow() },
             "logout-all 后其他设备的 refresh 应返回 401"
         )
-        let aLoggedIn = await deviceA.isLoggedIn
+        let aLoggedIn = try await deviceA.isLoggedIn
         XCTAssertFalse(aLoggedIn, "refresh 401 后设备 A 的本地 token 应被清空")
         let code = await deviceA.session.lastRefreshFailureCode
         XCTAssertEqual(code, "auth_session_revoked")
@@ -117,10 +113,10 @@ final class SessionRevocationIntegrationTests: XCTestCase {
         try await registerThrowaway(client, tag: "replay")
 
         // 正常轮换一次:rt-old 作废,rt-new 入库。
-        let old = await client.session.tokenStore.currentRefreshToken()
+        let old = try await client.session.tokenStore.currentRefreshToken()
         XCTAssertNotNil(old)
         try await client.session.refreshNow()
-        let rotated = await client.session.tokenStore.currentRefreshToken()
+        let rotated = try await client.session.tokenStore.currentRefreshToken()
         XCTAssertNotNil(rotated)
         XCTAssertNotEqual(old, rotated)
 
@@ -135,7 +131,7 @@ final class SessionRevocationIntegrationTests: XCTestCase {
             { try await client.session.refreshNow() },
             "重放检测后整个 session family 应被吊销"
         )
-        let loggedIn = await client.isLoggedIn
+        let loggedIn = try await client.isLoggedIn
         XCTAssertFalse(loggedIn)
         let code = await client.session.lastRefreshFailureCode
         XCTAssertEqual(code, "auth_session_revoked")
@@ -190,7 +186,7 @@ final class SessionRevocationIntegrationTests: XCTestCase {
             { try await victim.session.refreshNow() },
             "被禁用用户的 refresh 应返回 401"
         )
-        let loggedIn = await victim.isLoggedIn
+        let loggedIn = try await victim.isLoggedIn
         XCTAssertFalse(loggedIn, "refresh 401 后本机 token 应被清空")
         let code = await victim.session.lastRefreshFailureCode
         XCTAssertEqual(code, "auth_account_disabled")

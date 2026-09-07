@@ -46,7 +46,7 @@ struct ConversationRowView: View {
                     Text(item.displayName)
                         .font(.bbListTitle)
                         .foregroundStyle(Color.bbInk)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     if item.isPinned {
                         Image(systemName: "pin.fill")
                             .font(.caption2)
@@ -56,8 +56,9 @@ struct ConversationRowView: View {
                 }
                 Text(item.lastMessage ?? "还没有消息,去和 TA 说点什么")
                     .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-                    .lineLimit(1)
+                    // 未读的会话摘要提到正文色:列表轻重一眼可辨;已读退回灰褐。
+                    .foregroundStyle(item.unreadCount > 0 ? Color.bbInk : Color.bbSubtext)
+                    .lineLimit(2)
             }
 
             Spacer(minLength: 8)

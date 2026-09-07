@@ -15,6 +15,12 @@ pub enum Claim {
     Replay { status: StatusCode, body: Value },
 }
 
+pub(super) enum RunClaim {
+    New,
+    Replay { status: StatusCode, body: Value },
+    InProgress,
+}
+
 pub fn required_key(headers: &HeaderMap) -> Result<String, ApiError> {
     let value = headers
         .get(IDEMPOTENCY_HEADER)
@@ -42,13 +48,42 @@ pub async fn claim(
     key: &str,
     hash: &str,
 ) -> Result<Claim, ApiError> {
+    match claim_inner(tx, user_id, operation, key, hash, false).await? {
+        RunClaim::New => Ok(Claim::New),
+        RunClaim::Replay { status, body } => Ok(Claim::Replay { status, body }),
+        RunClaim::InProgress => Err(ApiError::conflict(
+            "The idempotent request is still in progress",
+        )),
+    }
+}
+
+pub(super) async fn claim_run(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    operation: &str,
+    key: &str,
+    hash: &str,
+) -> Result<RunClaim, ApiError> {
+    claim_inner(tx, user_id, operation, key, hash, true).await
+}
+
+async fn claim_inner(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    operation: &str,
+    key: &str,
+    hash: &str,
+    preserve_running: bool,
+) -> Result<RunClaim, ApiError> {
     sqlx::query(
         "DELETE FROM idempotency_records
-         WHERE user_id = $1 AND operation = $2 AND idempotency_key = $3 AND expires_at <= NOW()",
+         WHERE user_id = $1 AND operation = $2 AND idempotency_key = $3 AND expires_at <= NOW()
+           AND (NOT $4 OR status = 'completed')",
     )
     .bind(user_id)
     .bind(operation)
     .bind(key)
+    .bind(preserve_running)
     .execute(tx.as_mut())
     .await?;
 
@@ -65,7 +100,7 @@ pub async fn claim(
     .execute(tx.as_mut())
     .await?;
     if inserted.rows_affected() == 1 {
-        return Ok(Claim::New);
+        return Ok(RunClaim::New);
     }
 
     let row = sqlx::query(
@@ -87,16 +122,14 @@ pub async fn claim(
     }
     let status: String = row.get("status");
     if status != "completed" {
-        return Err(ApiError::conflict(
-            "The idempotent request is still in progress",
-        ));
+        return Ok(RunClaim::InProgress);
     }
     let response_status: i32 = row.get("response_status");
     let status = u16::try_from(response_status)
         .ok()
         .and_then(|value| StatusCode::from_u16(value).ok())
         .ok_or_else(|| ApiError::internal("Stored idempotent response status is invalid"))?;
-    Ok(Claim::Replay {
+    Ok(RunClaim::Replay {
         status,
         body: row.get("response_body"),
     })

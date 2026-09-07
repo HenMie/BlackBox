@@ -338,8 +338,8 @@ pub async fn lookup_media_asset(
     tag = "media",
     params(("media_id" = Uuid, Path, description = "Media asset id")),
     responses(
-        (status = 200, description = "Raw file bytes; Content-Type matches the asset `mime_type`", content_type = "application/octet-stream"),
-        (status = 206, description = "Partial content when the request carries a satisfiable `Range` header", content_type = "application/octet-stream"),
+        (status = 200, description = "Raw file bytes; Content-Type matches the asset `mime_type`", content_type = "*/*"),
+        (status = 206, description = "Partial content when the request carries a satisfiable `Range` header", content_type = "*/*"),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Media asset or file not found", body = ErrorBody),
     ),

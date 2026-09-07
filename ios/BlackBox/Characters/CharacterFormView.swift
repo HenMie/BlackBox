@@ -128,7 +128,7 @@ struct CharacterFormView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
         }
-        .background(Color.bbBackground.ignoresSafeArea())
+        .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mode.isEditing ? "编辑伙伴" : "创建伙伴")
         .navigationBarTitleDisplayMode(.inline)

@@ -11,7 +11,7 @@ struct UsageView: View {
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("用量统计")
             .navigationBarTitleDisplayMode(.inline)
             // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
@@ -160,6 +160,11 @@ struct UsageSummaryCard: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 }
 
@@ -194,6 +199,11 @@ struct UsageHistoryRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            // 与总览卡同一笔法的发丝线。
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 }
 
@@ -328,7 +338,7 @@ final class UsageStore {
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("用量统计")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -347,7 +357,7 @@ final class UsageStore {
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("用量统计")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -81,7 +81,7 @@ final class AuthSessionTests: XCTestCase {
         XCTAssertEqual(stub.callCount, 1, "并发 401 必须只触发一次 refresh")
         XCTAssertEqual(stub.sentTokens, ["rt-old"])
         let access = await session.tokenStore.currentAccessToken
-        let refresh = await session.tokenStore.currentRefreshToken()
+        let refresh = try await session.tokenStore.currentRefreshToken()
         XCTAssertEqual(access, "at-new-1")
         XCTAssertEqual(refresh, "rt-new-1")
     }
@@ -101,8 +101,8 @@ final class AuthSessionTests: XCTestCase {
             XCTAssertEqual(error, .unauthenticated)
         }
 
-        let hasTokens = await session.tokenStore.hasTokens
-        let refresh = await session.tokenStore.currentRefreshToken()
+        let hasTokens = try await session.tokenStore.hasTokens
+        let refresh = try await session.tokenStore.currentRefreshToken()
         XCTAssertFalse(hasTokens)
         XCTAssertNil(refresh, "401 后 Keychain/storage 里不得残留 refresh token")
         let code = await session.lastRefreshFailureCode
@@ -129,23 +129,24 @@ final class AuthSessionTests: XCTestCase {
         XCTAssertEqual(stub.callCount, 1, "旧 refresh token 不得发送第二次")
     }
 
-    // MARK: - 503 边界(既有契约:Redis 不可用同样丢弃本地 token)
+    // MARK: - 503 暂时不可用不等于会话吊销
 
-    func testRefresh503ClearsTokens() async throws {
-        let stub = RefreshStub()
-        stub.behavior = .fail(RefreshFailure(statusCode: 503, code: nil))
-        let session = makeSession(stub: stub)
+    func testRefresh503PreservesTokens() async throws {
+        let failure = APIError.http(statusCode: 503, code: "service_unavailable", message: "暂时不可用", retryable: true)
+        let session = AuthSession(tokenStore: TokenStore(storage: InMemoryRefreshTokenStorage())) { _ in
+            throw failure
+        }
         try await seed(session)
 
         do {
             try await session.refreshAfterUnauthorized(failedAccessToken: "at-old")
-            XCTFail("refresh 503 应抛 unauthenticated")
+            XCTFail("refresh 503 应原样上抛")
         } catch let error as APIError {
-            XCTAssertEqual(error, .unauthenticated)
+            XCTAssertEqual(error, failure)
         }
 
-        let hasTokens = await session.tokenStore.hasTokens
-        XCTAssertFalse(hasTokens)
+        let hasTokens = try await session.tokenStore.hasTokens
+        XCTAssertTrue(hasTokens)
     }
 
     // MARK: - 传输错误边界:不清会话
@@ -165,8 +166,8 @@ final class AuthSessionTests: XCTestCase {
             }
         }
 
-        let hasTokens = await session.tokenStore.hasTokens
-        let refresh = await session.tokenStore.currentRefreshToken()
+        let hasTokens = try await session.tokenStore.hasTokens
+        let refresh = try await session.tokenStore.currentRefreshToken()
         XCTAssertTrue(hasTokens, "网络临时错误不得清空会话")
         XCTAssertEqual(refresh, "rt-old")
     }
@@ -187,16 +188,51 @@ final class AuthSessionTests: XCTestCase {
         await gate.waitUntilEntered()
 
         // 期间:退登清理 + 新账号登录。
-        await store.clear()
+        try await store.clear()
         try await store.setTokens(TokenPair(accessToken: "at-b", refreshToken: "rt-b"))
 
         await gate.open()
-        try await refreshResult
+        do {
+            try await refreshResult
+            XCTFail("旧请求不得以新账号重放")
+        } catch is CancellationError {
+            // 旧会话的请求停止，避免调用方拿新账号 token 重放旧操作。
+        }
 
         let access = await store.currentAccessToken
-        let refresh = await store.currentRefreshToken()
+        let refresh = try await store.currentRefreshToken()
         XCTAssertEqual(access, "at-b", "旧会话的迟到完成不得覆盖新会话")
         XCTAssertEqual(refresh, "rt-b")
+    }
+
+    func testStaleRefreshFailureDoesNotClearNewSession() async throws {
+        let gate = RefreshGate()
+        let store = TokenStore(storage: InMemoryRefreshTokenStorage())
+        let session = AuthSession(tokenStore: store) { _ in
+            await gate.wait()
+            throw RefreshFailure(statusCode: 401, code: "auth_session_revoked")
+        }
+        try await store.setTokens(TokenPair(accessToken: "at-old", refreshToken: "rt-old"))
+
+        let refresh = Task { try await session.refreshNow() }
+        await gate.waitUntilEntered()
+        try await store.setTokens(TokenPair(accessToken: "at-new-account", refreshToken: "rt-new-account"))
+        await gate.open()
+
+        do {
+            try await refresh.value
+            XCTFail("旧账号请求应取消")
+        } catch is CancellationError {
+            // 不能把旧账号的 401 传成新账号的会话失效。
+        } catch {
+            XCTFail("应取消旧请求,实际: \(error)")
+        }
+        let access = await store.currentAccessToken
+        let token = try await store.currentRefreshToken()
+        XCTAssertEqual(access, "at-new-account")
+        XCTAssertEqual(token, "rt-new-account")
+        let failureCode = await session.lastRefreshFailureCode
+        XCTAssertNil(failureCode, "旧账号错误不得污染新账号提示")
     }
 
     /// 无 refresh token 时 refreshNow 直接 unauthenticated,不发请求。

@@ -27,6 +27,20 @@ BlackBox 的原生 SwiftUI 客户端，最低系统为 iOS 26，当前应用版�
 iPhone 只声明竖屏；iPad 声明四个方向。两个配置都从构建设置读取
 `0.5.0 (1)`，并面向 iPhone 与 iPad 通用设备族。
 
+## 真机联调（自定义服务器地址）
+
+Dev 构建（`DEBUG`）的登录页底部有「服务器：…」入口，可输入自定义 API
+地址，保存后立即生效（重建 App 级状态），「恢复默认」回到 Info.plist 注入值。
+校验规则：https 任意地址；http 仅限回环 / 私网（局域网 IP、Tailscale
+CGNAT 段 100.64.0.0/10、`.local`）。Prod 构建无此入口。
+
+两种典型用法：
+
+- **Tailscale**：Mac 上 `tailscale serve --bg 8080`，app 里填
+  `https://<mac>.<tailnet>.ts.net`（有效证书，后端无需改监听地址）。
+- **局域网直连**：后端以 `RUST_API_BIND_ADDR=0.0.0.0:8080` 启动，app 里填
+  `http://<Mac 局域网 IP>:8080`（同一 Wi-Fi）。
+
 ## 目录结构
 
 ```text
@@ -66,6 +80,24 @@ xcodebuild -project BlackBox.xcodeproj \
 
 Dev scheme 默认连接本机 `127.0.0.1:8080`。启动完整 Rust 后端使用仓库根目录的
 `make dev`。
+
+## 模拟器界面验收
+
+`BlackBox-UIAcceptance` 是独立的手动验收 scheme，不加入默认 `make test-ios`。
+先准备允许测试账号注册、配置了真实模型的隔离 Rust 服务，再运行：
+
+```sh
+xcodebuild -project ios/BlackBox.xcodeproj -scheme BlackBox-UIAcceptance \
+  BLACKBOX_TEST_BASE_URL=http://127.0.0.1:18080 \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+  -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5),OS=latest' \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
+  -maximum-test-execution-time-allowance 240 test
+```
+
+240s 用于连续的真实生成、前后台恢复、重新启动、外观切换和无障碍审计；
+每次等待有独立期限。测试截图保存在 xcresult 附件中。Networking 手动集成
+用例还会等待真实 Hindsight operation 完成（最多 120s），不以已提交代替完成。
 
 ## 无签名归档门禁
 
@@ -148,6 +180,16 @@ BLACKBOX_TEST_ADMIN_EMAIL=... BLACKBOX_TEST_ADMIN_PASSWORD=... \
 
 Networking 的 token 生命周期、401 串行刷新、幂等写入与 SSE 重连由确定性单测
 覆盖；app target 的状态机、格式化和配置解析由 `BlackBoxTests` 覆盖。
+
+## 聊天增量输出与本地数据升级
+
+服务端使用真正的 provider SSE 增量正文；iOS 收到正文即显示，取消人为分段揭示动画。错误、断线和取消均保留已收到的正文。只有包含明确终态的 `done` 才表示 run 已提交；同键恢复按事件 ID 去重。
+
+待恢复记录同时保存正文和事件序号，每 100ms 合并一次本地快照，前后台切换、失败和完成时同步保存最新值。服务器 journal 是最终依据。历史缓存保留状态、媒体 parts 和 metadata，未知用量显示为未知。
+
+认证 token 按服务器地址隔离，SwiftData 与备份恢复记录按服务器及账号隔离。旧版无服务器归属的 Keychain token 和 SwiftData 数据不自动分配给新服务器；升级后需重新登录，服务器历史会重新同步。旧库保留；其中尚未确认归属的待发送请求不会自动重发。若旧请求尚未出现在服务器历史，仍需人工核对旧库后恢复，不能视为已经自动迁移完成。
+
+详细实现与验证边界见 [审校报告](../docs/audits/ios-review-2026-09-06.md) 和 [流式契约](../docs/backend-rust/chat-streaming-v1.md)。
 
 ## 下一阶段
 

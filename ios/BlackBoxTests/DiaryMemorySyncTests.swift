@@ -108,6 +108,22 @@ final class DiaryMemorySyncTests: XCTestCase {
         )
     }
 
+    func testDiaryRangeUsesTheSelectedTimeZoneAtMidnight() async throws {
+        let capture = DiaryRequestCapture()
+        StubURLProtocol.handler = { @Sendable request in
+            capture.record(request)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type":"application/json"])!, Data("{\"entries\":[],\"total\":0}".utf8))
+        }
+        let store = DiaryStore(client: makeClient(), characterId: characterId, diaryEnabled: true,
+            timeZone: TimeZone(identifier: "Asia/Tokyo")!,
+            now: { Date(timeIntervalSince1970: 0) }, onSessionExpired: {})
+        await store.load()
+        XCTAssertEqual(capture.end, "1970-01-01")
+        await store.load(timeZone: TimeZone(identifier: "America/Los_Angeles")!)
+        XCTAssertEqual(capture.end, "1969-12-31")
+    }
+
     func testEntrySummaryMapsMemorySyncStatus() async throws {
         stubListFailed(retryStatus: 409, retryBody: #"{"code":"conflict","message":"x","retryable":false}"#)
         let store = makeStore(client: makeClient())
@@ -159,5 +175,20 @@ final class DiaryMemorySyncTests: XCTestCase {
 
         XCTAssertNil(updated)
         XCTAssertEqual(store.entries.first?.memorySyncStatus, "failed")
+    }
+}
+
+nonisolated private final class DiaryRequestCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+    func record(_ request: URLRequest) {
+        lock.lock()
+        defer { lock.unlock() }
+        value = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "to" }?.value
+    }
+    var end: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
     }
 }

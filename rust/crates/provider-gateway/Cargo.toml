@@ -7,7 +7,11 @@ publish.workspace = true
 
 [dependencies]
 async-trait = "0.1"
-reqwest.workspace = true
+async-stream = "0.3"
+bytes = "1"
+futures-util = "0.3"
+reqwest = { workspace = true, features = ["stream"] }
+sse-core = { version = "0.2.3", default-features = false, features = ["std", "stream"] }
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

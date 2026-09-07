@@ -43,6 +43,11 @@ struct FeedbackFormView: View {
                     .frame(minHeight: 160)
                     .padding(12)
                     .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay {
+                        // 暖白输入卡落在纸面上的发丝线(勾边与阴影二选一)。
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    }
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
                             Text("遇到什么问题?写下来告诉我们")
@@ -72,7 +77,7 @@ struct FeedbackFormView: View {
             }
             .padding(20)
         }
-        .background(Color.bbBackground.ignoresSafeArea())
+        .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("意见反馈")
         .navigationBarTitleDisplayMode(.inline)

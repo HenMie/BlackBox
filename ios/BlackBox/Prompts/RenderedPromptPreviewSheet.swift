@@ -10,7 +10,7 @@ struct RenderedPromptPreviewSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .background(Color.bbBackground)
+                .bbPaperBackdrop()
                 .navigationTitle("预览渲染结果")
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -59,7 +59,7 @@ struct RenderedPromptPreviewSheet: View {
                                         .foregroundStyle(Color.bbSubtext)
                                 }
                                 Text(block.content)
-                                    .font(.caption)
+                                    .font(.bbCaption)
                                     .foregroundStyle(Color.bbSubtext)
                                     .textSelection(.enabled)
                             }
@@ -76,13 +76,14 @@ struct RenderedPromptPreviewSheet: View {
                                 .font(.bbCaption)
                         } else {
                             Text("token 估算需要可用的模型上下文,这次没有给出")
-                                .font(.caption)
+                                .font(.bbCaption)
                                 .foregroundStyle(Color.bbSubtext)
                         }
                     }
                     .monospacedDigit()
                 }
                 .listStyle(.insetGrouped)
+                .listRowSeparatorTint(Color.bbSeparator)
                 .scrollContentBackground(.hidden)
             }
         }

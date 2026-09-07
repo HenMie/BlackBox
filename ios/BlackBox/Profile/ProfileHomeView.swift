@@ -14,16 +14,20 @@ struct ProfileHomeView: View {
     }
 
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: ProfileStore?
     @State private var destination: Destination?
     @State private var showIdentitySheet = false
     @State private var toast: BBToastMessage?
+    /// 区块错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var appeared = false
 
     var body: some View {
         NavigationStack {
             content
-                .background(Color.bbBackground)
+                .bbPaperBackdrop()
+                .onAppear { appeared = true }
                 .navigationTitle("我的")
                 .task { await prepareAndLoad() }
                 .refreshable { await store?.load() }
@@ -37,10 +41,13 @@ struct ProfileHomeView: View {
                             onSessionExpired: { appState.noteSessionExpired() }
                         ))
                     case .backup:
-                        BackupManagementView(store: BackupStore(
-                            client: appState.client,
-                            onSessionExpired: { appState.noteSessionExpired() }
-                        ))
+                        if let owner = appState.identity.userId {
+                            BackupManagementView(store: BackupStore(
+                                client: appState.client, ownerUserId: owner,
+                                timeZone: appState.timezoneSelection.timeZone,
+                                onSessionExpired: { appState.noteSessionExpired() }
+                            ))
+                        }
                     case .promptTemplates:
                         PromptTemplateListView(store: PromptTemplateListStore(
                             client: appState.client,
@@ -105,9 +112,10 @@ struct ProfileHomeView: View {
     private func loaded(_ store: ProfileStore) -> some View {
         ScrollView {
             VStack(spacing: 20) {
-                // 身份卡(§3):展示当前身份(头像/名字来自 IdentityStore);
+                // 身份小 hero(§3):展示当前身份(头像/名字来自 IdentityStore);
                 // 多身份可点出切换 sheet,单身份不可点、无切换(零噪音)。
-                identityCard(store)
+                identityHero(store)
+                    .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
 
                 BBCardSection {
                     BBSettingsRow(title: "设置", systemImage: "gearshape", showsChevron: true) {
@@ -134,38 +142,43 @@ struct ProfileHomeView: View {
                         destination = .about
                     }
                 }
+                .bbStaggeredEntrance(appeared: appeared, order: 1, reduceMotion: reduceMotion)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
     }
 
-    /// 身份卡(§3):当前身份的头像/名字 + 邮箱。身份未加载时退化为一期资料(账号名 + 默认头像)。
+    /// 身份小 hero:头像 + 名字 + 邮箱,居中落在纸面上;不垫光环
+    /// (光环是伙伴主页的专属笔法)。身份未加载时退化为一期资料(账号名 + 默认头像)。
     @ViewBuilder
-    private func identityCard(_ store: ProfileStore) -> some View {
+    private func identityHero(_ store: ProfileStore) -> some View {
         let current = appState.identity.current
         let name = current?.username ?? store.username
         let avatarUrl = current?.avatarUrl ?? store.avatarUrl
-        let card = HStack(spacing: 14) {
-            CharacterAvatarView(name: name, avatarUrl: avatarUrl, size: 56)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(name)
-                    .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
-                Text(store.email)
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-            }
-            Spacer()
+        let hero = VStack(spacing: 8) {
+            CharacterAvatarView(name: name, avatarUrl: avatarUrl, size: 72)
+            Text(name)
+                .font(.bbListTitle)
+                .foregroundStyle(Color.bbInk)
+            Text(store.email)
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbSubtext)
+                .accessibilityLabel("邮箱")
+                .accessibilityValue(store.email)
             if appState.identity.showsIdentityUI {
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundStyle(Color.bbSubtext)
+                HStack(spacing: 2) {
+                    Text("切换身份")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                }
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbAccent)
+                .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
 
         if appState.identity.showsIdentityUI {
             Button {
@@ -173,12 +186,12 @@ struct ProfileHomeView: View {
                 Task { await appState.identity.load() }
                 showIdentitySheet = true
             } label: {
-                card.contentShape(Rectangle())
+                hero.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("当前身份 \(name),点按切换")
         } else {
-            card
+            hero
         }
     }
 
@@ -242,7 +255,7 @@ private struct AboutView: View {
             }
             .padding(.horizontal, 16)
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("关于")
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。

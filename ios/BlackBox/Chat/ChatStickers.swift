@@ -46,6 +46,8 @@ final class StickerPickerStore {
     private(set) var matchResult: StickerItem?
     private var searchTask: Task<Void, Never>?
     private var searchGeneration = 0
+    private var loadGeneration = 0
+    private(set) var errorMessage: String?
 
     init(
         client: BlackBoxClient,
@@ -65,29 +67,35 @@ final class StickerPickerStore {
     }
 
     func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
         do {
             let list = try await client.listStickerPacks()
             // 个人产品包数少,一次全拉详情(含包内贴纸)。
             var items: [PackItem] = []
             for pack in list {
-                if let detail = try? await client.getStickerPack(id: pack.id) {
-                    items.append(PackItem(
-                        id: detail.id,
-                        name: detail.name,
-                        stickers: detail.stickers.map { sticker in
-                            StickerItem(id: sticker.id, mediaId: sticker.mediaAssetId, tags: sticker.tags)
-                        }
-                    ))
-                }
+                let detail = try await client.getStickerPack(id: pack.id)
+                items.append(PackItem(
+                    id: detail.id,
+                    name: detail.name,
+                    stickers: detail.stickers.map { sticker in
+                        StickerItem(id: sticker.id, mediaId: sticker.mediaAssetId, tags: sticker.tags)
+                    }
+                ))
             }
+            guard generation == loadGeneration else { return }
             packs = items
+            errorMessage = nil
             if selectedPackId == nil || !items.contains(where: { $0.id == selectedPackId }) {
                 selectedPackId = items.first?.id
             }
             phase = .loaded
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
+            guard generation == loadGeneration else { return }
+            errorMessage = "贴纸加载失败，请重试"
             phase = packs.isEmpty ? .failed : .loaded
         }
     }
@@ -100,6 +108,7 @@ final class StickerPickerStore {
         searchGeneration += 1
         let generation = searchGeneration
         searchTask?.cancel()
+        errorMessage = nil
         let keyword = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else {
             searchResults = nil
@@ -125,11 +134,13 @@ final class StickerPickerStore {
                 searchResults = found
                 matchResult = matched
             } catch APIError.unauthenticated {
+                guard !Task.isCancelled, searchGeneration == generation else { return }
                 onSessionExpired()
             } catch {
                 guard !Task.isCancelled, searchGeneration == generation else { return }
-                searchResults = []
+                searchResults = nil
                 matchResult = nil
+                errorMessage = "贴纸搜索失败，请重新搜索"
             }
         }
     }
@@ -236,6 +247,7 @@ struct StickerPickerView: View {
             if store?.phase == .loaded {
                 searchField
             }
+            if let error = store?.errorMessage { BBInlineError(error).padding(8) }
             switch store?.phase ?? .loading {
             case .loading:
                 ProgressView()
@@ -243,7 +255,7 @@ struct StickerPickerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed:
                 BBEmptyState(
-                    symbol: "sticker",
+                    symbol: "face.smiling",
                     title: "贴纸没加载出来",
                     message: "稍后再试",
                     actionTitle: "重试"
@@ -286,6 +298,10 @@ struct StickerPickerView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
     }
@@ -377,7 +393,7 @@ struct StickerPickerView: View {
         if let pack = store?.selectedPack {
             if pack.stickers.isEmpty {
                 BBEmptyState(
-                    symbol: "sticker",
+                    symbol: "face.smiling",
                     title: "这个包还没有贴纸",
                     message: "去管理里加几张吧",
                     actionTitle: "去添加"
@@ -399,7 +415,7 @@ struct StickerPickerView: View {
             }
         } else {
             BBEmptyState(
-                symbol: "sticker",
+                symbol: "face.smiling",
                 title: "还没有贴纸包",
                 message: "去管理里建一个,从相册添加贴纸",
                 actionTitle: "去添加"
@@ -411,6 +427,8 @@ struct StickerPickerView: View {
 /// 贴纸网格单元:鉴权取图,取图中给淡底占位。
 struct StickerGridCell: View {
     let mediaId: String
+    /// 单元高度(面板网格 78;管理列表 56;推荐条 40)。
+    var height: CGFloat = 78
 
     @Environment(AvatarImageStore.self) private var mediaImages
 
@@ -420,14 +438,61 @@ struct StickerGridCell: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+            } else if mediaImages.failure(forMediaId: mediaId) != nil {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityLabel("贴纸图片加载失败")
             } else {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.bbSeparator.opacity(0.4))
                     .overlay { ProgressView().controlSize(.small) }
             }
         }
-        .frame(height: 78)
+        .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// 智能推荐条(输入栏上方):关键词匹配到贴纸时浮出,
+/// 点缩略图即发送(不动草稿),× 关闭后同关键词不再打扰。
+struct StickerSuggestionStrip: View {
+    let sticker: StickerPickerStore.StickerItem
+    var onPick: () -> Void
+    var onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: onPick) {
+                HStack(spacing: 10) {
+                    StickerGridCell(mediaId: sticker.mediaId, height: 40)
+                        .frame(width: 40)
+                    Text("发这张贴纸?")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("发送推荐的贴纸")
+            Spacer(minLength: 8)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭贴纸推荐")
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 8)
+        .padding(.vertical, 5)
+        .background(Color.bbCard, in: Capsule())
+        .overlay {
+            // 与 Toast / 时间胶囊同款发丝线,浮在输入栏上方的一小片纸。
+            Capsule().stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 }
 
@@ -439,12 +504,14 @@ struct StickerManageView: View {
     let onDone: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var newPackName = ""
     @State private var showNewPack = false
+    /// 改名中的包(输入弹层)。
+    @State private var renamingPack: StickerPickerStore.PackItem?
+    /// 待确认删除的包(二次确认,删除连带包内贴纸)。
+    @State private var deletingPack: StickerPickerStore.PackItem?
+    /// 改标签中的贴纸(输入弹层)。
     @State private var editingSticker: StickerPickerStore.StickerItem?
-    @State private var editedTags = ""
     @State private var pendingPackId: String?
-    @State private var pickedItem: PhotosPickerItem?
     @State private var isUploading = false
     @State private var toast: BBToastMessage?
 
@@ -455,6 +522,11 @@ struct StickerManageView: View {
                     packSection(pack)
                 }
             }
+            .listStyle(.insetGrouped)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+            .scrollContentBackground(.hidden)
+            .bbPaperBackdrop()
             .navigationTitle("管理贴纸")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -465,7 +537,6 @@ struct StickerManageView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        newPackName = ""
                         showNewPack = true
                     } label: {
                         Image(systemName: "plus")
@@ -473,55 +544,72 @@ struct StickerManageView: View {
                     .accessibilityLabel("新建贴纸包")
                 }
             }
-            .alert("新建贴纸包", isPresented: $showNewPack) {
-                TextField("包名", text: $newPackName)
-                Button("创建") {
-                    let name = newPackName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !name.isEmpty else { return }
+            // 注意:管理页本身已在带 detents 的贴纸面板 sheet 内,
+            // 嵌套 sheet + 键盘在真机上会卡死——输入流程一律用 fullScreenCover。
+            .fullScreenCover(isPresented: $showNewPack) {
+                TextInputSheet(
+                    title: "新建贴纸包",
+                    placeholder: "包名",
+                    footnote: nil
+                ) { name in
                     Task { await createPack(name: name) }
                 }
-                Button("取消", role: .cancel) {}
             }
-            .alert(
-                "改标签",
-                isPresented: Binding(
-                    get: { editingSticker != nil },
-                    set: { if !$0 { editingSticker = nil } }
-                ),
-                presenting: editingSticker
-            ) { sticker in
-                TextField("标签(空格分隔)", text: $editedTags)
-                Button("保存") {
-                    let tags = editedTags.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !tags.isEmpty else { return }
+            .fullScreenCover(item: $renamingPack) { pack in
+                TextInputSheet(
+                    title: "贴纸包改名",
+                    placeholder: "包名",
+                    initial: pack.name,
+                    footnote: nil
+                ) { name in
+                    Task { await renamePack(id: pack.id, name: name) }
+                }
+            }
+            .fullScreenCover(item: $editingSticker) { sticker in
+                TextInputSheet(
+                    title: "改标签",
+                    placeholder: "标签(空格分隔)",
+                    initial: sticker.tags,
+                    footnote: "标签用于搜索;AI 自动打标不准时可以改"
+                ) { tags in
                     Task { await updateTags(stickerId: sticker.id, tags: tags) }
                 }
+            }
+            .alert(
+                "删除贴纸包?",
+                isPresented: Binding(
+                    get: { deletingPack != nil },
+                    set: { if !$0 { deletingPack = nil } }
+                ),
+                presenting: deletingPack
+            ) { pack in
+                Button("删除", role: .destructive) {
+                    Task { await deletePack(id: pack.id) }
+                }
                 Button("取消", role: .cancel) {}
-            } message: { _ in
-                Text("标签用于搜索;AI 自动打标不准时可以改")
+            } message: { pack in
+                Text("删除后,「\(pack.name)」里的 \(pack.stickers.count) 张贴纸会一并删除")
             }
             .bbToast($toast)
         }
     }
 
     private func packSection(_ pack: StickerPickerStore.PackItem) -> some View {
-        let pickerLabel = isUploading && pendingPackId == pack.id ? "正在添加…" : "从相册添加贴纸"
-        return Section {
+        Section {
             ForEach(pack.stickers) { sticker in
                 Button {
-                    editedTags = sticker.tags
                     editingSticker = sticker
                 } label: {
                     HStack(spacing: 10) {
-                        StickerGridCell(mediaId: sticker.mediaId)
-                            .frame(width: 56, height: 56)
+                        StickerGridCell(mediaId: sticker.mediaId, height: 56)
+                            .frame(width: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(sticker.tags.isEmpty ? "无标签" : sticker.tags)
                                 .font(.bbCaption)
                                 .foregroundStyle(Color.bbInk)
                                 .lineLimit(1)
                             Text("点按改标签")
-                                .font(.caption2)
+                                .font(.bbCaption)
                                 .foregroundStyle(Color.bbSubtext)
                         }
                     }
@@ -535,34 +623,37 @@ struct StickerManageView: View {
                     }
                 }
             }
-            PhotosPicker(selection: $pickedItem, matching: .images) {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus.circle")
-                    Text(pickerLabel)
-                }
-                .font(.bbCaption)
-                .foregroundStyle(Color.bbAccent)
+            // 每包独立的加贴纸行(自己的 pickedItem 状态;此前共用一个 @State 挂 Section 上,
+            // 多个包时每个 Section 的 onChange 都会触发,一张贴纸会被加进每个包。
+            AddStickerRow(
+                isUploading: isUploading,
+                isPending: isUploading && pendingPackId == pack.id
+            ) { item in
+                pendingPackId = pack.id
+                Task { await addPicked(item, packId: pack.id) }
             }
-            .disabled(isUploading)
         } header: {
             HStack {
                 Text(pack.name)
                 Spacer()
                 Button {
-                    Task { await deletePack(id: pack.id) }
+                    renamingPack = pack
+                } label: {
+                    Text("改名")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    deletingPack = pack
                 } label: {
                     Text("删包")
-                        .font(.caption2)
+                        .font(.bbCaption)
                         .foregroundStyle(Color.bbDanger)
                 }
                 .buttonStyle(.plain)
             }
-        }
-        .onChange(of: pickedItem) { _, item in
-            guard let item else { return }
-            pickedItem = nil
-            pendingPackId = pack.id
-            Task { await addPicked(item, packId: pack.id) }
+            .textCase(nil)
         }
     }
 
@@ -575,6 +666,16 @@ struct StickerManageView: View {
             toast = BBToastMessage("登录已过期", isError: true)
         } catch {
             toast = BBToastMessage("没建上,稍后再试", isError: true)
+        }
+    }
+
+    private func renamePack(id: String, name: String) async {
+        do {
+            try await store.renamePack(id: id, name: name)
+        } catch APIError.unauthenticated {
+            toast = BBToastMessage("登录已过期", isError: true)
+        } catch {
+            toast = BBToastMessage("没改成,稍后再试", isError: true)
         }
     }
 
@@ -615,6 +716,105 @@ struct StickerManageView: View {
             try await store.deletePack(id: id)
         } catch {
             toast = BBToastMessage("没删掉,稍后再试", isError: true)
+        }
+    }
+}
+
+/// 加贴纸行(每包一行):持有自己的 pickedItem,选完回调所属包。
+/// 独立状态的原因:此前所有包共用一个 @State 并把 onChange 挂在每个 Section 上,
+/// 多包时一张贴纸会被加进每个包。
+private struct AddStickerRow: View {
+    let isUploading: Bool
+    /// 本行正是进行中的上传(显示"正在添加…")。
+    let isPending: Bool
+    let onPicked: (PhotosPickerItem) -> Void
+
+    @State private var pickedItem: PhotosPickerItem?
+
+    var body: some View {
+        PhotosPicker(selection: $pickedItem, matching: .images) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle")
+                Text(isPending ? "正在添加…" : "从相册添加贴纸")
+            }
+            .font(.bbCaption)
+            .foregroundStyle(Color.bbAccent)
+        }
+        .disabled(isUploading)
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            pickedItem = nil
+            onPicked(item)
+        }
+    }
+}
+
+/// 单文本输入页(新建包 / 改名 / 改标签统一入口)。
+/// 展示形式必须是 fullScreenCover:调用方在带 detents 的贴纸面板 sheet 内,
+/// 嵌套 sheet(或 alert)带键盘在真机上会卡死。
+private struct TextInputSheet: View {
+    let title: String
+    let placeholder: String
+    let footnote: String?
+    let onSave: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    /// 键盘焦点(保存时先收键盘再收封面,避免键盘/动画/重渲染三方撞车)。
+    @FocusState private var isFieldFocused: Bool
+
+    init(
+        title: String,
+        placeholder: String,
+        initial: String = "",
+        footnote: String?,
+        onSave: @escaping (String) -> Void
+    ) {
+        self.title = title
+        self.placeholder = placeholder
+        self.footnote = footnote
+        self.onSave = onSave
+        _text = State(initialValue: initial)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(placeholder, text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($isFieldFocused)
+                        .accessibilityLabel(title)
+                } footer: {
+                    if let footnote {
+                        Text(footnote)
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        // 顺序是修复的一部分:先收键盘,再收封面,等封面收完
+                        // 再写数据——写数据会触发底层管理页列表重渲染,
+                        // 与封面收起动画撞在同一个渲染事务里会死锁(真机)。
+                        isFieldFocused = false
+                        dismiss()
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(350))
+                            onSave(trimmed)
+                        }
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 }

@@ -12,7 +12,7 @@ use utoipa::{Modify, OpenApi};
 
 use super::{
     auth, backup, calendar, characters, conversations, diary, error_reports, media, memory,
-    moments, prompts, stickers, structured_messages, token_usage, user_profiles,
+    moments, prompts, run_journal, stickers, structured_messages, token_usage, user_profiles,
 };
 
 #[derive(OpenApi)]
@@ -65,6 +65,7 @@ use super::{
         structured_messages::delete_messages_from,
         structured_messages::update_branch_head,
         structured_messages::create_run,
+        run_journal::cancel_run,
         media::upload_file,
         media::serve_media_file,
         memory::overview,

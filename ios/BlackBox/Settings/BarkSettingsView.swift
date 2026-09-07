@@ -28,11 +28,12 @@ struct BarkSettingsView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("Bark 推送")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
+        .refreshable { await load() }
         .bbToast($toast)
     }
 
@@ -87,6 +88,11 @@ struct BarkSettingsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     private var testCard: some View {
@@ -101,6 +107,11 @@ struct BarkSettingsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 与表单卡同一笔法的发丝线。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     /// 隐私提示:官方 Bark 服务器会经手推送正文(标题 + 前 60 字摘录)。
@@ -155,8 +166,8 @@ struct BarkSettingsView: View {
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("配置没加载出来,稍后再试", isError: true)
-            isLoaded = true
+            toast = BBToastMessage("配置没加载出来,请重新加载后再保存", isError: true)
+            isLoaded = false
         }
     }
 

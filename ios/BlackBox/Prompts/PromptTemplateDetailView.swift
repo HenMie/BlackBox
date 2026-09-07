@@ -37,7 +37,7 @@ struct PromptTemplateDetailView: View {
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle(store.template?.name ?? "模板")
             .navigationBarTitleDisplayMode(.inline)
             // 三级页:隐藏底部 Tab 栏。
@@ -86,8 +86,10 @@ struct PromptTemplateDetailView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.bbSeparator)
                     .frame(height: 18)
+                    .listRowSeparator(.hidden)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             .accessibilityHidden(true)
         case .failed:
@@ -150,11 +152,11 @@ struct PromptTemplateDetailView: View {
                     blockRow(block)
                 }
                 .onMove { source, destination in
-                    guard !store.isReadOnly else { return }
+                    guard !(store.isReadOnly || store.isMutating) else { return }
                     Task { await store.moveBlocks(from: source, to: destination) }
                 }
                 .onDelete { indexSet in
-                    guard !store.isReadOnly else { return }
+                    guard !(store.isReadOnly || store.isMutating) else { return }
                     if let index = indexSet.first {
                         deleteBlockTarget = store.blocks[index]
                     }
@@ -164,12 +166,14 @@ struct PromptTemplateDetailView: View {
             } footer: {
                 if let template = store.template, template.boundCharacterCount > 0 {
                     Text("\(template.boundCharacterCount) 个伙伴在用此模板")
-                        .font(.caption)
+                        .font(.bbCaption)
                         .monospacedDigit()
+                        .foregroundStyle(Color.bbSubtext)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
         .environment(\.editMode, $editMode)
         .refreshable {
@@ -181,12 +185,13 @@ struct PromptTemplateDetailView: View {
     /// 块行:开关(即时生效)+ 标题/角色 + 内容摘要;点文字区进编辑。
     private func blockRow(_ block: PromptBlockSummary) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            if editMode == .inactive, !store.isReadOnly {
+            if editMode == .inactive, !(store.isReadOnly || store.isMutating) {
                 Toggle("", isOn: Binding(
                     get: { block.enabled },
                     set: { enabled in Task { await store.setEnabled(block, enabled) } }
                 ))
                 .labelsHidden()
+                .disabled(store.isMutating)
                 .tint(Color.bbAccent)
                 .accessibilityLabel("启用块「\(block.title)」")
             } else if !block.enabled {
@@ -197,7 +202,7 @@ struct PromptTemplateDetailView: View {
                     .padding(.top, 4)
             }
             Button {
-                guard !store.isReadOnly, editMode == .inactive else { return }
+                guard !(store.isReadOnly || store.isMutating), editMode == .inactive else { return }
                 blockEditTarget = .edit(block)
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -221,10 +226,10 @@ struct PromptTemplateDetailView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(store.isReadOnly || editMode == .active)
+            .disabled((store.isReadOnly || store.isMutating) || editMode == .active)
         }
-        .deleteDisabled(store.isReadOnly)
-        .moveDisabled(store.isReadOnly)
+        .deleteDisabled((store.isReadOnly || store.isMutating))
+        .moveDisabled((store.isReadOnly || store.isMutating))
     }
 
     @ToolbarContentBuilder
@@ -239,7 +244,7 @@ struct PromptTemplateDetailView: View {
             }
             .accessibilityLabel("预览渲染结果")
         }
-        if !store.isReadOnly {
+        if !(store.isReadOnly || store.isMutating) {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(editMode == .active ? "完成" : "排序") {
                     // 减弱动效时去掉弹簧,直接切换(设计基调 §5 硬要求)。

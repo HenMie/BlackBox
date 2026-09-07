@@ -26,17 +26,18 @@ final class RunStreamerTests: XCTestCase {
         XCTAssertEqual(output.map(\.type), ["message_start", "content_chunk", "done"])
     }
 
-    func testErrorEventIsTerminalWithoutReconnect() async throws {
+    func testErrorWithoutDoneRequiresRecovery() async throws {
         let calls = CallCounter()
         let streamer = RunStreamer(configuration: .init(maxReconnects: 2, initialBackoff: .zero))
 
         let output = try await collect(streamer.events {
             _ = calls.next()
-            return testBody(testEvent(1, "error", data: "{\"error\":\"模型失败\"}"))
+            if calls.value == 1 { return testBody(testEvent(1, "error", data: "{\"error\":\"模型失败\"}")) }
+            return testBody(testEvent(1, "error", data: "{\"error\":\"模型失败\"}"), testEvent(2, "done", data: "{\"message_id\":\"assistant\",\"status\":\"error\",\"finishReason\":\"error\"}"))
         })
 
-        XCTAssertEqual(calls.value, 1)
-        XCTAssertEqual(output.map(\.type), ["error"])
+        XCTAssertEqual(calls.value, 2)
+        XCTAssertEqual(output.map(\.type), ["error", "done"])
     }
 
     func testRetryMatrix() async throws {
@@ -72,6 +73,42 @@ final class RunStreamerTests: XCTestCase {
         }
     }
 
+    func testInvalidEnvelopeAndTerminalDoNotBecomeSuccessfulRuns() async {
+        let invalid = [
+            "data: [DONE]\n\n",
+            "data: {broken}\n\n",
+            testEvent(1, "done", data: "{}"),
+            testEvent(2, "done"),
+            testEvent(1, "done").replacingOccurrences(of: "event: done", with: "event: content_chunk"),
+        ]
+        for transcript in invalid {
+            let calls = CallCounter()
+            let streamer = RunStreamer(configuration: .init(maxReconnects: 2, initialBackoff: .zero))
+            do {
+                _ = try await collect(streamer.events { _ = calls.next(); return testBody(transcript) })
+                XCTFail("invalid transcript must fail")
+            } catch let error as APIError {
+                guard case .decoding = error else { return XCTFail("expected decoding failure") }
+            } catch { XCTFail("unexpected error: \(error)") }
+            XCTAssertEqual(calls.value, 1)
+        }
+    }
+
+    func testFirstDeltaArrivesBeforeUpstreamReleasesDone() async throws {
+        let (bytes, source) = AsyncThrowingStream<HTTPBody.ByteChunk, any Error>.makeStream()
+        let streamer = RunStreamer(configuration: .init(maxReconnects: 0))
+        var iterator = streamer.events { HTTPBody(bytes, length: .unknown) }.makeAsyncIterator()
+        source.yield(ArraySlice(testEvent(1, "content_chunk", data: "{\"content\":\"你好👋\"}").utf8))
+        let first = try await iterator.next()
+        XCTAssertEqual(first?.type, "content_chunk")
+        source.yield(ArraySlice(testEvent(2, "done").utf8))
+        source.finish()
+        let done = try await iterator.next()
+        XCTAssertEqual(done?.type, "done")
+        let end = try await iterator.next()
+        XCTAssertNil(end)
+    }
+
     private func collect(_ stream: AsyncThrowingStream<RunEvent, any Error>) async throws -> [RunEvent] {
         var result: [RunEvent] = []
         for try await item in stream { result.append(item) }
@@ -100,8 +137,10 @@ private final class CallCounter: @unchecked Sendable {
 }
 
 private func testEvent(_ id: Int, _ type: String, data: String? = nil) -> String {
-    let payload = data.map { ",\"data\":\($0)" } ?? ""
-    return "data: {\"event_id\":\(id),\"type\":\"\(type)\"\(payload)}\n\n"
+    let payload = data ?? (type == "done"
+        ? "{\"message_id\":\"assistant\",\"finishReason\":\"stop\",\"status\":\"complete\"}"
+        : "{}")
+    return "id: \(id)\nevent: \(type)\ndata: {\"protocol_version\":1,\"event_id\":\(id),\"type\":\"\(type)\",\"data\":\(payload)}\n\n"
 }
 
 private func testBody(_ events: String...) -> HTTPBody {

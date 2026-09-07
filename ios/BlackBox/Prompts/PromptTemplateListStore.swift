@@ -22,6 +22,7 @@ final class PromptTemplateListStore {
     private(set) var items: [PromptTemplateSummary] = []
     /// 删除被拒的行内原因(默认模板不可删 / 还有伙伴在用),不弹窗。
     private(set) var rowErrors: [String: String] = [:]
+    private var generation = 0
     var toast: BBToastMessage?
 
     init(client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
@@ -39,12 +40,20 @@ final class PromptTemplateListStore {
     }
 
     func load() async {
+        generation &+= 1
+        let requestedGeneration = generation
+        let requestedScope = scope
         do {
-            items = try await client.listPromptTemplates(scope: scope).map(PromptTemplateSummary.init)
+            let loaded = try await client.listPromptTemplates(scope: requestedScope).map(PromptTemplateSummary.init)
+            guard requestedGeneration == generation, requestedScope == scope else { return }
+            items = loaded
             phase = .loaded
         } catch APIError.unauthenticated {
+            guard requestedGeneration == generation else { return }
             onSessionExpired()
         } catch {
+            guard requestedGeneration == generation else { return }
+            toast = BBToastMessage("模板列表刷新失败", isError: true)
             phase = items.isEmpty ? .failed : .loaded
         }
     }
@@ -85,6 +94,7 @@ final class PromptTemplateListStore {
         rowErrors[template.id] = nil
         do {
             try await client.deletePromptTemplate(id: template.id)
+            generation &+= 1
             items.removeAll { $0.id == template.id }
             toast = BBToastMessage("已删除")
         } catch APIError.unauthenticated {

@@ -161,26 +161,26 @@ data: <单行 JSON>
 
 | 事件 | data 结构 | 说明 |
 | --- | --- | --- |
-| `heartbeat` | `{"status": "connected"}`、`{"status": "processing", "phase": "<phase>"}`、`{"status": "complete"}` | 连接建立立即发 connected；长耗时阶段每 15s 发 processing，`phase` ∈ `message_start` / `memory_recall` / `generation` / `memory_retain`；收尾发 complete。仅保活，不携带业务状态。 |
+| `heartbeat` | `{"status": "connected"}`、`{"status": "processing", "phase": "<phase>"}` | 连接建立立即发 connected；长耗时阶段每 15s 发 processing，`phase` ∈ `message_start` / `memory_recall` / `generation` / `memory_retain`。仅保活，不携带业务状态。 |
 | `message_start` | `{"message_id": "uuid", "conversation_id": "uuid", "role": "assistant"}` | 助手消息占位已创建。 |
 | `memory_recall` | started：`{"message_id", "status": "started"}`；completed：`{"message_id", "status": "completed", "result_count": n}`；failed：`{"message_id", "status": "failed", "error": "..."}` | 仅会话开启记忆时出现；failed 后紧跟 `error` + `done(finishReason=error)`，不生成回复。 |
 | `prompt_inspect` | `{"message_id", "model_info": {...}, "sections": [...], "messages": [...], "total_token_estimate": n, "context_usage": {...}}` | `model_info` 含 `model_preset_id/provider/model/base_url/temperature/top_p/max_tokens/reasoning_effort/thinking_mode` 及 `token_estimate_*` 元数据；`token_estimate` 为估算值（`token_estimate_mode = "rust_prompt_whitespace_estimate"`）。 |
 | `thinking_chunk` | `{"message_id", "content": "..."}` | 目录内事件；当前 Rust 文本生成路径不产生该事件，客户端按可选处理。 |
-| `content_chunk` | `{"message_id": "uuid", "content": "..."}` | 当前实现一次性携带完整回复内容（非逐 token），客户端按“整块到达”处理即可。 |
+| `content_chunk` | `{"message_id": "uuid", "content": "..."}` | 正文为新增差量；上游每次产生正文即可追加发送，客户端按事件序号去重后追加。 |
 | `memory_retain` | started：`{"message_id", "status": "started"}`；processing：`{"message_id", "status": "processing", "operation_id": "..."}`；failed：`{"message_id", "status": "failed", "error": "..."}` | 仅记忆开启且回复非空时出现；failed 不影响回复本身。 |
 | `image_job` | `{"job_id", "message_id", "status"}` | 目录内事件；当前文本生成路径不产生。 |
-| `token_usage` | `{"provider", "model", "prompt_tokens", "cache_write_prompt_tokens", "cache_read_prompt_tokens", "completion_tokens", "total_tokens", "estimated_cost"}` | token 数为实际用量。 |
-| `error` | `{"error": "..."}` 或 `{"message_id": "uuid", "error": "..."}` | 生成失败时发出，随后 `done(finishReason=error)`。 |
-| `done` | `{"finishReason": "stop" \| "error", "usage": {"inputTokens": n, "outputTokens": n}}` | 流正常收尾。注意：fixture `chat_sse_contracts.json` 声明 `done` 必含 `message_id`，而当前 Rust 实现发的是 `finishReason`/`usage`，**以代码为准**，`message_id` 按可选处理。 |
+| `token_usage` | `{"provider", "model", "status", "prompt_tokens", "cache_write_prompt_tokens", "cache_read_prompt_tokens", "completion_tokens", "total_tokens", "estimated_cost"}` | `status=reported` 为上游真实用量；`unknown` 时数值为 null，不记为实际零。 |
+| `error` | `{"message_id": "uuid", "error": "...", "code": "..."}` | 生成失败或进程中断时发出；保留先前正文，仍须等待 `done` 确认持久化终态。 |
+| `done` | `{"message_id", "finishReason", "status", "usage": {"inputTokens", "outputTokens", "status"}}` | 消息、用量及幂等转录提交后发送。status 为 complete/error/incomplete/cancelled；finishReason 为 provider 的 stop/length/content_filter，或 error/interrupted/cancelled。缺少实际 usage 时 token 数为 null。 |
 | `table_edit_suggestion` | （当前实现不发送） | 仅在 handler 白名单中；客户端可忽略。 |
 
 ### 6.3 典型事件序列
 
 成功：`heartbeat(connected)` → `message_start` → （`memory_recall`×2）→
-（等待期穿插 `heartbeat(processing)`）→ `prompt_inspect` → `content_chunk` →
-（`memory_retain`×2）→ `token_usage` → `heartbeat(complete)` → `done`。
+（等待期穿插 `heartbeat(processing)`）→ `prompt_inspect` → `content_chunk`×N →
+（`memory_retain`×2）→ `token_usage` → `done`。
 
-生成失败：`...` → `error` → `heartbeat(complete)` → `done(finishReason=error)`。
+生成失败：`...` → `error` → `done(finishReason=error)`。
 
 ### 6.4 断线重连
 
@@ -189,7 +189,10 @@ data: <单行 JSON>
     `event_id` 去重即可；
   - 原 run 仍在处理 → 409 `The idempotent request is still in progress`，稍后重试；
   - 换 key 重发 → 视为新请求（会重复扣费/产生新消息，禁止）。
-- 重放窗口同样受 24h 幂等记录有效期约束。
+- HTTP 断线只停止该连接的投递，原生成继续完成。运行中的 journal 不因 24h 到期删除；完成的转录保留24h，从最终提交时起计。即使转录已过期，已存在的 assistant ID 也会阻止重复生成。
+- 原执行进程消失时，从持久化 journal 恢复正文并写入 interrupted 终态；不再次调用模型。
+- 用户主动停止：`POST /conversations/{id}/runs/{assistant_message_id}/cancel`。返回 202 表示取消请求已登记或 run 已终结；空闲上游期间通过心跳检查取消，当前间隔 15s。
+- 完整状态转换及升级说明见 [chat-streaming-v1.md](chat-streaming-v1.md)。
 
 ## 7. Media
 

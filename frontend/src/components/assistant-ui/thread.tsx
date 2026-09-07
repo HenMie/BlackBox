@@ -44,6 +44,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { useBlackBoxAssistantRuntimeActions } from "@/lib/assistant-ui/runtime";
+import { toast } from "sonner";
 import {
   ActionBarPrimitive,
   AuiIf,
@@ -356,6 +358,7 @@ const ComposerVoiceAction: FC = () => {
 };
 
 const ComposerAction: FC = () => {
+  const { cancelRun } = useBlackBoxAssistantRuntimeActions();
   const t = useTranslations("chat");
   const { composerBlockedReason } = useContext(ThreadComponentsContext);
   const isEmpty = useAuiState((s) => s.composer.isEmpty);
@@ -375,15 +378,14 @@ const ComposerAction: FC = () => {
         </ComposerPrimitive.Send>
       </AuiIf>
       <AuiIf condition={(s) => s.thread.isRunning}>
-        <ComposerPrimitive.Cancel asChild>
           <ComposerSend
+            onClick={() => { void cancelRun().catch((error: unknown) => toast.error(error instanceof Error ? error.message : "取消请求失败")); }}
             streaming
             idle={false}
             className="aui-composer-cancel bg-[color:var(--chat-accent)] text-[color:var(--chat-accent-foreground)] hover:bg-[color:var(--chat-accent-strong)]"
             aria-label={t("stopGenerating")}
             title={t("stopGenerating")}
           />
-        </ComposerPrimitive.Cancel>
       </AuiIf>
     </div>
   );

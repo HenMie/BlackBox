@@ -132,6 +132,10 @@ struct TimezonePickerView: View {
                 }
             }
         }
+        .listRowBackground(Color.bbCard)
+        .listRowSeparatorTint(Color.bbSeparator)
+        .scrollContentBackground(.hidden)
+        .bbPaperBackdrop()
         .navigationTitle("时区")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)

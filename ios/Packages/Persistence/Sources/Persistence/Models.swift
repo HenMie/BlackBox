@@ -67,6 +67,7 @@ public final class CachedMessage {
     public var formatVersion: Int
     public var textContent: String
     public var metadataJSON: String?
+    public var responseJSON: String? = nil
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -163,6 +164,7 @@ public final class PendingRun {
     public var partsJSON: String
     public var state: String
     public var failureReason: String?
+    public var progressJSON: String? = nil
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -197,7 +199,7 @@ public final class PendingRun {
 
 public enum PersistenceModelContainer {
     /// App 使用的 ModelContainer 配置(纯模型层,不含 sync 逻辑)。
-    public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+    public static func makeContainer(inMemory: Bool = false, namespace: String? = nil) throws -> ModelContainer {
         let schema = Schema([
             CachedConversation.self,
             CachedMessage.self,
@@ -205,7 +207,7 @@ public enum PersistenceModelContainer {
             CursorStore.self,
             PendingRun.self,
         ])
-        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+        let configuration = ModelConfiguration(namespace, schema: schema, isStoredInMemoryOnly: inMemory)
         return try ModelContainer(for: schema, configurations: [configuration])
     }
 }

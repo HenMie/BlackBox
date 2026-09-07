@@ -26,7 +26,7 @@ struct CharacterListView: View {
     var body: some View {
         NavigationStack {
             content
-                .background(Color.bbBackground)
+                .bbPaperBackdrop()
                 .navigationTitle("伙伴")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
@@ -152,13 +152,21 @@ struct CharacterListView: View {
                 Button {
                     destination = .detail(character)
                 } label: {
+                    // 与会话列表行同笔法:48 头像 + 名字 + 一行 13px 灰褐摘要。
                     HStack(spacing: 12) {
-                        CharacterAvatarView(name: character.name, avatarUrl: character.avatarUrl, size: 44)
-                        Text(character.name)
-                            .font(.bbListTitle)
-                            .foregroundStyle(Color.bbInk)
-                            .lineLimit(1)
-                        Spacer()
+                        CharacterAvatarView(name: character.name, avatarUrl: character.avatarUrl, size: 48)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(character.name)
+                                .font(.bbListTitle)
+                                .foregroundStyle(Color.bbInk)
+                                .lineLimit(1)
+                            Text("相识于 \(character.createdAt.formatted(.dateTime.year().month().day()))")
+                                .font(.bbCaption)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.bbSubtext)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
                             .font(.caption)
                             .foregroundStyle(Color.bbSubtext)
@@ -169,6 +177,7 @@ struct CharacterListView: View {
                 .buttonStyle(.plain)
             }
             .listStyle(.plain)
+            .listRowSeparatorTint(Color.bbSeparator)
             .scrollContentBackground(.hidden)
         }
     }

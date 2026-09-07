@@ -31,7 +31,7 @@ struct PromptTemplateListView: View {
 
             content
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("人格模板")
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
@@ -93,8 +93,10 @@ struct PromptTemplateListView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.bbSeparator)
                     .frame(height: 18)
+                    .listRowSeparator(.hidden)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             .accessibilityHidden(true)
         case .failed:
@@ -126,6 +128,7 @@ struct PromptTemplateListView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .listRowSeparatorTint(Color.bbSeparator)
                 .scrollContentBackground(.hidden)
             }
         }
@@ -214,6 +217,9 @@ private struct PromptTemplateCreateSheet: View {
                     }
                 }
             }
+            // 朴素表单:隐去系统 grouped 底,透出纸面。
+            .scrollContentBackground(.hidden)
+            .bbPaperBackdrop()
             .navigationTitle("新建模板")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

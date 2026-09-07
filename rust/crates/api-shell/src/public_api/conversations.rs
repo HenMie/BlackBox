@@ -22,8 +22,8 @@ use uuid::Uuid;
 
 use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
 use super::idempotency::{
-    Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
-    complete as complete_idempotency, request_hash, required_key,
+    Claim as IdempotencyClaim, claim as claim_idempotency, complete as complete_idempotency,
+    request_hash, required_key,
 };
 use super::prompts::{
     RenderPreviewBlock, RenderPreviewInputBlock, build_preview_system_context,
@@ -35,7 +35,7 @@ use super::{
     middleware::AuthUser,
 };
 use crate::{
-    BackendMessageContentRequest, BackendTextGenerateRequest, ConversationChatImportPreflightError,
+    BackendTextGenerateRequest, ConversationChatImportPreflightError,
     ConversationChatImportPreflightRequest, ConversationCreatePreflightRequest,
     ConversationDeletePreflightError, ConversationDeletePreflightRequest,
     ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
@@ -2726,7 +2726,7 @@ async fn delete_relationship_mental_model(
     }
 }
 
-fn assistant_stream_frame(seq: &mut u64, event: &str, data: Value) -> String {
+pub(super) fn assistant_stream_frame(seq: &mut u64, event: &str, data: Value) -> String {
     *seq += 1;
     let supported = matches!(
         event,
@@ -2761,11 +2761,10 @@ fn assistant_stream_frame(seq: &mut u64, event: &str, data: Value) -> String {
 
 const ASSISTANT_STREAM_HEARTBEAT_INTERVAL: StdDuration = StdDuration::from_secs(15);
 
-struct StreamDisconnected;
-
+#[derive(Debug)]
 enum ChatSseProductionError {
     Api(ApiError),
-    Disconnected { message_started: bool },
+    Cancelled,
 }
 
 impl From<ApiError> for ChatSseProductionError {
@@ -2775,63 +2774,158 @@ impl From<ApiError> for ChatSseProductionError {
 }
 
 struct AssistantStreamEmitter {
-    sender: mpsc::Sender<String>,
+    sender: Option<mpsc::Sender<String>>,
     seq: u64,
-    frames: String,
-    message_started: bool,
+    assistant_message_id: Uuid,
+    journal: Box<dyn super::run_journal::RunJournalPort>,
+    content: String,
+    metadata: Value,
+    usage: Option<blackbox_runtime_kernel::TokenUsageLedgerWrite>,
+    pending_frame: Option<String>,
 }
 
 impl AssistantStreamEmitter {
-    fn new(sender: mpsc::Sender<String>) -> Self {
+    fn new(
+        sender: mpsc::Sender<String>,
+        assistant_message_id: Uuid,
+        journal: Box<dyn super::run_journal::RunJournalPort>,
+    ) -> Self {
         Self {
-            sender,
+            sender: Some(sender),
             seq: 0,
-            frames: String::new(),
-            message_started: false,
+            assistant_message_id,
+            journal,
+            content: String::new(),
+            metadata: json!({}),
+            usage: None,
+            pending_frame: None,
         }
     }
 
-    async fn emit(&mut self, event: &str, data: Value) -> Result<(), StreamDisconnected> {
-        let frame = assistant_stream_frame(&mut self.seq, event, data);
-        self.sender
-            .send(frame.clone())
-            .await
-            .map_err(|_| StreamDisconnected)?;
-        self.frames.push_str(&frame);
-        self.message_started |= event == "message_start";
-        Ok(())
+    async fn publish(&mut self, frame: String) -> Result<(), ChatSseProductionError> {
+        let Some(sender) = self.sender.clone() else {
+            return Ok(());
+        };
+        let capacity = sender.reserve();
+        tokio::pin!(capacity);
+        let mut checks = tokio::time::interval(ASSISTANT_STREAM_HEARTBEAT_INTERVAL);
+        checks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                permit = &mut capacity => {
+                    match permit {
+                        Ok(permit) => permit.send(frame),
+                        Err(_) => self.note_consumer_detached(),
+                    }
+                    return Ok(());
+                }
+                _ = checks.tick() => {
+                    if self.journal.cancel_requested().await? {
+                        // This frame is already durable. Keep it for delivery
+                        // after cancellation commits, without holding the model open.
+                        self.pending_frame = Some(frame);
+                        return Err(ChatSseProductionError::Cancelled);
+                    }
+                }
+            }
+        }
+    }
+
+    fn note_consumer_detached(&mut self) {
+        self.sender = None;
+        eprintln!(
+            "chat run {}: SSE consumer detached; run state remains durable",
+            self.assistant_message_id
+        );
+    }
+
+    async fn publish_committed(&mut self, frame: String) {
+        if let Some(sender) = &self.sender
+            && sender.send(frame).await.is_err()
+        {
+            self.note_consumer_detached();
+        }
+    }
+
+    async fn emit(&mut self, event: &str, data: Value) -> Result<(), ChatSseProductionError> {
+        let mut next_sequence = self.seq;
+        let frame = assistant_stream_frame(&mut next_sequence, event, data.clone());
+        self.journal.append(next_sequence, &frame).await?;
+        self.seq = next_sequence;
+        if event == "content_chunk" {
+            let delta = data["content"]
+                .as_str()
+                .ok_or_else(|| ApiError::internal("Content delta is not text"))?;
+            self.content.push_str(delta);
+        }
+        if matches!(event, "memory_recall" | "memory_retain") {
+            self.metadata[event] = data;
+        }
+        self.publish(frame).await
     }
 
     async fn wait_with_heartbeats<F, T>(
         &mut self,
         phase: &str,
         future: F,
-    ) -> Result<T, StreamDisconnected>
+    ) -> Result<T, ChatSseProductionError>
     where
         F: Future<Output = T>,
     {
+        if self.journal.cancel_requested().await? {
+            return Err(ChatSseProductionError::Cancelled);
+        }
         tokio::pin!(future);
-        let disconnect = self.sender.clone();
         let mut interval = tokio::time::interval(ASSISTANT_STREAM_HEARTBEAT_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         interval.tick().await;
         loop {
             tokio::select! {
-                _ = disconnect.closed() => return Err(StreamDisconnected),
                 output = &mut future => return Ok(output),
                 _ = interval.tick() => {
-                    self.emit("heartbeat", json!({"status": "processing", "phase": phase})).await?;
+                    if self.journal.cancel_requested().await? { return Err(ChatSseProductionError::Cancelled); }
+                    self.emit("heartbeat", json!({"status":"processing", "phase":phase})).await?;
                 }
             }
         }
     }
-}
 
-#[derive(Debug, Clone)]
-pub(super) struct RunStreamIdempotency {
-    pub user_id: Uuid,
-    pub operation: String,
-    pub key: String,
+    async fn finish(
+        &mut self,
+        outcome: super::run_journal::RunOutcome,
+        reason: &str,
+    ) -> Result<super::run_journal::RunOutcome, ApiError> {
+        use super::run_journal::{RunCompletion, done_usage};
+        self.metadata["finish_reason"] = json!(reason);
+        let done = assistant_stream_frame(
+            &mut self.seq,
+            "done",
+            json!({
+                "message_id":self.assistant_message_id,
+                "finishReason":reason, "status":outcome.message_status(),
+                "usage":done_usage(self.usage.as_ref()),
+            }),
+        );
+        let committed = self
+            .journal
+            .finish(
+                self.seq,
+                &done,
+                &RunCompletion {
+                    outcome,
+                    content: self.content.clone(),
+                    metadata: self.metadata.clone(),
+                    usage: self.usage.clone(),
+                },
+            )
+            .await?;
+        if let Some(frame) = self.pending_frame.take() {
+            self.publish_committed(frame).await;
+        }
+        self.publish_committed(committed.frame).await;
+        Ok(committed.outcome)
+    }
 }
 
 pub(super) struct RunStructuredChatRequest {
@@ -2840,7 +2934,7 @@ pub(super) struct RunStructuredChatRequest {
     pub user_message_id: Uuid,
     pub assistant_message_id: Uuid,
     pub replace_memory_document: bool,
-    pub idempotency: RunStreamIdempotency,
+    pub journal: Box<dyn super::run_journal::RunJournalPort>,
 }
 
 struct ChatSseTask {
@@ -2891,24 +2985,11 @@ fn assistant_stream_channel_response(
         .into_response()
 }
 
-fn token_usage_event_from_text_response(response: &crate::BackendTextGenerateResponse) -> Value {
-    json!({
-        "provider": response.provider,
-        "model": response.model,
-        "prompt_tokens": response.prompt_tokens,
-        "cache_write_prompt_tokens": response.cache_write_prompt_tokens,
-        "cache_read_prompt_tokens": response.cache_read_prompt_tokens,
-        "completion_tokens": response.completion_tokens,
-        "total_tokens": response.total_tokens,
-        "estimated_cost": response.estimated_cost,
-    })
-}
-
 fn prompt_inspect_event(
     assistant_message_id: Uuid,
     prompt: &ChatGenerationPrompt,
     request: &BackendTextGenerateRequest,
-    generation: &crate::BackendTextGenerateResponse,
+    generation: &crate::BackendTextStreamModel,
 ) -> Value {
     let token_estimate = prompt.context_usage.total_prompt_tokens;
     // NOTE: the gateway consumes one flattened prompt string, so the event
@@ -2955,7 +3036,10 @@ async fn produce_chat_sse(
     pool: &PgPool,
     task: ChatSseTask,
     emitter: &mut AssistantStreamEmitter,
-) -> Result<(), ChatSseProductionError> {
+) -> Result<String, ChatSseProductionError> {
+    use crate::BackendTextStreamEvent;
+    use futures_util::StreamExt;
+
     let ChatSseTask {
         user_id,
         context,
@@ -2963,18 +3047,9 @@ async fn produce_chat_sse(
         assistant_message_id,
         replace_memory_document,
     } = task;
-    let mut finish_reason = "stop";
-    let mut usage = json!({ "inputTokens": 0, "outputTokens": 0 });
-    // 成功回复的正文(带出 Ok(generation) 分支作用域,done 后用于 Bark)。
-    let mut bark_reply_content = String::new();
-
     emitter
-        .emit("heartbeat", json!({"status": "connected"}))
-        .await
-        .map_err(|_| ChatSseProductionError::Disconnected {
-            message_started: false,
-        })?;
-
+        .emit("heartbeat", json!({"status":"connected"}))
+        .await?;
     let service = state
         .backend_runtime
         .as_ref()
@@ -2988,129 +3063,66 @@ async fn produce_chat_sse(
                 message_id: Some(assistant_message_id),
             }),
         )
-        .await
-        .map_err(|_| ChatSseProductionError::Disconnected {
-            message_started: false,
-        })?
+        .await?
         .map_err(map_backend_message_start_error)?;
     let assistant_id = start.message_id;
-
-    let start_data = json!({
-        "message_id": assistant_id.to_string(),
-        "conversation_id": context.id.to_string(),
-        "role": "assistant",
-    });
     emitter
-        .emit("message_start", start_data)
-        .await
-        .map_err(|_| ChatSseProductionError::Disconnected {
-            message_started: true,
-        })?;
+        .emit(
+            "message_start",
+            json!({
+                "message_id":assistant_id, "conversation_id":context.id, "role":"assistant",
+            }),
+        )
+        .await?;
 
     let recall_context = if context.memory_enabled {
         emitter
             .emit(
                 "memory_recall",
-                json!({
-                    "message_id": assistant_id,
-                    "status": "started"
-                }),
+                json!({"message_id":assistant_id, "status":"started"}),
             )
-            .await
-            .map_err(|_| ChatSseProductionError::Disconnected {
-                message_started: true,
-            })?;
+            .await?;
         match emitter
             .wait_with_heartbeats(
                 "memory_recall",
                 recall_hindsight_chat_context(state, user_id, &context, &parent_message),
             )
-            .await
-            .map_err(|_| ChatSseProductionError::Disconnected {
-                message_started: true,
-            })? {
+            .await?
+        {
             Ok((prompt_context, result_count)) => {
-                emitter
-                    .emit(
-                        "memory_recall",
-                        json!({
-                            "message_id": assistant_id,
-                            "status": "completed",
-                            "result_count": result_count
-                        }),
-                    )
-                    .await
-                    .map_err(|_| ChatSseProductionError::Disconnected {
-                        message_started: true,
-                    })?;
+                emitter.emit("memory_recall", json!({"message_id":assistant_id, "status":"completed", "result_count":result_count})).await?;
                 prompt_context
             }
             Err(error) => {
-                service
-                    .cancel_chat_message(&crate::BackendMessageCancelRequest {
-                        assistant_message_id: assistant_id,
-                        conversation_id: context.id,
-                        parent_message_id: parent_message.id,
-                        partial_content: String::new(),
-                        thinking: None,
-                        restore_message_id: Some(parent_message.id),
-                    })
-                    .await
-                    .map_err(|cancel_error| {
-                        ApiError::internal(format!(
-                            "Memory recall failed ({}) and assistant cleanup failed: {cancel_error}",
-                            error.detail
-                        ))
-                    })?;
                 emitter
                     .emit(
                         "memory_recall",
-                        json!({
-                            "message_id": assistant_id,
-                            "status": "failed",
-                            "error": error.detail
-                        }),
+                        json!({"message_id":assistant_id, "status":"failed", "error":error.detail}),
                     )
-                    .await
-                    .map_err(|_| ChatSseProductionError::Disconnected {
-                        message_started: true,
-                    })?;
-                emitter
-                    .emit(
-                        "error",
-                        json!({"error": "Memory recall failed; the reply was not generated"}),
-                    )
-                    .await
-                    .map_err(|_| ChatSseProductionError::Disconnected {
-                        message_started: true,
-                    })?;
-                emitter
-                    .emit(
-                        "done",
-                        json!({
-                            "finishReason": "error",
-                            "usage": { "inputTokens": 0, "outputTokens": 0 }
-                        }),
-                    )
-                    .await
-                    .map_err(|_| ChatSseProductionError::Disconnected {
-                        message_started: true,
-                    })?;
-                return Ok(());
+                    .await?;
+                return Err(ApiError::with_code(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "memory_recall_failed",
+                    "Memory recall failed; the reply was not generated",
+                )
+                .into());
             }
         }
     } else {
         None
     };
-
-    let prompt = build_chat_generation_prompt(
-        pool,
-        user_id,
-        &context,
-        &parent_message,
-        recall_context.as_deref(),
-    )
-    .await?;
+    let prompt = emitter
+        .wait_with_heartbeats(
+            "generation",
+            build_chat_generation_prompt(
+                pool,
+                user_id,
+                &context,
+                &parent_message,
+                recall_context.as_deref(),
+            ),
+        )
+        .await??;
     let model_preset_id = context.model_preset_id.ok_or_else(|| {
         ApiError::conflict("Conversation model is not configured; select an available model")
     })?;
@@ -3120,7 +3132,7 @@ async fn produce_chat_sse(
         user_id,
         conversation_id: Some(context.id),
         model_preset_id: Some(model_preset_id),
-        task_type: "main_chat".to_string(),
+        task_type: "main_chat".to_owned(),
         prompt: prompt.rendered.clone(),
         max_tokens,
         temperature: context.generation_temperature,
@@ -3128,229 +3140,110 @@ async fn produce_chat_sse(
         reasoning_effort: context.reasoning_effort.clone(),
         thinking_mode: context.thinking_mode.clone(),
     };
-
-    match emitter
-        .wait_with_heartbeats("generation", service.generate_text(&generation_request))
-        .await
-        .map_err(|_| ChatSseProductionError::Disconnected {
-            message_started: true,
-        })? {
-        Ok(generation) => {
-            emitter
-                .emit(
-                    "prompt_inspect",
-                    prompt_inspect_event(assistant_id, &prompt, &generation_request, &generation),
-                )
-                .await
-                .map_err(|_| ChatSseProductionError::Disconnected {
-                    message_started: true,
-                })?;
-
-            service
-                .persist_chat_message_content(&BackendMessageContentRequest {
-                    assistant_message_id: assistant_id,
-                    final_content: generation.content.clone(),
-                    thinking: None,
-                    metadata: Some(json!({
-                        "prompt_inspect": {
-                            "total_token_estimate": prompt.context_usage.total_prompt_tokens,
-                            "context_usage": prompt.context_usage,
-                            "model_info": {
-                                "model_preset_id": generation.model_preset_id,
-                                "provider": generation.provider,
-                                "model": generation.model,
-                                "base_url": generation.base_url,
-                                "temperature": generation_request.temperature,
-                                "top_p": generation_request.top_p,
-                                "max_tokens": generation_request.max_tokens,
-                                "reasoning_effort": generation_request.reasoning_effort,
-                                "thinking_mode": generation_request.thinking_mode,
-                                "task_type": generation_request.task_type,
-                            },
-                        },
-                    })),
-                    finalize: true,
-                })
-                .await
-                .map_err(|err| {
-                    ApiError::internal(format!("Failed to persist assistant message: {err}"))
-                })?;
-            bark_reply_content = generation.content.clone();
-
-            if !generation.content.is_empty() {
+    let mut generation = emitter
+        .wait_with_heartbeats("generation", service.stream_text(&generation_request))
+        .await?
+        .map_err(|error| ApiError::internal(format!("Chat generation failed: {error}")))?;
+    let inspect = prompt_inspect_event(
+        assistant_id,
+        &prompt,
+        &generation_request,
+        &generation.model,
+    );
+    emitter.metadata["prompt_inspect"] = super::run_journal::prompt_inspect_metadata(&inspect);
+    emitter.emit("prompt_inspect", inspect).await?;
+    let reason = loop {
+        let event = emitter
+            .wait_with_heartbeats("generation", generation.events.next())
+            .await?
+            .ok_or_else(|| ApiError::internal("Text stream ended without a completion event"))?
+            .map_err(|error| ApiError::internal(format!("Chat generation failed: {error}")))?;
+        match event {
+            BackendTextStreamEvent::ContentDelta(content) => {
                 emitter
                     .emit(
                         "content_chunk",
-                        json!({
-                            "message_id": assistant_id.to_string(),
-                            "content": generation.content,
-                        }),
+                        json!({"message_id":assistant_id, "content":content}),
                     )
-                    .await
-                    .map_err(|_| ChatSseProductionError::Disconnected {
-                        message_started: true,
-                    })?;
+                    .await?;
             }
-
-            if context.memory_enabled && !generation.content.trim().is_empty() {
-                emitter
-                    .emit(
-                        "memory_retain",
-                        json!({
-                            "message_id": assistant_id,
-                            "status": "started"
-                        }),
-                    )
-                    .await
-                    .map_err(|_| ChatSseProductionError::Disconnected {
-                        message_started: true,
-                    })?;
-                let retain_result = if replace_memory_document {
-                    match emitter
-                        .wait_with_heartbeats(
-                            "memory_retain",
-                            replace_hindsight_conversation_document_with_operation_id(
-                                state,
-                                pool,
-                                user_id,
-                                context.id,
-                                assistant_id,
-                            ),
-                        )
-                        .await
-                        .map_err(|_| ChatSseProductionError::Disconnected {
-                            message_started: true,
-                        })? {
-                        Ok(Some(operation_id)) => Ok(operation_id),
-                        Ok(None) => Err(ApiError::internal(
-                            "Hindsight replace did not return an operation_id",
-                        )),
-                        Err(error) => Err(error),
-                    }
-                } else {
-                    emitter
-                        .wait_with_heartbeats(
-                            "memory_retain",
-                            retain_hindsight_chat_turn(
-                                state,
-                                user_id,
-                                &context,
-                                &parent_message,
-                                assistant_id,
-                                &generation.content,
-                            ),
-                        )
-                        .await
-                        .map_err(|_| ChatSseProductionError::Disconnected {
-                            message_started: true,
-                        })?
-                };
-                match retain_result {
-                    Ok(operation_id) => {
-                        emitter
-                            .emit(
-                                "memory_retain",
-                                json!({
-                                    "message_id": assistant_id,
-                                    "status": "processing",
-                                    "operation_id": operation_id
-                                }),
-                            )
-                            .await
-                            .map_err(|_| ChatSseProductionError::Disconnected {
-                                message_started: true,
-                            })?;
-                    }
-                    Err(error) => {
-                        emitter
-                            .emit(
-                                "memory_retain",
-                                json!({
-                                    "message_id": assistant_id,
-                                    "status": "failed",
-                                    "error": error.detail
-                                }),
-                            )
-                            .await
-                            .map_err(|_| ChatSseProductionError::Disconnected {
-                                message_started: true,
-                            })?;
-                    }
-                }
+            BackendTextStreamEvent::Usage(usage) => {
+                emitter.journal.save_usage(&usage).await?;
+                emitter.usage = Some(usage);
             }
-
-            let token_usage = token_usage_event_from_text_response(&generation);
-            usage = json!({
-                "inputTokens": token_usage["prompt_tokens"],
-                "outputTokens": token_usage["completion_tokens"],
-            });
-            emitter
-                .emit("token_usage", token_usage)
-                .await
-                .map_err(|_| ChatSseProductionError::Disconnected {
-                    message_started: true,
-                })?;
+            BackendTextStreamEvent::Finished { reason } => break reason,
         }
-        Err(err) => {
-            finish_reason = "error";
-            service
-                .cancel_chat_message(&crate::BackendMessageCancelRequest {
-                    assistant_message_id: assistant_id,
-                    conversation_id: context.id,
-                    parent_message_id: parent_message.id,
-                    partial_content: String::new(),
-                    thinking: None,
-                    restore_message_id: Some(parent_message.id),
-                })
-                .await
-                .map_err(|cancel_error| {
-                    ApiError::internal(format!(
-                        "Chat generation failed ({err}) and assistant cleanup failed: {cancel_error}"
-                    ))
-                })?;
-            emitter
-                .emit(
-                    "error",
-                    json!({
-                        "message_id": assistant_id.to_string(),
-                        "error": err.to_string(),
-                    }),
+    };
+    emitter
+        .journal
+        .save_generated(&emitter.content, &emitter.metadata)
+        .await?;
+    if context.memory_enabled && !emitter.content.trim().is_empty() {
+        emitter
+            .emit(
+                "memory_retain",
+                json!({"message_id":assistant_id,"status":"started"}),
+            )
+            .await?;
+        let retain_result = if replace_memory_document {
+            match emitter
+                .wait_with_heartbeats(
+                    "memory_retain",
+                    replace_hindsight_conversation_document_with_operation_id(
+                        state,
+                        pool,
+                        user_id,
+                        context.id,
+                        assistant_id,
+                    ),
                 )
-                .await
-                .map_err(|_| ChatSseProductionError::Disconnected {
-                    message_started: true,
-                })?;
+                .await?
+            {
+                Ok(Some(operation_id)) => Ok(operation_id),
+                Ok(None) => Err(ApiError::internal(
+                    "Hindsight replace did not return an operation_id",
+                )),
+                Err(error) => Err(error),
+            }
+        } else {
+            let content = emitter.content.clone();
+            emitter
+                .wait_with_heartbeats(
+                    "memory_retain",
+                    retain_hindsight_chat_turn(
+                        state,
+                        user_id,
+                        &context,
+                        &parent_message,
+                        assistant_id,
+                        &content,
+                    ),
+                )
+                .await?
+        };
+        match retain_result {
+            Ok(operation_id) => emitter.emit("memory_retain", json!({
+                "message_id":assistant_id, "status":"processing", "operation_id":operation_id,
+            })).await?,
+            Err(error) => emitter.emit("memory_retain", json!({
+                "message_id":assistant_id, "status":"failed", "error":error.detail,
+            })).await?,
         }
     }
-
+    let usage = match &emitter.usage {
+        Some(usage) => super::run_journal::usage_event(usage),
+        None => json!({
+            "provider":generation.model.provider, "model":generation.model.model, "status":"unknown",
+            "prompt_tokens":null, "cache_write_prompt_tokens":null, "cache_read_prompt_tokens":null,
+            "completion_tokens":null, "total_tokens":null, "estimated_cost":null,
+        }),
+    };
+    emitter.emit("token_usage", usage).await?;
     emitter
-        .emit("heartbeat", json!({"status": "complete"}))
-        .await
-        .map_err(|_| ChatSseProductionError::Disconnected {
-            message_started: true,
-        })?;
-    emitter
-        .emit(
-            "done",
-            json!({ "finishReason": finish_reason, "usage": usage }),
-        )
-        .await
-        .map_err(|_| ChatSseProductionError::Disconnected {
-            message_started: true,
-        })?;
-
-    // Bark 推送(fire-and-forget,不阻断 SSE 收尾):仅用户开了「聊天回复
-    // 也推送」子开关时真正发送;用户在 app 内时会与屏幕上的回复重复,
-    // 嫌吵可在设置里单独关闭。失败/断连路径不推。
-    if !bark_reply_content.trim().is_empty() {
-        crate::notify::spawn_notify_chat_reply(
-            pool,
-            user_id,
-            &context.character_name,
-            &bark_reply_content,
-        );
-    }
-    Ok(())
+        .journal
+        .save_generated(&emitter.content, &emitter.metadata)
+        .await?;
+    Ok(reason)
 }
 
 pub(super) async fn run_structured_chat(
@@ -3377,115 +3270,69 @@ pub(super) async fn run_structured_chat(
         id: row.get("id"),
         content: row.get("content"),
     };
-    let idempotency = request.idempotency;
+    let character_name = context.character_name.clone();
+    let user_id = request.user_id;
+    let assistant_id = request.assistant_message_id;
     let task = ChatSseTask {
-        user_id: request.user_id,
+        user_id,
         context,
         parent_message,
-        assistant_message_id: request.assistant_message_id,
+        assistant_message_id: assistant_id,
         replace_memory_document: request.replace_memory_document,
-    };
-    let cancel_request = crate::BackendMessageCancelRequest {
-        assistant_message_id: task.assistant_message_id,
-        conversation_id: task.context.id,
-        parent_message_id: task.parent_message.id,
-        partial_content: String::new(),
-        thinking: None,
-        restore_message_id: Some(task.parent_message.id),
     };
     let state = state.clone();
     let pool = pool.clone();
     let (sender, receiver) = mpsc::channel(32);
     tokio::spawn(async move {
-        let mut emitter = AssistantStreamEmitter::new(sender);
-        let mut complete_response = true;
-        let mut cancel_message = false;
-        match produce_chat_sse(&state, &pool, task, &mut emitter).await {
-            Ok(()) => {}
+        use super::run_journal::RunOutcome;
+        let mut emitter = AssistantStreamEmitter::new(sender, assistant_id, request.journal);
+        let result = match produce_chat_sse(&state, &pool, task, &mut emitter).await {
+            Ok(reason) => emitter.finish(RunOutcome::Completed, &reason).await,
+            Err(ChatSseProductionError::Cancelled) => {
+                emitter.finish(RunOutcome::Cancelled, "cancelled").await
+            }
             Err(ChatSseProductionError::Api(error)) => {
-                let error_sent = emitter
+                let code = error.code.unwrap_or("generation_failed");
+                emitter.metadata["stream_error"] = json!({"code":code,"message":error.detail});
+                match emitter
                     .emit(
                         "error",
                         json!({
-                            "code": "stream_failed",
-                            "message": error.detail,
+                            "message_id":assistant_id,"code":code,"error":error.detail,
                         }),
                     )
                     .await
-                    .is_ok();
-                let done_sent = error_sent
-                    && emitter
-                        .emit(
-                            "done",
-                            json!({
-                                "finishReason": "error",
-                                "usage": { "inputTokens": 0, "outputTokens": 0 }
-                            }),
-                        )
-                        .await
-                        .is_ok();
-                if !done_sent {
-                    complete_response = false;
-                    cancel_message = emitter.message_started;
+                {
+                    Ok(()) => emitter.finish(RunOutcome::Error, "error").await,
+                    Err(ChatSseProductionError::Cancelled) => {
+                        emitter.finish(RunOutcome::Cancelled, "cancelled").await
+                    }
+                    Err(ChatSseProductionError::Api(error)) => {
+                        eprintln!(
+                            "chat run {assistant_id}: failed to persist stream error: {error:?}"
+                        );
+                        return;
+                    }
                 }
             }
-            Err(ChatSseProductionError::Disconnected { message_started }) => {
-                complete_response = false;
-                cancel_message = message_started;
-            }
-        }
-
-        if cancel_message
-            && let Some(service) = state.backend_runtime.as_ref()
-            && let Err(error) = service.cancel_chat_message(&cancel_request).await
-        {
-            eprintln!("failed to cancel disconnected chat stream: {error}");
-        }
-
-        if !complete_response {
-            let abandoned = async {
-                let mut tx = pool.begin().await?;
-                abandon_idempotency(
-                    &mut tx,
-                    idempotency.user_id,
-                    &idempotency.operation,
-                    &idempotency.key,
-                )
-                .await?;
-                tx.commit().await.map_err(ApiError::from)
-            }
-            .await;
-            if let Err(error) = abandoned {
-                eprintln!(
-                    "failed to abandon disconnected run idempotency record: {}",
-                    error.detail
+        };
+        match result {
+            Ok(RunOutcome::Completed) if !emitter.content.trim().is_empty() => {
+                crate::notify::spawn_notify_chat_reply(
+                    &pool,
+                    user_id,
+                    &character_name,
+                    &emitter.content,
                 );
             }
-            return;
-        }
-
-        let completion = async {
-            let mut tx = pool.begin().await?;
-            complete_idempotency(
-                &mut tx,
-                idempotency.user_id,
-                &idempotency.operation,
-                &idempotency.key,
-                StatusCode::OK,
-                &json!({"frames": emitter.frames}),
-            )
-            .await?;
-            tx.commit().await.map_err(ApiError::from)
-        }
-        .await;
-        if let Err(error) = completion {
-            eprintln!(
-                "failed to persist run idempotency response: {}",
-                error.detail
-            );
+            Ok(_) => {}
+            Err(error) => {
+                // Without a committed terminal frame the client must recover the
+                // original run; closing the body cannot be interpreted as success.
+                eprintln!("chat run {assistant_id}: failed to finalize: {error:?}");
+            }
         }
     });
-
     Ok(assistant_stream_channel_response(StatusCode::OK, receiver))
 }
 
@@ -3571,14 +3418,13 @@ mod tests {
     use crate::BackendRuntimeError;
 
     use super::{
-        AssistantStreamEmitter, ConversationCreateRequest, ConversationRow,
-        ConversationUpdateRequest, ConversationsQuery, ImportBranchSibling, ImportExistingMessage,
-        ImportedChatMessage, MessagePromptRow, NullablePatchField,
-        active_conversation_count_for_profile_query, active_conversation_lookup_query,
-        assistant_stream_channel_response, assistant_stream_frame,
-        chat_import_branch_siblings_query, chat_import_existing_active_messages_query,
-        chat_import_insert_message_query, chat_import_update_head_query,
-        chat_import_update_parent_query, chat_memory_recall_request,
+        ConversationCreateRequest, ConversationRow, ConversationUpdateRequest, ConversationsQuery,
+        ImportBranchSibling, ImportExistingMessage, ImportedChatMessage, MessagePromptRow,
+        NullablePatchField, active_conversation_count_for_profile_query,
+        active_conversation_lookup_query, assistant_stream_channel_response,
+        assistant_stream_frame, chat_import_branch_siblings_query,
+        chat_import_existing_active_messages_query, chat_import_insert_message_query,
+        chat_import_update_head_query, chat_import_update_parent_query, chat_memory_recall_request,
         chat_prompt_template_resolution_query, chat_template_sections_from_rendered,
         chat_template_variable_context, compose_chat_generation_prompt, conversation_create_fields,
         conversation_delete_inventory_query, conversation_detail_query, conversation_update_fields,
@@ -3673,24 +3519,6 @@ mod tests {
 
         assert_eq!(chunk, "id: 1\nevent: heartbeat\ndata: {}\n\n");
         assert!(!sender.is_closed());
-    }
-
-    #[tokio::test]
-    async fn assistant_stream_wait_stops_when_client_drops_response_body() {
-        let (sender, receiver) = mpsc::channel(1);
-        let response = assistant_stream_channel_response(StatusCode::OK, receiver);
-        let mut emitter = AssistantStreamEmitter::new(sender);
-        drop(response);
-
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            emitter.wait_with_heartbeats("generation", std::future::pending::<()>()),
-        )
-        .await
-        .expect("client disconnect must cancel the in-flight stream wait");
-
-        assert!(result.is_err());
-        assert!(emitter.frames.is_empty());
     }
 
     #[test]
@@ -4731,3 +4559,6 @@ mod tests {
         assert_eq!(err.detail, "database pool not configured");
     }
 }
+
+#[cfg(test)]
+mod stream_emitter_tests;

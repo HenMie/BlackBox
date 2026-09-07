@@ -11,6 +11,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Thread } from "@/components/assistant-ui/thread";
 
+const runtimeActions = vi.hoisted(() => ({ cancelRun: vi.fn(async () => {}) }));
+vi.mock("@/lib/assistant-ui/runtime", () => ({ useBlackBoxAssistantRuntimeActions: () => runtimeActions }));
+
 vi.mock("@/components/assistant-ui/attachment", () => ({
   ComposerAddAttachment: () => <button type="button">uploadFile</button>,
   ComposerAttachments: () => <div data-testid="composer-attachments" />,
@@ -140,6 +143,7 @@ describe("Thread", () => {
     await act(async () => {
       await user.click(screen.getByRole("button", { name: "stopGenerating" }));
     });
+    expect(runtimeActions.cancelRun).toHaveBeenCalledTimes(1);
   });
 
   it("uses the Elements streaming text, reasoning panel, and timing components", async () => {

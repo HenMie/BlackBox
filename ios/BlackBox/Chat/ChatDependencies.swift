@@ -141,13 +141,14 @@ final class SwiftDataChatMessageCache: ChatMessageCaching {
         let descriptor = FetchDescriptor<CachedMessage>(
             predicate: #Predicate { $0.conversationId == id }
         )
-        return try context.fetch(descriptor).map {
-            CachedMessageLike(
-                id: $0.id,
-                parentId: $0.parentId,
-                role: $0.role,
-                text: $0.textContent,
-                createdAt: $0.createdAt
+        return try context.fetch(descriptor).map { cached in
+            let response = try cached.responseJSON.map {
+                try JSONDecoder().decode(Components.Schemas.StoredMessageResponse.self, from: Data($0.utf8))
+            }
+            return CachedMessageLike(
+                id: cached.id, parentId: cached.parentId, role: cached.role,
+                text: cached.textContent, createdAt: cached.createdAt,
+                status: cached.status, response: response
             )
         }
     }
@@ -163,20 +164,20 @@ final class SwiftDataChatMessageCache: ChatMessageCaching {
         )
         try context.fetch(descriptor).forEach(context.delete)
         for response in responses {
-            var text = response.textContent
-            if text.isEmpty, !response.imageReferences.isEmpty { text = "[图片]" }
-            context.insert(CachedMessage(
+            let cached = CachedMessage(
                 id: response.id,
                 conversationId: response.conversationId,
                 parentId: response.parentId,
                 role: response.role,
                 status: response.status,
                 formatVersion: Int(response.formatVersion),
-                textContent: text,
-                metadataJSON: nil,
+                textContent: response.textContent,
+                metadataJSON: String(decoding: try JSONEncoder().encode(response.metadata), as: UTF8.self),
                 createdAt: response.createdAt,
                 updatedAt: response.updatedAt
-            ))
+            )
+            cached.responseJSON = String(decoding: try JSONEncoder().encode(response), as: UTF8.self)
+            context.insert(cached)
         }
         try context.save()
     }
@@ -204,6 +205,7 @@ struct PendingRunPayload: Equatable, Sendable {
     let failureReason: String?
     let createdAt: Date
     let updatedAt: Date
+    var progress = ChatRunProgress()
 
     /// SwiftData 唯一键按账号/会话/用户消息隔离；幂等键仍用于服务端重放。
     var id: String {
@@ -226,7 +228,8 @@ struct PendingRunPayload: Equatable, Sendable {
             state: state,
             failureReason: failureReason,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            progress: progress
         )
     }
 }
@@ -270,6 +273,7 @@ final class SwiftDataPendingRunStore: PendingRunPersisting {
         let id = payload.id
         let descriptor = FetchDescriptor<PendingRun>(predicate: #Predicate { $0.id == id })
         let partsJSON = try encodedParts(payload.parts)
+        let progressJSON = String(decoding: try encoder.encode(payload.progress), as: UTF8.self)
         if let existing = try context.fetch(descriptor).first {
             existing.ownerUserId = payload.ownerUserId
             existing.conversationId = payload.conversationId
@@ -282,8 +286,9 @@ final class SwiftDataPendingRunStore: PendingRunPersisting {
             existing.failureReason = payload.failureReason
             existing.createdAt = payload.createdAt
             existing.updatedAt = payload.updatedAt
+            existing.progressJSON = progressJSON
         } else {
-            context.insert(PendingRun(
+            let pending = PendingRun(
                 id: payload.id,
                 ownerUserId: payload.ownerUserId,
                 conversationId: payload.conversationId,
@@ -296,7 +301,9 @@ final class SwiftDataPendingRunStore: PendingRunPersisting {
                 failureReason: payload.failureReason,
                 createdAt: payload.createdAt,
                 updatedAt: payload.updatedAt
-            ))
+            )
+            pending.progressJSON = progressJSON
+            context.insert(pending)
         }
         try context.save()
     }
@@ -356,7 +363,10 @@ final class SwiftDataPendingRunStore: PendingRunPersisting {
             state: state,
             failureReason: item.failureReason,
             createdAt: item.createdAt,
-            updatedAt: item.updatedAt
+            updatedAt: item.updatedAt,
+            progress: try item.progressJSON.map {
+                try decoder.decode(ChatRunProgress.self, from: Data($0.utf8))
+            } ?? ChatRunProgress()
         )
     }
 }

@@ -14,19 +14,23 @@ struct MomentsFeedView: View {
     var title = "动态"
 
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: MomentsFeedStore?
     @State private var toast: BBToastMessage?
+    /// 首屏卡片错落入场标记(只置真一次,刷新插入的卡片不重播)。
+    @State private var appeared = false
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
             .task { await prepareAndLoad() }
             .refreshable { await store?.load() }
             .bbToast($toast)
+            .onDisappear { store?.cancelPendingRefreshes() }
     }
 
     @ViewBuilder
@@ -73,17 +77,24 @@ struct MomentsFeedView: View {
     private var feedList: some View {
         ScrollView {
             VStack(spacing: 12) {
+                if let error = store?.errorMessage {
+                    BBInlineError(error)
+                    Button("重新加载") { Task { await store?.load() } }
+                }
                 ForEach(Array(store!.items.enumerated()), id: \.element.id) { index, card in
                     MomentCardView(
                         card: card,
                         character: character(for: card),
                         showsIdentityUI: appState.identity.showsIdentityUI,
                         onError: { message in toast = BBToastMessage(message, isError: true) },
+                        isLiking: store?.likingIds.contains(card.id) == true,
                         onLike: { await store?.toggleLike(card) },
                         onComment: { text in
                             await submitComment(card, text: text)
                         }
                     )
+                    // 首屏错落入场:appeared 只置真一次,后续刷新/分页插入的卡片不播。
+                    .bbStaggeredEntrance(appeared: appeared, order: min(index, 6), reduceMotion: reduceMotion)
                     .onAppear {
                         // 滚到最后一卡预取下一页。
                         if index == store!.items.count - 1 {
@@ -100,6 +111,7 @@ struct MomentsFeedView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
+        .onAppear { appeared = true }
     }
 
     private var skeleton: some View {
@@ -125,6 +137,11 @@ struct MomentsFeedView: View {
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        // 与真实卡片同款发丝线,骨架不跳材质。
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -148,7 +165,7 @@ struct MomentsFeedView: View {
         }
         await store?.load()
         // 进入 feed 即视为已读(Tab 红点清除)。
-        if characterFilter == nil {
+        if characterFilter == nil, store?.phase == .loaded, store?.errorMessage == nil {
             appState.markMomentsSeen()
         }
     }

@@ -4,7 +4,7 @@ import Networking
 /// 一条评论(interaction_type = "comment"):用户评论(带身份归因)或 TA 的回复。
 struct MomentComment: Identifiable, Equatable {
     let id: String
-    /// TA 的回复(actor_type = "character");用户评论为 false。
+    /// TA 的回复(actor_type = "ai");用户评论为 false。
     let isFromCharacter: Bool
     let content: String
     let createdAt: Date
@@ -13,7 +13,7 @@ struct MomentComment: Identifiable, Equatable {
 
     init(_ interaction: Components.Schemas.MomentInteractionResponse) {
         id = interaction.id
-        isFromCharacter = interaction.actorType == "character"
+        isFromCharacter = interaction.actorType == "ai"
         content = interaction.content ?? ""
         createdAt = interaction.createdAt
         profileUsername = interaction.userProfileUsername

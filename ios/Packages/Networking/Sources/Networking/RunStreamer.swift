@@ -22,10 +22,10 @@ public struct RunEvent: Sendable, Equatable {
 
 /// SSE 帧 JSON 信封。
 struct RunEventEnvelope: Decodable {
-    let protocol_version: Int?
-    let event_id: Int?
-    let type: String?
-    let data: JSONValue?
+    let protocol_version: Int
+    let event_id: Int
+    let type: String
+    let data: JSONValue
 }
 
 public struct RunStreamConfiguration: Sendable {
@@ -56,11 +56,9 @@ public struct RunStreamConfiguration: Sendable {
 ///
 /// 断线重连语义(openapi-mvp.md 6.4):没有事件级断点续传,重连 =
 /// 用同一个 Idempotency-Key 重新 POST 整个 run,按 `event_id` 去重。
-/// 终止条件:收到 `done` 帧;或 `error` 帧后流结束;或重连次数耗尽。
+/// 只有有效 `done` 帧表示服务端已提交终态。错误帧后的 EOF 仍须恢复。
 struct RunStreamer: Sendable {
     let configuration: RunStreamConfiguration
-
-    private static let decoder = JSONDecoder()
 
     /// `postRun` 每次调用都用同一 Idempotency-Key 发起 POST。
     func events(
@@ -68,61 +66,75 @@ struct RunStreamer: Sendable {
     ) -> AsyncThrowingStream<RunEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-                var seenEventIds = Set<Int>()
+                var highestEventId = 0
+                var sawError = false
                 var attempt = 0
-                streamLoop: while true {
-                    var sawError = false
-                    do {
-                        let body = try await postRun()
-                        for try await frame in body.asDecodedServerSentEvents() {
-                            try Task.checkCancellation()
-                            guard let raw = frame.data, !raw.isEmpty else { continue }
-                            // 兼容非 JSON 终止符(当前后端不发送,如有则过滤)。
-                            if raw == "[DONE]" { break streamLoop }
-                            guard
-                                let data = raw.data(using: .utf8),
-                                let envelope = try? Self.decoder.decode(RunEventEnvelope.self, from: data),
-                                let type = envelope.type
-                            else { continue }
-                            // 重放转录时按 event_id 去重。
-                            if let eventId = envelope.event_id {
-                                guard seenEventIds.insert(eventId).inserted else { continue }
+                do {
+                    while true {
+                        try Task.checkCancellation()
+                        do {
+                            let body = try await postRun()
+                            var previousEventId = 0
+                            for try await frame in body.asDecodedServerSentEvents() {
+                                try Task.checkCancellation()
+                                guard let raw = frame.data, !raw.isEmpty else { continue }
+                                let envelope: RunEventEnvelope
+                                do {
+                                    envelope = try JSONDecoder().decode(RunEventEnvelope.self, from: Data(raw.utf8))
+                                } catch {
+                                    throw APIError.decoding("SSE 事件信封无效")
+                                }
+                                guard envelope.protocol_version == 1,
+                                      envelope.event_id == previousEventId + 1,
+                                      frame.id == String(envelope.event_id),
+                                      frame.event == envelope.type,
+                                      !envelope.type.isEmpty else {
+                                    throw APIError.decoding("SSE 版本、事件类型或序号不一致")
+                                }
+                                previousEventId = envelope.event_id
+                                if envelope.type == "error" { sawError = true }
+                                if envelope.type == "done" {
+                                    try Self.validateTerminal(envelope.data, sawError: sawError)
+                                }
+                                guard envelope.event_id > highestEventId else { continue }
+                                highestEventId = envelope.event_id
+                                if envelope.type == "heartbeat", !configuration.includeHeartbeats { continue }
+                                let event = RunEvent(eventId: envelope.event_id, type: envelope.type, data: envelope.data)
+                                continuation.yield(event)
+                                if event.isTerminal {
+                                    continuation.finish()
+                                    return
+                                }
                             }
-                            if type == "error" { sawError = true }
-                            if type == "heartbeat", !configuration.includeHeartbeats { continue }
-                            let event = RunEvent(eventId: envelope.event_id, type: type, data: envelope.data)
-                            continuation.yield(event)
-                            if event.isTerminal { break streamLoop }
+                            throw APIError.transport("SSE 流在 done 之前意外结束")
+                        } catch {
+                            try Task.checkCancellation()
+                            let reconnectable = (error as? APIError)?.isReconnectable ?? !(error is CancellationError)
+                            guard reconnectable, attempt < configuration.maxReconnects else { throw error }
+                            attempt += 1
+                            configuration.onReconnect?(attempt, configuration.maxReconnects)
+                            try await Task.sleep(for: configuration.initialBackoff * attempt)
                         }
-                        // 流结束但没收到 done:error 帧后的结束按终止处理,
-                        // 否则视为断线,进入重连。
-                        if sawError { break streamLoop }
-                        throw APIError.transport("SSE 流在 done 之前意外结束")
-                    } catch is CancellationError {
-                        continuation.finish()
-                        return
-                    } catch let error as APIError {
-                        guard error.isReconnectable, attempt < configuration.maxReconnects else {
-                            continuation.finish(throwing: error)
-                            return
-                        }
-                        attempt += 1
-                        configuration.onReconnect?(attempt, configuration.maxReconnects)
-                        try? await Task.sleep(for: configuration.initialBackoff * attempt)
-                    } catch {
-                        // URLSession/传输层错误:同样走重连预算。
-                        guard attempt < configuration.maxReconnects else {
-                            continuation.finish(throwing: error)
-                            return
-                        }
-                        attempt += 1
-                        configuration.onReconnect?(attempt, configuration.maxReconnects)
-                        try? await Task.sleep(for: configuration.initialBackoff * attempt)
                     }
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                continuation.finish()
             }
             continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private static func validateTerminal(_ data: JSONValue, sawError: Bool) throws {
+        guard case let .object(fields) = data,
+              case let .string(messageId) = fields["message_id"], !messageId.isEmpty,
+              case let .string(reason) = fields["finishReason"], !reason.isEmpty,
+              case let .string(status) = fields["status"],
+              ["complete", "error", "incomplete", "cancelled"].contains(status),
+              (status == "error") == (reason == "error"),
+              (status == "incomplete") == (reason == "interrupted"),
+              (status == "cancelled") == (reason == "cancelled"),
+              !(status == "complete" && sawError) else {
+            throw APIError.decoding("SSE done 缺少有效的消息终态")
         }
     }
 }
@@ -133,10 +145,10 @@ extension APIError {
         switch self {
         case .transport:
             return true
-        case let .http(statusCode, _, message, retryable):
+        case let .http(statusCode, code, message, retryable):
             // 409 still-in-progress:原 run 还在处理,稍后重放可拿到转录;
             // 但 409 "key 被不同请求体占用"不可重试,靠 message 区分。
-            if statusCode == 409 { return message.contains("in progress") }
+            if statusCode == 409 { return code == "run_in_progress" || (code == nil && message.contains("in progress")) }
             return retryable || statusCode >= 500
         case .unauthenticated, .decoding:
             return false

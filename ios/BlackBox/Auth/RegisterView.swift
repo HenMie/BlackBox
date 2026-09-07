@@ -9,19 +9,31 @@ struct RegisterView: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var email = ""
     @State private var password = ""
     @State private var username = ""
     @State private var isLoading = false
     @State private var errorMessage: String?
+    /// 区块错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var appeared = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // 品牌落款:顶部极淡 ✦(签名纪律:淡、小,不做主视觉)。
+                Text("✦")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Color.bbAccent.opacity(0.18))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .accessibilityHidden(true)
+                    .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
+
                 Text("创建账号")
                     .font(.bbLargeTitle)
                     .foregroundStyle(Color.bbInk)
-                    .padding(.top, 8)
+                    .bbStaggeredEntrance(appeared: appeared, order: 1, reduceMotion: reduceMotion)
 
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("邮箱", text: $email)
@@ -47,6 +59,7 @@ struct RegisterView: View {
                 }
                 // B1:加载中禁用整个表单(输入框也禁用),避免请求在飞时改动。
                 .disabled(isLoading)
+                .bbStaggeredEntrance(appeared: appeared, order: 2, reduceMotion: reduceMotion)
 
                 if let errorMessage {
                     BBInlineError(errorMessage)
@@ -55,17 +68,20 @@ struct RegisterView: View {
                 BBPrimaryButton("注册", isLoading: isLoading, isDisabled: !isFormFilled) {
                     Task { await register() }
                 }
+                .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
 
                 Button("已有账号?登录") { dismiss() }
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
                     .frame(maxWidth: .infinity)
                     .disabled(isLoading)
+                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
             }
             .padding(24)
         }
-        .background(Color.bbBackground.ignoresSafeArea())
+        .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
+        .onAppear { appeared = true }
         .navigationBarTitleDisplayMode(.inline)
     }
 

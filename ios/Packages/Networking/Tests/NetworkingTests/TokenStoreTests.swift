@@ -16,14 +16,14 @@ final class TokenStoreTests: XCTestCase {
     func testClearIsIdempotent() async throws {
         let store = TokenStore(storage: InMemoryRefreshTokenStorage())
         try await store.setTokens(TokenPair(accessToken: "at", refreshToken: "rt"))
-        var hasTokens = await store.hasTokens
+        var hasTokens = try await store.hasTokens
         XCTAssertTrue(hasTokens)
 
-        await store.clear()
-        await store.clear()
+        try await store.clear()
+        try await store.clear()
 
-        hasTokens = await store.hasTokens
-        let refresh = await store.currentRefreshToken()
+        hasTokens = try await store.hasTokens
+        let refresh = try await store.currentRefreshToken()
         let access = await store.currentAccessToken
         XCTAssertFalse(hasTokens)
         XCTAssertNil(refresh)
@@ -33,16 +33,16 @@ final class TokenStoreTests: XCTestCase {
     func testAccountSwitchingDoesNotLeakTokens() async throws {
         let store = TokenStore(storage: InMemoryRefreshTokenStorage())
         try await store.setTokens(TokenPair(accessToken: "at-a", refreshToken: "rt-a"))
-        await store.clear()
+        try await store.clear()
         try await store.setTokens(TokenPair(accessToken: "at-b", refreshToken: "rt-b"))
 
         let access = await store.currentAccessToken
-        let refresh = await store.currentRefreshToken()
+        let refresh = try await store.currentRefreshToken()
         XCTAssertEqual(access, "at-b")
         XCTAssertEqual(refresh, "rt-b", "换账号后不得残留旧账号的 refresh token")
     }
 
-    func testStorageFailureSurfacesOnSetButClearStillDropsMemoryToken() async throws {
+    func testStorageFailureSurfacesOnSetAndClear() async throws {
         let store = TokenStore(storage: FailingStorage())
         do {
             try await store.setTokens(TokenPair(accessToken: "at", refreshToken: "rt"))
@@ -50,12 +50,14 @@ final class TokenStoreTests: XCTestCase {
         } catch {
             // 预期上抛;access token 也不应写入(先持久化后写内存)。
         }
-        var hasTokens = await store.hasTokens
+        var hasTokens = try await store.hasTokens
         XCTAssertFalse(hasTokens)
 
-        // clear 不因 storage 失败而抛错,且内存 token 一并清掉。
-        await store.clear()
-        hasTokens = await store.hasTokens
+        do {
+            try await store.clear()
+            XCTFail("清理 Keychain 失败必须暴露，不能报告成功退出")
+        } catch is FailingStorage.SaveError {}
+        hasTokens = try await store.hasTokens
         XCTAssertFalse(hasTokens)
     }
 
@@ -66,7 +68,7 @@ final class TokenStoreTests: XCTestCase {
         let g0 = await store.generation
         try await store.setTokens(TokenPair(accessToken: "at", refreshToken: "rt"))
         let g1 = await store.generation
-        await store.clear()
+        try await store.clear()
         let g2 = await store.generation
         XCTAssertNotEqual(g0, g1)
         XCTAssertNotEqual(g1, g2)
@@ -78,14 +80,14 @@ final class TokenStoreTests: XCTestCase {
         let snapshot = await store.generation
 
         // 会话变更(清理)后,基于旧代际的写回必须被拒绝。
-        await store.clear()
+        try await store.clear()
         let wrote = try await store.setTokens(
             TokenPair(accessToken: "at-stale", refreshToken: "rt-stale"),
             ifUnchangedSince: snapshot
         )
         XCTAssertFalse(wrote)
         let access = await store.currentAccessToken
-        let refresh = await store.currentRefreshToken()
+        let refresh = try await store.currentRefreshToken()
         XCTAssertNil(access)
         XCTAssertNil(refresh)
     }
@@ -101,7 +103,7 @@ final class TokenStoreTests: XCTestCase {
         )
         XCTAssertTrue(wrote)
         let access = await store.currentAccessToken
-        let refresh = await store.currentRefreshToken()
+        let refresh = try await store.currentRefreshToken()
         XCTAssertEqual(access, "at-new")
         XCTAssertEqual(refresh, "rt-new")
     }

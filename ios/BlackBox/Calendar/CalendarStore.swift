@@ -128,6 +128,7 @@ final class CalendarStore {
     private(set) var timeZone: TimeZone
     private(set) var items: [CalendarItem] = []
     private(set) var diaryDates: Set<String> = []
+    private(set) var errorMessage: String?
 
     init(
         client: BlackBoxClient,
@@ -189,20 +190,22 @@ final class CalendarStore {
         let requestedYear = year
         let requestedMonth = month
         do {
-            // 日历项与日记打点并行;日记打点失败不阻断(打点缺失仅少提示)。
+            // Calendar and diary markers share one visible load outcome.
             async let monthItems = try client.calendarMonth(characterId: characterId, year: Int32(requestedYear), month: Int32(requestedMonth))
-            async let diaryList = try? client.listDiaryDates(characterId: characterId, year: Int32(requestedYear), month: Int32(requestedMonth))
+            async let diaryList = try client.listDiaryDates(characterId: characterId, year: Int32(requestedYear), month: Int32(requestedMonth))
             let (response, diaryDateList) = try await (monthItems, diaryList)
             guard generation == loadGeneration, year == requestedYear, month == requestedMonth else { return }
             items = response.items.map(CalendarItem.init)
-            diaryDates = Set(diaryDateList ?? [])
+            diaryDates = Set(diaryDateList)
+            errorMessage = nil
             phase = .loaded
         } catch APIError.unauthenticated {
             guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
             guard generation == loadGeneration else { return }
-            phase = items.isEmpty ? .failed : .loaded
+            errorMessage = "日历刷新失败，请重试"
+            phase = .failed
         }
     }
 

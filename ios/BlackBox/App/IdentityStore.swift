@@ -66,6 +66,8 @@ final class IdentityStore {
     private(set) var identities: [Identity] = []
     private(set) var current: Identity?
     private(set) var hasLoaded = false
+    private(set) var loadError: String?
+    private var generation = 0
 
     /// 身份列表 ≤1 时所有身份 UI 不出现(单身份用户永远看不到身份概念)。
     var showsIdentityUI: Bool { identities.count > 1 }
@@ -80,14 +82,20 @@ final class IdentityStore {
 
     /// 登录 / 启动后随 profile 一起拉。失败保留现状(身份 UI 只是降级不出现,不阻断使用)。
     func load() async {
+        generation += 1
+        let requestGeneration = generation
         do {
             let me = try await client.me()
             let profiles = try await client.listUserProfiles()
+            guard generation == requestGeneration, !Task.isCancelled else { return }
             apply(userId: me.id, identities: profiles.map(Identity.init))
+            loadError = nil
         } catch APIError.unauthenticated {
+            guard generation == requestGeneration, !Task.isCancelled else { return }
             onSessionExpired()
         } catch {
-            // 网络等瞬时错误:保留现状,下次进身份选择 sheet 时重拉。
+            guard generation == requestGeneration, !Task.isCancelled else { return }
+            loadError = "身份加载失败: \(error.localizedDescription)"
         }
     }
 
@@ -138,6 +146,7 @@ final class IdentityStore {
 
     /// 登出 / 换账号:只清当前用户的身份状态,其他用户的持久化不动。
     func clear() {
+        generation += 1
         if let userId {
             defaults.removeObject(forKey: IdentityResolution.storageKey(userId: userId))
         }
@@ -145,6 +154,7 @@ final class IdentityStore {
         identities = []
         current = nil
         hasLoaded = false
+        loadError = nil
     }
 
     private func apply(userId: String, identities: [Identity]) {

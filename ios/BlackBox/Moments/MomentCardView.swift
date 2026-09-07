@@ -12,6 +12,7 @@ struct MomentCardView: View {
     let showsIdentityUI: Bool
     /// 评论提交失败等行外反馈(toast 由持有 feed 的页面出)。
     let onError: (String) -> Void
+    var isLiking = false
     let onLike: () async -> Void
     let onComment: (String) async -> Bool
 
@@ -41,6 +42,11 @@ struct MomentCardView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边不投影)。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
         .animation(.easeOut(duration: 0.18), value: showComments)
     }
 
@@ -55,10 +61,10 @@ struct MomentCardView: View {
             )
             VStack(alignment: .leading, spacing: 2) {
                 Text(character?.name ?? "伙伴")
-                    .font(.bbMessage.weight(.semibold))
+                    .font(.bbListTitle)
                     .foregroundStyle(Color.bbInk)
                 Text(card.content.isEmpty ? "" : "发了条动态")
-                    .font(.caption2)
+                    .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
             }
             Spacer()
@@ -83,6 +89,8 @@ struct MomentCardView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(isLiking)
+            .accessibilityValue(isLiking ? "正在更新" : "")
             .accessibilityLabel(card.userLiked ? "取消点赞,当前 \(card.likeCount) 个赞" : "点赞,当前 \(card.likeCount) 个赞")
 
             Button {
@@ -141,7 +149,7 @@ struct MomentCardView: View {
                     // 身份归因小标:仅多身份用户可见,TA 回复时叫得对名字的语义来源。
                     if showsIdentityUI, let profile = comment.profileUsername {
                         Text(profile)
-                            .font(.caption2)
+                            .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)

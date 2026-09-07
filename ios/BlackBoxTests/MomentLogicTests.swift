@@ -63,7 +63,7 @@ final class MomentLogicTests: XCTestCase {
     func testCardSortsCommentsOldestFirst() {
         let base = Date.now
         let card = MomentCard(momentResponse(interactions: [
-            interaction(id: "i3", type: "comment", actor: "character", content: "后来", createdAt: base.addingTimeInterval(60)),
+            interaction(id: "i3", type: "comment", actor: "ai", content: "后来", createdAt: base.addingTimeInterval(60)),
             interaction(id: "i2", type: "comment", actor: "user", content: "先说", createdAt: base),
         ]))
         XCTAssertEqual(card.comments.map(\.content), ["先说", "后来"])

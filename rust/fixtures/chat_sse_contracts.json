@@ -2,45 +2,109 @@
   "catalog": [
     {
       "event": "message_start",
-      "required_keys": ["message_id", "conversation_id", "role"]
+      "required_keys": [
+        "message_id",
+        "conversation_id",
+        "role"
+      ]
     },
     {
       "event": "memory_recall",
-      "required_keys": ["message_id", "status"]
+      "required_keys": [
+        "message_id",
+        "status"
+      ]
     },
     {
       "event": "memory_retain",
-      "required_keys": ["message_id", "status"]
+      "required_keys": [
+        "message_id",
+        "status"
+      ]
     },
     {
       "event": "prompt_inspect",
-      "required_keys": ["message_id", "model_info", "sections", "messages", "total_token_estimate"]
+      "required_keys": [
+        "message_id",
+        "model_info",
+        "sections",
+        "messages",
+        "total_token_estimate"
+      ]
     },
     {
       "event": "thinking_chunk",
-      "required_keys": ["message_id", "content"]
+      "required_keys": [
+        "message_id",
+        "content"
+      ]
     },
     {
       "event": "content_chunk",
-      "required_keys": ["message_id", "content"]
+      "required_keys": [
+        "message_id",
+        "content"
+      ]
     },
     {
       "event": "image_job",
-      "required_keys": ["job_id", "message_id", "status"]
+      "required_keys": [
+        "job_id",
+        "message_id",
+        "status"
+      ]
     },
     {
       "event": "token_usage",
-      "required_keys": ["provider", "model", "prompt_tokens", "cache_write_prompt_tokens", "cache_read_prompt_tokens", "completion_tokens", "total_tokens", "estimated_cost"]
+      "required_keys": [
+        "provider",
+        "model",
+        "prompt_tokens",
+        "cache_write_prompt_tokens",
+        "cache_read_prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "estimated_cost",
+        "status"
+      ]
     },
     {
       "event": "error",
-      "required_keys": ["message_id", "error"]
+      "required_keys": [
+        "message_id",
+        "error"
+      ]
     },
     {
       "event": "done",
-      "required_keys": ["message_id"]
+      "required_keys": [
+        "message_id",
+        "finishReason",
+        "status",
+        "usage"
+      ]
     }
   ],
   "golden_transcripts": {},
-  "payload_contracts": {}
+  "payload_contracts": {
+    "done": {
+      "statuses": [
+        "complete",
+        "error",
+        "incomplete",
+        "cancelled"
+      ],
+      "success_requires_persisted_terminal": true
+    },
+    "content_chunk": {
+      "content_semantics": "append_delta"
+    },
+    "token_usage": {
+      "statuses": [
+        "reported",
+        "unknown"
+      ],
+      "unknown_counts": null
+    }
+  }
 }

@@ -100,6 +100,11 @@ struct IdentityFormView: View {
                         .frame(minHeight: 120)
                         .padding(12)
                         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            // 暖白输入卡落在纸面上的发丝线(勾边与阴影二选一)。
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.bbSeparator, lineWidth: 0.5)
+                        }
                         .overlay(alignment: .topLeading) {
                             if persona.isEmpty {
                                 Text("以这个身份聊天时,TA 会这样认识你")
@@ -122,7 +127,7 @@ struct IdentityFormView: View {
             }
             .padding(20)
         }
-        .background(Color.bbBackground.ignoresSafeArea())
+        .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mode.isEditing ? "编辑身份" : "新身份")
         .navigationBarTitleDisplayMode(.inline)

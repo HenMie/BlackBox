@@ -774,6 +774,13 @@ mod tests {
 
     #[async_trait]
     impl BackendRuntimePort for StubBackendRuntimePort {
+        async fn stream_text(
+            &self,
+            _request: &crate::BackendTextGenerateRequest,
+        ) -> Result<crate::BackendTextStream, BackendRuntimeError> {
+            unreachable!("not used in backup public api tests")
+        }
+
         async fn create_message_start(
             &self,
             _request: &BackendMessageStartRequest,

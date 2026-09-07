@@ -33,6 +33,7 @@ final class AppState {
         /// 未登录;sessionExpired = true 表示"登录已过期被退回"(F8),登录页顶部要多一行说明。
         case unauthenticated(sessionExpired: Bool)
         case authenticated
+        case failed(message: String)
     }
 
     private(set) var authState: AuthState = .checking
@@ -42,8 +43,8 @@ final class AppState {
     /// App 级网络可达性；仅用于恢复边沿，不阻止离线浏览。
     private(set) var isNetworkReachable = true
     let client: BlackBoxClient
-    /// SwiftData 容器(会话/角色本地缓存);创建失败时退化为内存容器,缓存失效不阻断使用。
-    let modelContainer: ModelContainer?
+    /// 账号身份确认后打开对应服务器/账号的缓存；登录前不读取无归属的旧缓存。
+    private(set) var modelContainer: ModelContainer?
     /// 鉴权头像加载与内存缓存(媒体端点需 token)。
     let avatarImages: AvatarImageStore
     /// 全局身份状态(身份 × 伙伴 × 会话):当前身份 / 身份列表 / 按 user id 隔离持久化。
@@ -75,6 +76,8 @@ final class AppState {
 
     private var networkMonitor: ReachabilityMonitor?
     private let networkMonitorQueue = DispatchQueue(label: "com.blackbox.network-monitor")
+    private var lifecycleGeneration = 0
+    private var accountTask: Task<Void, Never>?
 
     convenience init(configuration: AppConfiguration = .required()) {
         self.init(client: BlackBoxClient(baseURL: configuration.apiBaseURL))
@@ -84,8 +87,7 @@ final class AppState {
     init(client: BlackBoxClient) {
         self.client = client
         self.avatarImages = AvatarImageStore(client: client)
-        self.modelContainer = (try? PersistenceModelContainer.makeContainer())
-            ?? (try? PersistenceModelContainer.makeContainer(inMemory: true))
+        self.modelContainer = nil
         self.identity = IdentityStore(client: client)
         let defaults = UserDefaults.standard
         self.timezoneSelection = TimezoneSelection.load(defaults: defaults)
@@ -103,38 +105,72 @@ final class AppState {
     /// 冷启动必然为空,需经 refresh 恢复会话);失败按 F8 异常路径处理。
     /// 不做人造延迟,检查完成即分流(P0 ≤1s 指无网络异常的正常路径)。
     func start() async {
-        guard await client.session.tokenStore.currentRefreshToken() != nil else {
-            authState = .unauthenticated(sessionExpired: false)
-            return
-        }
+        lifecycleGeneration += 1
+        let generation = lifecycleGeneration
+        authState = .checking
         do {
+            guard try await client.session.tokenStore.currentRefreshToken() != nil else {
+                guard generation == lifecycleGeneration else { return }
+                authState = .unauthenticated(sessionExpired: false)
+                return
+            }
             try await client.session.refreshNow()
-            authState = .authenticated
+            guard generation == lifecycleGeneration, !Task.isCancelled else { return }
+            await prepareAccount(generation: generation)
         } catch APIError.unauthenticated {
-            // F8:refresh 被吊销,静默退回登录页 + 一行说明;本地缓存不清,重登后回来。
+            guard generation == lifecycleGeneration, !Task.isCancelled else { return }
             sessionRevocationCode = await client.session.lastRefreshFailureCode
+            guard generation == lifecycleGeneration else { return }
+            clearVisibleAccount()
             authState = .unauthenticated(sessionExpired: true)
+        } catch is CancellationError {
+            return
         } catch {
-            // 网络等瞬时错误:不退登,按已登录进入(离线容忍),后续请求各自报错/重试。
-            authState = .authenticated
-        }
-        if authState == .authenticated {
-            await identity.load()
-            await checkMomentsUnread()
-            await syncTimezoneIfNeeded()
+            guard generation == lifecycleGeneration, !Task.isCancelled else { return }
+            // 凭据保留，可显式重试；不能在账号归属未确认时打开其他账号缓存。
+            authState = .failed(message: "暂时无法恢复会话，请检查网络后重试。\n\(error.localizedDescription)")
         }
     }
 
     /// 登录 / 注册成功(注册成功即登录,F1)。
     func didLogin(email: String) {
+        lifecycleGeneration += 1
+        let generation = lifecycleGeneration
+        accountTask?.cancel()
+        clearVisibleAccount()
         UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
         sessionRevocationCode = nil
-        authState = .authenticated
-        Task {
-            await identity.load()
-            await checkMomentsUnread()
-            await syncTimezoneIfNeeded()
+        authState = .checking
+        accountTask = Task { await prepareAccount(generation: generation) }
+    }
+
+    private func prepareAccount(generation: Int) async {
+        await identity.load()
+        guard generation == lifecycleGeneration, !Task.isCancelled else { return }
+        guard let userId = identity.userId else {
+            authState = .failed(message: identity.loadError ?? "无法读取账号身份，请重试。")
+            return
         }
+        do {
+            let namespace = "BlackBox-\(ServerIdentity.storageKey(for: client.baseURL))-\(userId)"
+            modelContainer = try PersistenceModelContainer.makeContainer(namespace: namespace)
+        } catch {
+            authState = .failed(message: "无法打开本地数据: \(error.localizedDescription)")
+            return
+        }
+        authState = .authenticated
+        await checkMomentsUnread()
+        guard generation == lifecycleGeneration, !Task.isCancelled else { return }
+        await syncTimezoneIfNeeded()
+    }
+
+    private func clearVisibleAccount() {
+        identity.clear()
+        avatarImages.reset()
+        modelContainer = nil
+        momentsHasNew = false
+        pendingChatOpen = nil
+        selectedTab = .conversations
     }
 
     /// 保存并同步时区。网络失败时本地选择立即生效，并保留待同步状态。
@@ -198,8 +234,16 @@ final class AppState {
     /// F8:任意已认证请求拿到 APIError.unauthenticated(refresh 链路已失败)时,
     /// 各数据层调用此入口静默退回登录页(本地数据不清)。
     func noteSessionExpired() {
+        lifecycleGeneration += 1
+        let generation = lifecycleGeneration
+        accountTask?.cancel()
+        clearVisibleAccount()
         authState = .unauthenticated(sessionExpired: true)
-        Task { sessionRevocationCode = await client.session.lastRefreshFailureCode }
+        Task {
+            let code = await client.session.lastRefreshFailureCode
+            guard generation == lifecycleGeneration else { return }
+            sessionRevocationCode = code
+        }
     }
 
     /// 红点探针(静默,失败不亮):拉 feed 首条对比本地 last_seen。
@@ -232,10 +276,13 @@ final class AppState {
     }
 
     /// 登出(吊销 refresh token)。设置页 P8 调用。
-    func signOut() async {
-        // 只清当前用户的身份状态(其他用户的持久化隔离保留)。
-        identity.clear()
-        try? await client.logout()
+    func signOut() async throws {
+        lifecycleGeneration += 1
+        let generation = lifecycleGeneration
+        accountTask?.cancel()
+        try await client.logout()
+        guard generation == lifecycleGeneration else { return }
+        clearVisibleAccount()
         sessionRevocationCode = nil
         authState = .unauthenticated(sessionExpired: false)
     }
@@ -244,8 +291,12 @@ final class AppState {
     /// 204/401 时 client 层已清本机 token;网络等瞬时错误保留本机会话并上抛,
     /// 由调用方提示重试。
     func signOutEverywhere() async throws {
+        lifecycleGeneration += 1
+        let generation = lifecycleGeneration
+        accountTask?.cancel()
         try await client.logoutAll()
-        identity.clear()
+        guard generation == lifecycleGeneration else { return }
+        clearVisibleAccount()
         sessionRevocationCode = nil
         authState = .unauthenticated(sessionExpired: false)
     }

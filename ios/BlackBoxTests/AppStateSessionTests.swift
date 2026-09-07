@@ -81,7 +81,7 @@ final class AppStateSessionTests: XCTestCase {
 
         XCTAssertEqual(appState.authState, .unauthenticated(sessionExpired: true))
         XCTAssertEqual(appState.sessionRevocationCode, "auth_session_revoked")
-        let hasTokens = await client.session.tokenStore.hasTokens
+        let hasTokens = try await client.session.tokenStore.hasTokens
         XCTAssertFalse(hasTokens, "不可恢复的 refresh 401 后本地不得残留 token")
     }
 
@@ -121,8 +121,11 @@ final class AppStateSessionTests: XCTestCase {
 
         await appState.start()
 
-        XCTAssertEqual(appState.authState, .authenticated, "断网不清会话,按已登录进入")
-        let refresh = await client.session.tokenStore.currentRefreshToken()
+        guard case .failed = appState.authState else {
+            return XCTFail("冷启动断网必须显示可重试错误，不能读取身份未确认的缓存")
+        }
+        XCTAssertNil(appState.modelContainer)
+        let refresh = try await client.session.tokenStore.currentRefreshToken()
         XCTAssertEqual(refresh, "rt-old")
     }
 

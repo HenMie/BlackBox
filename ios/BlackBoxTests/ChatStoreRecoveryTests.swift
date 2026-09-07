@@ -118,6 +118,63 @@ final class ChatStoreRecoveryTests: XCTestCase {
         XCTAssertNotEqual(pendingAfterRetry[0].assistantMessageId, failed.assistantMessageId)
     }
 
+    func testReceivedTextIsVisibleBeforeCompletionAndSurvivesRecovery() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld, .partialReplay])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "streaming-test", onSessionExpired: {})
+        store.send(text: "开始")
+        await waitUntil { store.messages.contains { $0.text == "第一段👋" } }
+        XCTAssertEqual(store.streamPhase, .streaming)
+        XCTAssertFalse(store.messages.contains { $0.role == .assistant && $0.status == .complete })
+        store.handleBecameInactive()
+        let saved = try XCTUnwrap(try pending.pendingRuns(ownerUserId: "user-a", conversationId: "streaming-test").first)
+        XCTAssertEqual(saved.progress.text, "第一段👋")
+        XCTAssertEqual(saved.progress.lastEventId, 2)
+        XCTAssertTrue(store.messages.contains { $0.text == "第一段👋" })
+        await store.handleBecameActive()
+        await waitUntil { store.messages.contains { $0.text == "第一段👋\n**下一段**" && $0.status == .complete } }
+        XCTAssertEqual(transport.streamCalls.count, 2)
+        XCTAssertEqual(transport.streamCalls.first, transport.streamCalls.last)
+    }
+
+    func testRelaunchRestoresPartialSnapshotAndDeduplicatesFullReplay() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialFailure, .partialReplay])
+        let first = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "streaming-test", onSessionExpired: {})
+        first.send(text: "开始")
+        await waitUntil { first.streamPhase == .failed }
+        XCTAssertEqual(first.messages.last?.text, "第一段👋")
+        let second = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "streaming-test", onSessionExpired: {})
+        await second.load()
+        await waitUntil { second.messages.last?.status == .complete }
+        XCTAssertEqual(second.messages.last?.text, "第一段👋\n**下一段**")
+        XCTAssertEqual(transport.streamCalls.first, transport.streamCalls.last)
+    }
+
+    func testModelFailureKeepsPartialTextAndRetryAddsANewAssistantBranch() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialModelError, .success])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "streaming-test", onSessionExpired: {})
+        store.send(text: "开始")
+        await waitUntil { store.lastModelError != nil && store.streamPhase == .idle }
+        let failed = try XCTUnwrap(store.messages.last)
+        XCTAssertEqual(failed.text, "第一段👋")
+        XCTAssertEqual(failed.status, .error)
+        store.retryReply(to: failed)
+        await waitUntil { transport.streamCalls.count == 2 }
+        XCTAssertEqual(store.messages.filter { $0.id == failed.id }.first?.text, "第一段👋")
+        XCTAssertEqual(transport.streamCalls.first?.userMessageId, transport.streamCalls.last?.userMessageId)
+        XCTAssertNotEqual(transport.streamCalls.first?.assistantMessageId, transport.streamCalls.last?.assistantMessageId)
+        XCTAssertNotEqual(transport.streamCalls.first?.idempotencyKey, transport.streamCalls.last?.idempotencyKey)
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
@@ -146,6 +203,10 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         case success
         case held
         case modelError
+        case partialHeld
+        case partialFailure
+        case partialReplay
+        case partialModelError
     }
 
     struct StreamCall: Equatable {
@@ -199,20 +260,48 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         lock.unlock()
 
         return AsyncThrowingStream { continuation in
+            func event(_ id: Int, _ type: String, _ fields: [String: JSONValue] = [:]) -> RunEvent {
+                RunEvent(eventId: id, type: type, data: .object(fields.merging(["message_id": .string(assistantMessageId)]) { _, right in right }))
+            }
+            func done(_ id: Int, error: Bool = false) -> RunEvent {
+                event(id, "done", ["status":.string(error ? "error" : "complete"), "finishReason":.string(error ? "error" : "stop")])
+            }
             switch plan {
             case .failure:
                 continuation.finish(throwing: APIError.transport("测试断线"))
             case .success:
-                continuation.yield(RunEvent(eventId: 1, type: "done", data: nil))
+                continuation.yield(event(1, "message_start"))
+                continuation.yield(done(2))
                 continuation.finish()
             case .held:
                 lock.lock()
                 heldContinuation = continuation
                 lock.unlock()
             case .modelError:
-                continuation.yield(RunEvent(eventId: 1, type: "error", data: nil))
-                continuation.yield(RunEvent(eventId: 2, type: "done", data: nil))
+                continuation.yield(event(1, "message_start"))
+                continuation.yield(event(2, "error", ["error":.string("模型失败")]))
+                continuation.yield(done(3, error: true))
                 continuation.finish()
+            case .partialHeld, .partialFailure, .partialReplay, .partialModelError:
+                continuation.yield(event(1, "message_start"))
+                continuation.yield(event(2, "content_chunk", ["content":.string("第一段👋")]))
+                switch plan {
+                case .partialHeld:
+                    lock.lock()
+                    heldContinuation = continuation
+                    lock.unlock()
+                case .partialFailure:
+                    continuation.finish(throwing: APIError.transport("部分正文后断线"))
+                case .partialReplay:
+                    continuation.yield(event(3, "content_chunk", ["content":.string("\n**下一段**")]))
+                    continuation.yield(done(4))
+                    continuation.finish()
+                case .partialModelError:
+                    continuation.yield(event(3, "error", ["error":.string("模型中途失败")]))
+                    continuation.yield(done(4, error: true))
+                    continuation.finish()
+                default: preconditionFailure("unreachable test plan")
+                }
             }
         }
     }

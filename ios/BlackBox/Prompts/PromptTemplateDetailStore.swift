@@ -23,6 +23,8 @@ final class PromptTemplateDetailStore {
 
     private let client: BlackBoxClient
     private let onSessionExpired: () -> Void
+    private var loadGeneration = 0
+    private(set) var isMutating = false
 
     private(set) var templateId: String
     private(set) var phase: Phase = .loading
@@ -49,20 +51,32 @@ final class PromptTemplateDetailStore {
     }
 
     func load() async {
+        guard !isMutating else { return }
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        let id = templateId
         do {
-            let detail = try await client.getPromptTemplate(id: templateId)
+            let detail = try await client.getPromptTemplate(id: id)
+            guard generation == loadGeneration, id == templateId else { return }
             template = PromptTemplateSummary(detail)
             blocks = detail.value2.blocks.map(PromptBlockSummary.init).sorted { $0.orderNo < $1.orderNo }
             phase = .loaded
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
+            guard generation == loadGeneration else { return }
+            toast = BBToastMessage("模板刷新失败", isError: true)
             phase = template == nil ? .failed : .loaded
         }
     }
 
     /// 开关块(即时生效):乐观更新,失败回滚。
     func setEnabled(_ block: PromptBlockSummary, _ enabled: Bool) async {
+        guard !isReadOnly, !isMutating else { return }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
         guard let index = blocks.firstIndex(where: { $0.id == block.id }) else { return }
         blocks[index].enabled = enabled
         do {
@@ -81,6 +95,10 @@ final class PromptTemplateDetailStore {
 
     /// 排序(排序模式拖拽):乐观重排 + 全量提交,失败回滚重拉。
     func moveBlocks(from source: IndexSet, to destination: Int) async {
+        guard !isReadOnly, !isMutating else { return }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
         let previous = blocks
         let newIDs = PromptTemplateLogic.movedBlockIDs(ids: blocks.map(\.id), from: source, to: destination)
         blocks = newIDs.compactMap { id in previous.first(where: { $0.id == id }) }
@@ -98,6 +116,10 @@ final class PromptTemplateDetailStore {
 
     /// 删除块(视图层已二次确认):乐观移除,失败回滚。
     func delete(_ block: PromptBlockSummary) async {
+        guard !isReadOnly, !isMutating else { return }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
         let previous = blocks
         blocks.removeAll { $0.id == block.id }
         do {
@@ -120,6 +142,10 @@ final class PromptTemplateDetailStore {
         role: String,
         content: String
     ) async -> Bool {
+        guard !isReadOnly, !isMutating else { return false }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
         do {
             if let editing {
                 let updated = try await client.updatePromptBlock(
@@ -154,12 +180,19 @@ final class PromptTemplateDetailStore {
     /// 把本页切到副本继续编辑。
     @discardableResult
     func duplicateAndSwitch() async -> Bool {
+        guard !isMutating else { return false }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
         do {
             let copy = try await client.duplicatePromptTemplate(id: templateId)
             templateId = copy.value1.id
             toast = BBToastMessage("已复制为「\(copy.value1.name)」,现在可以改了")
-            phase = .loading
-            await load()
+            template = PromptTemplateSummary(copy)
+            blocks = copy.value2.blocks.map(PromptBlockSummary.init).sorted { $0.orderNo < $1.orderNo }
+            preview = nil
+            previewPhase = .idle
+            phase = .loaded
             return true
         } catch APIError.unauthenticated {
             onSessionExpired()

@@ -10,6 +10,11 @@ struct BBCardSection<Content: View>: View {
             content
         }
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 }
 

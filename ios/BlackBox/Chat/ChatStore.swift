@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 import Networking
 import DesignSystem
 
@@ -70,12 +69,7 @@ final class ChatStore {
         let parentId: String?
         let createdAt: Date
         var parts: [Components.Schemas.MessagePart] = []
-        var fullText = ""
-        var recallCount = 0
-        var promptInspect: PromptInspectSummary?
-        var tokenUsage: (prompt: Int, completion: Int)?
-        /// 模型 / 上游 error 事件内容;nil 表示尚未收到。
-        var modelError: String?
+        var progress = ChatRunProgress()
         var recoveryState: PendingRunState = .pending
         var failureReason: String?
     }
@@ -103,9 +97,6 @@ final class ChatStore {
     private(set) var queue: [QueuedMessage] = []
     var toast: BBToastMessage?
 
-    /// 流式逐段淡入:全量文本切好的段 + 已揭示段数。
-    private(set) var streamingSegments: [String] = []
-    private(set) var revealedSegmentCount = 0
     /// 当前 run 的 assistant 消息 id(占位 / 错误卡定位)。
     private(set) var streamingAssistantId: String?
 
@@ -141,7 +132,9 @@ final class ChatStore {
     }
 
     private var activeRun: ActiveRun?
-    private var revealTask: Task<Void, Never>?
+    private var checkpointTask: Task<Void, Never>?
+    private var isPreparingSend = false
+    private var historyGeneration = 0
     /// 在飞的 consume 任务。刻意不随 store 释放而取消:切回列表页流式仍继续
     /// (列表呼吸圆点同步亮着),这与 F8"切后台恢复自动续上"同向。
     private var streamTask: Task<Void, Never>?
@@ -218,9 +211,8 @@ final class ChatStore {
             loadFromCache()
             if messages.isEmpty { phase = .loading }
         }
-        if await refreshFromNetwork() {
-            await recoverPendingRunIfNeeded()
-        }
+        let didRefresh = await refreshFromNetwork()
+        await recoverPendingRunIfNeeded(allowStreaming: didRefresh)
     }
 
     /// 切后台回前台:先以服务端历史对账，再安全地恢复仍未完成的同键 run。
@@ -228,9 +220,8 @@ final class ChatStore {
         let wasInactive = !appIsActive
         appIsActive = true
         if wasInactive { cancelInFlightRunForRecovery() }
-        if await refreshFromNetwork() {
-            await recoverPendingRunIfNeeded()
-        }
+        let didRefresh = await refreshFromNetwork()
+        await recoverPendingRunIfNeeded(allowStreaming: didRefresh)
     }
 
     /// App 即将进入后台时停止本进程的流消费，但保留已落盘的请求意图。
@@ -254,9 +245,8 @@ final class ChatStore {
         networkIsReachable = true
         guard appIsActive else { return }
         cancelInFlightRunForRecovery()
-        if await refreshFromNetwork() {
-            await recoverPendingRunIfNeeded()
-        }
+        let didRefresh = await refreshFromNetwork()
+        await recoverPendingRunIfNeeded(allowStreaming: didRefresh)
     }
 
     /// 向上滚动到顶:先吃内存窗口(渐进展示手感),窗口用尽再拉更早一页(B5)。
@@ -269,6 +259,8 @@ final class ChatStore {
         // earlierCursor 为 nil = 首次网络刷新还没回来(纯缓存展示),等刷新后自然可拉。
         guard historyHasMore, !isLoadingEarlier, let earlierCursor else { return }
         isLoadingEarlier = true
+        let owner = currentOwnerUserId
+        let generation = historyGeneration
         defer { isLoadingEarlier = false }
         do {
             let page = try await transport.listMessages(
@@ -277,6 +269,7 @@ final class ChatStore {
                 limit: Self.historyPageSize,
                 order: .desc
             )
+            guard currentOwnerUserId == owner, historyGeneration == generation else { return }
             // desc 页(新→旧)翻成升序往前拼;后端取消的空占位不进消息树。
             let older = page.messages
                 .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
@@ -301,6 +294,9 @@ final class ChatStore {
     /// 删除单条走 removeLocal + 本次刷新,旧窗里的陈旧消息随替换清掉。
     @discardableResult
     private func refreshFromNetwork() async -> Bool {
+        historyGeneration &+= 1
+        let generation = historyGeneration
+        let owner = currentOwnerUserId
         do {
             let page = try await transport.listMessages(
                 conversationId: conversationId,
@@ -308,23 +304,35 @@ final class ChatStore {
                 limit: Self.historyPageSize,
                 order: .desc
             )
-            // 后端取消的 assistant 占位(error 后 cleanup)不进消息树,避免污染分支组。
+            guard currentOwnerUserId == owner, historyGeneration == generation else { return false }
             let fresh = page.messages
-                .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
             // 已读总数追踪:截断状态下按"这次新出现在尾部的消息数"累加
             // (重试复用同一 id,不会被重复计数)。
             if didSyncFromNetwork, page.hasMore, serverMessageCount != nil {
                 let known = Set(messages.map(\.id))
                 serverMessageCount! += fresh.filter { !known.contains($0.id) }.count
             }
+            let localRunMessages = activeRun.map { run in
+                messages.filter { $0.id == run.userMessageId || $0.id == run.assistantMessageId }
+            } ?? []
             messages = fresh.reversed().map(ChatMessage.init)
+            // Running history can lag the journal. Keep text paired with our
+            // saved event cursor until replay or a terminal history row catches up.
+            for local in localRunMessages {
+                let serverStatus = fresh.first(where: { $0.id == local.id })?.status
+                if serverStatus == nil || serverStatus == "running" {
+                    appendLocal(local)
+                }
+            }
             serverMessageStatusById = Dictionary(
                 fresh.map { ($0.id, $0.status) },
                 uniquingKeysWith: { first, _ in first }
             )
             // 分支头以服务端为准(可能为 null = 空会话);乐观期不会走到这里
             // (刷新仅发生在空闲/收尾,见 loadEarlierIfNeeded 注释)。
-            headId = page.headId
+            headId = activeRun.flatMap { run in
+                messages.contains(where: { $0.id == run.assistantMessageId }) ? run.assistantMessageId : run.userMessageId
+            } ?? page.headId
             earlierCursor = page.nextCursor
             historyHasMore = page.hasMore
             didSyncFromNetwork = true
@@ -334,9 +342,11 @@ final class ChatStore {
             isShowingStaleCache = false
             return true
         } catch APIError.unauthenticated {
+            guard currentOwnerUserId == owner, historyGeneration == generation else { return false }
             onSessionExpired()
             return false
         } catch {
+            guard currentOwnerUserId == owner, historyGeneration == generation else { return false }
             if messages.isEmpty { loadFromCache() }
             isShowingStaleCache = !messages.isEmpty
             phase = messages.isEmpty ? .failed : .loaded
@@ -354,10 +364,11 @@ final class ChatStore {
             recoveryFailureReason = "账号已切换，请重新打开会话"
             return
         }
-        if streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
+        if isPreparingSend || streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
             queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: trimmed, image: image))
             return
         }
+        isPreparingSend = true
         streamTask = Task { await self.performSend(text: trimmed, image: image) }
     }
 
@@ -367,10 +378,11 @@ final class ChatStore {
             recoveryFailureReason = "账号已切换，请重新打开会话"
             return
         }
-        if streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
+        if isPreparingSend || streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
             queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: "", image: nil, stickerMediaId: stickerMediaId))
             return
         }
+        isPreparingSend = true
         streamTask = Task { await self.performSend(text: "", image: nil, stickerMediaId: stickerMediaId) }
     }
 
@@ -380,6 +392,8 @@ final class ChatStore {
     }
 
     private func performSend(text: String, image: PendingImage?, stickerMediaId: String? = nil) async {
+        isPreparingSend = true
+        defer { isPreparingSend = false }
         guard let owner = currentOwnerUserId else {
             toast = BBToastMessage("账号信息尚未就绪，暂时不能发送", isError: true)
             return
@@ -389,6 +403,7 @@ final class ChatStore {
         if let image {
             do {
                 let asset = try await transport.uploadFile(data: image.data, filename: image.filename)
+                guard currentOwnerUserId == owner else { return }
                 parts.append(.image(
                     mediaId: asset.id,
                     displayURL: transport.mediaURL(forMediaId: asset.id),
@@ -400,6 +415,7 @@ final class ChatStore {
                 onSessionExpired()
                 return
             } catch {
+                guard currentOwnerUserId == owner else { return }
                 // 上传失败:我的气泡红点 + "没发出去,点这里重试"(整条可重发)。
                 let failedId = UUID().uuidString.lowercased()
                 appendLocal(ChatMessage(
@@ -451,10 +467,7 @@ final class ChatStore {
                 optimisticImageData: nil,
                 existingUserMessage: true
             )
-            if didStart {
-                removeLocal(id: run.assistantMessageId)
-                lastModelError = nil
-            }
+            if didStart { lastModelError = nil }
             return
         }
         guard streamPhase == .failed, let run = activeRun else { return }
@@ -471,31 +484,38 @@ final class ChatStore {
             let didStart = startRun(
                 parts: run.parts,
                 parentId: run.parentId,
-                userMessageId: UUID().uuidString.lowercased(),
+                userMessageId: run.userMessageId,
                 assistantMessageId: UUID().uuidString.lowercased(),
                 idempotencyKey: IdempotencyKey.make(),
-                optimisticText: run.parts.compactMap(\.textValue).joined(separator: "\n"),
+                optimisticText: nil,
                 optimisticImageData: nil,
-                optimisticStickerIds: run.parts.compactMap(\.stickerMediaId)
+                existingUserMessage: true
             )
-            if didStart {
-                removePendingRun(for: run)
-            }
+            if didStart { lastModelError = nil }
             return
         }
-        // 传输失败:同 key 同 id 重放(幂等安全)。我的乐观气泡已在,重置状态。
-        updateLocal(id: run.userMessageId) { $0.status = .sending }
-        removeLocal(id: run.assistantMessageId)
+        // Transport recovery continues the original run and its saved cursor.
+        streamPhase = .reconnecting
+        recoveryFailureReason = nil
+        onStreamingChange(true)
+        beginStreaming(run)
+    }
+
+    func retryReply(to message: ChatMessage) {
+        guard streamPhase == .idle || streamPhase == .failed else { return }
+        if activeRun?.assistantMessageId == message.id {
+            retryFailed()
+            return
+        }
+        guard let parent = messages.first(where: { $0.id == message.parentId && $0.isMine }) else {
+            toast = BBToastMessage("请先加载这条回复对应的原消息", isError: true)
+            return
+        }
         _ = startRun(
-            parts: run.parts,
-            parentId: run.parentId,
-            userMessageId: run.userMessageId,
-            assistantMessageId: run.assistantMessageId,
-            idempotencyKey: run.idempotencyKey,
-            optimisticText: nil,
-            optimisticImageData: nil,
-            existingUserMessage: true,
-            createdAt: run.createdAt
+            parts: parent.wireParts, parentId: parent.parentId,
+            userMessageId: parent.id, assistantMessageId: UUID().uuidString.lowercased(),
+            idempotencyKey: IdempotencyKey.make(), optimisticText: nil,
+            optimisticImageData: nil, existingUserMessage: true
         )
     }
 
@@ -541,10 +561,12 @@ final class ChatStore {
                 stickerIds: optimisticStickerIds, status: .sending
             ))
         }
+        if let previous = activeRun, previous.progress.terminalStatus != nil,
+           previous.userMessageId != run.userMessageId { removePendingRun(for: previous) }
         headId = userMessageId
+        branchChoices[ChatTree.anchorKey(forParentId: parentId)] = userMessageId
+        persistBranchChoices()
         activeRun = run
-        streamingSegments = []
-        revealedSegmentCount = 0
         streamingAssistantId = nil
         lastModelError = nil
         recoveryFailureReason = nil
@@ -563,6 +585,8 @@ final class ChatStore {
             onStreamingChange(false)
             return
         }
+        checkpointTask?.cancel()
+        checkpointTask = nil
         streamGeneration &+= 1
         let generation = streamGeneration
         let stream = transport.streamRun(
@@ -601,8 +625,11 @@ final class ChatStore {
                 }
                 // 任何事件到达都说明连接已恢复。
                 if streamPhase == .reconnecting { streamPhase = .streaming }
-                handle(event: event, for: run, generation: generation)
+                try handle(event: event, for: run, generation: generation)
                 if event.isTerminal { break }
+            }
+            guard activeRun?.progress.terminalStatus != nil else {
+                throw APIError.transport("SSE 流在已确认的终态之前结束")
             }
         } catch is CancellationError {
             return
@@ -624,7 +651,6 @@ final class ChatStore {
                 return
             }
             if isInProgressConflict(error), appIsActive, networkIsReachable {
-                clearVolatileAssistant(for: run)
                 streamPhase = .reconnecting
                 markRunFailed(run, state: .recovering, reason: "服务器仍在处理中，正在恢复", generation: generation)
                 scheduleInProgressRecovery(run, generation: generation)
@@ -632,7 +658,10 @@ final class ChatStore {
             }
             // 重放预算耗尽 / 硬错误:横幅"连接失败,点这里重试",我的气泡红点。
             streamPhase = .failed
-            updateLocal(id: run.userMessageId) { $0.status = .failed }
+            if activeRun?.progress.lastEventId == 0 {
+                updateLocal(id: run.userMessageId) { $0.status = .failed }
+            }
+            updateLocal(id: run.assistantMessageId) { $0.status = .incomplete }
             let state: PendingRunState = isNonRetryableConflict(error) ? .needsManualRetry : .failed
             let reason = failureReason(for: error)
             recoveryFailureReason = reason
@@ -647,111 +676,164 @@ final class ChatStore {
         await finalizeRun(for: run, generation: generation)
     }
 
-    private func handle(event: RunEvent, for expectedRun: ActiveRun, generation: Int) {
+    private func handle(event: RunEvent, for expectedRun: ActiveRun, generation: Int) throws {
         guard isCurrentRun(expectedRun, generation: generation), var run = activeRun else { return }
+        guard let eventId = event.eventId, eventId > 0 else {
+            throw APIError.decoding("聊天事件缺少有效序号")
+        }
+        guard eventId > run.progress.lastEventId else { return }
+        if ["message_start", "content_chunk", "error", "done"].contains(event.type) {
+            guard event.data?["message_id"]?.stringValue == run.assistantMessageId else {
+                throw APIError.decoding("聊天事件所属消息不一致")
+            }
+        }
         switch event.type {
         case "message_start":
             streamPhase = .streaming
             streamingAssistantId = run.assistantMessageId
-            appendLocal(ChatMessage(
-                localId: run.assistantMessageId, parentId: run.userMessageId,
-                role: .assistant, text: "", status: .running
-            ))
+            ensureAssistant(for: run, status: .running)
+            updateLocal(id: run.userMessageId) { $0.status = .complete }
             headId = run.assistantMessageId
+            branchChoices[ChatTree.anchorKey(forParentId: run.userMessageId)] = run.assistantMessageId
+            persistBranchChoices()
         case "content_chunk":
-            guard let content = event.data?["content"]?.stringValue, !content.isEmpty else { break }
-            run.fullText += content
-            activeRun = run
-            streamingSegments = Self.segments(of: run.fullText)
-            scheduleReveal()
+            guard let content = event.data?["content"]?.stringValue else {
+                throw APIError.decoding("聊天正文事件缺少文本")
+            }
+            run.progress.text += content
+            ensureAssistant(for: run, status: .running)
+            let displayed = messages.first(where: { $0.id == run.assistantMessageId })?.text ?? ""
+            if run.progress.text.utf8.starts(with: displayed.utf8) {
+                updateLocal(id: run.assistantMessageId) { $0.text = run.progress.text; $0.status = .running }
+            } else if !displayed.utf8.starts(with: run.progress.text.utf8) {
+                throw APIError.decoding("恢复正文与已显示内容不一致")
+            }
+            streamingAssistantId = run.assistantMessageId
+            headId = run.assistantMessageId
         case "memory_recall":
-            if event.data?["status"]?.stringValue == "completed",
-               let count = event.data?["result_count"]?.intValue {
-                run.recallCount = count
-                activeRun = run
+            if event.data?["status"]?.stringValue == "completed", let count = event.data?["result_count"]?.intValue {
+                run.progress.recallCount = count
             }
         case "prompt_inspect":
             let modelInfo = event.data?["model_info"]
-            run.promptInspect = PromptInspectSummary(
+            run.progress.promptInspect = PromptInspectSummary(
                 provider: modelInfo?["provider"]?.stringValue,
                 model: modelInfo?["model"]?.stringValue,
                 baseURL: modelInfo?["base_url"]?.stringValue,
                 totalTokenEstimate: event.data?["total_token_estimate"]?.intValue
             )
-            activeRun = run
         case "token_usage":
-            if let prompt = event.data?["prompt_tokens"]?.intValue,
-               let completion = event.data?["completion_tokens"]?.intValue {
-                run.tokenUsage = (prompt, completion)
-                activeRun = run
-            }
+            run.progress.promptTokens = event.data?["prompt_tokens"]?.intValue
+            run.progress.completionTokens = event.data?["completion_tokens"]?.intValue
+            run.progress.usageStatus = event.data?["status"]?.stringValue
         case "error":
-            run.modelError = event.data?["error"]?.stringValue ?? "生成失败了"
-            activeRun = run
-            lastModelError = run.modelError
+            guard let error = event.data?["error"]?.stringValue else {
+                throw APIError.decoding("聊天错误事件缺少说明")
+            }
+            run.progress.error = error
+        case "done":
+            guard let status = event.data?["status"]?.stringValue,
+                  ["complete", "error", "incomplete", "cancelled"].contains(status),
+                  let reason = event.data?["finishReason"]?.stringValue, !reason.isEmpty,
+                  !(status == "complete" && run.progress.error != nil) else {
+                throw APIError.decoding("聊天结束事件缺少终态")
+            }
+            if let displayed = messages.first(where: { $0.id == run.assistantMessageId })?.text,
+               displayed != run.progress.text {
+                throw APIError.decoding("终态正文与已显示内容不一致")
+            }
+            run.progress.terminalStatus = status
+            run.progress.finishReason = reason
         default:
             break
         }
+        run.progress.lastEventId = eventId
+        activeRun = run
+        scheduleCheckpoint(for: run, generation: generation)
     }
 
-    /// done 后的收尾:成功 →  reconcile 历史 + 排空队列;模型错误 → TA 位错误卡。
-    private func finalizeRun(for run: ActiveRun, generation: Int) async {
-        guard isCurrentRun(run, generation: generation), let currentRun = activeRun else {
-            discardStaleRunIfAccountChanged(run)
+    private func ensureAssistant(for run: ActiveRun, status: ChatMessage.Status) {
+        guard !messages.contains(where: { $0.id == run.assistantMessageId }) else { return }
+        appendLocal(ChatMessage(
+            localId: run.assistantMessageId, parentId: run.userMessageId,
+            role: .assistant, text: run.progress.text, status: status
+        ))
+    }
+
+    private func applyProgress(_ run: ActiveRun) {
+        let status = run.progress.terminalStatus.map(ChatMessage.Status.fromServer) ?? .incomplete
+        ensureAssistant(for: run, status: status)
+        updateLocal(id: run.assistantMessageId) {
+            if run.progress.terminalStatus != nil || run.progress.text.utf8.starts(with: $0.text.utf8) {
+                $0.text = run.progress.text
+            }
+            $0.status = status
+            $0.errorMessage = run.progress.error
+            $0.promptInspect = run.progress.promptInspect
+            $0.promptTokens = run.progress.promptTokens
+            $0.completionTokens = run.progress.completionTokens
+            $0.usageStatus = run.progress.usageStatus
+            $0.recallCount = run.progress.recallCount
+        }
+        if run.progress.recallCount > 0 { recallCountByMessage[run.assistantMessageId] = run.progress.recallCount }
+        if let prompt = run.progress.promptTokens, let completion = run.progress.completionTokens {
+            tokenUsageByMessage[run.assistantMessageId] = (prompt, completion)
+        }
+        if let inspect = run.progress.promptInspect { promptInspectByMessage[run.assistantMessageId] = inspect }
+    }
+
+    private func terminalError(for progress: ChatRunProgress) -> String? {
+        switch progress.terminalStatus {
+        case "error": progress.error ?? "生成失败，已保留收到的内容"
+        case "incomplete": progress.error ?? "生成已中断，已保留收到的内容"
+        case "cancelled": "生成已取消"
+        default: nil
+        }
+    }
+
+    private func finalizeRun(for expectedRun: ActiveRun, generation: Int) async {
+        guard isCurrentRun(expectedRun, generation: generation), var run = activeRun else {
+            discardStaleRunIfAccountChanged(expectedRun)
             return
         }
-        let run = currentRun
-        revealTask?.cancel()
-        revealTask = nil
-        onStreamingChange(false)
-
-        if let modelError = run.modelError {
-            // 模型/上游错误:TA 气泡位置显示错误说明 + [重试],不伪装成 TA 的话。
-            updateLocal(id: run.userMessageId) { $0.status = .complete }
-            updateLocal(id: run.assistantMessageId) { $0.status = .complete; $0.text = "" }
-            streamPhase = .idle
-            lastModelError = modelError
-            markRunFailed(run, state: .modelError, reason: modelError, generation: generation)
-            return
-        }
-
+        checkpointTask?.cancel()
+        checkpointTask = nil
+        let error = terminalError(for: run.progress)
+        run.recoveryState = error == nil ? .recovering : .modelError
+        run.failureReason = error
+        activeRun = run
+        _ = persist(run: run, state: run.recoveryState, failureReason: error)
         updateLocal(id: run.userMessageId) { $0.status = .complete }
-        updateLocal(id: run.assistantMessageId) { $0.status = .complete; $0.text = run.fullText }
-        if run.recallCount > 0 { recallCountByMessage[run.assistantMessageId] = run.recallCount }
-        if let usage = run.tokenUsage { tokenUsageByMessage[run.assistantMessageId] = usage }
-        if let inspect = run.promptInspect { promptInspectByMessage[run.assistantMessageId] = inspect }
+        applyProgress(run)
+        onStreamingChange(false)
         streamPhase = .idle
-        recoveryFailureReason = nil
-        streamingAssistantId = nil
-        streamingSegments = []
-        activeRun = nil
+        lastModelError = error
+        recoveryFailureReason = error
+        streamingAssistantId = error == nil ? nil : run.assistantMessageId
         failedRunPayload = nil
-
-        // 服务端对账(权威 createdAt / parts / metadata)+ 写缓存。
         isReconcilingRun = true
         let didReconcile = await refreshFromNetwork()
         let canFinish = currentOwnerUserId == run.ownerUserId && streamGeneration == generation
         if canFinish, didReconcile,
-           run.recoveryState != .modelError,
-           serverMessageStatusById[run.assistantMessageId] == "complete" {
+           serverMessageStatusById[run.assistantMessageId] == run.progress.terminalStatus {
             removePendingRun(for: run)
         }
         isReconcilingRun = false
         guard canFinish else { return }
-
-        // 排空队列:当前回复完成后自动发出下一条(P4)。
-        if !queue.isEmpty {
-            let next = queue.removeFirst()
-            await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
+        if error == nil {
+            activeRun = nil
+            if !queue.isEmpty {
+                let next = queue.removeFirst()
+                await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
+            }
         }
     }
 
     // MARK: - Pending run 恢复
 
     /// App 启动/回前台/网络恢复时调用。先检查权威历史，再只重放未完成的同一请求。
-    private func recoverPendingRunIfNeeded() async {
-        guard appIsActive, networkIsReachable, streamPhase == .idle,
-              let owner = currentOwnerUserId else { return }
+    private func recoverPendingRunIfNeeded(allowStreaming: Bool = true) async {
+        guard streamPhase == .idle, let owner = currentOwnerUserId else { return }
         let pending: [PendingRunPayload]
         do {
             pending = try pendingRuns.pendingRuns(ownerUserId: owner, conversationId: conversationId)
@@ -759,124 +841,77 @@ final class ChatStore {
             toast = BBToastMessage("待恢复消息读取失败，请稍后重试", isError: true)
             return
         }
-        guard let payload = pending.first else { return }
-
-        if payload.state != .modelError,
-           payload.state != .needsManualRetry,
-           payload.state != .needsLogin,
-           serverMessageStatusById[payload.assistantMessageId] == "complete" {
+        guard var payload = pending.first else { return }
+        if let server = messages.first(where: { $0.id == payload.assistantMessageId }),
+           let status = serverMessageStatusById[payload.assistantMessageId],
+           ["complete", "error", "incomplete", "cancelled"].contains(status) {
+            payload.progress.text = server.text
+            payload.progress.terminalStatus = status
+            payload.progress.error = server.errorMessage
+            payload.progress.promptInspect = server.promptInspect
+            payload.progress.promptTokens = server.promptTokens
+            payload.progress.completionTokens = server.completionTokens
+            payload.progress.usageStatus = server.usageStatus
+            payload.progress.recallCount = server.recallCount ?? 0
             removePendingRun(for: payload)
-            return
-        }
-        if Date.now.timeIntervalSince(payload.createdAt) >= 24 * 60 * 60 {
-            let expired = payload.updating(
-                state: .needsManualRetry,
-                failureReason: "这条消息已超过服务端幂等窗口，请手动重新发送"
-            )
-            guard savePending(expired) else { return }
-            restoreFailedRun(expired)
-            return
-        }
-
-        switch payload.state {
-        case .needsManualRetry, .needsLogin, .modelError:
-            restoreFailedRun(payload)
-        case .pending, .recovering, .failed:
-            clearVolatileAssistant(
-                for: ActiveRun(
-                    ownerUserId: payload.ownerUserId,
-                    userMessageId: payload.userMessageId,
-                    assistantMessageId: payload.assistantMessageId,
-                    idempotencyKey: payload.idempotencyKey,
-                    parentId: payload.parentId,
-                    createdAt: payload.createdAt,
-                    parts: payload.parts
-                )
-            )
-            if !messages.contains(where: { $0.id == payload.userMessageId }) {
-                appendLocal(ChatMessage(
-                    localId: payload.userMessageId,
-                    parentId: payload.parentId,
-                    role: .user,
-                    text: payload.parts.compactMap(\.textValue).joined(separator: "\n"),
-                    stickerIds: payload.parts.compactMap(\.stickerMediaId),
-                    status: .sending
-                ))
-            }
-            var run = ActiveRun(
-                ownerUserId: payload.ownerUserId,
-                userMessageId: payload.userMessageId,
-                assistantMessageId: payload.assistantMessageId,
-                idempotencyKey: payload.idempotencyKey,
-                parentId: payload.parentId,
-                createdAt: payload.createdAt,
-                parts: payload.parts
-            )
-            run.recoveryState = .recovering
-            activeRun = run
-            headId = run.userMessageId
-            streamingSegments = []
-            revealedSegmentCount = 0
-            streamingAssistantId = nil
-            lastModelError = nil
-            streamPhase = .awaitingReply
-            onStreamingChange(true)
-            beginStreaming(run)
-        }
-    }
-
-    private func restoreFailedRun(_ payload: PendingRunPayload) {
-        clearVolatileAssistant(
-            for: ActiveRun(
-                ownerUserId: payload.ownerUserId,
-                userMessageId: payload.userMessageId,
-                assistantMessageId: payload.assistantMessageId,
-                idempotencyKey: payload.idempotencyKey,
-                parentId: payload.parentId,
-                createdAt: payload.createdAt,
-                parts: payload.parts
-            )
-        )
-        let isModelError = payload.state == .modelError
-        if !messages.contains(where: { $0.id == payload.userMessageId }) {
-            appendLocal(ChatMessage(
-                localId: payload.userMessageId,
-                parentId: payload.parentId,
-                role: .user,
-                text: payload.parts.compactMap(\.textValue).joined(separator: "\n"),
-                stickerIds: payload.parts.compactMap(\.stickerMediaId),
-                status: isModelError ? .complete : .failed
-            ))
-        } else {
-            updateLocal(id: payload.userMessageId) { $0.status = isModelError ? .complete : .failed }
         }
         var run = ActiveRun(
-            ownerUserId: payload.ownerUserId,
-            userMessageId: payload.userMessageId,
-            assistantMessageId: payload.assistantMessageId,
-            idempotencyKey: payload.idempotencyKey,
-            parentId: payload.parentId,
-            createdAt: payload.createdAt,
-            parts: payload.parts
+            ownerUserId: payload.ownerUserId, userMessageId: payload.userMessageId,
+            assistantMessageId: payload.assistantMessageId, idempotencyKey: payload.idempotencyKey,
+            parentId: payload.parentId, createdAt: payload.createdAt, parts: payload.parts,
+            progress: payload.progress, recoveryState: payload.state, failureReason: payload.failureReason
         )
-        run.recoveryState = payload.state
-        run.failureReason = payload.failureReason
-        run.modelError = isModelError ? payload.failureReason : nil
-        if isModelError {
-            appendLocal(ChatMessage(
-                localId: payload.assistantMessageId,
-                parentId: payload.userMessageId,
-                role: .assistant,
-                text: "",
-                status: .complete
-            ))
+        if !messages.contains(where: { $0.id == run.userMessageId }) {
+            var user = ChatMessage(
+                localId: run.userMessageId, parentId: run.parentId, role: .user,
+                text: run.parts.compactMap(\.textValue).joined(separator: "\n"),
+                stickerIds: run.parts.compactMap(\.stickerMediaId),
+                status: run.progress.lastEventId > 0 ? .complete : .sending
+            )
+            user.images = run.parts.compactMap(\.imageReference).map { .init(url: $0.url, mediaId: $0.mediaId) }
+            appendLocal(user)
         }
         activeRun = run
-        headId = isModelError ? run.assistantMessageId : run.userMessageId
-        streamingAssistantId = payload.state == .modelError ? run.assistantMessageId : nil
-        lastModelError = run.modelError
-        recoveryFailureReason = payload.failureReason
-        streamPhase = payload.state == .needsLogin ? .failed : (payload.state == .modelError ? .idle : .failed)
+        if run.progress.lastEventId > 0 || run.progress.terminalStatus != nil {
+            applyProgress(run)
+            headId = run.assistantMessageId
+            streamingAssistantId = run.assistantMessageId
+        } else { headId = run.userMessageId }
+        if run.progress.terminalStatus != nil {
+            lastModelError = terminalError(for: run.progress)
+            recoveryFailureReason = lastModelError
+            if lastModelError == nil {
+                activeRun = nil
+                streamingAssistantId = nil
+            } else {
+                run.recoveryState = .modelError
+                activeRun = run
+            }
+            return
+        }
+        if payload.state == .modelError {
+            // Existing snapshots from before durable progress had only an error
+            // explanation. Preserve it; a new generation still requires a tap.
+            run.progress.terminalStatus = "error"
+            run.progress.error = payload.failureReason
+            activeRun = run
+            applyProgress(run)
+            lastModelError = terminalError(for: run.progress)
+            streamingAssistantId = run.assistantMessageId
+            headId = run.assistantMessageId
+            return
+        }
+        guard payload.state != .needsManualRetry, allowStreaming, appIsActive, networkIsReachable else {
+            streamPhase = .failed
+            recoveryFailureReason = payload.failureReason ?? "连接中断，已保留收到的内容，请恢复连接后重试"
+            return
+        }
+        run.recoveryState = .recovering
+        activeRun = run
+        lastModelError = nil
+        streamPhase = .reconnecting
+        onStreamingChange(true)
+        beginStreaming(run)
     }
 
     private func scheduleInProgressRecovery(_ run: ActiveRun, generation: Int) {
@@ -891,11 +926,10 @@ final class ChatStore {
             guard self.appIsActive, self.networkIsReachable,
                   self.isCurrentRun(run, generation: generation),
                   self.streamPhase == .reconnecting else { return }
-            self.clearVolatileAssistant(for: run)
-            self.streamPhase = .awaitingReply
+            self.streamPhase = .reconnecting
             self.onStreamingChange(true)
             self.pendingRecoveryTask = nil
-            self.beginStreaming(run)
+            if let current = self.activeRun { self.beginStreaming(current) }
         }
     }
 
@@ -905,28 +939,13 @@ final class ChatStore {
         pendingRecoveryTask = nil
         streamTask?.cancel()
         streamTask = nil
-        guard activeRun != nil else { return }
-        revealTask?.cancel()
-        revealTask = nil
-        streamingSegments = []
-        revealedSegmentCount = 0
-        streamingAssistantId = nil
+        checkpointTask?.cancel()
+        checkpointTask = nil
+        guard let run = activeRun, currentOwnerUserId == run.ownerUserId else { return }
+        _ = persist(run: run, state: run.recoveryState, failureReason: run.failureReason)
+        applyProgress(run)
         streamPhase = .idle
         onStreamingChange(false)
-    }
-
-    private func clearVolatileAssistant(for run: ActiveRun) {
-        guard currentOwnerUserId == run.ownerUserId,
-              activeRun == nil || activeRun?.idempotencyKey == run.idempotencyKey else { return }
-        removeLocal(id: run.assistantMessageId)
-        revealTask?.cancel()
-        revealTask = nil
-        streamingSegments = []
-        revealedSegmentCount = 0
-        streamingAssistantId = nil
-        if activeRun?.idempotencyKey == run.idempotencyKey {
-            activeRun?.fullText = ""
-        }
     }
 
     private func isCurrentRun(_ run: ActiveRun, generation: Int? = nil) -> Bool {
@@ -944,19 +963,17 @@ final class ChatStore {
         activeRun = nil
         streamPhase = .idle
         streamingAssistantId = nil
-        streamingSegments = []
-        revealedSegmentCount = 0
         onStreamingChange(false)
     }
 
     private func isInProgressConflict(_ error: Error) -> Bool {
-        guard case let APIError.http(statusCode, _, message, _) = error else { return false }
-        return statusCode == 409 && message.lowercased().contains("in progress")
+        guard case let APIError.http(statusCode, code, message, _) = error else { return false }
+        return statusCode == 409 && (code == "run_in_progress" || (code == nil && message.lowercased().contains("in progress")))
     }
 
     private func isNonRetryableConflict(_ error: Error) -> Bool {
-        guard case let APIError.http(statusCode, _, message, _) = error else { return false }
-        return statusCode == 409 && !message.lowercased().contains("in progress")
+        guard case let APIError.http(statusCode, _, _, _) = error else { return false }
+        return statusCode == 409 && !isInProgressConflict(error)
     }
 
     private func failureReason(for error: Error) -> String {
@@ -1001,7 +1018,8 @@ final class ChatStore {
             state: state,
             failureReason: failureReason,
             createdAt: run.createdAt,
-            updatedAt: .now
+            updatedAt: .now,
+            progress: run.progress
         ))
     }
 
@@ -1025,45 +1043,23 @@ final class ChatStore {
         }
     }
 
-    // MARK: - 逐段淡入
-
-    /// 流式"像有人在写":把全量文本切成小段,定时逐段揭示(减弱动效时一次给全)。
-    private func scheduleReveal() {
-        if UIAccessibility.isReduceMotionEnabled {
-            revealedSegmentCount = streamingSegments.count
-            return
+    // Coalesce disk snapshots only; incoming body text is visible immediately.
+    // Lifecycle transitions and terminal/error paths synchronously save the latest snapshot.
+    private func scheduleCheckpoint(for run: ActiveRun, generation: Int) {
+        guard checkpointTask == nil else { return }
+        checkpointTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            guard let self, self.isCurrentRun(run, generation: generation), let current = self.activeRun else { return }
+            self.checkpointTask = nil
+            _ = self.persist(run: current, state: current.recoveryState, failureReason: current.failureReason)
         }
-        guard revealTask == nil else { return }
-        revealTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(80))
-                guard let self, !Task.isCancelled else { return }
-                if self.revealedSegmentCount >= self.streamingSegments.count { break }
-                self.revealedSegmentCount += 1
-            }
-            self?.revealTask = nil
-        }
-    }
-
-    /// 切 ~22 字的小段,尽量在标点 / 空白处断开(逐段淡入的粒度)。
-    static func segments(of text: String) -> [String] {
-        var segments: [String] = []
-        var current = ""
-        for character in text {
-            current.append(character)
-            if current.count >= 22, "。,!?;:.、\n ".contains(character) {
-                segments.append(current)
-                current = ""
-            }
-        }
-        if !current.isEmpty { segments.append(current) }
-        return segments
     }
 
     // MARK: - 分支(F7)
 
     /// 左右滑动 / 点 ‹ › 静默切换分支;记住选择并同步后端分支头。
     func switchBranch(of message: ChatMessage, delta: Int) {
+        guard !isStreaming, !isReconcilingRun, !isPreparingSend else { return }
         let siblings = ChatTree.siblings(of: message, in: messages)
         guard siblings.count > 1,
               let index = siblings.firstIndex(where: { $0.id == message.id }) else { return }
@@ -1224,7 +1220,7 @@ private extension JSONValue {
     }
 
     var intValue: Int? {
-        if case let .number(value) = self { return Int(value) }
+        if case let .number(value) = self { return Int(exactly: value) }
         return nil
     }
 

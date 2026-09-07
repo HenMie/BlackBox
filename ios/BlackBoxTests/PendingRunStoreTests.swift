@@ -20,7 +20,8 @@ final class PendingRunStoreTests: XCTestCase {
             state: .recovering,
             failureReason: nil,
             createdAt: createdAt,
-            updatedAt: createdAt.addingTimeInterval(2)
+            updatedAt: createdAt.addingTimeInterval(2),
+            progress: ChatRunProgress(text: "已收到👋", lastEventId: 7)
         )
 
         try store.save(payload)

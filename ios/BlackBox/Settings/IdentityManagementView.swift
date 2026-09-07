@@ -41,9 +41,11 @@ struct IdentityManagementView: View {
                     .foregroundStyle(Color.bbSubtext)
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
+        .listRowBackground(Color.bbCard)
+        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("身份管理")
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。

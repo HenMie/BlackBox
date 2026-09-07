@@ -17,7 +17,7 @@ struct BackupManagementView: View {
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("数据备份")
             .navigationBarTitleDisplayMode(.inline)
             // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
@@ -28,7 +28,7 @@ struct BackupManagementView: View {
             .onDisappear { store.stopPolling() }
             .sheet(item: Binding(
                 get: { store.exportedFileURL.map(SharedFile.init) },
-                set: { _ in }
+                set: { if $0 == nil { store.dismissExportedFile() } }
             )) { file in
                 ShareSheet(items: [file.url])
             }
@@ -94,6 +94,9 @@ struct BackupManagementView: View {
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
                     }
+                } else if job.kind == .export, job.status == "completed", let error = job.errorMessage {
+                    BBInlineError(error)
+                    Button("重试下载") { Task { await store.retryDownload() } }
                 } else if job.status == "failed" {
                     BBInlineError("\(job.kind == .backup ? "备份" : "导出")没成功:\(job.errorMessage ?? "未知原因")")
                 }
@@ -148,11 +151,16 @@ struct BackupManagementView: View {
             ) {
                 Task { await store.createBackup() }
             }
-            .disabled(store.activeJob?.isRunning == true)
+            .disabled(store.activeJob?.isRunning == true || store.isStartingJob)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     // MARK: - 导出
@@ -171,11 +179,16 @@ struct BackupManagementView: View {
             ) {
                 Task { await store.startExport() }
             }
-            .disabled(store.activeJob?.isRunning == true)
+            .disabled(store.activeJob?.isRunning == true || store.isStartingJob)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 与备份区块同一笔法的发丝线。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
     }
 
     /// 破坏性操作的安全提示(手机端刻意不做恢复 UI)。
@@ -212,7 +225,7 @@ private struct SharedFile: Identifiable {
 #Preview("浅色") {
     NavigationStack {
         BackupManagementView(store: BackupStore(
-            client: AppState().client,
+            client: AppState().client, ownerUserId: "preview",
             onSessionExpired: {}
         ))
     }
@@ -223,7 +236,7 @@ private struct SharedFile: Identifiable {
 #Preview("深色") {
     NavigationStack {
         BackupManagementView(store: BackupStore(
-            client: AppState().client,
+            client: AppState().client, ownerUserId: "preview",
             onSessionExpired: {}
         ))
     }

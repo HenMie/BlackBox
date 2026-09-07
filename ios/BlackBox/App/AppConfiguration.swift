@@ -37,6 +37,24 @@ struct AppConfiguration: Equatable, Sendable {
         guard !rawValue.contains("$(") else {
             throw ConfigurationError.unresolvedAPIBaseURL(rawValue)
         }
+        let allowsInsecureLocalAPI = infoDictionary["ALLOW_INSECURE_LOCAL_API"] as? Bool == true
+        // Info.plist 注入的地址不允许私网 HTTP(只有回环);
+        // 私网 HTTP 只放行 DEBUG 自定义服务器入口(CustomServerStore)。
+        apiBaseURL = try Self.validatedBaseURL(
+            rawValue,
+            allowsInsecureLocalAPI: allowsInsecureLocalAPI,
+            allowsPrivateNetworkHTTP: false
+        )
+    }
+
+    /// 校验一个 API 地址:绝对 http(s)、无嵌入凭据/query/fragment;
+    /// http 仅当显式允许时可用于回环地址,`allowsPrivateNetworkHTTP` 另放行私网地址
+    /// (仅 DEBUG 自定义服务器入口使用,Info.plist 注入不允许)。
+    static func validatedBaseURL(
+        _ rawValue: String,
+        allowsInsecureLocalAPI: Bool,
+        allowsPrivateNetworkHTTP: Bool
+    ) throws -> URL {
         guard
             let components = URLComponents(string: rawValue),
             let scheme = components.scheme?.lowercased(),
@@ -54,15 +72,34 @@ struct AppConfiguration: Equatable, Sendable {
         }
 
         if scheme == "http" {
-            let allowsInsecureLocalAPI = infoDictionary["ALLOW_INSECURE_LOCAL_API"] as? Bool == true
-            guard allowsInsecureLocalAPI, Self.loopbackHosts.contains(host) else {
+            let isAllowedHost = Self.loopbackHosts.contains(host)
+                || (allowsPrivateNetworkHTTP && Self.isPrivateNetworkHost(host))
+            guard allowsInsecureLocalAPI, isAllowedHost else {
                 throw ConfigurationError.insecureAPIBaseURLNotAllowed
             }
         } else if scheme != "https" {
             throw ConfigurationError.invalidAPIBaseURL(rawValue)
         }
+        return url
+    }
 
-        apiBaseURL = url
+    /// 私网地址判定(DEBUG 自定义服务器入口用):
+    /// RFC1918 + Tailscale CGNAT(100.64.0.0/10)+ .local 域名。
+    static func isPrivateNetworkHost(_ host: String) -> Bool {
+        if host.hasSuffix(".local") { return true }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count == 4,
+              labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }) else {
+            return false
+        }
+        let parts = labels.compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0 ... 255).contains($0) }) else { return false }
+        if parts[0] == 10 { return true }
+        if parts[0] == 192, parts[1] == 168 { return true }
+        if parts[0] == 172, (16 ... 31).contains(parts[1]) { return true }
+        // Tailscale CGNAT 段(100.64.0.0/10)。
+        if parts[0] == 100, (64 ... 127).contains(parts[1]) { return true }
+        return false
     }
 
     static func load(bundle: Bundle = .main) throws -> Self {

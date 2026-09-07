@@ -25,7 +25,9 @@ import {
 } from "react";
 import { toast } from "sonner";
 
+import { assertSessionEpoch, getSessionEpoch } from "@/lib/session-reset";
 import { API_BASE, api, apiResponse } from "@/lib/api";
+import { fetchConversationList } from "@/lib/conversations";
 import { decodeAssistantRun } from "@/lib/assistant-ui/stream";
 import { ingestAssistantDataPart } from "@/stores/chat-store";
 import type {
@@ -51,6 +53,7 @@ type MediaAssetRecord = Readonly<{
 
 type BlackBoxAssistantRuntimeActions = Readonly<{
   reloadThread: () => Promise<void>;
+  cancelRun: () => Promise<void>;
   resolveMessageId: (messageId: string) => string;
 }>;
 
@@ -227,6 +230,8 @@ function createHistoryAdapter(
   resolveMessageId: MessageIdResolver,
 ): ThreadHistoryAdapter {
   const persist = async (item: ExportedMessageRepositoryItem) => {
+    // Rust commits assistant content, terminal state and usage together.
+    if (item.message.role === "assistant") return;
     await api(`/v1/conversations/${conversationId}/messages/${resolveMessageId(item.message.id)}`, {
       method: "PUT",
       body: JSON.stringify({
@@ -314,6 +319,7 @@ function createModelAdapter(
 ): ChatModelAdapter {
   return {
     async *run(options) {
+      const sessionEpoch = getSessionEpoch();
       const payload = buildRunCreatePayload(
         options.messages,
         options.unstable_parentId,
@@ -324,6 +330,7 @@ function createModelAdapter(
       const response = await apiResponse(`/v1/conversations/${conversationId}/runs`, {
         method: "POST",
         signal: options.abortSignal,
+        headers: { "Idempotency-Key": crypto.randomUUID(), Accept: "text/event-stream" },
         body: JSON.stringify(payload),
       });
       if (!response.body) throw new Error("Chat run returned an empty response body");
@@ -331,7 +338,9 @@ function createModelAdapter(
       for await (const update of decodeAssistantRun(
         response.body,
         (name, data) => ingestAssistantDataPart(name, data, conversationId),
+        payload.assistant_message_id,
       )) {
+        assertSessionEpoch(sessionEpoch);
         yield update;
       }
       window.dispatchEvent(new CustomEvent("blackbox:chat-run-complete", {
@@ -414,8 +423,8 @@ function createThreadListAdapter(conversationId: string): RemoteThreadListAdapte
   const threadCache = new Map<string, ConversationRecord>();
   return {
     async list() {
-      const conversations = await api<ConversationRecord[]>(
-        "/v1/conversations?status_filter=all",
+      const conversations = await fetchConversationList<ConversationRecord>(
+        new URLSearchParams({ status_filter: "all" }),
       );
       for (const conversation of conversations) threadCache.set(conversation.id, conversation);
       return {
@@ -529,9 +538,15 @@ export function BlackBoxAssistantRuntimeProvider({
   const actions = useMemo<BlackBoxAssistantRuntimeActions>(
     () => ({
       reloadThread: () => runtime.threads.reloadMainThread(),
+      cancelRun: async () => {
+        const state = runtime.thread.getState();
+        const assistant = state.messages.at(-1);
+        if (!state.isRunning || assistant?.role !== "assistant") return;
+        await api(`/v1/conversations/${conversationId}/runs/${resolveMessageId(assistant.id)}/cancel`, { method: "POST" });
+      },
       resolveMessageId,
     }),
-    [resolveMessageId, runtime],
+    [conversationId, resolveMessageId, runtime],
   );
 
   return (

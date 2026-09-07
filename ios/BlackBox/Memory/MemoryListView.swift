@@ -19,7 +19,7 @@ struct MemoryListView: View {
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("TA 的记忆")
             .navigationBarTitleDisplayMode(.inline)
             // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
@@ -123,6 +123,18 @@ struct MemoryListView: View {
 
     private func memoryList(_ store: MemoryListStore) -> some View {
         List {
+            // 页首:✦ 是记忆语义符号(bbCaption + bbAccent),与伙伴主页的「共同记忆」呼应;
+            // 计数是元信息,bbCaption + 灰褐 + 等宽数字。
+            HStack(spacing: 6) {
+                Text("✦")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbAccent)
+                Text("共同记忆 \(store.items.count) 条")
+                    .font(.bbCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            .listRowSeparator(.hidden)
             // §6:多身份用户顶部说明(单身份零噪音不出现)。
             if appState.identity.showsIdentityUI {
                 Text("TA 记得与你所有身份的共同经历")
@@ -179,6 +191,7 @@ struct MemoryListView: View {
             }
         }
         .listStyle(.plain)
+        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
         .refreshable { await store.load() }
     }

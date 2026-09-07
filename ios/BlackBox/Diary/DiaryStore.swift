@@ -77,6 +77,9 @@ final class DiaryStore {
     private let client: BlackBoxClient
     private let characterId: String
     private let onSessionExpired: () -> Void
+    private let now: () -> Date
+    private var timeZone: TimeZone
+    private var loadGeneration = 0
 
     let diaryEnabled: Bool
     /// 记忆关闭时同步状态恒为 pending,不展示任何同步入口。
@@ -89,16 +92,23 @@ final class DiaryStore {
         characterId: String,
         diaryEnabled: Bool,
         memoryEnabled: Bool = true,
+        timeZone: TimeZone = .current,
+        now: @escaping () -> Date = { .now },
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
         self.characterId = characterId
         self.diaryEnabled = diaryEnabled
         self.memoryEnabled = memoryEnabled
+        self.timeZone = timeZone
+        self.now = now
         self.onSessionExpired = onSessionExpired
     }
 
-    func load() async {
+    func load(timeZone: TimeZone? = nil) async {
+        if let timeZone { self.timeZone = timeZone }
+        loadGeneration &+= 1
+        let generation = loadGeneration
         guard diaryEnabled else {
             phase = .loaded
             return
@@ -107,19 +117,18 @@ final class DiaryStore {
             let list = try await client.listDiaryEntries(
                 characterId: characterId,
                 from: "2000-01-01",
-                to: Self.todayString()
+                to: CalendarStore.dateString(for: now(), timeZone: self.timeZone)
             )
+            guard generation == loadGeneration else { return }
             entries = list.entries.map(DiaryEntrySummary.init)
             phase = .loaded
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
+            guard generation == loadGeneration else { return }
             phase = entries.isEmpty ? .failed : .loaded
         }
-    }
-
-    private static func todayString() -> String {
-        Date.now.formatted(.iso8601.year().month().day())
     }
 
     /// 重试某条日记的记忆同步;成功时替换列表中的条目并返回最新值,
@@ -128,6 +137,7 @@ final class DiaryStore {
     func retryMemorySync(entryId: String) async -> DiaryEntrySummary? {
         do {
             let updated = DiaryEntrySummary(try await client.retryDiaryMemorySync(entryId: entryId))
+            loadGeneration &+= 1
             if let index = entries.firstIndex(where: { $0.id == entryId }) {
                 entries[index] = updated
             }

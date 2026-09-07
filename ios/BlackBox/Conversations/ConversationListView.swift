@@ -201,6 +201,10 @@ struct ConversationListView: View {
                     ConversationRowView(item: item)
                 }
                 .buttonStyle(.plain)
+                // 置顶行一抹极淡杏茶(功能性状态,不占主色装饰预算)。
+                .listRowBackground(
+                    item.isPinned ? Color.bbAccent.opacity(0.06) : Color.clear
+                )
                 .contextMenu {
                     Button {
                         store.togglePin(item)
@@ -215,6 +219,7 @@ struct ConversationListView: View {
                 }
             }
             .listStyle(.plain)
+            .listRowSeparatorTint(Color.bbSeparator)
             .scrollContentBackground(.hidden)
         }
     }

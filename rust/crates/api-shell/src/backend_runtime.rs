@@ -14,6 +14,7 @@ use blackbox_provider_gateway::{
     TextRuntimeResolver, TextRuntimeServiceError, execute_text_runtime_with_thinking_mode,
     resolve_text_runtime_request,
 };
+mod text_streaming;
 use blackbox_runtime_kernel::{ChatStreamWritePlan, TokenUsageLedgerWrite};
 use redis::AsyncCommands;
 use reqwest::Client;
@@ -23,6 +24,7 @@ use sha2::Digest;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use tar::{Builder as TarBuilder, Header as TarHeader};
+pub use text_streaming::{BackendTextStream, BackendTextStreamEvent, BackendTextStreamModel};
 use thiserror::Error;
 use uuid::Uuid;
 use walkdir::WalkDir;
@@ -1069,6 +1071,11 @@ trait BackendTextGateway: Send + Sync {
         &self,
         request: &BackendTextGenerateRequest,
     ) -> Result<BackendTextGenerateExecution, BackendRuntimeError>;
+
+    async fn stream_text(
+        &self,
+        request: &BackendTextGenerateRequest,
+    ) -> Result<BackendTextStream, BackendRuntimeError>;
 }
 struct LiveRuntimeTextGateway {
     resolver: Arc<dyn TextRuntimeResolver>,
@@ -1096,6 +1103,15 @@ struct DisabledRuntimeTextGateway;
 
 #[async_trait]
 impl BackendTextGateway for DisabledRuntimeTextGateway {
+    async fn stream_text(
+        &self,
+        _request: &BackendTextGenerateRequest,
+    ) -> Result<BackendTextStream, BackendRuntimeError> {
+        Err(BackendRuntimeError::InvalidInput(
+            "text generation gateway is not configured".to_string(),
+        ))
+    }
+
     async fn generate_text(
         &self,
         _request: &BackendTextGenerateRequest,
@@ -1146,30 +1162,18 @@ fn calculate_estimated_cost(
 
 #[async_trait]
 impl BackendTextGateway for LiveRuntimeTextGateway {
+    async fn stream_text(
+        &self,
+        request: &BackendTextGenerateRequest,
+    ) -> Result<BackendTextStream, BackendRuntimeError> {
+        self.open_text_stream(request).await
+    }
+
     async fn generate_text(
         &self,
         request: &BackendTextGenerateRequest,
     ) -> Result<BackendTextGenerateExecution, BackendRuntimeError> {
-        let runtime_request = match request.model_preset_id {
-            Some(preset_id) => {
-                self.resolver
-                    .resolve_for_preset(request.user_id, &request.task_type, preset_id)
-                    .await
-            }
-            None => {
-                self.resolver
-                    .resolve_for_user_task(request.user_id, &request.task_type)
-                    .await
-            }
-        }
-        .map_err(BackendRuntimeError::TextRuntime)?;
-
-        let resolved = resolve_text_runtime_request(
-            runtime_request,
-            &self.encryption_key_b64,
-            self.openai_compat_litellm_enabled,
-        )
-        .map_err(BackendRuntimeError::TextRuntime)?;
+        let resolved = self.resolve_text_request(request).await?;
 
         let provider = resolved.provider.clone();
         let model = resolved.model.clone();
@@ -1190,28 +1194,23 @@ impl BackendTextGateway for LiveRuntimeTextGateway {
         .await
         .map_err(BackendRuntimeError::TextRuntime)?;
 
-        let estimated_cost = calculate_estimated_cost(
-            response.prompt_tokens,
-            response.cache_write_prompt_tokens,
-            response.cache_read_prompt_tokens,
-            response.completion_tokens,
+        let token_usage = text_streaming::usage_write(
+            request,
+            &BackendTextStreamModel {
+                model_preset_id: pricing.model_preset_id,
+                provider: provider.clone(),
+                model: model.clone(),
+                base_url: base_url.clone(),
+            },
             &pricing.pricing,
+            blackbox_provider_gateway::TextRuntimeUsage {
+                prompt_tokens: response.prompt_tokens,
+                cache_write_prompt_tokens: response.cache_write_prompt_tokens,
+                cache_read_prompt_tokens: response.cache_read_prompt_tokens,
+                completion_tokens: response.completion_tokens,
+                total_tokens: response.total_tokens,
+            },
         );
-
-        let token_usage = TokenUsageLedgerWrite {
-            user_id: request.user_id,
-            conversation_id: request.conversation_id,
-            model_preset_id: Some(pricing.model_preset_id),
-            provider: provider.clone(),
-            model: model.clone(),
-            task_type: request.task_type.clone(),
-            prompt_tokens: response.prompt_tokens,
-            cache_write_prompt_tokens: response.cache_write_prompt_tokens,
-            cache_read_prompt_tokens: response.cache_read_prompt_tokens,
-            completion_tokens: response.completion_tokens,
-            total_tokens: response.total_tokens,
-            estimated_cost,
-        };
 
         Ok(BackendTextGenerateExecution {
             response: BackendTextGenerateResponse {
@@ -2067,8 +2066,19 @@ impl SqlxBackendRuntimeRepository {
         &self,
         usage: &TokenUsageLedgerWrite,
     ) -> Result<BackendTokenLedgerEntry, BackendRuntimeError> {
-        let row = sqlx::query(
-            "INSERT INTO token_usage_ledger
+        insert_token_usage_on(&self.pool, usage).await
+    }
+}
+
+pub(crate) async fn insert_token_usage_on<'e, E>(
+    executor: E,
+    usage: &TokenUsageLedgerWrite,
+) -> Result<BackendTokenLedgerEntry, BackendRuntimeError>
+where
+    E: sqlx::Executor<'e, Database = Postgres>,
+{
+    let row = sqlx::query(
+        "INSERT INTO token_usage_ledger
              (id, user_id, conversation_id, model_preset_id, provider, model, task_type,
               prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens,
               completion_tokens, total_tokens, estimated_cost, has_split_cache_tokens)
@@ -2076,58 +2086,59 @@ impl SqlxBackendRuntimeRepository {
              RETURNING id, conversation_id, provider, model, task_type,
                        prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens,
                        completion_tokens, total_tokens, has_split_cache_tokens",
-        )
-        .bind(Uuid::new_v4())
-        .bind(usage.user_id)
-        .bind(usage.conversation_id)
-        .bind(usage.model_preset_id)
-        .bind(&usage.provider)
-        .bind(&usage.model)
-        .bind(&usage.task_type)
-        .bind(i32::try_from(usage.prompt_tokens).expect("prompt_tokens should fit i32"))
-        .bind(
-            i32::try_from(usage.cache_write_prompt_tokens)
-                .expect("cache_write_prompt_tokens should fit i32"),
-        )
-        .bind(
-            i32::try_from(usage.cache_read_prompt_tokens)
-                .expect("cache_read_prompt_tokens should fit i32"),
-        )
-        .bind(i32::try_from(usage.completion_tokens).expect("completion_tokens should fit i32"))
-        .bind(i32::try_from(usage.total_tokens).expect("total_tokens should fit i32"))
-        .bind(usage.estimated_cost)
-        .fetch_one(&self.pool)
-        .await?;
+    )
+    .bind(Uuid::new_v4())
+    .bind(usage.user_id)
+    .bind(usage.conversation_id)
+    .bind(usage.model_preset_id)
+    .bind(&usage.provider)
+    .bind(&usage.model)
+    .bind(&usage.task_type)
+    .bind(token_count_i32(usage.prompt_tokens)?)
+    .bind(token_count_i32(usage.cache_write_prompt_tokens)?)
+    .bind(token_count_i32(usage.cache_read_prompt_tokens)?)
+    .bind(token_count_i32(usage.completion_tokens)?)
+    .bind(token_count_i32(usage.total_tokens)?)
+    .bind(usage.estimated_cost)
+    .fetch_one(executor)
+    .await?;
 
-        Ok(BackendTokenLedgerEntry {
-            id: row.get("id"),
-            conversation_id: row.get("conversation_id"),
-            provider: row.get("provider"),
-            model: row.get("model"),
-            task_type: row.get("task_type"),
-            prompt_tokens: row
-                .get::<i32, _>("prompt_tokens")
-                .try_into()
-                .expect("prompt_tokens should be non-negative"),
-            cache_write_prompt_tokens: row
-                .get::<i32, _>("cache_write_prompt_tokens")
-                .try_into()
-                .expect("cache_write_prompt_tokens should be non-negative"),
-            cache_read_prompt_tokens: row
-                .get::<i32, _>("cache_read_prompt_tokens")
-                .try_into()
-                .expect("cache_read_prompt_tokens should be non-negative"),
-            completion_tokens: row
-                .get::<i32, _>("completion_tokens")
-                .try_into()
-                .expect("completion_tokens should be non-negative"),
-            total_tokens: row
-                .get::<i32, _>("total_tokens")
-                .try_into()
-                .expect("total_tokens should be non-negative"),
-            has_split_cache_tokens: row.get("has_split_cache_tokens"),
-        })
-    }
+    Ok(BackendTokenLedgerEntry {
+        id: row.get("id"),
+        conversation_id: row.get("conversation_id"),
+        provider: row.get("provider"),
+        model: row.get("model"),
+        task_type: row.get("task_type"),
+        prompt_tokens: row
+            .get::<i32, _>("prompt_tokens")
+            .try_into()
+            .expect("prompt_tokens should be non-negative"),
+        cache_write_prompt_tokens: row
+            .get::<i32, _>("cache_write_prompt_tokens")
+            .try_into()
+            .expect("cache_write_prompt_tokens should be non-negative"),
+        cache_read_prompt_tokens: row
+            .get::<i32, _>("cache_read_prompt_tokens")
+            .try_into()
+            .expect("cache_read_prompt_tokens should be non-negative"),
+        completion_tokens: row
+            .get::<i32, _>("completion_tokens")
+            .try_into()
+            .expect("completion_tokens should be non-negative"),
+        total_tokens: row
+            .get::<i32, _>("total_tokens")
+            .try_into()
+            .expect("total_tokens should be non-negative"),
+        has_split_cache_tokens: row.get("has_split_cache_tokens"),
+    })
+}
+
+fn token_count_i32(value: u32) -> Result<i32, BackendRuntimeError> {
+    i32::try_from(value).map_err(|_| {
+        BackendRuntimeError::InvalidInput(
+            "provider token count exceeds the ledger column range".to_string(),
+        )
+    })
 }
 
 fn export_table_names() -> &'static [&'static str] {
@@ -4741,6 +4752,11 @@ pub struct BackendRuntimeService<R, Q> {
 
 #[async_trait]
 pub trait BackendRuntimePort: Send + Sync {
+    async fn stream_text(
+        &self,
+        request: &BackendTextGenerateRequest,
+    ) -> Result<BackendTextStream, BackendRuntimeError>;
+
     async fn create_message_start(
         &self,
         request: &BackendMessageStartRequest,
@@ -5153,6 +5169,18 @@ where
     R: BackendRuntimeRepository,
     Q: BackendRuntimeQueue,
 {
+    async fn stream_text(
+        &self,
+        request: &BackendTextGenerateRequest,
+    ) -> Result<BackendTextStream, BackendRuntimeError> {
+        if request.prompt.trim().is_empty() {
+            return Err(BackendRuntimeError::InvalidInput(
+                "text generation prompt cannot be empty".to_string(),
+            ));
+        }
+        self.text_gateway.stream_text(request).await
+    }
+
     async fn create_message_start(
         &self,
         request: &BackendMessageStartRequest,

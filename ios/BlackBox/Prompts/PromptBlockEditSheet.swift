@@ -49,6 +49,11 @@ struct PromptBlockEditSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     TextField("块标题", text: $title)
                         .bbAuthField()
+                        .overlay {
+                            // 暖白输入卡在纸面上的发丝线,与卡片同一笔法。
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.bbSeparator, lineWidth: 0.5)
+                        }
 
                     Picker("角色", selection: $role) {
                         ForEach(Self.roles, id: \.self) { role in
@@ -70,6 +75,11 @@ struct PromptBlockEditSheet: View {
                                 Color.bbCard,
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                             )
+                            .overlay {
+                                // 暖白输入卡在纸面上的发丝线,与卡片同一笔法。
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color.bbSeparator, lineWidth: 0.5)
+                            }
                     }
 
                     variablesSection
@@ -78,7 +88,7 @@ struct PromptBlockEditSheet: View {
                 .padding(.top, 16)
                 .padding(.bottom, 32)
             }
-            .background(Color.bbBackground.ignoresSafeArea())
+            .bbPaperBackdrop()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(editing == nil ? "新建块" : "编辑块")
             .navigationBarTitleDisplayMode(.inline)
@@ -144,7 +154,7 @@ struct PromptBlockEditSheet: View {
                     ForEach(variableGroups) { group in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(group.namespace)
-                                .font(.caption)
+                                .font(.bbCaption)
                                 .foregroundStyle(Color.bbSubtext)
                             FlowLayout(spacing: 6) {
                                 ForEach(group.keys, id: \.self) { key in
@@ -160,6 +170,11 @@ struct PromptBlockEditSheet: View {
                                                 Color.bbCard,
                                                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                                             )
+                                            .overlay {
+                                                // 变量 chip 同为暖白表面,勾发丝线托边。
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .stroke(Color.bbSeparator, lineWidth: 0.5)
+                                            }
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("插入变量 \(key)")

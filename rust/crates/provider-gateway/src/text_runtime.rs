@@ -94,6 +94,10 @@ pub enum TextRuntimeError {
     HttpStatus { status: u16, body: String },
     #[error("text generation response is missing content")]
     MissingContent,
+    #[error("invalid text generation stream: {0}")]
+    StreamProtocol(String),
+    #[error("text generation stream ended before its completion event")]
+    UnexpectedStreamEnd,
 }
 
 #[derive(Debug, Error)]
@@ -365,6 +369,8 @@ struct OpenAiGenerateResponse {
 #[derive(Debug, Deserialize)]
 struct GeminiPart {
     text: Option<String>,
+    #[serde(default)]
+    thought: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -387,6 +393,8 @@ struct GeminiUsageMetadata {
         alias = "candidates_token_count"
     )]
     candidates_token_count: u32,
+    #[serde(default, rename = "thoughtsTokenCount", alias = "thoughts_token_count")]
+    thoughts_token_count: u32,
     #[serde(default, rename = "totalTokenCount", alias = "total_token_count")]
     total_token_count: u32,
     #[serde(
@@ -584,13 +592,33 @@ fn claude_messages_payload(prompt: &str, images: &[TextRuntimeImage]) -> serde_j
     serde_json::json!([{"role": "user", "content": content}])
 }
 
-async fn parse_http_error(response: reqwest::Response) -> TextRuntimeError {
+pub(crate) async fn parse_http_error(
+    response: reqwest::Response,
+    api_key: &str,
+) -> TextRuntimeError {
     let status = response.status().as_u16();
-    let body = response
-        .text()
-        .await
-        .unwrap_or_else(|_| "<unreadable-body>".to_string());
-    TextRuntimeError::HttpStatus { status, body }
+    match response.text().await {
+        Ok(body) => TextRuntimeError::HttpStatus { status, body }.redact(api_key),
+        Err(error) => TextRuntimeError::Http(error),
+    }
+}
+
+impl TextRuntimeError {
+    pub(crate) fn redact(self, api_key: &str) -> Self {
+        if api_key.is_empty() {
+            return self;
+        }
+        match self {
+            Self::HttpStatus { status, body } => Self::HttpStatus {
+                status,
+                body: body.replace(api_key, "[redacted]"),
+            },
+            Self::StreamProtocol(message) => {
+                Self::StreamProtocol(message.replace(api_key, "[redacted]"))
+            }
+            other => other,
+        }
+    }
 }
 
 pub async fn execute_text_runtime_with_images(
@@ -613,6 +641,117 @@ pub async fn execute_text_runtime_with_thinking_mode(
     execute_text_runtime_with_images_and_thinking_mode(client, resolved, prompt, &[], options).await
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum TextResponseMode {
+    Complete,
+    Stream,
+}
+
+pub(crate) fn text_generation_request(
+    client: &Client,
+    resolved: &ResolvedTextRuntime,
+    prompt: &str,
+    images: &[TextRuntimeImage],
+    options: TextRuntimeGenerationOptions<'_>,
+    mode: TextResponseMode,
+) -> Result<reqwest::RequestBuilder, TextRuntimeError> {
+    if !matches!(options.thinking_mode, "auto" | "enabled" | "disabled") {
+        return Err(TextRuntimeError::InvalidThinkingMode(
+            options.thinking_mode.to_string(),
+        ));
+    }
+    let streaming = matches!(mode, TextResponseMode::Stream);
+    match resolved.adapter_kind {
+        AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
+            let mut payload = openai_generate_payload(resolved, prompt, images, options)?;
+            if streaming {
+                payload["stream"] = serde_json::json!(true);
+                payload["stream_options"] = serde_json::json!({ "include_usage": true });
+            }
+            Ok(client
+                .post(openai_generate_url(resolved.base_url.as_deref()))
+                .bearer_auth(&resolved.api_key)
+                .json(&payload))
+        }
+        AdapterKind::Gemini => {
+            let mut generation_config = serde_json::json!({
+                "maxOutputTokens": options.max_tokens,
+            });
+            if let Some(temperature) = options.temperature {
+                generation_config["temperature"] = serde_json::json!(temperature);
+            }
+            if let Some(top_p) = options.top_p {
+                generation_config["topP"] = serde_json::json!(top_p);
+            }
+            if options.reasoning_effort.is_some() || options.thinking_mode != "auto" {
+                let mut thinking_config = serde_json::json!({});
+                if let Some(reasoning_effort) = options.reasoning_effort {
+                    thinking_config["thinkingLevel"] = serde_json::json!(reasoning_effort);
+                }
+                if options.thinking_mode == "enabled" {
+                    thinking_config["thinkingBudget"] = serde_json::json!(-1);
+                } else if options.thinking_mode == "disabled" {
+                    thinking_config["thinkingBudget"] = serde_json::json!(0);
+                }
+                generation_config["thinkingConfig"] = thinking_config;
+            }
+            let action = if streaming {
+                "streamGenerateContent"
+            } else {
+                "generateContent"
+            };
+            let url = gemini_generate_url(resolved.base_url.as_deref(), &resolved.model)
+                .trim_end_matches("generateContent")
+                .to_owned()
+                + action;
+            let request = client
+                .post(url)
+                .header("x-goog-api-key", &resolved.api_key)
+                .json(&serde_json::json!({
+                    "contents": [{ "role": "user", "parts": gemini_parts_payload(prompt, images) }],
+                    "generationConfig": generation_config
+                }));
+            Ok(if streaming {
+                request.query(&[("alt", "sse")])
+            } else {
+                request
+            })
+        }
+        AdapterKind::Claude => {
+            let mut payload = serde_json::json!({
+                "model": resolved.model,
+                "messages": claude_messages_payload(prompt, images),
+                "max_tokens": options.max_tokens,
+            });
+            if let Some(temperature) = options.temperature {
+                payload["temperature"] = serde_json::json!(temperature);
+            }
+            if let Some(top_p) = options.top_p {
+                payload["top_p"] = serde_json::json!(top_p);
+            }
+            if let Some(reasoning_effort) = options.reasoning_effort {
+                payload["output_config"] = serde_json::json!({"effort": reasoning_effort});
+            }
+            if options.thinking_mode == "enabled" {
+                payload["thinking"] = serde_json::json!({"type": "adaptive"});
+            } else if options.thinking_mode == "disabled" {
+                payload["thinking"] = serde_json::json!({"type": "disabled"});
+            }
+            if streaming {
+                payload["stream"] = serde_json::json!(true);
+            }
+            Ok(client
+                .post(claude_generate_url(resolved.base_url.as_deref()))
+                .header("x-api-key", &resolved.api_key)
+                .header("anthropic-version", CLAUDE_API_VERSION)
+                .json(&payload))
+        }
+        AdapterKind::OpenAiCompatLiteLlm | AdapterKind::NovelAi => Err(
+            TextRuntimeError::UnsupportedAdapter(resolved.adapter_kind.as_str()),
+        ),
+    }
+}
+
 async fn execute_text_runtime_with_images_and_thinking_mode(
     client: &Client,
     resolved: ResolvedTextRuntime,
@@ -620,24 +759,22 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
     images: &[TextRuntimeImage],
     options: TextRuntimeGenerationOptions<'_>,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
-    if !matches!(options.thinking_mode, "auto" | "enabled" | "disabled") {
-        return Err(
-            TextRuntimeError::InvalidThinkingMode(options.thinking_mode.to_string()).into(),
-        );
+    let response = text_generation_request(
+        client,
+        &resolved,
+        prompt,
+        images,
+        options,
+        TextResponseMode::Complete,
+    )?
+    .send()
+    .await
+    .map_err(TextRuntimeError::from)?;
+    if !response.status().is_success() {
+        return Err(parse_http_error(response, &resolved.api_key).await.into());
     }
     let response = match resolved.adapter_kind {
         AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
-            let payload = openai_generate_payload(&resolved, prompt, images, options)?;
-            let response = client
-                .post(openai_generate_url(resolved.base_url.as_deref()))
-                .bearer_auth(&resolved.api_key)
-                .json(&payload)
-                .send()
-                .await
-                .map_err(TextRuntimeError::from)?;
-            if !response.status().is_success() {
-                return Err(parse_http_error(response).await.into());
-            }
             let payload: OpenAiGenerateResponse =
                 response.json().await.map_err(TextRuntimeError::from)?;
             let content = payload
@@ -664,46 +801,6 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
             );
         }
         AdapterKind::Gemini => {
-            let mut generation_config = serde_json::json!({
-                "maxOutputTokens": options.max_tokens,
-            });
-            if let Some(temperature) = options.temperature {
-                generation_config["temperature"] = serde_json::json!(temperature);
-            }
-            if let Some(top_p) = options.top_p {
-                generation_config["topP"] = serde_json::json!(top_p);
-            }
-            if options.reasoning_effort.is_some() || options.thinking_mode != "auto" {
-                let mut thinking_config = serde_json::json!({});
-                if let Some(reasoning_effort) = options.reasoning_effort {
-                    thinking_config["thinkingLevel"] = serde_json::json!(reasoning_effort);
-                }
-                if options.thinking_mode == "enabled" {
-                    thinking_config["thinkingBudget"] = serde_json::json!(-1);
-                } else if options.thinking_mode == "disabled" {
-                    thinking_config["thinkingBudget"] = serde_json::json!(0);
-                }
-                generation_config["thinkingConfig"] = thinking_config;
-            }
-            let response = client
-                .post(gemini_generate_url(
-                    resolved.base_url.as_deref(),
-                    &resolved.model,
-                ))
-                .header("x-goog-api-key", &resolved.api_key)
-                .json(&serde_json::json!({
-                    "contents": [{
-                        "role": "user",
-                        "parts": gemini_parts_payload(prompt, images)
-                    }],
-                    "generationConfig": generation_config
-                }))
-                .send()
-                .await
-                .map_err(TextRuntimeError::from)?;
-            if !response.status().is_success() {
-                return Err(parse_http_error(response).await.into());
-            }
             let payload: GeminiGenerateResponse =
                 response.json().await.map_err(TextRuntimeError::from)?;
             let content = payload
@@ -715,6 +812,7 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
                     content
                         .parts
                         .into_iter()
+                        .filter(|part| !part.thought)
                         .filter_map(|part| part.text)
                         .collect::<Vec<_>>()
                         .join("")
@@ -728,41 +826,17 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
                 prompt_tokens: payload.usage_metadata.prompt_token_count,
                 cache_write_prompt_tokens: 0,
                 cache_read_prompt_tokens: payload.usage_metadata.cached_content_token_count,
-                completion_tokens: payload.usage_metadata.candidates_token_count,
+                completion_tokens: payload
+                    .usage_metadata
+                    .candidates_token_count
+                    .checked_add(payload.usage_metadata.thoughts_token_count)
+                    .ok_or_else(|| {
+                        TextRuntimeError::StreamProtocol("provider token usage overflow".into())
+                    })?,
                 total_tokens: payload.usage_metadata.total_token_count,
             }
         }
         AdapterKind::Claude => {
-            let mut payload = serde_json::json!({
-                "model": resolved.model,
-                "messages": claude_messages_payload(prompt, images),
-                "max_tokens": options.max_tokens,
-            });
-            if let Some(temperature) = options.temperature {
-                payload["temperature"] = serde_json::json!(temperature);
-            }
-            if let Some(top_p) = options.top_p {
-                payload["top_p"] = serde_json::json!(top_p);
-            }
-            if let Some(reasoning_effort) = options.reasoning_effort {
-                payload["output_config"] = serde_json::json!({"effort": reasoning_effort});
-            }
-            if options.thinking_mode == "enabled" {
-                payload["thinking"] = serde_json::json!({"type": "adaptive"});
-            } else if options.thinking_mode == "disabled" {
-                payload["thinking"] = serde_json::json!({"type": "disabled"});
-            }
-            let response = client
-                .post(claude_generate_url(resolved.base_url.as_deref()))
-                .header("x-api-key", &resolved.api_key)
-                .header("anthropic-version", CLAUDE_API_VERSION)
-                .json(&payload)
-                .send()
-                .await
-                .map_err(TextRuntimeError::from)?;
-            if !response.status().is_success() {
-                return Err(parse_http_error(response).await.into());
-            }
             let payload: ClaudeGenerateResponse =
                 response.json().await.map_err(TextRuntimeError::from)?;
             let content = payload

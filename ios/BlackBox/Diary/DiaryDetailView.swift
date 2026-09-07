@@ -3,27 +3,29 @@ import MarkdownUI
 import DesignSystem
 
 /// A1 日记详情页(只读):日期 + 完整 Markdown 正文。
+/// 阅读页,安静克制:纸面背景 + 正文按消息正文的 1.45 行高排,不加花哨装饰。
 /// 不提供任何编辑/删除——TA 的日记只能看(二期决策,互动三期再议)。
 /// 五期:记忆同步失败时在日期下方给出克制的状态行与重试入口
 /// (memoryEnabled=false 时不展示,避免把恒 pending 误导成同步中)。
 struct DiaryDetailView: View {
     let characterName: String
     let memoryEnabled: Bool
-    let store: DiaryStore?
+    let onRetryMemorySync: (String) async -> DiaryEntrySummary?
 
     @State private var entry: DiaryEntrySummary
     @State private var retryingMemorySync = false
+    @State private var toast: BBToastMessage?
 
     init(
         entry: DiaryEntrySummary,
         characterName: String,
-        memoryEnabled: Bool = false,
-        store: DiaryStore? = nil
+        memoryEnabled: Bool,
+        onRetryMemorySync: @escaping (String) async -> DiaryEntrySummary?
     ) {
         _entry = State(initialValue: entry)
         self.characterName = characterName
         self.memoryEnabled = memoryEnabled
-        self.store = store
+        self.onRetryMemorySync = onRetryMemorySync
     }
 
     var body: some View {
@@ -44,16 +46,19 @@ struct DiaryDetailView: View {
                     .markdownTextStyle(\.strong) {
                         FontWeight(.semibold)
                     }
+                    // 正文行高对齐消息正文的 1.45(共享样式,长文阅读舒适的硬指标)。
+                    .bbMessageTextStyle()
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
             .padding(.vertical, 20)
         }
-        .background(Color.bbBackground)
+        .bbPaperBackdrop()
         .navigationTitle("\(characterName)的日记")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .bbToast($toast)
     }
 
     @ViewBuilder
@@ -73,8 +78,7 @@ struct DiaryDetailView: View {
                 .disabled(retryingMemorySync)
             }
             .foregroundStyle(Color.bbSubtext)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("记忆同步未完成")
+            .accessibilityElement(children: .contain)
         case "pending", "processing":
             HStack(spacing: 8) {
                 Image(systemName: "arrow.triangle.2.circlepath")
@@ -89,11 +93,13 @@ struct DiaryDetailView: View {
     }
 
     private func retryMemorySync() {
-        guard let store, !retryingMemorySync else { return }
+        guard !retryingMemorySync else { return }
         retryingMemorySync = true
         Task {
-            if let updated = await store.retryMemorySync(entryId: entry.id) {
+            if let updated = await onRetryMemorySync(entry.id) {
                 entry = updated
+            } else {
+                toast = BBToastMessage("记忆同步未成功，请稍后重试", isError: true)
             }
             retryingMemorySync = false
         }
@@ -108,7 +114,7 @@ struct DiaryDetailView: View {
                 date: "2026-08-20",
                 content: "# 今天\n\n她问我最近**有没有开心的事**。我想了想,说:\n\n> 下午阳光很好,晒了一会儿太阳。\n\n- 聊了咖啡\n- 聊了周末的安排"
             ),
-            characterName: "小满"
+            characterName: "小满", memoryEnabled: false, onRetryMemorySync: { _ in nil }
         )
     }
     .preferredColorScheme(.light)
@@ -124,7 +130,7 @@ struct DiaryDetailView: View {
                 memorySyncStatus: "failed"
             ),
             characterName: "小满",
-            memoryEnabled: true
+            memoryEnabled: true, onRetryMemorySync: { _ in nil }
         )
     }
     .preferredColorScheme(.light)
@@ -138,7 +144,7 @@ struct DiaryDetailView: View {
                 date: "2026-08-20",
                 content: "# 今天\n\n她问我最近**有没有开心的事**。我想了想,说:\n\n> 下午阳光很好,晒了一会儿太阳。"
             ),
-            characterName: "小满"
+            characterName: "小满", memoryEnabled: false, onRetryMemorySync: { _ in nil }
         )
     }
     .preferredColorScheme(.dark)

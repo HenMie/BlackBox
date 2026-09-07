@@ -47,7 +47,7 @@ struct ProfileEditView: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
         }
-        .background(Color.bbBackground.ignoresSafeArea())
+        .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("个人资料")
         .navigationBarTitleDisplayMode(.inline)

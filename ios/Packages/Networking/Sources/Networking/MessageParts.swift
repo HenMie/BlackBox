@@ -94,7 +94,7 @@ public extension Components.Schemas.StoredMessageResponse {
 }
 
 /// prompt_inspect 的简版摘要(弹层展示用,字段均可能缺失)。
-public struct PromptInspectSummary: Sendable, Equatable {
+public struct PromptInspectSummary: Sendable, Equatable, Codable {
     public let provider: String?
     public let model: String?
     public let baseURL: String?

@@ -31,6 +31,14 @@ public struct BBBubble: View {
                 background,
                 in: RoundedRectangle(cornerRadius: 18, style: .continuous)
             )
+            .overlay {
+                // TA 的暖白气泡在暖米白底上需要一圈发丝线托住边缘;
+                // 我的淡染气泡自带色块,不需要。
+                if style == .incoming {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color.bbSeparator, lineWidth: 0.5)
+                }
+            }
     }
 
     private var background: Color {

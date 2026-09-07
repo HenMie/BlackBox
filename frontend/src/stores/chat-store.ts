@@ -3,6 +3,7 @@
 import { create } from "zustand";
 
 import { api } from "@/lib/api";
+import { fetchConversationList } from "@/lib/conversations";
 import { registerSessionReset } from "@/lib/session-reset";
 import type { GenerationConfig } from "@/hooks/use-providers";
 
@@ -103,7 +104,7 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
 
   fetchConversations: async (statusFilter = "active") => {
     const query = new URLSearchParams({ status_filter: statusFilter });
-    return api<Conversation[]>(`/v1/conversations?${query.toString()}`);
+    return fetchConversationList<Conversation>(query);
   },
 
   loadConversations: async (statusFilter = "active") => {
@@ -142,6 +143,7 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
   createConversation: async (characterId, title, userProfileId) => {
     const conversation = await api<Conversation>("/v1/conversations", {
       method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({
         character_id: characterId,
         title,
@@ -212,7 +214,7 @@ export const useChatStore = create<ChatShellState>((set, get) => ({
 
   loadConversationsByCharacter: async (characterId) => {
     const query = new URLSearchParams({ status_filter: "all", character_id: characterId });
-    return api<Conversation[]>(`/v1/conversations?${query.toString()}`);
+    return fetchConversationList<Conversation>(query);
   },
 
 }));

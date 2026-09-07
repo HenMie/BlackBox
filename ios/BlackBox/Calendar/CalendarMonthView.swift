@@ -9,22 +9,28 @@ struct CalendarMonthView: View {
     let character: CharacterSummary
 
     @Environment(AppState.self) private var appState
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var diaryError: BBToastMessage?
     @State private var store: CalendarStore?
     @State private var selectedDate: String?
     @State private var creatingOnDate: String?
     @State private var editingTarget: CalendarItem?
     @State private var diaryTarget: DiaryEntrySummary?
     @State private var loadingDiary = false
+    /// 页面错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var appeared = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("TA 的日历")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
+            .onAppear { appeared = true }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -49,8 +55,16 @@ struct CalendarMonthView: View {
             .onChange(of: appState.timezoneSelection) { _, selection in
                 Task { await store?.updateTimeZone(selection.timeZone) }
             }
+            .bbToast($diaryError)
             .navigationDestination(item: $diaryTarget) { entry in
-                DiaryDetailView(entry: entry, characterName: character.name)
+                DiaryDetailView(
+                    entry: entry, characterName: character.name, memoryEnabled: character.memoryEnabled,
+                    onRetryMemorySync: { entryId in
+                        do { return DiaryEntrySummary(try await appState.client.retryDiaryMemorySync(entryId: entryId)) }
+                        catch Networking.APIError.unauthenticated { appState.noteSessionExpired(); return nil }
+                        catch { return nil }
+                    }
+                )
             }
             .sheet(item: $editingTarget) { item in
                 AnniversaryFormView(
@@ -139,8 +153,14 @@ struct CalendarMonthView: View {
         .padding(14)
         .frame(maxWidth: .infinity)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            // 暖白卡片落在纸面底上的发丝线勾边,与伙伴主页区块卡同一笔法。
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        }
         .padding(.horizontal, 16)
         .padding(.vertical, 20)
+        .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
     }
 
     private var monthHeader: some View {
@@ -156,6 +176,7 @@ struct CalendarMonthView: View {
             Spacer()
             Text(CalendarGrid.title(year: store?.year ?? 2026, month: store?.month ?? 1))
                 .font(.bbListTitle)
+                .monospacedDigit()
                 .foregroundStyle(Color.bbInk)
             Spacer()
             Button {
@@ -216,6 +237,19 @@ struct CalendarMonthView: View {
                 Text("\(cell.day)")
                     .font(.bbCaption.monospacedDigit())
                     .foregroundStyle(cell.isInMonth ? Color.bbInk : Color.bbSubtext.opacity(0.4))
+                    .frame(width: 28, height: 28)
+                    .background {
+                        // today:主色淡染圆标记(功能性状态,不占装饰性主色预算)。
+                        if isToday {
+                            Circle().fill(Color.bbAccentTint(for: colorScheme))
+                        }
+                    }
+                    .overlay {
+                        // 选中态:一圈主色圆环,与 today 淡染可叠加。
+                        if isSelected {
+                            Circle().stroke(Color.bbAccent, lineWidth: 1)
+                        }
+                    }
                 // 标记行:纪念日 > 节日 > 日记,一格里最多显示两个点。
                 HStack(spacing: 3) {
                     if dayItems.contains(where: { if case .anniversary = $0.kind { return true }; return false }) {
@@ -231,16 +265,6 @@ struct CalendarMonthView: View {
                 .frame(height: 5)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                isToday ? Color.bbAccent.opacity(0.14) : (isSelected ? Color.bbCard : Color.clear),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay {
-                if isToday {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.bbAccent.opacity(0.5), lineWidth: 1)
-                }
-            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cell.isInMonth ? "\(cell.day)日\(dayItems.isEmpty ? "" : ",\(dayItems.map(\.title).joined(separator: "、"))")" : "")
@@ -263,11 +287,11 @@ struct CalendarMonthView: View {
                     )
                     if let entry = list.entries.first {
                         diaryTarget = DiaryEntrySummary(entry)
-                    }
+                    } else { diaryError = BBToastMessage("当天日记已不存在，请刷新日历", isError: true) }
                 } catch APIError.unauthenticated {
                     appState.noteSessionExpired()
                 } catch {
-                    // 拉不到就不跳,保持安静(打点仍在)。
+                    diaryError = BBToastMessage("日记没有加载出来，请重试", isError: true)
                 }
             }
         }

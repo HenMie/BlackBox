@@ -43,11 +43,16 @@ struct DiscoverView: View {
                         }
                     }
                     .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        // 暖白分组卡落在纸面上的发丝线(勾边不投影)。
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 20)
             }
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("发现")
             .navigationDestination(isPresented: $showMoments) {
                 MomentsFeedView(hidesTabBar: true)
@@ -85,9 +90,10 @@ struct DiscoverView: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
+                // 工具页保持安静:入口图标用灰褐,不占主色装饰预算。
                 Image(systemName: systemImage)
                     .font(.bbMessage)
-                    .foregroundStyle(Color.bbAccent)
+                    .foregroundStyle(Color.bbSubtext)
                     .frame(width: 28)
                 Text(title)
                     .font(.bbListTitle)

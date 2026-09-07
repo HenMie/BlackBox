@@ -1,33 +1,38 @@
 import SwiftUI
 import DesignSystem
 
-/// A1 日记列表页(只读):按日期倒序的卡片流,每张卡 = 日期 + 正文摘要,
-/// 点进详情看完整 Markdown 正文。三态:骨架 / 失败重试 / 空态。
-/// 月历打点端点(listDiaryDates)刻意没用:这里是倒序卡片流而不是月历视图,
+/// A1 日记列表页(只读):按日期倒序的日记行,每行 = 日期 + 正文摘录,
+/// 行间发丝分隔线(与伙伴主页日记预览同一笔法),点进详情看完整 Markdown 正文。
+/// 三态:骨架 / 失败重试 / 空态。
+/// 月历打点端点(listDiaryDates)刻意没用:这里是倒序行流而不是月历视图,
 /// 日期本身已直接可见,加小圆点只是噪音。
 struct DiaryListView: View {
     let character: CharacterSummary
 
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: DiaryStore?
     @State private var detailTarget: DiaryEntrySummary?
+    /// 页面错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var appeared = false
 
     var body: some View {
         content
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("TA 的日记")
             .navigationBarTitleDisplayMode(.inline)
             // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
             .toolbar(.hidden, for: .tabBar)
-            .task { await prepareAndLoad() }
+            .onAppear { appeared = true }
+            .task(id: appState.timezoneSelection) { await prepareAndLoad() }
             .refreshable { await store?.load() }
             .navigationDestination(item: $detailTarget) { entry in
                 DiaryDetailView(
                     entry: entry,
                     characterName: character.name,
                     memoryEnabled: character.memoryEnabled,
-                    store: store
+                    onRetryMemorySync: { await store?.retryMemorySync(entryId: $0) }
                 )
             }
     }
@@ -56,8 +61,8 @@ struct DiaryListView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                ForEach(0 ..< 3, id: \.self) { _ in
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(0 ..< 3, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 8) {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .fill(Color.bbSeparator)
@@ -66,15 +71,17 @@ struct DiaryListView: View {
                             .fill(Color.bbSeparator)
                             .frame(height: 15)
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(Color.bbSeparator)
+                            .fill(Color.bbSeparator.opacity(0.6))
                             .frame(height: 15)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.vertical, 12)
+                    if index < 2 {
+                        Divider().overlay(Color.bbSeparator)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.vertical, 20)
         }
         .accessibilityHidden(true)
@@ -82,38 +89,36 @@ struct DiaryListView: View {
 
     private func entryList(_ store: DiaryStore) -> some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.entries) { entry in
                     Button {
                         detailTarget = entry
                     } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(entry.displayDate)
-                                    .font(.bbCaption)
-                                    .monospacedDigit()
-                                    .foregroundStyle(Color.bbSubtext)
-                                Text(entry.excerpt)
-                                    .font(.bbMessage)
-                                    .foregroundStyle(Color.bbInk)
-                                    .lineLimit(3)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(entry.displayDate)
+                                .font(.bbCaption)
+                                .monospacedDigit()
                                 .foregroundStyle(Color.bbSubtext)
+                            Text(entry.excerpt)
+                                .font(.bbMessage)
+                                .foregroundStyle(Color.bbInk)
+                                .lineLimit(3)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .padding(14)
+                        .padding(.vertical, 12)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    if entry.id != store.entries.last?.id {
+                        Divider().overlay(Color.bbSeparator)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.vertical, 20)
         }
+        .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
     }
 
     private func prepareAndLoad() async {
@@ -126,7 +131,7 @@ struct DiaryListView: View {
                 onSessionExpired: { appState.noteSessionExpired() }
             )
         }
-        await store?.load()
+        await store?.load(timeZone: appState.timezoneSelection.timeZone)
     }
 }
 

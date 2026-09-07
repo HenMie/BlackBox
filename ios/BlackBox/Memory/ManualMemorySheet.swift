@@ -33,7 +33,15 @@ struct ManualMemorySheet: View {
                     .font(.bbMessage)
                     .padding(8)
                     .scrollContentBackground(.hidden)
-                    .background(Color.bbBackground)
+                    .background(
+                        Color.bbCard,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay {
+                        // 暖白输入卡在纸面上的发丝线,与卡片同一笔法。
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    }
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
                             Text("比如:我不吃香菜,生日是 3 月 12 日…")
@@ -47,7 +55,7 @@ struct ManualMemorySheet: View {
                 // 字数提示保持轻:临近上限才出现,超限标红并禁提交。
                 if text.count > Self.maxLength - 300 {
                     Text(isOverLimit ? "超出 \(text.count - Self.maxLength) 字" : "还可写 \(Self.maxLength - text.count) 字")
-                        .font(.caption2)
+                        .font(.bbCaption)
                         .monospacedDigit()
                         .foregroundStyle(isOverLimit ? Color.bbDanger : Color.bbSubtext)
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -55,7 +63,7 @@ struct ManualMemorySheet: View {
                         .padding(.bottom, 8)
                 }
             }
-            .background(Color.bbBackground)
+            .bbPaperBackdrop()
             .navigationTitle("告诉 TA 要记住的事")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

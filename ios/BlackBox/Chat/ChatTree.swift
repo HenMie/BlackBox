@@ -16,6 +16,14 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         /// TA 回复生成中(流式)。
         case running
         case complete
+        case error
+        case incomplete
+        case cancelled
+        case unknown
+
+        static func fromServer(_ value: String) -> Status {
+            Status(rawValue: value) ?? .unknown
+        }
     }
 
     struct ImageRef: Equatable, Sendable {
@@ -36,6 +44,11 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     var status: Status
     /// metadata.prompt_inspect 摘要(历史消息自带;本次会话的流式消息由 ChatStore 另存)。
     var promptInspect: PromptInspectSummary?
+    var errorMessage: String?
+    var promptTokens: Int?
+    var completionTokens: Int?
+    var usageStatus: String?
+    var recallCount: Int?
 
     var isMine: Bool { role == .user }
 
@@ -48,22 +61,29 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         stickerIds = response.stickerMediaIds
         localImageData = nil
         createdAt = response.createdAt
-        // 历史里 running/cancelled/error 一律按 complete 渲染(内容为准)。
-        status = .complete
+        status = Status.fromServer(response.status)
         promptInspect = response.promptInspectSummary
+        let metadata = response.metadata.value as? [String: Any]
+        errorMessage = status == .unknown ? "无法识别消息状态：\(response.status)"
+            : (metadata?["stream_error"] as? [String: Any])?["message"] as? String
+        let usage = metadata?["token_usage"] as? [String: Any]
+        promptTokens = (usage?["prompt_tokens"] as? NSNumber)?.intValue
+        completionTokens = (usage?["completion_tokens"] as? NSNumber)?.intValue
+        usageStatus = metadata?["usage_status"] as? String
+        recallCount = ((metadata?["memory_recall"] as? [String: Any])?["result_count"] as? NSNumber)?.intValue
     }
 
     init(cached: CachedMessageLike) {
-        id = cached.id
-        parentId = cached.parentId
-        role = cached.role == "user" ? .user : .assistant
-        text = cached.text
-        images = []
-        stickerIds = []
-        localImageData = nil
-        createdAt = cached.createdAt
-        status = .complete
-        promptInspect = nil
+        if let response = cached.response {
+            self.init(response)
+            return
+        }
+        self.init(
+            localId: cached.id, parentId: cached.parentId,
+            role: cached.role == "user" ? .user : .assistant,
+            text: cached.text, status: Status.fromServer(cached.status), createdAt: cached.createdAt
+        )
+        errorMessage = status == .unknown ? "无法识别消息状态：\(cached.status)" : nil
     }
 
     /// 本地乐观消息(发送 / 流式占位)。
@@ -74,7 +94,8 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         text: String,
         localImageData: Data? = nil,
         stickerIds: [String] = [],
-        status: Status
+        status: Status,
+        createdAt: Date = .now
     ) {
         id = localId
         self.parentId = parentId
@@ -83,7 +104,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         images = []
         self.stickerIds = stickerIds
         self.localImageData = localImageData
-        createdAt = .now
+        self.createdAt = createdAt
         self.status = status
         promptInspect = nil
     }
@@ -95,6 +116,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
             guard let mediaId = image.mediaId, let url = URL(string: image.url) else { continue }
             parts.append(.image(mediaId: mediaId, displayURL: url))
         }
+        for mediaId in stickerIds { parts.append(.sticker(mediaId: mediaId)) }
         if !text.isEmpty { parts.append(.text(text)) }
         return parts
     }
@@ -107,6 +129,8 @@ struct CachedMessageLike: Equatable, Sendable {
     let role: String
     let text: String
     let createdAt: Date
+    var status = "complete"
+    var response: Components.Schemas.StoredMessageResponse?
 }
 
 /// 消息树 / 分支装配(F7)。纯函数,便于核对语义:
@@ -146,10 +170,12 @@ enum ChatTree {
             cursor = node.parentId
         }
         var path: [ChatMessage] = []
-        var candidates = children[anchorKey(forParentId: nil)] ?? []
+        // The oldest row in a desc history window can have an unloaded parent.
+        // It still forms a visible root of this window.
+        var candidates = messages.filter { $0.parentId == nil || byId[$0.parentId!] == nil }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         while !candidates.isEmpty {
-            let anchor = anchorKey(forParentId: path.last?.id)
-            let chosen = candidates.first(where: { choices[anchor] == $0.id })
+            let chosen = candidates.first(where: { choices[anchorKey(forParentId: $0.parentId)] == $0.id })
                 ?? candidates.first(where: { onHeadPath.contains($0.id) })
                 ?? candidates[candidates.count - 1]
             path.append(chosen)

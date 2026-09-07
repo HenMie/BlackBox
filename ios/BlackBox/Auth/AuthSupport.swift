@@ -3,6 +3,7 @@ import Networking
 import DesignSystem
 
 /// 认证表单输入框样式:暖白卡片底 + 12pt 连续圆角(按钮圆角语言一致)。
+/// 暖白底落在纸面上,勾 0.5pt 发丝线托住边缘(勾边与阴影二选一,本系统不用阴影)。
 struct AuthFieldStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -14,6 +15,10 @@ struct AuthFieldStyle: ViewModifier {
                 Color.bbCard,
                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.bbSeparator, lineWidth: 0.5)
+            }
     }
 }
 

@@ -49,12 +49,12 @@ public struct BlackBoxClient: Sendable {
 
     public init(
         baseURL: URL,
-        refreshTokenStorage: any RefreshTokenStorage = KeychainRefreshTokenStorage(),
+        refreshTokenStorage: (any RefreshTokenStorage)? = nil,
         urlSession: URLSession = .shared,
         runStreamConfiguration: RunStreamConfiguration = .init()
     ) {
         self.baseURL = baseURL
-        let tokenStore = TokenStore(storage: refreshTokenStorage)
+        let tokenStore = TokenStore(storage: refreshTokenStorage ?? KeychainRefreshTokenStorage(serverURL: baseURL))
         let session = AuthSession(tokenStore: tokenStore, baseURL: baseURL, urlSession: urlSession)
         self.session = session
         self.runStreamConfiguration = runStreamConfiguration
@@ -80,7 +80,7 @@ public struct BlackBoxClient: Sendable {
     }
 
     public var isLoggedIn: Bool {
-        get async { await session.tokenStore.hasTokens }
+        get async throws { try await session.tokenStore.hasTokens }
     }
 
     // MARK: - Auth
@@ -125,14 +125,15 @@ public struct BlackBoxClient: Sendable {
 
     /// 登出并吊销 refresh token;拿到 204 或 401 后都丢弃本地 token 对。
     public func logout() async throws {
-        guard let refreshToken = await session.tokenStore.currentRefreshToken() else {
-            await session.tokenStore.clear()
+        let snapshot = try await session.tokenStore.snapshot()
+        guard let refreshToken = snapshot.refreshToken else {
+            try await session.tokenStore.clear(ifSessionUnchangedSince: snapshot.sessionGeneration)
             return
         }
         let output = try await client.logout(.init(body: .json(.init(refreshToken: refreshToken))))
         switch output {
         case .noContent(_), .unauthorized(_):
-            await session.tokenStore.clear()
+            try await session.tokenStore.clear(ifSessionUnchangedSince: snapshot.sessionGeneration)
             return
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
@@ -141,10 +142,13 @@ public struct BlackBoxClient: Sendable {
     /// 退出所有设备:吊销当前账号的全部会话(含本机,bearer 认证)。
     /// 拿到 204 或 401 后都丢弃本地 token 对;网络等瞬时错误原样上抛,不清本机。
     public func logoutAll() async throws {
-        let output = try await client.logoutAll(.init())
+        let sessionGeneration = await session.tokenStore.sessionGeneration
+        let output = try await AuthRequestContext.$sessionGeneration.withValue(sessionGeneration) {
+            try await client.logoutAll(.init())
+        }
         switch output {
         case .noContent(_), .unauthorized(_):
-            await session.tokenStore.clear()
+            try await session.tokenStore.clear(ifSessionUnchangedSince: sessionGeneration)
             return
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
@@ -923,21 +927,17 @@ public struct BlackBoxClient: Sendable {
         baseURL.appending(path: "api/v1/media/\(id)")
     }
 
-    /// 拉取媒体字节。媒体端点需要鉴权,`AsyncImage` 直链拿不到,
-    /// 头像等场景经此走生成 client(带 token)取数据。
+    /// Rust 契约以 */* 声明实际媒体 MIME；生成客户端共用认证与响应隔离。
     public func mediaData(id: String) async throws -> Data {
         let output = try await client.serveMediaFile(.init(path: .init(mediaId: id)))
         func collect(_ body: HTTPBody) async throws -> Data {
             var data = Data()
-            for try await chunk in body {
-                data.append(contentsOf: chunk)
-                if data.count > 20 << 20 { break } // 头像场景防御性上限 20MB
-            }
+            for try await chunk in body { data.append(contentsOf: chunk) }
             return data
         }
         switch output {
-        case let .ok(ok): return try await collect(ok.body.binary)
-        case let .partialContent(partial): return try await collect(partial.body.binary)
+        case let .ok(response): return try await collect(response.body.any)
+        case let .partialContent(response): return try await collect(response.body.any)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
@@ -1521,26 +1521,22 @@ public struct BlackBoxClient: Sendable {
     }
 
     static func mapUndocumented(statusCode: Int, payload: OpenAPIRuntime.UndocumentedPayload) async throws -> APIError {
-        if let body = payload.body {
-            var data = Data()
-            do {
-                for try await chunk in body {
-                    data.append(contentsOf: chunk)
-                    if data.count > 1 << 20 { break }
-                }
-            } catch {
-                // 读不出来就走通用分支
-            }
-            if let errorBody = try? JSONDecoder().decode(UndocumentedErrorBody.self, from: data) {
-                return .http(
-                    statusCode: statusCode,
-                    code: errorBody.code,
-                    message: errorBody.message ?? "未知错误",
-                    retryable: errorBody.retryable ?? false
-                )
-            }
+        let retryable = statusCode >= 500 || statusCode == 429
+        guard let body = payload.body else {
+            return .http(statusCode: statusCode, code: nil, message: "HTTP \(statusCode):响应缺少错误信息", retryable: retryable)
         }
-        return .http(statusCode: statusCode, code: nil, message: "未记录响应 (\(statusCode))", retryable: statusCode >= 500)
+        var data = Data()
+        for try await chunk in body { data.append(contentsOf: chunk) }
+        let errorBody: UndocumentedErrorBody
+        do {
+            errorBody = try JSONDecoder().decode(UndocumentedErrorBody.self, from: data)
+        } catch {
+            return .http(statusCode: statusCode, code: nil, message: "HTTP \(statusCode):错误响应不符合 JSON 契约", retryable: retryable)
+        }
+        guard let message = errorBody.message, !message.isEmpty else {
+            return .http(statusCode: statusCode, code: errorBody.code, message: "HTTP \(statusCode):错误响应缺少 message 字段", retryable: errorBody.retryable ?? retryable)
+        }
+        return .http(statusCode: statusCode, code: errorBody.code, message: message, retryable: errorBody.retryable ?? retryable)
     }
 
     private struct UndocumentedErrorBody: Decodable {

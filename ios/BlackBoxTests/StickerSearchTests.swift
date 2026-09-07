@@ -103,6 +103,19 @@ final class StickerSearchTests: XCTestCase {
         XCTFail("等待条件超时", file: file, line: line)
     }
 
+    func testSearchFailureIsNotPresentedAsAnEmptySearch() async {
+        StubURLProtocol.handler = { @Sendable request in
+            (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil,
+                headerFields: ["Content-Type":"application/json"])!,
+             Data(#"{"code":"unavailable","message":"search failed","retryable":true}"#.utf8))
+        }
+        let store = makeStore(client: makeClient())
+        store.updateSearch("开心")
+        await waitFor { store.errorMessage != nil }
+        XCTAssertNil(store.searchResults)
+        XCTAssertNil(store.matchResult)
+    }
+
     func testSearchReturnsMappedResults() async throws {
         stubSearch(
             searchBody: "[\(stickerJSON(id: "s1", mediaId: "m1", tags: "开心 笑脸"))]",
