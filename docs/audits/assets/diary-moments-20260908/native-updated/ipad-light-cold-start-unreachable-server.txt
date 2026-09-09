@@ -1,0 +1,21 @@
+Attributes: Application, 0x118518280, pid: 20355, label: 'BlackBox'
+Element subtree:
+ →Application, 0x118518280, pid: 20355, label: 'BlackBox'
+    Window (Main), 0x1185183c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+      Other, 0x118518640, {{0.0, 0.0}, {1032.0, 1376.0}}
+        Other, 0x118518500, {{0.0, 0.0}, {1032.0, 1376.0}}
+          Other, 0x118518780, {{0.0, 0.0}, {1032.0, 1376.0}}
+            Other, 0x1185188c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+              Other, 0x118518a00, {{0.0, 0.0}, {1032.0, 1376.0}}
+                Image, 0x118518b40, {{491.5, 611.5}, {49.5, 45.0}}, identifier: 'exclamationmark.triangle', label: 'Warning'
+                StaticText, 0x118518c80, {{453.0, 611.5}, {126.0, 89.8}}, label: '暂时无法打开'
+                StaticText, 0x11851a940, {{284.0, 704.2}, {464.0, 38.0}}, label: '暂时无法恢复会话，请检查网络后重试。
+The operation couldn’t be completed. (Networking.APIError error 1.)'
+                Button, 0x11851aa80, {{501.0, 762.5}, {30.0, 18.0}}, label: '重试'
+Path to element:
+ →Application, 0x118518280, pid: 20355, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x11851abc0, pid: 20355, label: 'BlackBox'
+  }

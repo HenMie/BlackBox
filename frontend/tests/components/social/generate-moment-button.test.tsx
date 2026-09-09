@@ -97,7 +97,7 @@ describe("GenerateMomentButton", () => {
   it("chooses a character before generating from the mixed feed", async () => {
     const user = userEvent.setup();
     const onGenerated = vi.fn();
-    apiMock.mockResolvedValueOnce({});
+    apiMock.mockResolvedValueOnce({ id: "task", status: "completed", result_id: "moment" });
 
     render(
       <GenerateMomentButton
@@ -113,6 +113,7 @@ describe("GenerateMomentButton", () => {
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledWith("/v1/moments/generate", {
         method: "POST",
+        headers: { "Idempotency-Key": expect.any(String) },
         body: JSON.stringify({ character_id: "character-1" }),
       });
     });
@@ -123,7 +124,7 @@ describe("GenerateMomentButton", () => {
   it("generates a moment for the selected character", async () => {
     const user = userEvent.setup();
     const onGenerated = vi.fn();
-    apiMock.mockResolvedValueOnce({});
+    apiMock.mockResolvedValueOnce({ id: "task", status: "completed", result_id: "moment" });
 
     render(
       <GenerateMomentButton
@@ -138,6 +139,7 @@ describe("GenerateMomentButton", () => {
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledWith("/v1/moments/generate", {
         method: "POST",
+        headers: { "Idempotency-Key": expect.any(String) },
         body: JSON.stringify({ character_id: "character-1" }),
       });
     });
@@ -169,7 +171,7 @@ describe("GenerateMomentButton", () => {
     expect(apiMock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      pendingGenerate.resolve({});
+      pendingGenerate.resolve({ id: "task", status: "completed", result_id: "moment" });
       await pendingGenerate.promise;
     });
     await waitFor(() => {
@@ -210,7 +212,7 @@ describe("GenerateMomentButton", () => {
     });
 
     await act(async () => {
-      pendingGenerate.resolve({});
+      pendingGenerate.resolve({ id: "task", status: "completed", result_id: "moment" });
       await pendingGenerate.promise;
     });
 

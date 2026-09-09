@@ -8,6 +8,17 @@ import XCTest
 /// 手动选择真实环境后运行。不可达、模型错误或终态缺失均报告失败，
 /// 不以跳过或 error 事件替代完整聊天成功证据。
 final class IntegrationTests: XCTestCase {
+    private func waitForSocialTask(_ initial: Components.Schemas.SocialGenerationTask, client: BlackBoxClient) async throws -> Components.Schemas.SocialGenerationTask {
+        var task = initial
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+        while task.status == .queued || task.status == .running {
+            guard ContinuousClock.now < deadline else { throw APIError.transport("Social task did not finish within 60 seconds: \(task.id)") }
+            try await Task.sleep(for: .seconds(1))
+            task = try await client.socialTask(id: task.id)
+        }
+        guard task.status == .completed else { throw APIError.transport(task.errorMessage ?? "Social task did not complete") }
+        return task
+    }
 
     private var baseURL: URL {
         if let value = ProcessInfo.processInfo.environment["BLACKBOX_TEST_BASE_URL"],
@@ -64,18 +75,9 @@ final class IntegrationTests: XCTestCase {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
         let date = formatter.string(from: Date())
-        let generatedClient = Client(
-            serverURL: baseURL,
-            configuration: .init(dateTranscoder: LenientISO8601DateTranscoder()),
-            transport: URLSessionTransport(configuration: .init(session: urlSession)),
-            middlewares: [AuthMiddleware(session: client.session)]
-        )
-        let output = try await generatedClient.generateDiary(body: .json(.init(characterId: character.id, targetDate: date)))
-        guard case let .ok(response) = output else {
-            XCTFail("真实日记生成未返回 200: \(String(describing: output))")
-            return
-        }
-        let entry = try response.body.json
+        let task = try await waitForSocialTask(try await client.generateDiary(characterId: character.id, date: date, idempotencyKey: IdempotencyKey.make()), client: client)
+        let diaryList = try await client.listDiaryEntries(characterId: character.id, from: date, to: date)
+        let entry = try XCTUnwrap(diaryList.entries.first(where: { $0.id == task.resultId }))
         XCTAssertFalse(entry.content.isEmpty)
         XCTAssertEqual(entry.entryDate, date)
         XCTAssertEqual(entry.characterId, character.id)
@@ -214,7 +216,7 @@ final class IntegrationTests: XCTestCase {
     }
 
     /// 三期动态真链路:generate(手动催更)→ feed 回读(混合 / 单伙伴过滤)→
-    /// 点赞 toggle → 评论(归因身份)→ TA 的 AI 回复异步落库(轮询 interactions,
+    /// 点赞目标重放 → 评论(归因身份)→ TA 的 AI 回复异步落库(轮询 interactions,
     /// 依赖所选环境的 worker 在跑)。无可用模型或上游失败均记录为验收失败。
     func testMomentsFeedInteractionFlow() async throws {
         let urlSession = URLSession(configuration: .ephemeral)
@@ -244,7 +246,8 @@ final class IntegrationTests: XCTestCase {
         let character = try await client.createCharacter(name: "集成测试动态角色")
 
         // 3. Model/environment failures remain failed acceptance results.
-        let moment = try await client.generateMoment(characterId: character.id, triggerType: "manual")
+        let task = try await waitForSocialTask(try await client.generateMoment(characterId: character.id, triggerType: "manual", idempotencyKey: IdempotencyKey.make()), client: client)
+        let moment = try await client.moment(id: XCTUnwrap(task.resultId))
         XCTAssertEqual(moment.characterId, character.id)
         XCTAssertEqual(moment.triggerType, "manual")
         XCTAssertFalse(moment.content.isEmpty, "生成的动态应有正文")
@@ -261,21 +264,26 @@ final class IntegrationTests: XCTestCase {
         XCTAssertTrue(scoped.moments.allSatisfy { $0.characterId == character.id }, "过滤流不应混入其他伙伴")
         XCTAssertTrue(scoped.moments.contains { $0.id == moment.id })
 
-        // 6. 点赞 toggle:赞上 → feed 回读 user_liked + 计数;再 toggle 取消
-        let liked = try await client.likeMoment(momentId: moment.id)
+        // 6. 重放相同点赞目标，状态和计数保持不变。
+        let liked = try await client.setMomentLike(momentId: moment.id, liked: true)
         XCTAssertTrue(liked, "首次点赞应返回 liked=true")
+        let likedAgain = try await client.setMomentLike(momentId: moment.id, liked: true)
+        XCTAssertTrue(likedAgain)
         let reread = try await client.momentsFeed(characterId: character.id, limit: 5)
         let row = reread.moments.first { $0.id == moment.id }
         XCTAssertEqual(row?.userLiked, true)
         XCTAssertEqual(row?.likeCount, 1, "点赞后计数应为 1")
-        let unliked = try await client.likeMoment(momentId: moment.id)
-        XCTAssertFalse(unliked, "再次点赞是 toggle,应取消")
+        let unliked = try await client.setMomentLike(momentId: moment.id, liked: false)
+        XCTAssertFalse(unliked, "提交 false 应取消点赞")
+        let unlikedAgain = try await client.setMomentLike(momentId: moment.id, liked: false)
+        XCTAssertFalse(unlikedAgain)
 
         // 7. 评论:归因当前(默认)身份,响应带回身份 id + 用户名
         let comment = try await client.commentOnMoment(
             momentId: moment.id,
             content: "集成测试评论 \(suffix)",
-            userProfileId: profile.id
+            userProfileId: profile.id,
+            idempotencyKey: "moment-comment-\(suffix)"
         )
         XCTAssertEqual(comment.interactionType, "comment")
         XCTAssertEqual(comment.actorType, "user")

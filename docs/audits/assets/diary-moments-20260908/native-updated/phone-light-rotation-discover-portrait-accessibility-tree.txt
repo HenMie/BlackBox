@@ -1,0 +1,92 @@
+Attributes: Application, 0x108ce9a40, pid: 62574, label: 'BlackBox'
+Element subtree:
+ →Application, 0x108ce9a40, pid: 62574, label: 'BlackBox'
+    Window (Main), 0x108ce9b80, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x108ce83c0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x108ce8500, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x108ce8640, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x108ce8780, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x108ce88c0, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x108ce8a00, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x108ce8b40, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x108ce8c80, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x108ce8dc0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x108ce8f00, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x108ce9040, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x108ce9180, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '发现'
+                              StaticText, 0x108ce92c0, {{184.0, 73.7}, {34.0, 20.7}}, label: '发现'
+                            Other, 0x108ce9400, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x108ce9540, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x108ce9680, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x108ce97c0, {{0.0, 0.0}, {402.0, 874.0}}
+                                    ScrollView, 0x108ce9900, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Other, 0x108ceb5c0, {{0.0, 0.0}, {402.0, 874.0}}
+                                        Other, 0x108ceb700, {{0.0, 0.0}, {402.0, 170.8}}
+                                        Other, 0x108ceb840, {{0.0, 726.2}, {402.0, 147.8}}
+                                      Other, 0x108ceb980, {{0.0, 0.0}, {402.0, 874.0}}
+                                        Other, 0x108cebac0, {{0.0, 0.0}, {402.0, 170.8}}
+                                          Other, 0x108cebc00, {{0.0, 0.0}, {402.0, 94.3}}
+                                          Other, 0x108cebd40, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x108cebe80, {{0.0, 0.0}, {402.0, 170.8}}
+                                          Other, 0x117086f80, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x1170870c0, {{0.0, 0.0}, {402.0, 170.8}}
+                                          Other, 0x117084000, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x117084140, {{0.0, 0.0}, {402.0, 170.8}}
+                                            Other, 0x117084280, {{0.0, 0.0}, {402.0, 170.8}}
+                                      Other, 0x1170843c0, {{0.0, 116.0}, {402.0, 171.3}}
+                                        Button, 0x117084500, {{16.0, 136.0}, {370.0, 44.0}}, label: '动态'
+                                          Image, 0x117084640, {{34.7, 149.0}, {19.0, 18.0}}, identifier: 'newspaper', label: 'newspaper'
+                                          StaticText, 0x117084780, {{70.0, 148.3}, {32.0, 19.3}}, label: '动态'
+                                          Image, 0x1170848c0, {{365.3, 152.7}, {6.0, 10.3}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x117084a00, {{16.0, 180.3}, {370.0, 43.3}}, label: '日记'
+                                          Image, 0x117084b40, {{34.7, 194.3}, {18.7, 15.7}}, identifier: 'book', label: 'Bookmark'
+                                          StaticText, 0x117084c80, {{70.0, 192.3}, {32.0, 19.3}}, label: '日记'
+                                          Image, 0x1170866c0, {{365.3, 197.0}, {6.0, 10.3}}, identifier: 'chevron.right', label: 'Forward'
+                                        Button, 0x117086800, {{16.0, 224.0}, {370.0, 43.3}}, label: '日历'
+                                          Image, 0x117086940, {{35.7, 238.0}, {16.7, 15.3}}, identifier: 'calendar', label: 'Calendar'
+                                          StaticText, 0x117086a80, {{70.0, 236.0}, {32.0, 19.3}}, label: '日历'
+                                          Image, 0x117086bc0, {{365.3, 240.7}, {6.0, 10.3}}, identifier: 'chevron.right', label: 'Forward'
+                                      Other, 0x117086d00, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x117086e40, {{396.0, 622.7}, {3.0, 165.3}}
+                                      Other, 0x108cf0000, {{369.0, 116.0}, {30.0, 675.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x108cf0140, {{396.0, 622.7}, {3.0, 165.3}}
+                            Other, 0x108cf0280, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x108cf03c0, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x108cf0500, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x108cf0640, {{0.0, 0.0}, {402.0, 874.0}}
+                    TabBar, 0x108cf0780, {{0.0, 791.0}, {402.0, 83.0}}, label: 'Tab Bar'
+                      Other, 0x108cf08c0, {{21.0, 791.0}, {360.0, 62.0}}
+                        Other, 0x108cf0a00, {{21.0, 791.0}, {98.0, 54.0}}
+                        Other, 0x108cf0b40, {{21.0, 791.0}, {360.0, 62.0}}
+                          Button, 0x108cf0c80, {{25.0, 795.0}, {98.0, 54.0}}, identifier: 'bubble.left.and.bubble.right', label: '对话'
+                            Image, 0x108cf0dc0, {{55.0, 800.0}, {38.3, 31.3}}, identifier: 'bubble.left.and.bubble.right.fill', label: 'conversation'
+                          Button, 0x108cf0f00, {{109.7, 795.0}, {98.0, 54.0}}, identifier: 'person.2', label: '伙伴'
+                            Image, 0x108cf1040, {{140.7, 802.7}, {37.0, 26.0}}, identifier: 'person.2.fill', label: 'person.2.fill'
+                          Button, 0x108cf1180, {{194.3, 795.0}, {98.0, 54.0}}, identifier: 'safari', label: '发现', Selected
+                            Image, 0x108cf12c0, {{229.3, 801.3}, {27.3, 27.3}}, identifier: 'safari.fill', label: 'safari'
+                          Button, 0x108cf1400, {{279.0, 795.0}, {98.0, 54.0}}, identifier: 'person.crop.circle', label: '我的'
+                            Image, 0x108cf1540, {{314.0, 801.3}, {27.3, 27.3}}, identifier: 'person.crop.circle.fill', label: 'account'
+                        Other, 0x108cf1680, {{194.3, 795.0}, {98.0, 54.0}}
+                          Other, 0x108cf17c0, {{194.3, 795.0}, {98.0, 54.0}}
+                            Other, 0x108cf1900, {{194.3, 795.0}, {98.0, 54.0}}
+                            Other, 0x108cf1a40, {{194.3, 795.0}, {98.0, 54.0}}
+                              Other, 0x108cf1b80, {{194.3, 795.0}, {98.0, 54.0}}
+                                Other, 0x108cf1cc0, {{194.3, 795.0}, {98.0, 54.0}}
+                                  Other, 0x108cf1e00, {{194.3, 795.0}, {98.0, 54.0}}
+                                Other, 0x108cf1f40, {{194.3, 795.0}, {98.0, 54.0}}
+                              Other, 0x108cf2080, {{194.3, 795.0}, {98.0, 54.0}}
+                  Other, 0x108cf21c0, {{0.0, 791.0}, {402.0, 83.0}}
+                    Other, 0x108cf2300, {{0.0, 791.0}, {402.0, 83.0}}
+                      Other, 0x108cf2440, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x108cf2580, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x108cf26c0, {{0.0, 791.0}, {402.0, 83.0}}
+                            Other, 0x108cf2800, {{0.0, 791.0}, {402.0, 83.0}}
+                        Other, 0x108cf2940, {{0.0, 791.0}, {402.0, 83.0}}
+                          Other, 0x108cf2a80, {{0.0, 791.0}, {402.0, 83.0}}
+Path to element:
+ →Application, 0x108ce9a40, pid: 62574, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x108cf2bc0, pid: 62574, label: 'BlackBox'
+  }

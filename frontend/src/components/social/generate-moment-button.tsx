@@ -5,7 +5,7 @@ import { Sparkles, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { api, ApiError } from "@/lib/api";
+import { submitSocialGeneration } from "@/lib/social-tasks";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -28,10 +28,6 @@ interface GenerateMomentButtonProps {
 }
 
 function resolveGenerationErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof ApiError && error.message.trim()) {
-    return error.message;
-  }
-
   if (error instanceof Error && error.message.trim()) {
     return error.message;
   }
@@ -69,10 +65,7 @@ export function useMomentGeneration({
     generationInFlightRef.current = true;
     setGenerating(true);
     try {
-      await api("/v1/moments/generate", {
-        method: "POST",
-        body: JSON.stringify({ character_id: generationCharacterId }),
-      });
+      await submitSocialGeneration("moment", { character_id: generationCharacterId }, crypto.randomUUID());
       if (!isCurrentGenerationRequest(requestSeq, requestContextId)) return;
       toast.success(t("generateSuccess"));
       onGenerated(generationCharacterId);

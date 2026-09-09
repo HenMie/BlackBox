@@ -10,6 +10,7 @@ struct MomentComment: Identifiable, Equatable {
     let createdAt: Date
     /// 评论者身份名(后端归因;仅多身份 UI 显示)。
     let profileUsername: String?
+    let replyTaskId: String?
 
     init(_ interaction: Components.Schemas.MomentInteractionResponse) {
         id = interaction.id
@@ -17,6 +18,7 @@ struct MomentComment: Identifiable, Equatable {
         content = interaction.content ?? ""
         createdAt = interaction.createdAt
         profileUsername = interaction.userProfileUsername
+        replyTaskId = interaction.replyTaskId
     }
 }
 
@@ -31,6 +33,8 @@ struct MomentCard: Identifiable, Equatable {
     var commentCount: Int
     var userLiked: Bool
     var comments: [MomentComment]
+    var memorySyncStatus: String
+    var memorySyncError: String?
 
     init(_ response: Components.Schemas.MomentResponse) {
         id = response.id
@@ -40,6 +44,8 @@ struct MomentCard: Identifiable, Equatable {
         likeCount = Int(response.likeCount)
         commentCount = Int(response.commentCount)
         userLiked = response.userLiked
+        memorySyncStatus = response.memorySyncStatus
+        memorySyncError = response.memorySyncError
         comments = response.interactions
             .filter { $0.interactionType == "comment" }
             .sorted { $0.createdAt < $1.createdAt }
@@ -55,7 +61,9 @@ struct MomentCard: Identifiable, Equatable {
         likeCount: Int = 0,
         commentCount: Int = 0,
         userLiked: Bool = false,
-        comments: [MomentComment] = []
+        comments: [MomentComment] = [],
+        memorySyncStatus: String = "unconfirmed",
+        memorySyncError: String? = nil
     ) {
         self.id = id
         self.characterId = characterId
@@ -65,6 +73,8 @@ struct MomentCard: Identifiable, Equatable {
         self.commentCount = commentCount
         self.userLiked = userLiked
         self.comments = comments
+        self.memorySyncStatus = memorySyncStatus
+        self.memorySyncError = memorySyncError
     }
 }
 

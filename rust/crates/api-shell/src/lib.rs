@@ -36,8 +36,6 @@ pub mod media_upload;
 pub mod message_media;
 pub mod model_catalog;
 pub mod model_preset_contracts;
-pub mod moments_diary_cron_schedule;
-pub mod moments_diary_worker_contracts;
 pub mod notify;
 pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
@@ -50,6 +48,13 @@ pub mod scheduler_domains;
 pub mod scheduler_lock;
 pub mod scheduler_lock_redis;
 pub mod settings_model_policy;
+pub mod social_auto_rules;
+pub mod social_generation;
+pub mod social_memory;
+pub mod social_notifications;
+pub mod social_scheduler;
+pub mod social_tasks;
+pub mod social_worker;
 
 pub use app::{AppState, build_app_state_from_config, build_production_router, health_payload};
 pub use async_job_backup_job_status::{
@@ -128,22 +133,12 @@ pub use backend_runtime::{
     BackendTextStreamEvent, BackendTextStreamModel, BackendTokenLedgerEntry,
     BackendTokenUsageEvent, BackupCronSchedulerDispatchResult, BackupCronSchedulerOnceSummary,
     BackupCronSchedulerRuntimePlan, BackupCronSchedulerRuntimeSummary, LiveBackendRuntimeService,
-    MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE,
-    MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE, MOMENTS_DIARY_CRON_SCHEDULER_RUNTIME_STOP_LINE,
-    MOMENTS_DIARY_WORKER_RUNTIME_FAILURE, MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE,
-    MomentsDiaryCronSchedulerEnqueueDomainSummary, MomentsDiaryCronSchedulerEnqueueOnceSummary,
-    MomentsDiaryCronSchedulerEnqueueResult, MomentsDiaryCronSchedulerPreviewDomainSummary,
-    MomentsDiaryCronSchedulerPreviewSummary, MomentsDiaryCronSchedulerRuntimePlan,
-    MomentsDiaryCronSchedulerRuntimeSummary, MomentsDiaryWorkerExecutionFoundationDisposition,
-    MomentsDiaryWorkerRuntimeDomainSummary, MomentsDiaryWorkerRuntimeIterationSummary,
-    MomentsDiaryWorkerRuntimePlan, MomentsDiaryWorkerRuntimeSummary, RedisBackendRuntimeQueue,
+    MomentsDiaryCronSchedulerRuntimePlan, MomentsDiaryWorkerRuntimePlan, RedisBackendRuntimeQueue,
     SqlxBackendRuntimeRepository, build_backup_cron_scheduler_runtime_plan_from_env,
     build_error_log_cleanup_execute_payload, build_live_backend_runtime_service,
     execute_error_log_cleanup_runtime, run_backup_cron_scheduler, run_backup_cron_scheduler_once,
     run_backup_worker, run_diary_worker, run_export_worker, run_maintenance_worker,
-    run_moments_diary_cron_scheduler, run_moments_diary_cron_scheduler_enqueue_once,
-    run_moments_diary_cron_scheduler_preview, run_moments_diary_worker, run_moments_worker,
-    run_restore_worker, write_storage_archive,
+    run_moments_worker, run_restore_worker, write_storage_archive,
 };
 pub use backup_cron_schedule::{
     BACKUP_CRON_SCHEDULE_STOP_LINE, BackupCronLeaseGatedDispatchPlan, BackupCronSchedulePlan,
@@ -227,36 +222,6 @@ pub use message_media::{
 };
 pub use model_catalog::{initialize_model_catalog, spawn_model_catalog_periodic_sync};
 pub use model_preset_contracts::*;
-pub use moments_diary_cron_schedule::{
-    DiaryCronCandidate, MOMENTS_DIARY_CRON_SCHEDULE_STOP_LINE, MomentsCronCandidate,
-    MomentsDiaryCronLeaseGatedDispatchPlan, MomentsDiaryCronSchedulePlan,
-    MomentsDiaryCronSchedulePlanError, MomentsDiaryCronStartPlan, MomentsDiaryCronStartRequest,
-    build_diary_cron_schedule_plan, build_moments_cron_schedule_plan,
-    build_moments_diary_cron_lease_gated_dispatch_plan, diary_cron_schedule_key,
-    moments_cron_schedule_key,
-};
-pub use moments_diary_worker_contracts::{
-    DIARY_GENERATION_EXECUTE_TASK_NAME, DIARY_GENERATION_WORKER_DOMAIN,
-    DIARY_WORKER_DEAD_LETTER_QUEUE_NAME, DIARY_WORKER_QUEUE_NAME,
-    MOMENT_AI_REPLY_EXECUTE_TASK_NAME, MOMENT_PUBLISH_EXECUTE_TASK_NAME,
-    MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
-    MOMENTS_DIARY_WORKER_RETRY_DELAY_MS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-    MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME, MOMENTS_WORKER_DOMAIN, MOMENTS_WORKER_QUEUE_NAME,
-    MomentsDiaryWorkerClaimAckPlan, MomentsDiaryWorkerClaimCycleInspection,
-    MomentsDiaryWorkerClaimFailurePlan, MomentsDiaryWorkerClaimInspection,
-    MomentsDiaryWorkerContractError, MomentsDiaryWorkerExecuteTask,
-    MomentsDiaryWorkerExpiredRequeueInspection, MomentsDiaryWorkerFailureDisposition,
-    MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerTaskEnvelope,
-    build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
-    build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_ack_plan,
-    build_moments_diary_reliable_queue_enqueue_plan,
-    build_moments_diary_reliable_queue_failure_plan, build_moments_diary_reliable_queue_message,
-    build_moments_diary_worker_task_envelope, inspect_moments_diary_reliable_queue_claim,
-    inspect_moments_diary_reliable_queue_claim_cycle,
-    inspect_moments_diary_reliable_queue_claim_cycle_for_domain,
-    materialize_moments_diary_worker_failure_disposition, parse_moments_diary_worker_task_envelope,
-    validate_moments_diary_worker_attempt_budget, validate_moments_diary_worker_task_envelope,
-};
 pub use prompt_default_scaffolding::*;
 pub use prompt_variable_catalog::*;
 pub use reliable_queue::{

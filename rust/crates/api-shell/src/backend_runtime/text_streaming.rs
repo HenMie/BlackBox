@@ -114,7 +114,7 @@ impl LiveRuntimeTextGateway {
     }
 }
 
-pub(super) fn usage_write(
+pub(crate) fn usage_write(
     request: &BackendTextGenerateRequest,
     model: &BackendTextStreamModel,
     pricing: &Pricing,

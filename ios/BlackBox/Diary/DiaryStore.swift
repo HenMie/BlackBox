@@ -1,7 +1,16 @@
 import Foundation
 import Networking
 
-/// A1 日记条目(只读;DiaryEntryResponse 自带全文,详情页直接用,无单独详情端点)。
+protocol DiaryTransporting: Sendable {
+    func listDiaryEntries(characterId: String, from: String, to: String) async throws -> Components.Schemas.DiaryListResponse
+    func recentDiaryEntries(characterId: String) async throws -> [Components.Schemas.DiaryPreviewResponse]
+    func diaryEntry(characterId: String, date: String) async throws -> Components.Schemas.DiaryEntryResponse
+    func retryDiaryMemorySync(entryId: String) async throws -> Components.Schemas.DiaryEntryResponse
+}
+
+extension BlackBoxClient: DiaryTransporting {}
+
+/// 日记正文与服务端同步状态，来自列表或按日期读取接口。
 struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
     let id: String
     /// entry_date 原文(YYYY-MM-DD)。
@@ -10,6 +19,7 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
     let createdAt: Date
     /// 记忆同步状态(pending/processing/completed/failed;五期 Hindsight 降级)。
     let memorySyncStatus: String
+    let memorySyncError: String?
 
     init(_ response: Components.Schemas.DiaryEntryResponse) {
         id = response.id
@@ -17,6 +27,7 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
         content = response.content
         createdAt = response.createdAt
         memorySyncStatus = response.memorySyncStatus
+        memorySyncError = response.memorySyncError
     }
 
     /// Preview / 测试用。
@@ -26,10 +37,15 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
         self.content = content
         self.createdAt = createdAt
         self.memorySyncStatus = memorySyncStatus
+        self.memorySyncError = nil
     }
 
     /// 卡片摘要:剥掉 Markdown 标记噪音(标题/引用/列表前缀),压成纯文本截断。
     var excerpt: String {
+        Self.excerpt(from: content)
+    }
+
+    static func excerpt(from content: String) -> String {
         let plain = content
             .split(separator: "\n")
             .map { line -> String in
@@ -49,6 +65,10 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
 
     /// 展示用日期("2026年8月20日");解析失败回退原文。
     var displayDate: String {
+        Self.displayDate(for: date)
+    }
+
+    static func displayDate(for date: String) -> String {
         guard let parsed = Self.entryDateFormatter.date(from: date) else { return date }
         return parsed.formatted(.dateTime.year().month().day())
     }
@@ -62,9 +82,193 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
     }()
 }
 
-/// A1 日记数据层(只读,openapi-mvp.md §9):日期区间列表,entry_date 降序,
-/// 不分页(个人产品单伙伴日记量级小,一次取回;from 用一个足够早的日期)。
-/// diary_enabled = false 时不发请求,直接进 loaded 由页面显示"日记已关闭"。
+@Observable
+@MainActor
+final class DiaryDetailStore {
+    private let client: any DiaryTransporting
+    private let characterId: String
+    private let onSessionExpired: () -> Void
+    private let onUpdate: (DiaryEntrySummary) -> Void
+    private let sleep: () async throws -> Void
+    private var observationGeneration = 0
+    private var requestGeneration = 0
+    private(set) var entry: DiaryEntrySummary
+    private(set) var errorMessage: String?
+    private(set) var retryErrorMessage: String?
+    private(set) var isRetrying = false
+    private(set) var observationRevision = 0
+
+    init(
+        entry: DiaryEntrySummary,
+        characterId: String,
+        client: any DiaryTransporting,
+        sleep: @escaping () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
+        onSessionExpired: @escaping () -> Void,
+        onUpdate: @escaping (DiaryEntrySummary) -> Void = { _ in }
+    ) {
+        self.entry = entry
+        self.characterId = characterId
+        self.client = client
+        self.sleep = sleep
+        self.onSessionExpired = onSessionExpired
+        self.onUpdate = onUpdate
+    }
+
+    func requestRefresh() { observationRevision &+= 1 }
+
+    /// SwiftUI owns cancellation on background/disappearance; generations also fence late responses.
+    func observe() async {
+        guard !isRetrying else { return }
+        observationGeneration &+= 1
+        let generation = observationGeneration
+        repeat {
+            guard !Task.isCancelled, generation == observationGeneration else { return }
+            guard await refresh(), ["pending", "processing"].contains(entry.memorySyncStatus) else { return }
+            do { try await sleep() }
+            catch is CancellationError { return }
+            catch {
+                guard !Task.isCancelled, generation == observationGeneration else { return }
+                errorMessage = "同步状态刷新已中断，请重试"
+                return
+            }
+        } while generation == observationGeneration
+    }
+
+    func invalidate() {
+        observationGeneration &+= 1
+        requestGeneration &+= 1
+        isRetrying = false
+    }
+
+    private func refresh() async -> Bool {
+        requestGeneration &+= 1
+        let generation = requestGeneration
+        do {
+            let response = try await client.diaryEntry(characterId: characterId, date: entry.date)
+            guard !Task.isCancelled, generation == requestGeneration else { return false }
+            update(response)
+            errorMessage = nil
+            return true
+        } catch is CancellationError {
+            return false
+        } catch APIError.unauthenticated {
+            guard !Task.isCancelled, generation == requestGeneration else { return false }
+            onSessionExpired()
+        } catch {
+            guard !Task.isCancelled, generation == requestGeneration else { return false }
+            errorMessage = "日记状态未刷新，请重试"
+        }
+        return false
+    }
+
+    func retryMemorySync() async {
+        guard !isRetrying else { return }
+        observationGeneration &+= 1
+        requestGeneration &+= 1
+        let generation = requestGeneration
+        isRetrying = true
+        retryErrorMessage = nil
+        defer { if generation == requestGeneration { isRetrying = false } }
+        do {
+            let response = try await client.retryDiaryMemorySync(entryId: entry.id)
+            guard !Task.isCancelled, generation == requestGeneration else { return }
+            update(response)
+            errorMessage = nil
+            requestRefresh()
+        } catch is CancellationError {
+            return
+        } catch APIError.unauthenticated {
+            guard !Task.isCancelled, generation == requestGeneration else { return }
+            onSessionExpired()
+        } catch {
+            guard !Task.isCancelled, generation == requestGeneration else { return }
+            retryErrorMessage = "记忆同步未成功，请重试"
+        }
+    }
+
+    private func update(_ response: Components.Schemas.DiaryEntryResponse) {
+        entry = DiaryEntrySummary(response)
+        if entry.memorySyncStatus == "completed" { retryErrorMessage = nil }
+        onUpdate(entry)
+    }
+}
+
+struct DiaryEntryPreview: Identifiable, Equatable {
+    let id: String
+    let date: String
+    let excerpt: String
+
+    init(_ response: Components.Schemas.DiaryPreviewResponse) {
+        id = response.id
+        date = response.entryDate
+        excerpt = DiaryEntrySummary.excerpt(from: response.excerpt)
+    }
+
+    var displayDate: String { DiaryEntrySummary.displayDate(for: date) }
+}
+
+/// 主页只读取最新三篇摘要，进入阅读页时再请求对应日期的完整正文。
+@Observable
+@MainActor
+final class DiaryPreviewStore {
+    private let client: any DiaryTransporting
+    private let characterId: String
+    private let onSessionExpired: () -> Void
+    private var loadGeneration = 0
+    private var detailGeneration = 0
+    private(set) var phase: DiaryStore.Phase = .loading
+    private(set) var entries: [DiaryEntryPreview] = []
+    private(set) var errorMessage: String?
+    private(set) var loadingEntryId: String?
+
+    init(client: any DiaryTransporting, characterId: String, onSessionExpired: @escaping () -> Void) {
+        self.client = client
+        self.characterId = characterId
+        self.onSessionExpired = onSessionExpired
+    }
+
+    func load() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        do {
+            let response = try await client.recentDiaryEntries(characterId: characterId)
+            guard generation == loadGeneration else { return }
+            entries = response.map(DiaryEntryPreview.init)
+            phase = .loaded
+            errorMessage = nil
+        } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
+            onSessionExpired()
+        } catch {
+            guard generation == loadGeneration else { return }
+            phase = entries.isEmpty ? .failed : .loaded
+            errorMessage = "日记预览刷新失败，请重试"
+        }
+    }
+
+    func open(_ preview: DiaryEntryPreview) async -> DiaryEntrySummary? {
+        detailGeneration &+= 1
+        let generation = detailGeneration
+        loadingEntryId = preview.id
+        defer { if generation == detailGeneration { loadingEntryId = nil } }
+        do {
+            let response = try await client.diaryEntry(characterId: characterId, date: preview.date)
+            guard generation == detailGeneration else { return nil }
+            errorMessage = nil
+            return DiaryEntrySummary(response)
+        } catch APIError.unauthenticated {
+            guard generation == detailGeneration else { return nil }
+            onSessionExpired()
+        } catch {
+            guard generation == detailGeneration else { return nil }
+            errorMessage = "日记正文未加载，请再次打开"
+        }
+        return nil
+    }
+
+}
+
+/// 日记按用户时区的月份读取；自动生成开关不影响历史阅读。
 @Observable
 @MainActor
 final class DiaryStore {
@@ -74,21 +278,25 @@ final class DiaryStore {
         case failed
     }
 
-    private let client: BlackBoxClient
+    private let client: any DiaryTransporting
     private let characterId: String
     private let onSessionExpired: () -> Void
     private let now: () -> Date
     private var timeZone: TimeZone
     private var loadGeneration = 0
+    private var followsCurrentMonth = true
 
     let diaryEnabled: Bool
     /// 记忆关闭时同步状态恒为 pending,不展示任何同步入口。
     let memoryEnabled: Bool
     private(set) var phase: Phase = .loading
     private(set) var entries: [DiaryEntrySummary] = []
+    private(set) var year: Int
+    private(set) var month: Int
+    private(set) var errorMessage: String?
 
     init(
-        client: BlackBoxClient,
+        client: any DiaryTransporting,
         characterId: String,
         diaryEnabled: Bool,
         memoryEnabled: Bool = true,
@@ -103,50 +311,84 @@ final class DiaryStore {
         self.timeZone = timeZone
         self.now = now
         self.onSessionExpired = onSessionExpired
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let today = now()
+        self.year = calendar.component(.year, from: today)
+        self.month = calendar.component(.month, from: today)
     }
 
     func load(timeZone: TimeZone? = nil) async {
         if let timeZone { self.timeZone = timeZone }
+        if followsCurrentMonth {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = self.timeZone
+            let today = now()
+            let newYear = calendar.component(.year, from: today)
+            let newMonth = calendar.component(.month, from: today)
+            if year != newYear || month != newMonth {
+                entries = []
+                phase = .loading
+                year = newYear
+                month = newMonth
+            }
+        }
         loadGeneration &+= 1
         let generation = loadGeneration
-        guard diaryEnabled else {
-            phase = .loaded
-            return
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = self.timeZone
+        guard let firstDay = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+              let days = calendar.range(of: .day, in: .month, for: firstDay) else {
+            preconditionFailure("Invalid diary month: \(year)-\(month)")
         }
         do {
             let list = try await client.listDiaryEntries(
                 characterId: characterId,
-                from: "2000-01-01",
-                to: CalendarStore.dateString(for: now(), timeZone: self.timeZone)
+                from: CalendarGrid.dateString(year: year, month: month, day: 1),
+                to: CalendarGrid.dateString(year: year, month: month, day: days.count)
             )
             guard generation == loadGeneration else { return }
             entries = list.entries.map(DiaryEntrySummary.init)
+            errorMessage = nil
             phase = .loaded
         } catch APIError.unauthenticated {
             guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
             guard generation == loadGeneration else { return }
+            errorMessage = "日记刷新失败，请重试"
             phase = entries.isEmpty ? .failed : .loaded
         }
     }
 
-    /// 重试某条日记的记忆同步;成功时替换列表中的条目并返回最新值,
-    /// 失败返回 nil(401 统一走 session 过期)。
-    @discardableResult
-    func retryMemorySync(entryId: String) async -> DiaryEntrySummary? {
-        do {
-            let updated = DiaryEntrySummary(try await client.retryDiaryMemorySync(entryId: entryId))
-            loadGeneration &+= 1
-            if let index = entries.firstIndex(where: { $0.id == entryId }) {
-                entries[index] = updated
-            }
-            return updated
-        } catch APIError.unauthenticated {
-            onSessionExpired()
-            return nil
-        } catch {
-            return nil
-        }
+    func moveMonth(_ delta: Int) async {
+        let next = CalendarGrid.adjacent(year: year, month: month, delta: delta)
+        followsCurrentMonth = false
+        year = next.year
+        month = next.month
+        entries = []
+        errorMessage = nil
+        phase = .loading
+        await load()
     }
+
+    func selectMonth(containing date: Date) async {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let targetYear = calendar.component(.year, from: date)
+        let targetMonth = calendar.component(.month, from: date)
+        await moveMonth((targetYear - year) * 12 + targetMonth - month)
+    }
+
+    func jumpToCurrentMonth() async {
+        followsCurrentMonth = true
+        await load()
+    }
+
+    func noteUpdated(_ entry: DiaryEntrySummary) {
+        guard entries.contains(where: { $0.id == entry.id }) else { return }
+        loadGeneration &+= 1
+        entries = entries.map { $0.id == entry.id ? entry : $0 }
+    }
+
 }

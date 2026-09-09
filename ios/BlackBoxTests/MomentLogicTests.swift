@@ -44,6 +44,7 @@ final class MomentLogicTests: XCTestCase {
             interactions: interactions,
             likeCount: likeCount,
             media: [],
+            memorySyncStatus: "unconfirmed",
             publishedAt: .now,
             triggerType: "manual",
             userId: "u1",

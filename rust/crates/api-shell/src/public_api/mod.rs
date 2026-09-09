@@ -19,6 +19,7 @@ pub mod openapi;
 pub mod prompts;
 pub mod providers;
 pub mod run_journal;
+pub mod social;
 pub mod stickers;
 pub mod structured_messages;
 pub mod token_usage;
@@ -33,6 +34,25 @@ use crate::app::AppState;
 
 pub fn build_public_api_router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/social/tasks", get(social::list_social_tasks))
+        .route(
+            "/api/v1/social/tasks/{task_id}/notification",
+            get(social::get_notification),
+        )
+        .route(
+            "/api/v1/social/tasks/{task_id}/notification/retry",
+            post(social::retry_notification),
+        )
+        .route("/api/v1/social/schedules", get(social::get_schedule_state))
+        .route("/api/v1/moments/{moment_id}", get(moments::get_moment))
+        .route(
+            "/api/v1/social/tasks/{task_id}",
+            get(social::get_social_task),
+        )
+        .route(
+            "/api/v1/social/tasks/{task_id}/retry",
+            post(social::retry_social_task),
+        )
         .route("/api/v1/auth/register", post(auth::register))
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/refresh", post(auth::refresh))
@@ -80,6 +100,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(characters::get_character)
                 .patch(characters::update_character)
                 .delete(characters::delete_character),
+        )
+        .route(
+            "/api/v1/characters/{character_id}/automation",
+            put(characters::replace_character_automation),
         )
         .route(
             "/api/v1/conversations",
@@ -272,12 +296,20 @@ pub fn build_public_api_router() -> Router<AppState> {
             post(diary::retry_diary_memory_sync),
         )
         .route("/api/v1/diary/list", get(diary::list_diary_entries))
+        .route(
+            "/api/v1/diary/recent",
+            get(diary::list_recent_diary_entries),
+        )
         .route("/api/v1/diary/dates", get(diary::list_diary_dates))
         .route("/api/v1/moments/generate", post(moments::generate_moment))
+        .route(
+            "/api/v1/moments/{moment_id}/memory-sync",
+            post(moments::retry_moment_memory_sync),
+        )
         .route("/api/v1/moments/feed", get(moments::get_moments_feed))
         .route(
             "/api/v1/moments/{moment_id}/like",
-            post(moments::like_moment),
+            put(moments::set_moment_like),
         )
         .route(
             "/api/v1/moments/{moment_id}/comment",

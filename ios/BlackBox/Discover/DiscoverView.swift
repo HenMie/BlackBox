@@ -14,13 +14,20 @@ struct DiscoverView: View {
     @State private var showCharacterPicker = false
     @State private var calendarTarget: CharacterSummary?
     @State private var showCalendarPicker = false
-    @State private var characters: [CharacterSummary] = []
+    @State private var store: DiscoverStore?
     @State private var toast: BBToastMessage?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
+                    if let error = store?.errorMessage {
+                        BBInlineError(error)
+                        Button("重新加载伙伴") { Task { await store?.load() } }
+                            .frame(minHeight: 44)
+                    } else if store?.phase == .loading || store == nil {
+                        ProgressView("正在加载伙伴")
+                    }
                     VStack(spacing: 0) {
                         entryRow(
                             title: "动态",
@@ -35,12 +42,14 @@ struct DiscoverView: View {
                         entryRow(title: "日记", systemImage: "book") {
                             openDiary()
                         }
+                        .disabled(store?.canOpenHistory != true)
                         Divider()
                             .overlay(Color.bbSeparator)
                             .padding(.leading, 54)
                         entryRow(title: "日历", systemImage: "calendar") {
                             openCalendar()
                         }
+                        .disabled(store?.canOpenHistory != true)
                     }
                     .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay {
@@ -64,13 +73,13 @@ struct DiscoverView: View {
                 CalendarMonthView(character: character)
             }
             .sheet(isPresented: $showCharacterPicker) {
-                CharacterPickerSheet(title: "看谁的日记", characters: characters) { character in
+                CharacterPickerSheet(title: "看谁的日记", characters: store?.characters ?? []) { character in
                     showCharacterPicker = false
                     diaryTarget = character
                 }
             }
             .sheet(isPresented: $showCalendarPicker) {
-                CharacterPickerSheet(title: "看谁的日历", characters: characters) { character in
+                CharacterPickerSheet(title: "看谁的日历", characters: store?.characters ?? []) { character in
                     showCalendarPicker = false
                     calendarTarget = character
                 }
@@ -78,6 +87,7 @@ struct DiscoverView: View {
             .bbToast($toast)
         }
         .task { await loadCharacters() }
+        .onDisappear { store?.invalidate() }
     }
 
     // MARK: - 入口行
@@ -121,6 +131,8 @@ struct DiscoverView: View {
 
     /// 日记入口:单伙伴直进(个人产品常态),多伙伴弹选择,没有伙伴给引导。
     private func openDiary() {
+        guard let store, store.canOpenHistory else { return }
+        let characters = store.characters
         switch characters.count {
         case 0:
             toast = BBToastMessage("先去伙伴页创建一个伙伴吧")
@@ -133,6 +145,8 @@ struct DiscoverView: View {
 
     /// 日历入口(三期):与日记同款单/多伙伴分派。
     private func openCalendar() {
+        guard let store, store.canOpenHistory else { return }
+        let characters = store.characters
         switch characters.count {
         case 0:
             toast = BBToastMessage("先去伙伴页创建一个伙伴吧")
@@ -144,14 +158,13 @@ struct DiscoverView: View {
     }
 
     private func loadCharacters() async {
-        do {
-            characters = try await appState.client.listCharacters().map(CharacterSummary.init)
-        } catch APIError.unauthenticated {
-            appState.noteSessionExpired()
-        } catch {
-            // 网络等瞬时错误:按无伙伴处理,点日记给引导 toast,下次进来重拉。
-            characters = []
+        if store == nil {
+            let client = appState.client
+            store = DiscoverStore(fetchCharacters: {
+                try await client.listCharacters().map(CharacterSummary.init)
+            }, onSessionExpired: { appState.noteSessionExpired() })
         }
+        await store?.load()
     }
 }
 

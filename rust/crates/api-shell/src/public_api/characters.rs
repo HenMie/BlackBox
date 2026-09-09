@@ -19,6 +19,7 @@ use crate::{
     app::AppState,
     character_write_defaults::build_character_create_write_defaults_payload,
     hindsight::{HindsightError, memory_bank_id},
+    social_auto_rules::{AutoRuleError, DiaryAutoRule, MomentAutoRule},
 };
 
 #[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
@@ -132,6 +133,55 @@ pub struct CharacterUpdateRequest {
     pub festivals_enabled: Option<bool>,
 }
 
+/// Complete automation resource. Required nullable bindings distinguish an explicit
+/// return to defaults from an omitted PATCH field in generated clients.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterAutomationRequest {
+    pub diary_enabled: bool,
+    pub diary_auto_rule: Value,
+    pub moment_enabled: bool,
+    pub moment_auto_rule: Value,
+    #[serde(deserialize_with = "deserialize_required_nullable")]
+    #[schema(required = true)]
+    pub diary_template_id: Option<Uuid>,
+    #[serde(deserialize_with = "deserialize_required_nullable")]
+    #[schema(required = true)]
+    pub moment_template_id: Option<Uuid>,
+    #[serde(deserialize_with = "deserialize_required_nullable")]
+    #[schema(required = true)]
+    pub diary_scheme_id: Option<Uuid>,
+    #[serde(deserialize_with = "deserialize_required_nullable")]
+    #[schema(required = true)]
+    pub moment_scheme_id: Option<Uuid>,
+}
+
+fn deserialize_required_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer)
+}
+
+impl From<CharacterAutomationRequest> for CharacterUpdateRequest {
+    fn from(body: CharacterAutomationRequest) -> Self {
+        let binding =
+            |value: Option<Uuid>| value.map_or(NullablePatchField::Null, NullablePatchField::Value);
+        Self {
+            diary_enabled: Some(body.diary_enabled),
+            diary_auto_rule: NullablePatchField::Value(body.diary_auto_rule),
+            moment_enabled: Some(body.moment_enabled),
+            moment_auto_rule: NullablePatchField::Value(body.moment_auto_rule),
+            diary_template_id: binding(body.diary_template_id),
+            moment_template_id: binding(body.moment_template_id),
+            diary_scheme_id: binding(body.diary_scheme_id),
+            moment_scheme_id: binding(body.moment_scheme_id),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub enum NullablePatchField<T> {
     #[default]
@@ -183,6 +233,31 @@ fn validate_character_name(name: &str) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+fn invalid_auto_rule(error: AutoRuleError) -> ApiError {
+    ApiError::with_code(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_auto_rule",
+        error.to_string(),
+    )
+}
+
+fn validate_auto_rules(diary: Option<&Value>, moment: Option<&Value>) -> Result<(), ApiError> {
+    if let Some(value) = diary {
+        DiaryAutoRule::parse(value).map_err(invalid_auto_rule)?;
+    }
+    if let Some(value) = moment {
+        MomentAutoRule::parse(value).map_err(invalid_auto_rule)?;
+    }
+    Ok(())
+}
+
+fn rule_patch_value(patch: &NullablePatchField<Value>) -> Option<&Value> {
+    match patch {
+        NullablePatchField::Value(value) => Some(value),
+        NullablePatchField::Missing | NullablePatchField::Null => None,
+    }
 }
 
 fn default_diary_auto_rule_value() -> Value {
@@ -325,6 +400,10 @@ pub async fn create_character(
     Json(body): Json<CharacterCreateRequest>,
 ) -> Result<(StatusCode, Json<CharacterResponse>), ApiError> {
     validate_character_name(&body.name)?;
+    validate_auto_rules(
+        body.diary_auto_rule.as_ref(),
+        body.moment_auto_rule.as_ref(),
+    )?;
     let pool = db_pool(&state)?;
     ensure_default_prompt_schemes(pool, user.id).await?;
 
@@ -471,6 +550,10 @@ pub async fn update_character(
     if let Some(name) = body.name.as_deref() {
         validate_character_name(name)?;
     }
+    validate_auto_rules(
+        rule_patch_value(&body.diary_auto_rule),
+        rule_patch_value(&body.moment_auto_rule),
+    )?;
     let pool = db_pool(&state)?;
     let existing = sqlx::query(&format!(
         "{} WHERE id = $1 AND user_id = $2 LIMIT 1",
@@ -615,6 +698,29 @@ pub async fn update_character(
     Ok(Json(response_from_row(row)))
 }
 
+#[utoipa::path(
+    put,
+    path = "/api/v1/characters/{character_id}/automation",
+    tag = "characters",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    request_body = CharacterAutomationRequest,
+    responses(
+        (status = 200, description = "Automation rules and bindings replaced atomically", body = CharacterResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 422, description = "Invalid rules or bindings", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn replace_character_automation(
+    path: Path<Uuid>,
+    state: State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CharacterAutomationRequest>,
+) -> Result<Json<CharacterResponse>, ApiError> {
+    update_character(path, state, user, Json(body.into())).await
+}
+
 fn uuid_value(field: &NullablePatchField<Uuid>) -> Option<Uuid> {
     match field {
         NullablePatchField::Value(value) => Some(*value),
@@ -731,7 +837,85 @@ pub async fn delete_character(
 
 #[cfg(test)]
 mod tests {
-    use super::{CharacterCreateRequest, CharacterUpdateRequest};
+    use super::{
+        CharacterCreateRequest, CharacterUpdateRequest, create_character, update_character,
+    };
+
+    #[test]
+    fn automation_replacement_requires_nullable_bindings_and_preserves_clear_semantics() {
+        let body = serde_json::json!({
+            "diary_enabled": false, "diary_auto_rule": {"time":"23:00"},
+            "moment_enabled": true, "moment_auto_rule": {"mode":"fixed_time","daily_max_posts":1,"fixed_time":{"time":"20:00"}},
+            "diary_template_id": null, "moment_template_id": uuid::Uuid::new_v4(),
+            "diary_scheme_id": null, "moment_scheme_id": null
+        });
+        for field in [
+            "diary_template_id",
+            "moment_template_id",
+            "diary_scheme_id",
+            "moment_scheme_id",
+        ] {
+            let mut missing = body.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<super::CharacterAutomationRequest>(missing).is_err());
+        }
+        let request: super::CharacterAutomationRequest = serde_json::from_value(body).unwrap();
+        let patch = CharacterUpdateRequest::from(request);
+        assert_eq!(patch.diary_template_id, super::NullablePatchField::Null);
+        assert_eq!(patch.diary_scheme_id, super::NullablePatchField::Null);
+        assert_eq!(patch.moment_scheme_id, super::NullablePatchField::Null);
+        assert!(matches!(
+            patch.moment_template_id,
+            super::NullablePatchField::Value(_)
+        ));
+        assert_eq!(patch.prompt_template_id, super::NullablePatchField::Missing);
+        assert_eq!(patch.diary_enabled, Some(false));
+    }
+
+    fn user() -> crate::public_api::middleware::AuthUser {
+        crate::public_api::middleware::AuthUser {
+            id: uuid::Uuid::new_v4(),
+            email: "rules@example.com".into(),
+            username: "rules".into(),
+            timezone: "Asia/Shanghai".into(),
+            display_settings: serde_json::json!({}),
+            status: "active".into(),
+            role: "user".into(),
+            last_online_at: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn auto_rule_create_and_patch_reject_invalid_values_before_database_access() {
+        use axum::{
+            Json,
+            extract::{Path, State},
+            http::StatusCode,
+        };
+        for rule in ["diary_auto_rule", "moment_auto_rule"] {
+            let mut body = serde_json::json!({"name":"Magi"});
+            body[rule] = serde_json::json!({"invalid":true});
+            let created = create_character(
+                State(crate::app::AppState::test_stub()),
+                user(),
+                Json(serde_json::from_value(body.clone()).unwrap()),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(created.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(created.code, Some("invalid_auto_rule"));
+            let updated = update_character(
+                Path(uuid::Uuid::new_v4()),
+                State(crate::app::AppState::test_stub()),
+                user(),
+                Json(serde_json::from_value(body).unwrap()),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(updated.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(updated.code, Some("invalid_auto_rule"));
+        }
+    }
 
     #[test]
     fn character_contract_has_one_memory_switch() {

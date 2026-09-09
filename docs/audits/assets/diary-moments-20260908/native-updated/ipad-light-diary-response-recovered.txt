@@ -1,0 +1,47 @@
+Attributes: Application, 0x1180fc3c0, pid: 47571, label: 'BlackBox'
+Element subtree:
+ →Application, 0x1180fc3c0, pid: 47571, label: 'BlackBox'
+    Window (Main), 0x1180fd7c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+      Other, 0x1180fd900, {{0.0, 0.0}, {1032.0, 1376.0}}
+        Other, 0x1180fda40, {{0.0, 0.0}, {1032.0, 1376.0}}
+          Other, 0x1180fdb80, {{0.0, 0.0}, {1032.0, 1376.0}}
+            Other, 0x1180fde00, {{0.0, 0.0}, {1032.0, 1376.0}}
+              Other, 0x1180fdcc0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                Other, 0x1180fdf40, {{0.0, 0.0}, {1032.0, 1376.0}}
+                  Other, 0x1180fe080, {{0.0, 0.0}, {1032.0, 1376.0}}
+                  Other, 0x1180fe1c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                    Other, 0x1180fe300, {{0.0, 0.0}, {1032.0, 1376.0}}
+                      Other, 0x1180fe440, {{0.0, 0.0}, {1032.0, 1376.0}}
+                        Other, 0x1180fe580, {{0.0, 0.0}, {1032.0, 1376.0}}
+                          Other, 0x1180fe6c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                            Other, 0x1180fe800, {{0.0, 0.0}, {1032.0, 1376.0}}
+                              NavigationBar, 0x1180fe940, {{0.0, 32.0}, {1032.0, 54.0}}, identifier: '小禾与安静的九月的日记'
+                                Button, 0x1180fea80, {{10.0, 32.0}, {44.0, 44.0}}, identifier: 'BackButton', label: '小禾与安静的九月'
+                                StaticText, 0x1180febc0, {{423.0, 43.5}, {185.5, 21.0}}, label: '小禾与安静的九月的日记'
+                              Other, 0x1180fc000, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                Other, 0x1180fc140, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                  Other, 0x1180fc280, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                    Other, 0x1180ffac0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                      ScrollView, 0x1180ffc00, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                        Other, 0x1180ffd40, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                          Other, 0x1180ffe80, {{0.0, 0.0}, {1032.0, 140.8}}
+                                        Other, 0x1180fbac0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                        Other, 0x1180fbd40, {{0.0, 86.0}, {1032.0, 141.0}}
+                                          StaticText, 0x1180fbe80, {{156.0, 106.0}, {75.0, 16.0}}, label: 'Sep 9, 2026'
+                                          StaticText, 0x10b480140, {{156.0, 138.0}, {180.5, 20.5}}, label: '原生生命周期测试内容 1'
+                                          Other, 0x10b483d40, {{157.0, 191.0}, {86.5, 16.0}}
+                                            Image, 0x10b482d00, {{157.0, 192.5}, {13.0, 13.0}}, identifier: 'pause.circle', label: 'Pause'
+                                            StaticText, 0x10b483e80, {{157.0, 191.0}, {86.5, 16.0}}, label: '记忆已关闭'
+                                        Other, 0x10b481f40, {{999.0, 86.0}, {30.0, 1258.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x10b482080, {{1026.0, 1218.0}, {3.0, 130.0}}
+                                        Other, 0x10b4817c0, {{999.0, 86.0}, {30.0, 1258.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x10b481680, {{1026.0, 1218.0}, {3.0, 130.0}}
+                              Other, 0x10b4826c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                Other, 0x10b482a80, {{0.0, 0.0}, {1032.0, 1376.0}}
+Path to element:
+ →Application, 0x1180fc3c0, pid: 47571, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x10b480500, pid: 47571, label: 'BlackBox'
+  }

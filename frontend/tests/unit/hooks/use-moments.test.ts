@@ -452,6 +452,21 @@ describe("useMomentActions", () => {
     localStorage.setItem("blackbox_access_token", "account-a-token");
   });
 
+  it("replays the supplied original identity and idempotency key without resolving a new profile", async () => {
+    const requests: Array<{ key: string | null; body: unknown }> = [];
+    server.use(http.post("/api/v1/moments/:momentId/comment", async ({ request }) => {
+      requests.push({ key: request.headers.get("Idempotency-Key"), body: await request.json() });
+      return HttpResponse.json({ id: "comment" });
+    }));
+    const view = renderHook(() => useMomentActions());
+    const intent = { key: "original", profileId: "original-profile", profileName: "Alice", content: "Original text", revision: "draft" };
+    await act(async () => {
+      await view.result.current.addComment("moment", intent);
+      await view.result.current.addComment("moment", intent);
+    });
+    expect(requests).toEqual(Array(2).fill({ key: "original", body: { content: "Original text", user_profile_id: "original-profile" } }));
+  });
+
   it("rejects interactions returned after the authenticated session changes", async () => {
     const responseGate = createDeferred();
     let requestCount = 0;
@@ -520,7 +535,9 @@ describe("useMomentActions", () => {
     });
     let commentRequest!: Promise<MomentInteraction>;
     act(() => {
-      commentRequest = view.result.current.addComment("moment-1", "account a comment");
+      commentRequest = view.result.current.addComment("moment-1", {
+        content: "account a comment", profileId: "profile-a", profileName: "Alice", key: "request-a", revision: "a",
+      });
     });
     await waitFor(() => {
       expect(requestCount).toBe(1);
@@ -532,7 +549,9 @@ describe("useMomentActions", () => {
 
     let currentCommentRequest!: Promise<MomentInteraction>;
     act(() => {
-      currentCommentRequest = view.result.current.addComment("moment-1", "account b comment");
+      currentCommentRequest = view.result.current.addComment("moment-1", {
+        content: "account b comment", profileId: "profile-b", profileName: "Bob", key: "request-b", revision: "b",
+      });
     });
     await waitFor(() => {
       expect(requestCount).toBe(2);
@@ -557,12 +576,29 @@ describe("useMomentActions", () => {
     expect(view.result.current.acting).toBe(false);
   });
 
+  it("sends an explicit target when replaying likes and unlikes", async () => {
+    const targets: boolean[] = [];
+    server.use(http.put("/api/v1/moments/:momentId/like", async ({ request }) => {
+      const body = await request.json() as { liked: boolean };
+      targets.push(body.liked);
+      return HttpResponse.json(body);
+    }));
+    const view = renderHook(() => useMomentActions());
+    await act(async () => {
+      expect(await view.result.current.setLike("moment-1", true)).toBe(true);
+      expect(await view.result.current.setLike("moment-1", true)).toBe(true);
+      expect(await view.result.current.setLike("moment-1", false)).toBe(false);
+      expect(await view.result.current.setLike("moment-1", false)).toBe(false);
+    });
+    expect(targets).toEqual([true, true, false, false]);
+  });
+
   it("keeps acting true until all same-session actions finish", async () => {
     const firstResponseGate = createDeferred();
     const secondResponseGate = createDeferred();
     let requestCount = 0;
     server.use(
-      http.post("/api/v1/moments/:momentId/like", async () => {
+      http.put("/api/v1/moments/:momentId/like", async () => {
         requestCount += 1;
         await (requestCount === 1
           ? firstResponseGate.promise
@@ -575,8 +611,8 @@ describe("useMomentActions", () => {
     let firstAction!: Promise<boolean>;
     let secondAction!: Promise<boolean>;
     act(() => {
-      firstAction = view.result.current.toggleLike("moment-1");
-      secondAction = view.result.current.toggleLike("moment-2");
+      firstAction = view.result.current.setLike("moment-1", true);
+      secondAction = view.result.current.setLike("moment-2", true);
     });
     await waitFor(() => {
       expect(requestCount).toBe(2);

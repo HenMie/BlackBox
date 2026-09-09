@@ -80,7 +80,7 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 4)
-                    .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
                 }
                 ChatInputBar(text: $draft) { image in
                     previewImage = image
@@ -319,7 +319,7 @@ struct ChatView: View {
                     }
                     .buttonStyle(.plain)
                     .opacity(emptyAppeared ? 1 : 0)
-                    .offset(y: emptyAppeared ? 0 : 12)
+                    .offset(y: reduceMotion || emptyAppeared ? 0 : 12)
                     .animation(
                         reduceMotion ? nil : .spring(duration: 0.45).delay(0.18 + Double(index) * 0.06),
                         value: emptyAppeared
@@ -393,14 +393,13 @@ struct ChatView: View {
                 // 历史分页从顶部插入的行不吃这个定向转场。
                 row(for: message, store: store, showsAvatar: message.isMine || isClusterTail)
                     .padding(.top, index == 0 ? 0 : (groupedWithPrev ? 3 : 12))
-                    .transition(
+                    .transition(reduceMotion ? .opacity :
                         .move(edge: .bottom)
                         .combined(with: .opacity)
                         .combined(with: .scale(
                             scale: 0.92,
                             anchor: message.isMine ? .bottomTrailing : .bottomLeading
-                        ))
-                    )
+                        )))
             } else {
                 row(for: message, store: store, showsAvatar: message.isMine || isClusterTail)
                     .padding(.top, index == 0 ? 0 : (groupedWithPrev ? 3 : 12))

@@ -1,0 +1,12 @@
+   Compiling blackbox-api-shell v0.1.0 (/Users/chouann/Documents/code/BlackBox/rust/crates/api-shell)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.36s
+     Running tests/social_worker_faults.rs (rust/target/debug/deps/social_worker_faults-5f061d835a328f3a)
+
+running 5 tests
+test database_commit_failure_rolls_back_content_usage_and_result_before_recovery ... ok
+test killed_worker_and_duplicate_notification_do_not_repeat_paid_request ... ok
+test provider_http_timeout_keeps_partial_text_out_of_saved_content ... ok
+test unavailable_redis_preserves_outbox_then_real_worker_completes_once ... ok
+test wire_failures_are_uncertain_and_never_reinvoke_provider ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.12s

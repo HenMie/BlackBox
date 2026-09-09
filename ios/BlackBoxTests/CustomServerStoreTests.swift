@@ -4,14 +4,18 @@ import XCTest
 /// DEBUG 自定义服务器地址(CustomServerStore)的校验规则:
 /// https 任意地址放行;http 仅回环 / 私网(局域网 IP、Tailscale CGNAT、.local)。
 final class CustomServerStoreTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private var suiteName: String!
 
     override func setUp() {
         super.setUp()
-        CustomServerStore.clear()
+        suiteName = "CustomServerStoreTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
     }
 
     override func tearDown() {
-        CustomServerStore.clear()
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults = nil
         super.tearDown()
     }
 
@@ -45,29 +49,29 @@ final class CustomServerStoreTests: XCTestCase {
         let fallback = try XCTUnwrap(URL(string: "http://127.0.0.1:8080"))
         let custom = try CustomServerStore.validate("https://mac.tail28ec45.ts.net")
 
-        CustomServerStore.save(custom)
+        CustomServerStore.save(custom, defaults: defaults)
 
-        XCTAssertEqual(try CustomServerStore.saved, custom)
+        XCTAssertEqual(try CustomServerStore.read(defaults: defaults), custom)
         #if DEBUG
-        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback), custom)
+        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback, defaults: defaults), custom)
         #else
-        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback), fallback)
+        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback, defaults: defaults), fallback)
         #endif
 
-        CustomServerStore.clear()
-        XCTAssertNil(try CustomServerStore.saved)
-        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback), fallback)
+        CustomServerStore.clear(defaults: defaults)
+        XCTAssertNil(try CustomServerStore.read(defaults: defaults))
+        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback, defaults: defaults), fallback)
     }
 
     func testInvalidSavedValueSurfacesConfigurationError() throws {
         let fallback = try XCTUnwrap(URL(string: "http://127.0.0.1:8080"))
-        UserDefaults.standard.set("http://api.example.com", forKey: CustomServerStore.storageKey)
+        defaults.set("http://api.example.com", forKey: CustomServerStore.storageKey)
 
-        XCTAssertThrowsError(try CustomServerStore.saved)
+        XCTAssertThrowsError(try CustomServerStore.read(defaults: defaults))
         #if DEBUG
-        XCTAssertThrowsError(try CustomServerStore.effectiveBaseURL(fallback: fallback))
+        XCTAssertThrowsError(try CustomServerStore.effectiveBaseURL(fallback: fallback, defaults: defaults))
         #else
-        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback), fallback)
+        XCTAssertEqual(try CustomServerStore.effectiveBaseURL(fallback: fallback, defaults: defaults), fallback)
         #endif
     }
 

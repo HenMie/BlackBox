@@ -296,7 +296,9 @@ describe("MomentCard", () => {
         fireEvent.click(screen.getByRole("button", { name: "post" }));
       });
 
-      expect(onComment).toHaveBeenCalledWith("moment-1", "Refresh me");
+      expect(onComment).toHaveBeenCalledWith("moment-1", expect.objectContaining({
+        content: "Refresh me", profileId: expect.any(String), key: expect.any(String),
+      }));
       expect(commentInput).toHaveValue("");
 
       await act(async () => {

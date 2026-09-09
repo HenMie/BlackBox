@@ -1,0 +1,73 @@
+Attributes: Application, 0x1199abe80, pid: 99761, label: 'BlackBox'
+Element subtree:
+ →Application, 0x1199abe80, pid: 99761, label: 'BlackBox'
+    Window (Main), 0x1199ab200, {{0.0, 0.0}, {1032.0, 1376.0}}
+      Other, 0x1199ab340, {{0.0, 0.0}, {1032.0, 1376.0}}
+        Other, 0x1199ab480, {{0.0, 0.0}, {1032.0, 1376.0}}
+          Other, 0x1199ab5c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+            Other, 0x1199aaf80, {{0.0, 0.0}, {1032.0, 1376.0}}
+              Other, 0x1199a8000, {{0.0, 0.0}, {1032.0, 1376.0}}
+                Other, 0x1199a8140, {{0.0, 0.0}, {1032.0, 1376.0}}
+                  Other, 0x1199a8280, {{0.0, 0.0}, {1032.0, 1376.0}}
+                  Other, 0x1199a83c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                    Other, 0x1199a8500, {{0.0, 0.0}, {1032.0, 1376.0}}
+                      Other, 0x1199a8780, {{0.0, 0.0}, {1032.0, 1376.0}}
+                        Other, 0x1199a8640, {{0.0, 0.0}, {1032.0, 1376.0}}
+                          Other, 0x1199a88c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                            Other, 0x1199a8a00, {{0.0, 0.0}, {1032.0, 1376.0}}
+                              NavigationBar, 0x1199a8b40, {{0.0, 32.0}, {1032.0, 54.0}}, identifier: '动态'
+                                Button, 0x1199a8c80, {{10.0, 32.0}, {44.0, 44.0}}, identifier: 'BackButton', label: '发现'
+                                StaticText, 0x1199a8dc0, {{499.0, 43.5}, {34.0, 21.0}}, label: '动态'
+                              Other, 0x1199a8f00, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                Other, 0x1199a9040, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                  Other, 0x1199a9180, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                    Other, 0x1199a92c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                      ScrollView, 0x10a4e75c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                        Other, 0x10a4e4000, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                          Other, 0x10a4e4140, {{0.0, 0.0}, {1032.0, 140.8}}
+                                        Other, 0x10a4e4280, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                        Other, 0x10a4e43c0, {{0.0, 86.0}, {1032.0, 443.0}}
+                                          Other, 0x10a4e4500, {{166.0, 120.0}, {700.0, 364.0}}
+                                            StaticText, 0x10a4e4780, {{166.0, 120.0}, {177.5, 40.0}}, label: '小禾与安静的九月'
+                                              StaticText, 0x10a4e4640, {{166.0, 120.0}, {40.0, 40.0}}, label: '小禾与安静的九月'
+                                              StaticText, 0x10a4e48c0, {{216.0, 120.0}, {127.5, 19.5}}, label: '小禾与安静的九月'
+                                            Other, 0x10a4e4a00, {{166.0, 168.0}, {700.0, 20.5}}
+                                            StaticText, 0x10a4e4b40, {{166.0, 168.0}, {180.5, 20.5}}, label: '原生生命周期测试内容 1'
+                                            StaticText, 0x10a4e4c80, {{166.0, 196.5}, {26.0, 16.0}}, label: '刚刚'
+                                            Button, 0x10a4e4dc0, {{166.0, 220.5}, {44.0, 44.0}}, label: '点赞,当前 0 个赞'
+                                              Image, 0x10a4e4f00, {{175.5, 236.5}, {13.0, 12.0}}, identifier: 'heart', label: 'Love'
+                                              StaticText, 0x10a4e5040, {{193.8, 234.5}, {8.5, 16.0}}, label: '0'
+                                            Button, 0x10a4e5180, {{230.0, 220.5}, {44.0, 44.0}}, label: '评论,当前 2 条评论'
+                                              Image, 0x10a4e52c0, {{239.0, 236.0}, {14.0, 13.5}}, identifier: 'bubble.left', label: 'Comment Left'
+                                              StaticText, 0x10a4e6f80, {{258.2, 234.5}, {8.5, 16.0}}, label: '2'
+                                            Image, 0x10a4e70c0, {{167.0, 274.0}, {13.0, 13.0}}, identifier: 'pause.circle', label: 'Pause'
+                                            StaticText, 0x10a4e7200, {{167.0, 272.5}, {86.5, 16.0}}, label: '记忆已关闭'
+                                            Other, 0x10a4e7340, {{166.0, 306.5}, {113.5, 77.1}}
+                                              StaticText, 0x10a4e7480, {{166.0, 307.5}, {13.0, 16.0}}, label: '我'
+                                              StaticText, 0x10a4fae40, {{190.0, 307.5}, {77.5, 16.0}}, label: '原生界面验收'
+                                              StaticText, 0x10a4f9e00, {{166.0, 326.5}, {101.5, 20.5}}, label: '响应丢失评论'
+                                              Image, 0x10a4f9f40, {{167.5, 350.5}, {14.0, 13.5}}, identifier: 'bubble.left', label: 'Comment Left'
+                                              StaticText, 0x10a4fa080, {{167.5, 349.0}, {82.0, 16.0}}, label: 'TA 已回复'
+                                              Other, 0x10a4fa1c0, {{166.5, 367.6}, {113.0, 16.0}}
+                                                Image, 0x10a4fa300, {{166.5, 368.0}, {14.5, 14.5}}, identifier: 'bell.slash', label: 'Notifications Off'
+                                                StaticText, 0x10a4fa580, {{166.5, 367.6}, {113.0, 16.0}}, label: '本次未启用通知'
+                                            Other, 0x10a4fa440, {{166.0, 391.6}, {183.0, 38.5}}
+                                              StaticText, 0x10a4fa6c0, {{166.0, 391.6}, {103.5, 16.0}}, label: '小禾与安静的九月'
+                                              StaticText, 0x10a4fa800, {{166.0, 409.6}, {183.0, 20.5}}, label: '原生生命周期测试内容 2'
+                                            TextField, 0x10a4fa940, {{176.0, 454.0}, {628.0, 23.0}}, label: '评论内容', placeholderValue: '说点什么…'
+                                              Other, 0x10a4faa80, {{176.0, 462.5}, {628.0, 11.5}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                                Other, 0x10a4fabc0, {{179.0, 471.0}, {622.0, 3.0}}
+                                            Button, 0x10a4fad00, {{822.0, 440.0}, {44.0, 44.0}}, identifier: 'arrow.up.circle.fill', label: '发送评论', Disabled
+                                        Other, 0x1188d1400, {{999.0, 86.0}, {30.0, 1260.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x1188d21c0, {{1026.0, 903.0}, {3.0, 440.0}}
+                                        Other, 0x1188d2300, {{999.0, 86.0}, {30.0, 1260.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x1188d2440, {{1026.0, 903.0}, {3.0, 440.0}}
+                              Other, 0x1188d2580, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                Other, 0x1188d26c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+Path to element:
+ →Application, 0x1199abe80, pid: 99761, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x1188d0640, pid: 99761, label: 'BlackBox'
+  }

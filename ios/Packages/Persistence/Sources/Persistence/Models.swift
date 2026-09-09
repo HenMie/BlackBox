@@ -197,6 +197,32 @@ public final class PendingRun {
     }
 }
 
+/// 每个服务器、账号、动态和身份的评论草稿及未确认请求。
+@Model
+public final class CachedMomentCommentDraft {
+    @Attribute(.unique) public var id: String
+    public var payload: Data
+
+    public init(id: String, payload: Data) {
+        self.id = id
+        self.payload = payload
+    }
+}
+
+/// Manual social generation intent, saved before submitting a paid task.
+@Model
+public final class CachedSocialGenerationIntent {
+    @Attribute(.unique) public var id: String
+    public var scopeKey: String
+    public var payload: Data
+
+    public init(id: String, scopeKey: String, payload: Data) {
+        self.id = id
+        self.scopeKey = scopeKey
+        self.payload = payload
+    }
+}
+
 public enum PersistenceModelContainer {
     /// App 使用的 ModelContainer 配置(纯模型层,不含 sync 逻辑)。
     public static func makeContainer(inMemory: Bool = false, namespace: String? = nil) throws -> ModelContainer {
@@ -206,6 +232,8 @@ public enum PersistenceModelContainer {
             CachedCharacter.self,
             CursorStore.self,
             PendingRun.self,
+            CachedMomentCommentDraft.self,
+            CachedSocialGenerationIntent.self,
         ])
         let configuration = ModelConfiguration(namespace, schema: schema, isStoredInMemoryOnly: inMemory)
         return try ModelContainer(for: schema, configurations: [configuration])

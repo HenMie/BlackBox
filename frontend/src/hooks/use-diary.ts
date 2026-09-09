@@ -245,11 +245,7 @@ export async function generateDiary(
   characterId: string,
   targetDate: string
 ): Promise<DiaryEntry> {
-  return api<DiaryEntry>("/v1/diary/generate", {
-    method: "POST",
-    body: JSON.stringify({
-      character_id: characterId,
-      target_date: targetDate,
-    }),
-  });
+  const { submitSocialGeneration } = await import("@/lib/social-tasks");
+  await submitSocialGeneration("diary", { character_id: characterId, target_date: targetDate }, crypto.randomUUID());
+  return api<DiaryEntry>(`/v1/diary?character_id=${encodeURIComponent(characterId)}&date=${encodeURIComponent(targetDate)}`);
 }

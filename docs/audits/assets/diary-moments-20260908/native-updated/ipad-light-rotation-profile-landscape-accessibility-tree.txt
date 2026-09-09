@@ -1,0 +1,80 @@
+Attributes: Application, 0x1153b5a40, pid: 60302, label: 'BlackBox'
+Element subtree:
+ →Application, 0x1153b5a40, pid: 60302, label: 'BlackBox'
+    Window (Main), 0x1153b5b80, {{0.0, 0.0}, {1376.0, 1032.0}}
+      Other, 0x1153b4280, {{0.0, 0.0}, {1376.0, 1032.0}}
+        Other, 0x1153b43c0, {{0.0, 0.0}, {1376.0, 1032.0}}
+          Other, 0x1153b4500, {{0.0, 0.0}, {1376.0, 1032.0}}
+            Other, 0x1153b4640, {{0.0, 0.0}, {1376.0, 1032.0}}
+              Other, 0x1153b4780, {{0.0, 0.0}, {1376.0, 1032.0}}
+                Other, 0x1153b48c0, {{0.0, 0.0}, {1376.0, 1032.0}}
+                  Other, 0x1153b4a00, {{0.0, 0.0}, {1376.0, 1032.0}}
+                    Other, 0x1153b4b40, {{0.0, 32.0}, {1376.0, 44.0}}
+                      Button, 0x1153b4c80, {{556.0, 36.0}, {66.0, 36.0}}, identifier: 'bubble.left.and.bubble.right', label: '对话'
+                        Button, 0x1153b4dc0, {{556.0, 36.0}, {66.0, 36.0}}, identifier: 'bubble.left.and.bubble.right', label: '对话'
+                      Button, 0x1153b4f00, {{622.0, 36.0}, {66.0, 36.0}}, identifier: 'person.2', label: '伙伴'
+                        Button, 0x1153b5040, {{622.0, 36.0}, {66.0, 36.0}}, identifier: 'person.2', label: '伙伴'
+                      Button, 0x1153b5180, {{688.0, 36.0}, {66.0, 36.0}}, identifier: 'safari', label: '发现'
+                        Button, 0x1153b52c0, {{688.0, 36.0}, {66.0, 36.0}}, identifier: 'safari', label: '发现'
+                      Button, 0x1153b5400, {{754.0, 36.0}, {66.0, 36.0}}, identifier: 'person.crop.circle', label: '我的', Selected
+                        Button, 0x1153b5540, {{754.0, 36.0}, {66.0, 36.0}}, identifier: 'person.crop.circle', label: '我的', Selected
+                  Other, 0x1153b5680, {{0.0, 0.0}, {1376.0, 1032.0}}
+                    Other, 0x1153b57c0, {{0.0, 0.0}, {1376.0, 1032.0}}
+                      Other, 0x1153b5900, {{0.0, 0.0}, {1376.0, 1032.0}}
+                        Other, 0x1153b7480, {{0.0, 0.0}, {1376.0, 1032.0}}
+                          Other, 0x1153b75c0, {{0.0, 0.0}, {1376.0, 1032.0}}
+                            Other, 0x1153b7700, {{0.0, 0.0}, {1376.0, 1032.0}}
+                              NavigationBar, 0x1153b7840, {{0.0, 32.0}, {1376.0, 106.0}}, identifier: '我的'
+                                StaticText, 0x1153b7980, {{20.0, 89.5}, {64.5, 41.0}}, label: '我的'
+                              Other, 0x1153b7ac0, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                Other, 0x1153b7c00, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                  Other, 0x1153b7d40, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                    Other, 0x1153b7e80, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                      ScrollView, 0x116498f00, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                        Other, 0x116498dc0, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                          Other, 0x116498c80, {{0.0, 0.0}, {1376.0, 140.8}}
+                                        Other, 0x116499f40, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                        Other, 0x11649a080, {{0.0, 138.0}, {1376.0, 501.5}}
+                                          Button, 0x116499b80, {{16.0, 158.0}, {1344.0, 165.5}}, label: '当前身份 原生界面验收,点按切换', value: ui-social-334c3c4b...
+                                            StaticText, 0x116499cc0, {{652.0, 166.0}, {72.0, 72.0}}, label: '原生界面验收'
+                                            StaticText, 0x11649b340, {{640.2, 246.0}, {95.5, 19.5}}, label: '原生界面验收'
+                                            StaticText, 0x116499a40, {{479.2, 273.5}, {417.5, 16.0}}, label: '邮箱', value: ui-social-334c3c4b...
+                                            StaticText, 0x11649b200, {{657.0, 299.5}, {52.0, 16.0}}, label: '切换身份'
+                                            Image, 0x115066940, {{713.0, 303.0}, {5.5, 9.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          Button, 0x115065f40, {{16.0, 343.5}, {1344.0, 46.0}}, label: '设置'
+                                            Image, 0x115065cc0, {{32.0, 357.5}, {18.0, 18.0}}, identifier: 'gearshape', label: 'gearshape'
+                                            StaticText, 0x115067480, {{64.0, 356.8}, {32.0, 19.5}}, label: '设置'
+                                            Image, 0x1150643c0, {{1339.5, 361.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          Button, 0x115064640, {{16.0, 390.0}, {1344.0, 45.5}}, label: '用量统计'
+                                            Image, 0x115066580, {{32.5, 404.5}, {17.0, 17.0}}, identifier: 'gauge', label: 'Dashboard'
+                                            StaticText, 0x1150652c0, {{64.0, 403.0}, {64.0, 19.5}}, label: '用量统计'
+                                            Image, 0x115066a80, {{1339.5, 407.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          Button, 0x1150675c0, {{16.0, 436.0}, {1344.0, 45.5}}, label: '数据备份'
+                                            Image, 0x115067980, {{31.0, 451.5}, {20.0, 14.5}}, identifier: 'externaldrive', label: 'externaldrive'
+                                            StaticText, 0x115064140, {{64.0, 449.0}, {64.0, 19.5}}, label: '数据备份'
+                                            Image, 0x1150657c0, {{1339.5, 453.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          Button, 0x115066800, {{16.0, 482.0}, {1344.0, 45.5}}, label: '人格模板'
+                                            Image, 0x115064b40, {{32.5, 497.5}, {17.0, 14.5}}, identifier: 'text.alignleft', label: 'Align Left'
+                                            StaticText, 0x115066080, {{64.0, 495.0}, {64.0, 19.5}}, label: '人格模板'
+                                            Image, 0x115067840, {{1339.5, 499.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          Button, 0x115067340, {{16.0, 528.0}, {1344.0, 45.5}}, label: '帮助与反馈'
+                                            Image, 0x1150661c0, {{32.5, 542.5}, {17.0, 17.0}}, identifier: 'questionmark.circle', label: 'questionmark.circle'
+                                            StaticText, 0x115065a40, {{64.0, 541.0}, {79.5, 19.5}}, label: '帮助与反馈'
+                                            Image, 0x115065180, {{1339.5, 545.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          Button, 0x115067700, {{16.0, 574.0}, {1344.0, 45.5}}, label: '关于'
+                                            Image, 0x115066440, {{32.5, 588.5}, {17.0, 17.0}}, identifier: 'info.circle', label: 'Info'
+                                            StaticText, 0x1150648c0, {{64.0, 587.0}, {32.0, 19.5}}, label: '关于'
+                                            Image, 0x115066300, {{1339.5, 591.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                        Other, 0x115064000, {{1343.0, 86.0}, {30.0, 916.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x115064780, {{1370.0, 805.5}, {3.0, 537.5}}
+                                        Other, 0x115064c80, {{1343.0, 86.0}, {30.0, 916.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x115065540, {{1370.0, 805.5}, {3.0, 537.5}}
+                              Other, 0x1150666c0, {{0.0, 0.0}, {1376.0, 1032.0}}
+                                Other, 0x106828000, {{0.0, 0.0}, {1376.0, 1032.0}}
+Path to element:
+ →Application, 0x1153b5a40, pid: 60302, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x106828140, pid: 60302, label: 'BlackBox'
+  }

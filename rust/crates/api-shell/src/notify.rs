@@ -24,49 +24,31 @@ pub(crate) fn split_bark_url(url: &str) -> Result<(String, String), String> {
     if url.is_empty() || url.len() > BARK_URL_MAX_LEN {
         return Err("bark url must be 1-500 characters".to_string());
     }
-    let (scheme, rest) = url
-        .split_once("://")
-        .ok_or_else(|| "bark url must start with https://".to_string())?;
-    if scheme != "https" {
-        return Err("bark url must use https".to_string());
-    }
-    let (host_port, key) = rest
-        .split_once('/')
-        .ok_or_else(|| "bark url must include a device key path".to_string())?;
-    let key = key.trim_end_matches('/');
-    if key.is_empty() || key.contains('/') {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "bark url is invalid".to_string())?;
+    blackbox_provider_gateway::validate_custom_base_url(url)
+        .map_err(|_| "bark url must use public HTTPS without embedded credentials".to_string())?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "bark url has no host".to_string())?
+        .trim_end_matches('.');
+    let key = parsed.path().trim_start_matches('/').trim_end_matches('/');
+    if key.is_empty()
+        || key.contains('/')
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
         return Err("bark url path must be a single device key".to_string());
     }
-    let host = host_port.split(':').next().unwrap_or("").to_lowercase();
-    if is_private_or_local_host(&host) {
+    if host.ends_with(".localhost") || host.ends_with(".local") {
         return Err("bark url must not target localhost or private networks".to_string());
     }
-    Ok((format!("https://{host_port}"), key.to_string()))
-}
-
-/// localhost / 回环 / 内网段判定(字符串级,够用且无 DNS 依赖)。
-fn is_private_or_local_host(host: &str) -> bool {
-    if host.is_empty()
-        || host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
+    if let Ok(std::net::IpAddr::V6(ip)) = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>()
+        && let Some(ip) = ip.to_ipv4_mapped()
     {
-        return true;
+        blackbox_provider_gateway::validate_custom_base_url(&format!("https://{ip}"))
+            .map_err(|_| "bark url must not target private networks".to_string())?;
     }
-    if host.starts_with("127.")
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
-        || host.starts_with("169.254.")
-    {
-        return true;
-    }
-    if let Some(rest) = host.strip_prefix("172.")
-        && let Some(second) = rest.split('.').next().and_then(|v| v.parse::<u8>().ok())
-        && (16..=31).contains(&second)
-    {
-        return true;
-    }
-    host == "::1" || host == "[::1]"
+    Ok((parsed.origin().ascii_serialization(), key.to_string()))
 }
 
 /// POST {base}/push 的请求体(Bark 官方 JSON 接口)。
@@ -141,79 +123,6 @@ pub(crate) async fn send_bark_best_effort(pool: &PgPool, user_id: Uuid, title: &
 
 // ─── 事件便捷函数(挂点一行调用;内部 fire-and-forget 由调用方 spawn)───
 
-async fn character_name(pool: &PgPool, character_id: Uuid) -> String {
-    sqlx::query_scalar::<_, String>("SELECT name FROM ai_characters WHERE id = $1")
-        .bind(character_id)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "TA".to_string())
-}
-
-/// TA 自动发布了动态(手动催更不推——用户就在屏幕前等)。
-pub(crate) fn spawn_notify_moment_published(
-    pool: &PgPool,
-    user_id: Uuid,
-    character_id: Uuid,
-    content: &str,
-) {
-    let pool = pool.clone();
-    let content = content.to_string();
-    tokio::spawn(async move {
-        let name = character_name(&pool, character_id).await;
-        send_bark_best_effort(
-            &pool,
-            user_id,
-            &format!("{name} 发了一条新动态"),
-            &excerpt(&content, 60),
-        )
-        .await;
-    });
-}
-
-/// TA 回复了用户的动态评论。
-pub(crate) fn spawn_notify_moment_reply(
-    pool: &PgPool,
-    user_id: Uuid,
-    character_id: Uuid,
-    content: &str,
-) {
-    let pool = pool.clone();
-    let content = content.to_string();
-    tokio::spawn(async move {
-        let name = character_name(&pool, character_id).await;
-        send_bark_best_effort(
-            &pool,
-            user_id,
-            &format!("{name} 回复了你的评论"),
-            &excerpt(&content, 60),
-        )
-        .await;
-    });
-}
-
-/// TA 写好了日记。
-pub(crate) fn spawn_notify_diary_written(
-    pool: &PgPool,
-    user_id: Uuid,
-    character_id: Uuid,
-    content: &str,
-) {
-    let pool = pool.clone();
-    let content = content.to_string();
-    tokio::spawn(async move {
-        let name = character_name(&pool, character_id).await;
-        send_bark_best_effort(
-            &pool,
-            user_id,
-            &format!("{name} 写好了今天的日记"),
-            &excerpt(&content, 60),
-        )
-        .await;
-    });
-}
-
 /// 聊天回复完成:仅在用户开了「聊天回复也推送」子开关时发送。
 /// `character_name` 由调用方传入(聊天上下文里已有,免二次查询)。
 pub(crate) fn spawn_notify_chat_reply(
@@ -272,6 +181,9 @@ mod tests {
             "缺 device key"
         );
         assert!(split_bark_url("https://api.day.app/").is_err());
+        assert!(split_bark_url("https://name:password@api.day.app/key").is_err());
+        assert!(split_bark_url("https://api.day.app/key?other=1").is_err());
+        assert!(split_bark_url("https://api.day.app/key#other").is_err());
         assert!(
             split_bark_url("https://api.day.app/a/b").is_err(),
             "key 不能含路径"
@@ -296,6 +208,11 @@ mod tests {
         assert!(split_bark_url("https://172.31.255.1/key").is_err());
         assert!(split_bark_url("https://169.254.1.1/key").is_err());
         assert!(split_bark_url("https://intranet.local/key").is_err());
+        assert!(split_bark_url("https://intranet.local./key").is_err());
+        assert!(split_bark_url("https://[::1]/key").is_err());
+        assert!(split_bark_url("https://[fc00::1]/key").is_err());
+        assert!(split_bark_url("https://[::ffff:127.0.0.1]/key").is_err());
+        assert!(split_bark_url("https://127.1/key").is_err());
         // 公网 172 段之外(172.32.x)应放行。
         assert!(split_bark_url("https://172.32.0.1/key").is_ok());
     }

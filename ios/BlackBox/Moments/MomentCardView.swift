@@ -1,5 +1,6 @@
 import SwiftUI
 import DesignSystem
+import Networking
 
 /// 动态卡片(朋友圈式):伙伴头像+名字 / 正文 / 相对时间 / 点赞+评论行;
 /// 点「评论」在卡片内展开评论区(用户评论 + TA 的回复)与行内输入,
@@ -10,33 +11,67 @@ struct MomentCardView: View {
     /// 伙伴资料(混合流经 store 名册解析;nil 防御降级"伙伴")。
     let character: CharacterSummary?
     let showsIdentityUI: Bool
-    /// 评论提交失败等行外反馈(toast 由持有 feed 的页面出)。
-    let onError: (String) -> Void
     var isLiking = false
     let onLike: () async -> Void
-    let onComment: (String) async -> Bool
+    var draftStore: MomentCommentDraftStore?
+    var replyTasks: [String: Components.Schemas.SocialGenerationTask] = [:]
+    var replyErrors: [String: String] = [:]
+    var retryingReplyIds: Set<String> = []
+    var onRetryReply: (String) async -> Void = { _ in }
+    var onRefreshReply: () -> Void = {}
+    var memoryError: String?
+    var isSyncingMemory = false
+    var onRetryMemory: () async -> Void = {}
+    var onRefreshMemory: () -> Void = {}
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showComments = false
-    @State private var draft = ""
-    @State private var isSending = false
+    @State private var contentExpanded = false
+    @State private var collapsedContentHeight: CGFloat = 0
+    @State private var fullContentHeight: CGFloat = 0
     @FocusState private var draftFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            Text(card.content)
-                .font(.bbMessage)
-                .foregroundStyle(Color.bbInk)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            contentText
+                .lineLimit(contentExpanded ? nil : 6)
+                .accessibilityElement()
+                .accessibilityLabel(card.content)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if !contentExpanded { collapsedContentHeight = height }
+                }
+                .background {
+                    Text(card.content)
+                        .font(.bbMessage)
+                        .foregroundStyle(Color.bbInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullContentHeight = $0 }
+                }
+            if contentExpanded || fullContentHeight > collapsedContentHeight + 1 {
+                Button {
+                    contentExpanded.toggle()
+                } label: {
+                    Label(contentExpanded ? "收起全文" : "展开全文", systemImage: contentExpanded ? "chevron.up" : "chevron.down")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(contentExpanded ? "已展开" : "已收起")
+            }
             Text(MomentTimeText.string(for: card.publishedAt))
                 .font(.bbCaption)
                 .monospacedDigit()
                 .foregroundStyle(Color.bbSubtext)
             actionBar
+            memoryStatus
             if showComments {
                 commentSection
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(14)
@@ -47,10 +82,17 @@ struct MomentCardView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.bbSeparator, lineWidth: 0.5)
         }
-        .animation(.easeOut(duration: 0.18), value: showComments)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showComments)
     }
 
     // MARK: - 头部
+
+    private var contentText: some View {
+        Text(card.content)
+            .font(.bbMessage)
+            .foregroundStyle(Color.bbInk)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -59,13 +101,11 @@ struct MomentCardView: View {
                 avatarUrl: character?.avatarUrl,
                 size: 40
             )
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(character?.name ?? "伙伴")
                     .font(.bbListTitle)
                     .foregroundStyle(Color.bbInk)
-                Text(card.content.isEmpty ? "" : "发了条动态")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
             }
             Spacer()
         }
@@ -73,6 +113,57 @@ struct MomentCardView: View {
     }
 
     // MARK: - 互动行
+
+    private var memoryStatus: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Label(memoryError ?? memoryLabel, systemImage: memorySymbol)
+                .font(.bbCaption)
+                .foregroundStyle(card.memorySyncStatus == "disabled" ? Color.bbInk : Color.bbSubtext)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if memoryError != nil {
+                Button(action: onRefreshMemory) {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("刷新动态记忆状态")
+            } else if character?.memoryEnabled == true && ["failed", "unconfirmed", "disabled"].contains(card.memorySyncStatus) {
+                Button {
+                    Task { await onRetryMemory() }
+                } label: {
+                    ZStack {
+                        if isSyncingMemory { ProgressView() }
+                        else { Image(systemName: "arrow.triangle.2.circlepath") }
+                    }
+                    .frame(width: 44, height: 44)
+                }
+                .disabled(isSyncingMemory)
+                .accessibilityLabel("同步动态到记忆")
+            }
+        }
+    }
+
+    private var memoryLabel: String {
+        if card.memorySyncStatus == "processing", card.memorySyncError != nil { return "记忆状态暂时无法确认" }
+        switch card.memorySyncStatus {
+        case "pending": return "等待同步到记忆"
+        case "processing": return "记忆同步中"
+        case "completed": return "已同步到记忆"
+        case "failed": return "记忆同步失败"
+        case "disabled": return character?.memoryEnabled == true ? "尚未同步到记忆" : "记忆已关闭"
+        case "unconfirmed": return "历史记忆状态待确认"
+        default: return "记忆状态无法识别"
+        }
+    }
+
+    private var memorySymbol: String {
+        if memoryError != nil || card.memorySyncError != nil { return "exclamationmark.circle" }
+        switch card.memorySyncStatus {
+        case "completed": return "checkmark.circle"
+        case "pending", "processing": return "arrow.triangle.2.circlepath"
+        case "disabled": return "pause.circle"
+        default: return "exclamationmark.circle"
+        }
+    }
 
     private var actionBar: some View {
         HStack(spacing: 20) {
@@ -86,6 +177,7 @@ struct MomentCardView: View {
                 }
                 .font(.bbCaption)
                 .foregroundStyle(card.userLiked ? Color.bbAccent : Color.bbSubtext)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -95,7 +187,6 @@ struct MomentCardView: View {
 
             Button {
                 showComments.toggle()
-                if showComments { draftFocused = true }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "bubble.left")
@@ -104,6 +195,7 @@ struct MomentCardView: View {
                 }
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbSubtext)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -130,9 +222,8 @@ struct MomentCardView: View {
             }
             composer
         }
-        .padding(10)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func commentRow(_ comment: MomentComment) -> some View {
@@ -163,49 +254,128 @@ struct MomentCardView: View {
                 .foregroundStyle(Color.bbInk)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let taskId = comment.replyTaskId {
+                replyStatus(taskId)
+                if replyTasks[taskId]?.status == .completed {
+                    SocialNotificationView(taskId: taskId)
+                }
+            }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
+    private func replyStatus(_ id: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Label(replyErrors[id] ?? replyLabel(id), systemImage: replyErrors[id] == nil ? "bubble.left" : "exclamationmark.triangle")
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbSubtext)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if replyErrors[id] != nil {
+                Button(action: onRefreshReply) {
+                    Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("刷新回复状态")
+            } else if replyTasks[id]?.status == .failed, replyTasks[id]?.retryable == true {
+                Button {
+                    Task { await onRetryReply(id) }
+                } label: {
+                    ZStack {
+                        if retryingReplyIds.contains(id) { ProgressView() }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .frame(width: 44, height: 44)
+                }
+                .disabled(retryingReplyIds.contains(id))
+                .accessibilityLabel("重试 TA 的回复")
+            }
+        }
+    }
+
+    private func replyLabel(_ id: String) -> String {
+        guard let task = replyTasks[id] else { return "正在查询回复状态" }
+        switch task.status {
+        case .queued: return "回复已排队"
+        case .running: return "TA 正在回复"
+        case .completed: return "TA 已回复"
+        case .failed: return "回复失败"
+        case .skipped: return "本次未生成回复"
+        case .uncertain: return "回复结果待核实"
+        }
+    }
+
+    @ViewBuilder
     private var composer: some View {
+        if let draftStore {
+            if let error = draftStore.storageError {
+                HStack {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.bbCaption)
+                    Button {
+                        if draftStore.isLoaded { draftStore.persist() }
+                        else { draftStore.load() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(draftStore.isLoaded ? "保存评论草稿" : "读取评论草稿")
+                }
+                .foregroundStyle(Color.bbDanger)
+            }
+            ForEach(draftStore.pending) { request in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(request.content).font(.bbMessage).textSelection(.enabled)
+                    HStack(alignment: .top) {
+                        Text(draftStore.sendErrors[request.id] ?? "发送结果待确认")
+                            .font(.bbCaption).foregroundStyle(Color.bbSubtext)
+                        Spacer(minLength: 0)
+                        Button {
+                            Task { await draftStore.retry(request) }
+                        } label: {
+                            ZStack {
+                                if draftStore.sendingIds.contains(request.id) { ProgressView() }
+                                else { Image(systemName: "arrow.clockwise") }
+                            }
+                            .frame(width: 44, height: 44)
+                        }
+                        .disabled(draftStore.sendingIds.contains(request.id))
+                        .accessibilityLabel("重试发送原评论")
+                    }
+                }
+            }
+            draftComposer(draftStore)
+        } else {
+            Label("评论身份或本地存储尚未就绪", systemImage: "exclamationmark.circle")
+                .font(.bbCaption).foregroundStyle(Color.bbSubtext)
+        }
+    }
+
+    private func draftComposer(_ draftStore: MomentCommentDraftStore) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("说点什么…", text: $draft, axis: .vertical)
+            TextField("说点什么…", text: Binding(get: { draftStore.text }, set: { draftStore.edit($0) }), axis: .vertical)
+                .accessibilityLabel("评论内容")
                 .font(.bbMessage)
+                .disabled(!draftStore.isLoaded)
                 .focused($draftFocused)
                 .lineLimit(1 ... 4)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            if isSending {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
-                Button {
-                    Task { await send() }
-                } label: {
-                    Text("发送")
-                        .font(.bbCaption.weight(.medium))
-                        .foregroundStyle(MomentCommentValidation.isSubmittable(draft) ? Color.bbAccent : Color.bbSubtext.opacity(0.5))
+            Button {
+                Task { await draftStore.send() }
+            } label: {
+                ZStack {
+                    if !draftStore.sendingIds.isEmpty { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                 }
-                .buttonStyle(.plain)
-                .disabled(!MomentCommentValidation.isSubmittable(draft))
-                .accessibilityLabel("发送评论")
+                .frame(width: 44, height: 44)
+                .foregroundStyle(MomentCommentValidation.isSubmittable(draftStore.text) ? Color.bbAccent : Color.bbSubtext)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(!draftStore.isLoaded || !draftStore.sendingIds.isEmpty || !MomentCommentValidation.isSubmittable(draftStore.text))
+            .accessibilityLabel("发送评论")
         }
     }
 
-    private func send() async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard MomentCommentValidation.isSubmittable(text), !isSending else { return }
-        isSending = true
-        let ok = await onComment(text)
-        isSending = false
-        if ok {
-            draft = ""
-        } else {
-            onError("评论没发出去,稍后再试")
-        }
-    }
 }
 
 #Preview("浅色") {
@@ -223,9 +393,7 @@ struct MomentCardView: View {
             id: "c1", name: "小满", avatarUrl: nil, memoryEnabled: true, diaryEnabled: true, createdAt: .now
         ),
         showsIdentityUI: true,
-        onError: { _ in },
-        onLike: {},
-        onComment: { _ in true }
+        onLike: {}
     )
     .padding(16)
     .background(Color.bbBackground)

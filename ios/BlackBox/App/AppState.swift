@@ -128,7 +128,7 @@ final class AppState {
         } catch {
             guard generation == lifecycleGeneration, !Task.isCancelled else { return }
             // 凭据保留，可显式重试；不能在账号归属未确认时打开其他账号缓存。
-            authState = .failed(message: "暂时无法恢复会话，请检查网络后重试。\n\(error.localizedDescription)")
+            authState = .failed(message: "暂时无法恢复会话，请检查网络后重试。")
         }
     }
 
@@ -155,7 +155,7 @@ final class AppState {
             let namespace = "BlackBox-\(ServerIdentity.storageKey(for: client.baseURL))-\(userId)"
             modelContainer = try PersistenceModelContainer.makeContainer(namespace: namespace)
         } catch {
-            authState = .failed(message: "无法打开本地数据: \(error.localizedDescription)")
+            authState = .failed(message: "无法打开本地数据，请重试。")
             return
         }
         authState = .authenticated

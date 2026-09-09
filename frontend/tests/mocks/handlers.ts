@@ -239,8 +239,8 @@ export const handlers = [
       next_cursor: null,
     })
   ),
-  http.post(`${API}/v1/moments/:id/like`, () =>
-    HttpResponse.json({ liked: true })
+  http.put(`${API}/v1/moments/:id/like`, async ({ request }) =>
+    HttpResponse.json(await request.json())
   ),
   http.post(`${API}/v1/moments/:id/comment`, () =>
     HttpResponse.json({ id: "cmt-1", content: "Nice!" })

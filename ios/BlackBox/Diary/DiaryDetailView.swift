@@ -1,151 +1,145 @@
 import SwiftUI
 import MarkdownUI
+import Networking
 import DesignSystem
 
-/// A1 日记详情页(只读):日期 + 完整 Markdown 正文。
-/// 阅读页,安静克制:纸面背景 + 正文按消息正文的 1.45 行高排,不加花哨装饰。
-/// 不提供任何编辑/删除——TA 的日记只能看(二期决策,互动三期再议)。
-/// 五期:记忆同步失败时在日期下方给出克制的状态行与重试入口
-/// (memoryEnabled=false 时不展示,避免把恒 pending 误导成同步中)。
+/// 日记阅读与独立记忆状态；后台暂停查询，前台重新对账。
 struct DiaryDetailView: View {
     let characterName: String
     let memoryEnabled: Bool
-    let onRetryMemorySync: (String) async -> DiaryEntrySummary?
 
-    @State private var entry: DiaryEntrySummary
-    @State private var retryingMemorySync = false
-    @State private var toast: BBToastMessage?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var store: DiaryDetailStore
+
+    private struct ObservationKey: Equatable {
+        let active: Bool
+        let revision: Int
+    }
 
     init(
         entry: DiaryEntrySummary,
+        characterId: String,
         characterName: String,
         memoryEnabled: Bool,
-        onRetryMemorySync: @escaping (String) async -> DiaryEntrySummary?
+        client: any DiaryTransporting,
+        onSessionExpired: @escaping () -> Void,
+        onUpdate: @escaping (DiaryEntrySummary) -> Void = { _ in }
     ) {
-        _entry = State(initialValue: entry)
         self.characterName = characterName
         self.memoryEnabled = memoryEnabled
-        self.onRetryMemorySync = onRetryMemorySync
+        _store = State(initialValue: DiaryDetailStore(
+            entry: entry, characterId: characterId, client: client,
+            onSessionExpired: onSessionExpired, onUpdate: onUpdate
+        ))
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(entry.displayDate)
+            VStack(alignment: .leading, spacing: 16) {
+                Text(store.entry.displayDate)
                     .font(.bbCaption)
                     .monospacedDigit()
                     .foregroundStyle(Color.bbSubtext)
-                if memoryEnabled {
-                    memorySyncRow
-                }
-                Markdown(entry.content)
+                Markdown(store.entry.content)
                     .markdownTextStyle(\.text) {
+                        // MarkdownUI applies Dynamic Type to this base size internally.
                         FontSize(17)
                         ForegroundColor(Color.bbInk)
                     }
-                    .markdownTextStyle(\.strong) {
-                        FontWeight(.semibold)
+                    .markdownTextStyle(\.strong) { FontWeight(.semibold) }
+                    .markdownTextStyle(\.link) {
+                        ForegroundColor(Color.bbAccent)
+                        UnderlineStyle(.single)
                     }
-                    // 正文行高对齐消息正文的 1.45(共享样式,长文阅读舒适的硬指标)。
                     .bbMessageTextStyle()
                     .textSelection(.enabled)
+                Divider().overlay(Color.bbSeparator)
+                memorySyncRow
+                if let error = store.errorMessage {
+                    HStack(alignment: .top, spacing: 8) {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbDanger)
+                        Spacer(minLength: 0)
+                        Button { store.requestRefresh() } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("刷新日记状态")
+                    }
+                }
+                if let error = store.retryErrorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbDanger)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 20)
+            .padding(20)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .bbPaperBackdrop()
         .navigationTitle("\(characterName)的日记")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .bbToast($toast)
+        .task(id: ObservationKey(active: scenePhase == .active, revision: store.observationRevision)) {
+            guard scenePhase == .active else { store.invalidate(); return }
+            await store.observe()
+        }
+        .onDisappear { store.invalidate() }
     }
 
-    @ViewBuilder
     private var memorySyncRow: some View {
-        switch entry.memorySyncStatus {
-        case "failed":
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.caption)
-                Text("记忆同步未完成,不影响日记内容")
+        HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: syncSymbol)
+                    .accessibilityHidden(true)
+                Text(syncLabel)
                     .font(.bbCaption)
-                Spacer()
-                Button(retryingMemorySync ? "同步中…" : "重试") {
-                    retryMemorySync()
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Color.bbInk)
+            Spacer(minLength: 0)
+            if memoryEnabled && ["failed", "pending", "unconfirmed", "disabled"].contains(store.entry.memorySyncStatus) {
+                Button {
+                    Task { await store.retryMemorySync() }
+                } label: {
+                    ZStack {
+                        if store.isRetrying { ProgressView() }
+                        else { Image(systemName: "arrow.triangle.2.circlepath") }
+                    }
+                    .frame(width: 44, height: 44)
                 }
-                .font(.bbCaption)
-                .disabled(retryingMemorySync)
+                .disabled(store.isRetrying)
+                .accessibilityLabel("同步到记忆")
             }
-            .foregroundStyle(Color.bbSubtext)
-            .accessibilityElement(children: .contain)
-        case "pending", "processing":
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.caption)
-                Text("记忆同步中…")
-                    .font(.bbCaption)
-            }
-            .foregroundStyle(Color.bbSubtext)
-        default:
-            EmptyView()
+        }
+        .foregroundStyle(Color.bbInk)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var syncLabel: String {
+        guard memoryEnabled else { return "记忆已关闭" }
+        if store.entry.memorySyncStatus == "processing", store.entry.memorySyncError != nil {
+            return "记忆状态暂时无法确认"
+        }
+        switch store.entry.memorySyncStatus {
+        case "completed": return "已同步到记忆"
+        case "processing": return "记忆同步中"
+        case "pending": return "等待同步到记忆"
+        case "failed": return "记忆同步失败"
+        case "disabled": return "尚未同步到记忆"
+        case "unconfirmed": return "历史记忆状态待确认"
+        default: return "记忆状态无法识别"
         }
     }
 
-    private func retryMemorySync() {
-        guard !retryingMemorySync else { return }
-        retryingMemorySync = true
-        Task {
-            if let updated = await onRetryMemorySync(entry.id) {
-                entry = updated
-            } else {
-                toast = BBToastMessage("记忆同步未成功，请稍后重试", isError: true)
-            }
-            retryingMemorySync = false
+    private var syncSymbol: String {
+        guard memoryEnabled else { return "pause.circle" }
+        switch store.entry.memorySyncStatus {
+        case "completed": return "checkmark.circle"
+        case "processing", "pending": return "arrow.triangle.2.circlepath"
+        default: return "exclamationmark.circle"
         }
     }
-}
-
-#Preview("浅色") {
-    NavigationStack {
-        DiaryDetailView(
-            entry: DiaryEntrySummary(
-                id: "d1",
-                date: "2026-08-20",
-                content: "# 今天\n\n她问我最近**有没有开心的事**。我想了想,说:\n\n> 下午阳光很好,晒了一会儿太阳。\n\n- 聊了咖啡\n- 聊了周末的安排"
-            ),
-            characterName: "小满", memoryEnabled: false, onRetryMemorySync: { _ in nil }
-        )
-    }
-    .preferredColorScheme(.light)
-}
-
-#Preview("同步失败") {
-    NavigationStack {
-        DiaryDetailView(
-            entry: DiaryEntrySummary(
-                id: "d1",
-                date: "2026-08-20",
-                content: "下午阳光很好,晒了一会儿太阳。",
-                memorySyncStatus: "failed"
-            ),
-            characterName: "小满",
-            memoryEnabled: true, onRetryMemorySync: { _ in nil }
-        )
-    }
-    .preferredColorScheme(.light)
-}
-
-#Preview("深色") {
-    NavigationStack {
-        DiaryDetailView(
-            entry: DiaryEntrySummary(
-                id: "d1",
-                date: "2026-08-20",
-                content: "# 今天\n\n她问我最近**有没有开心的事**。我想了想,说:\n\n> 下午阳光很好,晒了一会儿太阳。"
-            ),
-            characterName: "小满", memoryEnabled: false, onRetryMemorySync: { _ in nil }
-        )
-    }
-    .preferredColorScheme(.dark)
 }

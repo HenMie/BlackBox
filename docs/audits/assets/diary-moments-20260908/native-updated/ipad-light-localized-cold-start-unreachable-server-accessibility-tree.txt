@@ -1,0 +1,20 @@
+Attributes: Application, 0x116055e00, pid: 41041, label: 'BlackBox'
+Element subtree:
+ →Application, 0x116055e00, pid: 41041, label: 'BlackBox'
+    Window (Main), 0x116055cc0, {{0.0, 0.0}, {1032.0, 1376.0}}
+      Other, 0x116056440, {{0.0, 0.0}, {1032.0, 1376.0}}
+        Other, 0x116055f40, {{0.0, 0.0}, {1032.0, 1376.0}}
+          Other, 0x116056080, {{0.0, 0.0}, {1032.0, 1376.0}}
+            Other, 0x1160561c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+              Other, 0x116056580, {{0.0, 0.0}, {1032.0, 1376.0}}
+                Image, 0x116056300, {{491.5, 621.5}, {49.5, 45.0}}, identifier: 'exclamationmark.triangle', label: 'Warning'
+                StaticText, 0x116055900, {{453.0, 621.5}, {126.0, 89.8}}, label: '暂时无法打开'
+                StaticText, 0x116056bc0, {{385.5, 714.2}, {261.0, 18.0}}, label: '暂时无法恢复会话，请检查网络后重试。'
+                Button, 0x116056d00, {{501.0, 752.5}, {30.0, 18.0}}, label: '重试'
+Path to element:
+ →Application, 0x116055e00, pid: 41041, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x116056e40, pid: 41041, label: 'BlackBox'
+  }

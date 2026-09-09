@@ -372,8 +372,9 @@ data: <单行 JSON>
 - `POST /moments/generate`：为指定 `character_id` 触发 TA 发一条动态，
   200 返回 `MomentResponse`；`trigger_type` 缺省 `manual`，限
   `manual|random|event`，否则 422。
-- `POST /moments/{moment_id}/like`：点赞切换（toggle），201 返回
-  `LikeMomentResponse { liked }`，`liked` 为操作后的状态。
+- `PUT /moments/{moment_id}/like`：提交 `MomentLikeUpdate { liked }` 目标状态，
+  200 返回 `LikeMomentResponse { liked }`；同目标重放不反转、不重复计数。
+  旧 POST 切换接口已移除，API 与客户端需同步升级。
 - `POST /moments/{moment_id}/comment`：发表评论，201 返回
   `MomentInteractionResponse`。请求体
   `MomentCommentCreate { content, user_profile_id }`：`content` 1–2000 字符，

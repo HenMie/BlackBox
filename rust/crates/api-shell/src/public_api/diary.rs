@@ -1,14 +1,10 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
 };
-use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
-    TextRuntimeResolver, execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
-};
-use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use reqwest::{Client, Method as ReqwestMethod};
+use reqwest::Method as ReqwestMethod;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
@@ -16,17 +12,17 @@ use uuid::Uuid;
 
 use super::{
     error::{ApiError, ErrorBody},
+    idempotency,
     middleware::AuthUser,
-    model_config::resolve_task_generation_config,
     prompts::{
         build_scope_generation_variable_context, load_scope_template_blocks,
         render_preview_prep_response, rendered_template_sections, resolve_scope_prompt_template_id,
     },
 };
-use crate::effective_active_message_queries::all_owned_conversation_effective_messages_cte;
 use crate::{
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
+    social_tasks::{SocialGenerationTask, SocialTaskKind, SubmitSocialTask, submit_task},
 };
 
 const DEFAULT_DIARY_PROMPT: &str = "你是一位AI角色，正在为你的用户写一篇私人日记。\
@@ -57,7 +53,13 @@ pub struct DiaryDatesQuery {
     pub month: u32,
 }
 
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Deserialize)]
+pub struct DiaryRecentQuery {
+    pub character_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DiaryGenerateRequest {
     pub character_id: Uuid,
     pub target_date: NaiveDate,
@@ -86,6 +88,19 @@ pub struct DiaryListResponse {
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct DiaryDateListResponse {
     pub dates: Vec<NaiveDate>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct DiaryPreviewResponse {
+    pub id: Uuid,
+    pub entry_date: NaiveDate,
+    /// Display excerpt only; read the date endpoint for the full diary.
+    pub excerpt: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct DiaryPreviewListResponse {
+    pub entries: Vec<DiaryPreviewResponse>,
 }
 
 #[derive(Debug, Clone)]
@@ -205,134 +220,12 @@ fn ensure_character_owned_query() -> &'static str {
     "SELECT id FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
 }
 
-fn diary_exists_query() -> &'static str {
-    "SELECT id FROM ai_diary_entries \
-     WHERE user_id = $1 AND character_id = $2 AND entry_date = $3 LIMIT 1"
-}
-
-fn diary_interactions_query() -> String {
-    let effective_messages_cte = all_owned_conversation_effective_messages_cte();
-    format!(
-        "{effective_messages_cte}\
-         SELECT EXISTS ( \
-           SELECT 1 FROM chat_messages messages \
-           JOIN effective_active_messages active \
-             ON messages.id = active.id \
-            AND messages.conversation_id = active.conversation_id \
-           WHERE messages.created_at >= (($3::date)::timestamp AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')) \
-             AND messages.created_at < ((($3::date + INTERVAL '1 day')::timestamp) AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')) \
-         ) AS has_interactions"
-    )
-}
-
-fn insert_diary_entry_query() -> &'static str {
+pub(crate) fn insert_diary_entry_query() -> &'static str {
     "INSERT INTO ai_diary_entries \
      (id, user_id, character_id, entry_date, content, scope, memory_sync_status) \
      VALUES ($1, $2, $3, $4, $5, 'diary', 'pending') \
      RETURNING id, user_id, character_id, entry_date, content, scope, created_at, \
                memory_sync_status, memory_operation_id, memory_sync_error"
-}
-
-fn normalize_cache_prompt_tokens(
-    prompt_tokens: u32,
-    cache_write_prompt_tokens: u32,
-    cache_read_prompt_tokens: u32,
-) -> (u32, u32) {
-    if prompt_tokens == 0 {
-        return (0, 0);
-    }
-    let normalized_write = cache_write_prompt_tokens.min(prompt_tokens);
-    let remaining_prompt = prompt_tokens.saturating_sub(normalized_write);
-    let normalized_read = cache_read_prompt_tokens.min(remaining_prompt);
-    (normalized_write, normalized_read)
-}
-
-fn calculate_estimated_cost(
-    prompt_tokens: u32,
-    cache_write_prompt_tokens: u32,
-    cache_read_prompt_tokens: u32,
-    completion_tokens: u32,
-    pricing: &Pricing,
-) -> f64 {
-    let (normalized_write, normalized_read) = normalize_cache_prompt_tokens(
-        prompt_tokens,
-        cache_write_prompt_tokens,
-        cache_read_prompt_tokens,
-    );
-    let regular_prompt_tokens = prompt_tokens
-        .saturating_sub(normalized_write)
-        .saturating_sub(normalized_read);
-    let prompt_cost = (f64::from(regular_prompt_tokens) * pricing.input_price_per_million
-        + f64::from(normalized_write) * pricing.cache_write_input_price_per_million
-        + f64::from(normalized_read) * pricing.cache_read_input_price_per_million)
-        / 1_000_000.0;
-    let completion_cost =
-        (f64::from(completion_tokens) * pricing.output_price_per_million) / 1_000_000.0;
-    prompt_cost + completion_cost
-}
-
-fn token_i32(value: u32, field: &str) -> Result<i32, ApiError> {
-    i32::try_from(value).map_err(|_| ApiError::internal(format!("{field} is out of range")))
-}
-
-fn token_usage_from_text_execution(
-    user_id: Uuid,
-    execution: &ExecutedTextRuntime,
-) -> TokenUsageLedgerWrite {
-    let pricing = &execution.resolved.pricing;
-    TokenUsageLedgerWrite {
-        user_id,
-        conversation_id: None,
-        model_preset_id: Some(pricing.model_preset_id),
-        provider: execution.response.provider.to_string(),
-        model: execution.response.model.clone(),
-        task_type: "diary".to_string(),
-        prompt_tokens: execution.response.prompt_tokens,
-        cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
-        cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
-        completion_tokens: execution.response.completion_tokens,
-        total_tokens: execution.response.total_tokens,
-        estimated_cost: calculate_estimated_cost(
-            execution.response.prompt_tokens,
-            execution.response.cache_write_prompt_tokens,
-            execution.response.cache_read_prompt_tokens,
-            execution.response.completion_tokens,
-            &pricing.pricing,
-        ),
-    }
-}
-
-async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Result<(), ApiError> {
-    sqlx::query(
-        "INSERT INTO token_usage_ledger \
-         (id, user_id, conversation_id, model_preset_id, provider, model, task_type, \
-          prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens, \
-          completion_tokens, total_tokens, estimated_cost, has_split_cache_tokens) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(usage.user_id)
-    .bind(usage.conversation_id)
-    .bind(usage.model_preset_id)
-    .bind(&usage.provider)
-    .bind(&usage.model)
-    .bind(&usage.task_type)
-    .bind(token_i32(usage.prompt_tokens, "prompt_tokens")?)
-    .bind(token_i32(
-        usage.cache_write_prompt_tokens,
-        "cache_write_prompt_tokens",
-    )?)
-    .bind(token_i32(
-        usage.cache_read_prompt_tokens,
-        "cache_read_prompt_tokens",
-    )?)
-    .bind(token_i32(usage.completion_tokens, "completion_tokens")?)
-    .bind(token_i32(usage.total_tokens, "total_tokens")?)
-    .bind(usage.estimated_cost)
-    .execute(pool)
-    .await
-    .map(|_| ())
-    .map_err(|_| ApiError::internal("Failed to record token usage"))
 }
 
 fn build_diary_generation_prompt(target_date: NaiveDate, memory_text: &str) -> String {
@@ -374,7 +267,7 @@ fn diary_template_binding_query() -> &'static str {
 /// system 前导换成渲染后的模板 system 块(经 preview 渲染器,与模板编辑器
 /// 预览同源),非 system 块以 [role] 段落追加;未绑定 / 无 system 块时保留
 /// 硬编码 DEFAULT_DIARY_PROMPT(未绑定用户零行为变化)。日期/记忆段不变。
-async fn build_diary_generation_prompt_with_template(
+pub(crate) async fn build_diary_generation_prompt_with_template(
     pool: &PgPool,
     user_id: Uuid,
     character_id: Uuid,
@@ -440,41 +333,6 @@ async fn ensure_character_owned(
     Ok(())
 }
 
-async fn diary_exists(
-    pool: &PgPool,
-    user_id: Uuid,
-    character_id: Uuid,
-    entry_date: NaiveDate,
-) -> Result<bool, ApiError> {
-    sqlx::query(diary_exists_query())
-        .bind(user_id)
-        .bind(character_id)
-        .bind(entry_date)
-        .fetch_optional(pool)
-        .await
-        .map(|row| row.is_some())
-        .map_err(|_| ApiError::internal("Failed to load diary entry"))
-}
-
-async fn has_diary_interactions(
-    pool: &PgPool,
-    user_id: Uuid,
-    character_id: Uuid,
-    target_date: NaiveDate,
-    user_timezone: &str,
-) -> Result<bool, ApiError> {
-    let query = diary_interactions_query();
-    let row = sqlx::query(&query)
-        .bind(user_id)
-        .bind(character_id)
-        .bind(target_date)
-        .bind(user_timezone)
-        .fetch_one(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load diary interaction context"))?;
-    Ok(row.get("has_interactions"))
-}
-
 fn map_hindsight_error(error: HindsightError) -> ApiError {
     eprintln!("Hindsight request failed: {error}");
     ApiError {
@@ -484,7 +342,7 @@ fn map_hindsight_error(error: HindsightError) -> ApiError {
     }
 }
 
-async fn load_recent_memory_context(
+pub(crate) async fn load_recent_memory_context(
     state: &AppState,
     pool: &PgPool,
     user_id: Uuid,
@@ -504,9 +362,7 @@ async fn load_recent_memory_context(
         return Ok(String::new());
     }
     let bank_id = memory_bank_id(user_id, character_id);
-    // Hindsight 不可用时降级为空记忆上下文:日记生成不依赖记忆召回,
-    // 仅 DB 等非 Hindsight 错误向上传播。
-    if let Err(error) = state
+    state
         .hindsight
         .bank_request(
             ReqwestMethod::PUT,
@@ -516,11 +372,14 @@ async fn load_recent_memory_context(
             Some(json!({"name": character.get::<String, _>("name")})),
         )
         .await
-    {
-        eprintln!("Hindsight bank upsert failed, diary memory recall degraded: {error}");
-        return Ok(String::new());
-    }
-    let response = match state.hindsight.bank_request(
+        .map_err(|error| {
+            ApiError::with_code(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "memory_recall_failed",
+                error.public_detail(),
+            )
+        })?;
+    let response = state.hindsight.bank_request(
         ReqwestMethod::POST,
         &bank_id,
         &["memories", "recall"],
@@ -531,25 +390,14 @@ async fn load_recent_memory_context(
             "max_tokens": 2048,
             "prefer_observations": true
         })),
-    ).await {
-        Ok(response) => response,
-        Err(error) => {
-            eprintln!("Hindsight memory recall failed, diary memory context degraded: {error}");
-            return Ok(String::new());
-        }
-    };
-    let Some(results) = response.get("results").and_then(Value::as_array) else {
-        eprintln!("Hindsight recall response is missing results, diary memory context degraded");
-        return Ok(String::new());
-    };
-    Ok(results
-        .iter()
-        .filter_map(|item| item.get("text").and_then(Value::as_str))
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(|text| format!("- {text}"))
-        .collect::<Vec<_>>()
-        .join("\n"))
+    ).await.map_err(|error| ApiError::with_code(StatusCode::SERVICE_UNAVAILABLE, "memory_recall_failed", error.public_detail()))?;
+    crate::hindsight::recall_context_text(response).map_err(|error| {
+        ApiError::with_code(
+            StatusCode::BAD_GATEWAY,
+            "memory_recall_invalid",
+            error.public_detail(),
+        )
+    })
 }
 
 /// retain 失败落库 failed + 公开安全错误(不含 URL / token / 内部细节),
@@ -677,7 +525,8 @@ async fn refresh_diary_sync_statuses(
     let rows = sqlx::query(
         "SELECT id, memory_operation_id FROM ai_diary_entries
          WHERE user_id = $1 AND character_id = $2
-           AND memory_sync_status = 'processing' AND memory_operation_id IS NOT NULL",
+           AND memory_sync_status = 'processing' AND memory_operation_id IS NOT NULL
+           AND NOT EXISTS(SELECT 1 FROM social_memory_jobs WHERE diary_entry_id=ai_diary_entries.id)",
     )
     .bind(user_id)
     .bind(character_id)
@@ -746,43 +595,6 @@ async fn refresh_diary_sync_statuses(
         }
     }
     Ok(())
-}
-
-async fn execute_main_chat_text_runtime(
-    state: &AppState,
-    pool: &PgPool,
-    user_id: Uuid,
-    prompt: &str,
-) -> Result<ExecutedTextRuntime, ApiError> {
-    let encryption_key = state
-        .encryption_key_b64
-        .as_deref()
-        .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))?;
-    let generation = resolve_task_generation_config(pool, user_id, "diary").await?;
-    let runtime_request = SqlxTextRuntimeResolver::new(pool.clone())
-        .resolve_for_preset(user_id, "diary", generation.model_preset_id)
-        .await
-        .map_err(|error| ApiError::conflict(format!("Diary model resolution failed: {error}")))?;
-    let resolved = resolve_text_runtime_request(
-        runtime_request,
-        encryption_key,
-        state.openai_compat_litellm_enabled,
-    )
-    .map_err(|error| ApiError::conflict(format!("Diary model configuration failed: {error}")))?;
-    execute_text_runtime_with_thinking_mode(
-        &Client::new(),
-        resolved,
-        prompt,
-        TextRuntimeGenerationOptions {
-            max_tokens: generation.max_tokens,
-            temperature: generation.temperature,
-            top_p: generation.top_p,
-            reasoning_effort: generation.reasoning_effort.as_deref(),
-            thinking_mode: &generation.thinking_mode,
-        },
-    )
-    .await
-    .map_err(|error| ApiError::internal(format!("Diary generation failed: {error}")))
 }
 
 #[utoipa::path(
@@ -864,6 +676,46 @@ pub async fn list_diary_entries(
 
 #[utoipa::path(
     get,
+    path = "/api/v1/diary/recent",
+    tag = "diary",
+    params(("character_id" = Uuid, Query, description = "Character id")),
+    responses(
+        (status = 200, description = "Latest three diary excerpts, newest first; each excerpt contains at most 240 characters", body = DiaryPreviewListResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_recent_diary_entries(
+    Query(query): Query<DiaryRecentQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<DiaryPreviewListResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    ensure_character_owned(pool, query.character_id, user.id).await?;
+    let rows = sqlx::query(
+        "SELECT id, entry_date, LEFT(content, 240) AS excerpt FROM ai_diary_entries \
+         WHERE user_id = $1 AND character_id = $2 ORDER BY entry_date DESC LIMIT 3",
+    )
+    .bind(user.id)
+    .bind(query.character_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load recent diary entries"))?;
+    Ok(Json(DiaryPreviewListResponse {
+        entries: rows
+            .into_iter()
+            .map(|row| DiaryPreviewResponse {
+                id: row.get("id"),
+                entry_date: row.get("entry_date"),
+                excerpt: row.get("excerpt"),
+            })
+            .collect(),
+    }))
+}
+
+#[utoipa::path(
+    get,
     path = "/api/v1/diary/dates",
     tag = "diary",
     params(
@@ -906,81 +758,43 @@ pub async fn list_diary_dates(
     path = "/api/v1/diary/generate",
     tag = "diary",
     request_body = DiaryGenerateRequest,
+    params(("Idempotency-Key" = String, Header, description = "Stable key for this generation request")),
     responses(
-        (status = 200, description = "Diary entry generated for the target date", body = DiaryEntryResponse),
+        (status = 202, description = "Persistent diary task accepted or replayed", body = SocialGenerationTask),
+        (status = 400, description = "Missing or invalid idempotency key", body = ErrorBody),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Character not found", body = ErrorBody),
-        (status = 409, description = "Generation skipped: entry already exists or the date had no interactions", body = ErrorBody),
+        (status = 409, description = "Idempotency key parameter conflict", body = ErrorBody),
     ),
     security(("bearer_auth" = []))
 )]
 pub async fn generate_diary(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<DiaryGenerateRequest>,
-) -> Result<Json<DiaryEntryResponse>, ApiError> {
-    generate_diary_closeout(&state, &user, body).await.map(Json)
-}
-
-pub async fn generate_diary_closeout(
-    state: &AppState,
-    user: &AuthUser,
-    body: DiaryGenerateRequest,
-) -> Result<DiaryEntryResponse, ApiError> {
-    let pool = db_pool(state)?;
-    ensure_character_owned(pool, body.character_id, user.id).await?;
-    if diary_exists(pool, user.id, body.character_id, body.target_date).await? {
-        return Err(ApiError::conflict(
-            "Diary generation skipped: already_exists",
-        ));
-    }
-    if !has_diary_interactions(
-        pool,
-        user.id,
-        body.character_id,
-        body.target_date,
-        &user.timezone,
-    )
-    .await?
-    {
-        return Err(ApiError::conflict(
-            "Diary generation skipped: no_interactions",
-        ));
-    }
-    let memory_text =
-        load_recent_memory_context(state, pool, user.id, body.character_id, body.target_date)
-            .await?;
-    let prompt = build_diary_generation_prompt_with_template(
-        pool,
-        user.id,
-        body.character_id,
-        &user.timezone,
-        body.target_date,
-        &memory_text,
+) -> Result<(StatusCode, Json<SocialGenerationTask>), ApiError> {
+    let key = idempotency::required_key(&headers)?;
+    let pool = db_pool(&state)?;
+    let mut tx = pool.begin().await?;
+    let task = submit_task(
+        &mut tx,
+        &SubmitSocialTask {
+            user_id: user.id,
+            character_id: body.character_id,
+            kind: SocialTaskKind::Diary,
+            business_key: format!("{}:{}", body.character_id, body.target_date),
+            target_date: Some(body.target_date),
+            source_interaction_id: None,
+            input: serde_json::to_value(&body)
+                .map_err(|_| ApiError::internal("Failed to encode diary request"))?,
+        },
+        &key,
+        Utc::now(),
     )
     .await?;
-    let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
-    let usage = token_usage_from_text_execution(user.id, &execution);
-    insert_token_usage(pool, &usage).await?;
-
-    let row = sqlx::query(insert_diary_entry_query())
-        .bind(Uuid::new_v4())
-        .bind(user.id)
-        .bind(body.character_id)
-        .bind(body.target_date)
-        .bind(execution.response.content.trim())
-        .fetch_one(pool)
-        .await
-        .map_err(|err| {
-            if matches!(err, sqlx::Error::Database(ref db_err) if db_err.is_unique_violation()) {
-                ApiError::conflict("Diary generation skipped: already_exists")
-            } else {
-                ApiError::internal("Failed to create diary entry")
-            }
-        })?;
-    let entry = row_to_diary_entry(row);
-    let entry = retain_diary_memory(state, pool, user.id, &entry).await?;
-    Ok(response_from_entry(entry))
+    tx.commit().await?;
+    Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
 #[utoipa::path(
@@ -1005,6 +819,11 @@ pub async fn retry_diary_memory_sync(
 ) -> Result<Json<DiaryEntryResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let entry = get_user_diary_entry(pool, user.id, entry_id).await?;
+    if crate::social_memory::retry(pool, user.id, entry_id, Utc::now()).await? {
+        return Ok(Json(response_from_entry(
+            get_user_diary_entry(pool, user.id, entry_id).await?,
+        )));
+    }
     let character = sqlx::query("SELECT COALESCE(memory_enabled, FALSE) AS memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
         .bind(entry.character_id)
         .bind(user.id)
@@ -1062,10 +881,10 @@ mod tests {
     use super::{
         DEFAULT_DIARY_PROMPT, DiaryEntryRow, DiaryGenerateRequest, DiaryListQuery,
         build_diary_generation_prompt, compose_diary_generation_prompt, diary_dates_query,
-        diary_entries_range_query, diary_entry_by_date_query, diary_exists_query,
-        diary_interactions_query, ensure_character_owned_query, generate_diary, get_diary_by_date,
-        insert_diary_entry_query, last_day_of_month, list_diary_dates, list_diary_entries,
-        response_from_entry, validate_diary_list_range, validate_diary_month,
+        diary_entries_range_query, diary_entry_by_date_query, ensure_character_owned_query,
+        generate_diary, get_diary_by_date, insert_diary_entry_query, last_day_of_month,
+        list_diary_dates, list_diary_entries, response_from_entry, validate_diary_list_range,
+        validate_diary_month,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
 
@@ -1183,28 +1002,6 @@ mod tests {
         assert!(prompt.contains("[user]\n补充段"), "role 块仍然追加");
     }
 
-    #[test]
-    fn diary_public_generation_uses_database_timezone_day_bounds_for_interaction_probe() {
-        let query = diary_interactions_query();
-        assert!(query.contains("$3::date"));
-        assert!(query.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
-        assert!(query.contains("INTERVAL '1 day'"));
-        assert!(query.contains("conversations.active_message_id"));
-        assert!(query.contains("head.deleted_at IS NULL"));
-        assert!(query.contains("parent.deleted_at IS NULL"));
-        assert!(!query.contains("conversations.status"));
-        assert!(query.contains("SELECT EXISTS"));
-        assert!(query.contains("JOIN effective_active_messages active"));
-        assert!(query.contains("messages.id = active.id"));
-        assert!(query.contains("messages.conversation_id = active.conversation_id"));
-        assert!(!query.contains("messages.conversation_id IN"));
-        let cte_end = query
-            .find("SELECT EXISTS")
-            .expect("interaction query should follow the recursive CTE");
-        assert!(!query[..cte_end].contains("messages.created_at"));
-        assert!(query[cte_end..].contains("messages.created_at"));
-    }
-
     #[tokio::test]
     async fn get_diary_by_date_valid_request_reaches_db_pool_boundary() {
         let err = get_diary_by_date(
@@ -1228,6 +1025,10 @@ mod tests {
         let err = generate_diary(
             State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::from_iter([(
+                axum::http::HeaderName::from_static("idempotency-key"),
+                axum::http::HeaderValue::from_static("diary-test"),
+            )]),
             Json(DiaryGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
                     .expect("uuid should parse"),
@@ -1247,10 +1048,8 @@ mod tests {
         let range = diary_entries_range_query();
         let dates = diary_dates_query();
         let joined = format!(
-            "{by_date} {range} {dates} {} {} {} {}",
+            "{by_date} {range} {dates} {} {}",
             ensure_character_owned_query(),
-            diary_exists_query(),
-            diary_interactions_query(),
             insert_diary_entry_query(),
         );
 
@@ -1270,10 +1069,6 @@ mod tests {
         assert!(!dates.contains("ORDER BY entry_date DESC"));
 
         assert!(joined.contains("FROM ai_characters"));
-        assert!(joined.contains("FROM chat_messages"));
-        assert!(joined.contains("head.deleted_at IS NULL"));
-        assert!(joined.contains("parent.deleted_at IS NULL"));
-        assert!(joined.contains("AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')"));
         assert!(joined.contains("INSERT INTO ai_diary_entries"));
         assert!(joined.contains("'diary'"));
         assert!(by_date.contains("memory_sync_status"));
@@ -1418,25 +1213,14 @@ mod tests {
         }
     }
 
-    async fn test_pool() -> Option<PgPool> {
-        let url = std::env::var("BLACKBOX_TEST_DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://blackbox:blackbox@localhost:5432/blackbox".to_owned());
-        let pool = match sqlx::postgres::PgPoolOptions::new()
+    async fn test_pool() -> PgPool {
+        let url = std::env::var("BLACKBOX_SOCIAL_TEST_DATABASE_URL")
+            .expect("Set an isolated migrated PostgreSQL URL");
+        sqlx::postgres::PgPoolOptions::new()
             .max_connections(4)
             .connect(&url)
             .await
-        {
-            Ok(pool) => pool,
-            Err(err) => {
-                eprintln!("skipping diary memory db test: postgres unreachable: {err}");
-                return None;
-            }
-        };
-        if let Err(err) = sqlx::query("SELECT 1").execute(&pool).await {
-            eprintln!("skipping diary memory db test: probe query failed: {err}");
-            return None;
-        }
-        Some(pool)
+            .expect("Isolated diary memory database must be available")
     }
 
     fn state_with(pool: &PgPool, hindsight: Arc<dyn HindsightPort>) -> AppState {
@@ -1520,14 +1304,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn diary_memory_recall_failure_degrades_to_empty_context() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
+    async fn diary_memory_recall_failure_is_explicit() {
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let state = state_with(&pool, Arc::new(ScriptedHindsight::failing()));
 
-        let context = load_recent_memory_context(
+        let error = load_recent_memory_context(
             &state,
             &pool,
             user_id,
@@ -1535,17 +1318,17 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"),
         )
         .await
-        .expect("recall failure must degrade instead of failing diary generation");
+        .expect_err("recall failure must remain visible");
 
-        assert_eq!(context, "", "recall failure yields an empty memory context");
+        assert!(error.status.is_server_error());
+        assert!(!error.detail.contains("bb-secret"));
         cleanup_memory_test_user(&pool, user_id).await;
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn diary_retain_failure_marks_failed_without_failing_generation() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let entry_id =
             insert_memory_test_entry(&pool, user_id, character_id, "pending", None).await;
@@ -1576,10 +1359,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn diary_retain_success_marks_processing_with_operation_id() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let entry_id =
             insert_memory_test_entry(&pool, user_id, character_id, "pending", None).await;
@@ -1611,10 +1393,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn diary_retain_skipped_when_memory_disabled_keeps_pending() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, false).await;
         let entry_id =
             insert_memory_test_entry(&pool, user_id, character_id, "pending", None).await;
@@ -1637,10 +1418,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn get_diary_by_date_reconciles_processing_operation_on_read() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let operation_id = Uuid::new_v4();
         let entry_id = insert_memory_test_entry(
@@ -1680,10 +1460,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn retry_diary_memory_sync_rejects_when_memory_disabled() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, false).await;
         let entry_id =
             insert_memory_test_entry(&pool, user_id, character_id, "failed", Some(Uuid::new_v4()))
@@ -1701,10 +1480,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn retry_diary_memory_sync_rejects_other_users_entry() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let entry_id = insert_memory_test_entry(&pool, user_id, character_id, "failed", None).await;
         let (stub, _) = ScriptedHindsight::succeeding(None);
@@ -1720,10 +1498,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn retry_diary_memory_sync_retries_failed_operation() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let operation_id = Uuid::new_v4();
         let entry_id =
@@ -1756,10 +1533,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn retry_diary_memory_sync_full_retain_when_no_operation_id() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let entry_id = insert_memory_test_entry(&pool, user_id, character_id, "failed", None).await;
         let (stub, requests) = ScriptedHindsight::succeeding(None);
@@ -1787,10 +1563,9 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "requires isolated migrated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
     async fn retry_diary_memory_sync_rejects_completed_entry() {
-        let Some(pool) = test_pool().await else {
-            return;
-        };
+        let pool = test_pool().await;
         let (user_id, character_id) = insert_memory_test_character(&pool, true).await;
         let entry_id =
             insert_memory_test_entry(&pool, user_id, character_id, "completed", None).await;

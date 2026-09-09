@@ -8,6 +8,10 @@ final class DesignAccessibilityTests: XCTestCase {
         let pairs: [(Color, Color)] = [
             (.bbInk, .bbBackground), (.bbSubtext, .bbBackground),
             (.bbOnAccent, .bbAccent), (.bbAccent, .bbBackground),
+            (.bbSubtext, .bbCard), (.bbDanger, .bbCard),
+            (.bbInk, Color(uiColor: .secondarySystemGroupedBackground)),
+            (.bbSubtext, Color(uiColor: .secondarySystemGroupedBackground)),
+            (.bbSubtext, Color(uiColor: .systemGroupedBackground)),
         ]
         for style: UIUserInterfaceStyle in [.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)

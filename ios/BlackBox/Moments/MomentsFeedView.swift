@@ -1,5 +1,6 @@
 import SwiftUI
 import DesignSystem
+import Networking
 
 /// 动态 feed 页(三期):动态 Tab(全部伙伴混合流)与伙伴主页「查看全部」
 /// (单伙伴过滤流)复用同一页面。卡片内展开评论/互动,无详情页层级;
@@ -15,9 +16,16 @@ struct MomentsFeedView: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    private struct ReplyObservationKey: Equatable {
+        let active: Bool
+        let ids: [String]
+        let revision: Int
+    }
 
     @State private var store: MomentsFeedStore?
-    @State private var toast: BBToastMessage?
+    @State private var drafts: [String: MomentCommentDraftStore] = [:]
     /// 首屏卡片错落入场标记(只置真一次,刷新插入的卡片不重播)。
     @State private var appeared = false
 
@@ -27,9 +35,11 @@ struct MomentsFeedView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
-            .task { await prepareAndLoad() }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await prepareAndLoad() }
+                else { store?.cancelPendingRefreshes() }
+            }
             .refreshable { await store?.load() }
-            .bbToast($toast)
             .onDisappear { store?.cancelPendingRefreshes() }
     }
 
@@ -76,7 +86,7 @@ struct MomentsFeedView: View {
 
     private var feedList: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            LazyVStack(spacing: 12) {
                 if let error = store?.errorMessage {
                     BBInlineError(error)
                     Button("重新加载") { Task { await store?.load() } }
@@ -86,13 +96,30 @@ struct MomentsFeedView: View {
                         card: card,
                         character: character(for: card),
                         showsIdentityUI: appState.identity.showsIdentityUI,
-                        onError: { message in toast = BBToastMessage(message, isError: true) },
                         isLiking: store?.likingIds.contains(card.id) == true,
                         onLike: { await store?.toggleLike(card) },
-                        onComment: { text in
-                            await submitComment(card, text: text)
-                        }
+                        draftStore: commentScope(for: card).flatMap { drafts[$0.key] },
+                        replyTasks: store?.replyTasks ?? [:],
+                        replyErrors: store?.replyErrors ?? [:],
+                        retryingReplyIds: store?.retryingReplyIds ?? [],
+                        onRetryReply: { await store?.retryReply(id: $0) },
+                        onRefreshReply: { store?.refreshReplyStatus() },
+                        memoryError: store?.memoryErrors[card.id],
+                        isSyncingMemory: store?.syncingMemoryIds.contains(card.id) == true,
+                        onRetryMemory: { await store?.retryMemorySync(momentId: card.id) },
+                        onRefreshMemory: { store?.refreshMemoryStatus() }
                     )
+                    .task(id: commentScope(for: card)?.key) { prepareDraft(for: card) }
+                    .task(id: ReplyObservationKey(active: scenePhase == .active,
+                        ids: [card.id], revision: store?.memoryObservationRevision ?? 0)) {
+                        guard scenePhase == .active else { return }
+                        await store?.observeMemory(momentId: card.id)
+                    }
+                    .task(id: ReplyObservationKey(active: scenePhase == .active,
+                        ids: card.comments.compactMap(\.replyTaskId), revision: store?.replyObservationRevision ?? 0)) {
+                        guard scenePhase == .active else { return }
+                        await store?.observeReplies(momentId: card.id)
+                    }
                     // 首屏错落入场:appeared 只置真一次,后续刷新/分页插入的卡片不播。
                     .bbStaggeredEntrance(appeared: appeared, order: min(index, 6), reduceMotion: reduceMotion)
                     .onAppear {
@@ -110,6 +137,8 @@ struct MomentsFeedView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .onAppear { appeared = true }
     }
@@ -170,12 +199,21 @@ struct MomentsFeedView: View {
         }
     }
 
-    private func submitComment(_ card: MomentCard, text: String) async -> Bool {
-        guard let profileId = appState.identity.current?.id else {
-            toast = BBToastMessage("身份还没准备好,稍后再试", isError: true)
-            return false
-        }
-        return await store?.submitComment(momentId: card.id, content: text, profileId: profileId) ?? false
+    private func commentScope(for card: MomentCard) -> MomentCommentScope? {
+        guard let userId = appState.identity.userId, let profileId = appState.identity.current?.id else { return nil }
+        return MomentCommentScope(server: ServerIdentity.storageKey(for: appState.client.baseURL),
+            userId: userId, momentId: card.id, profileId: profileId)
+    }
+
+    private func prepareDraft(for card: MomentCard) {
+        guard let scope = commentScope(for: card) else { return }
+        if let existing = drafts[scope.key] { existing.load(); return }
+        guard let container = appState.modelContainer, let store else { return }
+        drafts[scope.key] = MomentCommentDraftStore(scope: scope,
+            persistence: SwiftDataMomentCommentDrafts(container: container)) { scope, request in
+                await store.submitComment(momentId: scope.momentId, content: request.content,
+                    profileId: scope.profileId, idempotencyKey: request.id)
+            }
     }
 }
 

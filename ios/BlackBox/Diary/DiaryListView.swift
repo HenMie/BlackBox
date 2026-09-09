@@ -1,11 +1,7 @@
 import SwiftUI
 import DesignSystem
 
-/// A1 日记列表页(只读):按日期倒序的日记行,每行 = 日期 + 正文摘录,
-/// 行间发丝分隔线(与伙伴主页日记预览同一笔法),点进详情看完整 Markdown 正文。
-/// 三态:骨架 / 失败重试 / 空态。
-/// 月历打点端点(listDiaryDates)刻意没用:这里是倒序行流而不是月历视图,
-/// 日期本身已直接可见,加小圆点只是噪音。
+/// 按月份阅读日记，加载状态与错误归属到当前月份。
 struct DiaryListView: View {
     let character: CharacterSummary
 
@@ -14,25 +10,74 @@ struct DiaryListView: View {
 
     @State private var store: DiaryStore?
     @State private var detailTarget: DiaryEntrySummary?
+    @State private var showAutomation = false
+    @State private var showDateSelection = false
+    @State private var selectedDate = Date.now
     /// 页面错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
     @State private var appeared = false
 
     var body: some View {
-        content
+        VStack(spacing: 0) {
+            if let store {
+                monthHeader(store)
+            }
+            content
+        }
             .bbPaperBackdrop()
             .navigationTitle("TA 的日记")
             .navigationBarTitleDisplayMode(.inline)
             // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
             .toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        DiaryGenerationView(character: character)
+                    } label: { Image(systemName: "square.and.pencil") }
+                    .accessibilityLabel("写这一天")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAutomation = true } label: { Image(systemName: "calendar.badge.clock") }
+                        .accessibilityLabel("自动日记与动态")
+                }
+            }
+            .sheet(isPresented: $showAutomation) {
+                CharacterAutomationView(characterId: character.id, client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() }) { _ in }
+            }
+            .sheet(isPresented: $showDateSelection) {
+                NavigationStack {
+                    DatePicker("选择日期", selection: $selectedDate, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .environment(\.timeZone, appState.timezoneSelection.timeZone)
+                        .padding()
+                        .navigationTitle("选择日记月份")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("取消", systemImage: "xmark") { showDateSelection = false }
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("查看", systemImage: "checkmark") {
+                                    showDateSelection = false
+                                    Task { await store?.selectMonth(containing: selectedDate) }
+                                }
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
+            }
             .onAppear { appeared = true }
             .task(id: appState.timezoneSelection) { await prepareAndLoad() }
             .refreshable { await store?.load() }
             .navigationDestination(item: $detailTarget) { entry in
                 DiaryDetailView(
                     entry: entry,
+                    characterId: character.id,
                     characterName: character.name,
                     memoryEnabled: character.memoryEnabled,
-                    onRetryMemorySync: { await store?.retryMemorySync(entryId: $0) }
+                    client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() },
+                    onUpdate: { store?.noteUpdated($0) }
                 )
             }
     }
@@ -49,14 +94,58 @@ struct DiaryListView: View {
                 actionTitle: "重试"
             ) { Task { await store?.load() } }
         case .loaded:
-            if let store, !store.diaryEnabled {
-                BBEmptyState(symbol: "book.closed", title: "日记已关闭", message: "可以在编辑里打开")
-            } else if store?.entries.isEmpty ?? true {
-                BBEmptyState(symbol: "book.closed", title: "TA 还没有写日记", message: "聊过几天后,TA 会开始记下你们的事")
+            if store?.entries.isEmpty ?? true {
+                BBEmptyState(symbol: "book.closed", title: "这个月还没有日记", message: "")
             } else {
                 entryList(store!)
             }
         }
+    }
+
+    private func monthHeader(_ store: DiaryStore) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await store.moveMonth(-1) }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("上个月")
+            Spacer(minLength: 0)
+            Button {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = appState.timezoneSelection.timeZone
+                selectedDate = calendar.date(from: DateComponents(year: store.year, month: store.month, day: 1))!
+                showDateSelection = true
+            } label: {
+                Label(CalendarGrid.title(year: store.year, month: store.month), systemImage: "chevron.down")
+                    .font(.bbListTitle)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.bbInk)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityLabel("选择日记月份")
+            .accessibilityValue(CalendarGrid.title(year: store.year, month: store.month))
+            Spacer(minLength: 0)
+            Button {
+                Task { await store.jumpToCurrentMonth() }
+            } label: {
+                Image(systemName: "calendar")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("回到本月")
+            Button {
+                Task { await store.moveMonth(1) }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("下个月")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.bbAccent)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: 760)
     }
 
     private var skeleton: some View {
@@ -89,7 +178,18 @@ struct DiaryListView: View {
 
     private func entryList(_ store: DiaryStore) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let error = store.errorMessage {
+                    Button {
+                        Task { await store.load() }
+                    } label: {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbDanger)
+                            .frame(minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
                 ForEach(store.entries) { entry in
                     Button {
                         detailTarget = entry
@@ -117,6 +217,8 @@ struct DiaryListView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
     }

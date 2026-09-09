@@ -5,8 +5,8 @@ import { useTranslations } from "next-intl";
 import { Heart, MessageCircle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { MomentCommentComposer } from "@/components/moment-comment-composer";
+import type { MomentCommentIntent } from "@/lib/moment-comment-drafts";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { LikeBounce, CardReveal } from "@/components/motion";
 import { getMediaUrl } from "@/hooks/use-media";
@@ -16,7 +16,7 @@ import type { MomentWithCharacter, MomentInteraction } from "@/hooks/use-moments
 interface MomentCardProps {
   moment: MomentWithCharacter;
   onLike: (momentId: string) => Promise<boolean>;
-  onComment: (momentId: string, content: string) => Promise<MomentInteraction>;
+  onComment: (momentId: string, intent: MomentCommentIntent) => Promise<MomentInteraction>;
   onInteractionsRefresh?: (momentId: string) => Promise<MomentInteraction[]>;
   className?: string;
 }
@@ -59,10 +59,8 @@ export function MomentCard({
   const commentSummary = comments.length > 0
     ? t("commentsSummary", { count: comments.length })
     : t("addComment");
-  const [commentText, setCommentText] = useState("");
   const [showComments, setShowComments] = useState(false);
   const [liking, setLiking] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<MomentActionErrorState | null>(null);
   const [showHeart, setShowHeart] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
@@ -77,7 +75,6 @@ export function MomentCard({
   const commentRequestSeqRef = useRef(0);
   const refreshRequestSeqRef = useRef(0);
   const likingRef = useRef(false);
-  const submittingRef = useRef(false);
 
   useEffect(() => {
     momentIdRef.current = moment.id;
@@ -85,13 +82,10 @@ export function MomentCard({
     commentRequestSeqRef.current += 1;
     refreshRequestSeqRef.current += 1;
     likingRef.current = false;
-    submittingRef.current = false;
     clearTimeout(heartTimerRef.current);
     clearTimeout(refreshTimerRef.current);
-    setCommentText("");
     setShowComments(false);
     setLiking(false);
-    setSubmitting(false);
     setActionError(null);
     setShowHeart(false);
     setLightboxImg(null);
@@ -100,7 +94,6 @@ export function MomentCard({
       commentRequestSeqRef.current += 1;
       refreshRequestSeqRef.current += 1;
       likingRef.current = false;
-      submittingRef.current = false;
       clearTimeout(heartTimerRef.current);
       clearTimeout(refreshTimerRef.current);
     };
@@ -155,50 +148,32 @@ export function MomentCard({
     [handleDoubleTap],
   );
 
-  const handleComment = useCallback(async () => {
-    if (!commentText.trim() || submittingRef.current) return;
-
+  const handleComment = useCallback(async (intent: MomentCommentIntent) => {
     const requestMomentId = moment.id;
     const requestSeq = commentRequestSeqRef.current + 1;
-    const nextCommentText = commentText.trim();
     commentRequestSeqRef.current = requestSeq;
-    submittingRef.current = true;
     setActionError(null);
-    setSubmitting(true);
-    try {
-      await onComment(requestMomentId, nextCommentText);
-      if (!isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) return;
-      setCommentText("");
+    const result = await onComment(requestMomentId, intent);
+    if (!isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) return result;
 
-      if (onInteractionsRefresh) {
-        clearTimeout(refreshTimerRef.current);
-        const refreshSeq = refreshRequestSeqRef.current + 1;
-        refreshRequestSeqRef.current = refreshSeq;
-        refreshTimerRef.current = setTimeout(async () => {
-          try {
-            await onInteractionsRefresh(requestMomentId);
-          } catch (error) {
-            if (!isCurrentMomentRequest(refreshSeq, requestMomentId, refreshRequestSeqRef)) return;
-            setActionError({
-              title: t("commentsRefreshFailed"),
-              message: resolveInteractionErrorMessage(error, t("interactionFailed")),
-            });
-          }
-        }, 5000);
-      }
-    } catch (error) {
-      if (!isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) return;
-      setActionError({
-        title: t("commentFailed"),
-        message: resolveInteractionErrorMessage(error, t("interactionFailed")),
-      });
-    } finally {
-      if (isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) {
-        submittingRef.current = false;
-        setSubmitting(false);
-      }
+    if (onInteractionsRefresh) {
+      clearTimeout(refreshTimerRef.current);
+      const refreshSeq = refreshRequestSeqRef.current + 1;
+      refreshRequestSeqRef.current = refreshSeq;
+      refreshTimerRef.current = setTimeout(async () => {
+        try {
+          await onInteractionsRefresh(requestMomentId);
+        } catch (error) {
+          if (!isCurrentMomentRequest(refreshSeq, requestMomentId, refreshRequestSeqRef)) return;
+          setActionError({
+            title: t("commentsRefreshFailed"),
+            message: resolveInteractionErrorMessage(error, t("interactionFailed")),
+          });
+        }
+      }, 5000);
     }
-  }, [commentText, isCurrentMomentRequest, moment.id, onComment, onInteractionsRefresh, t]);
+    return result;
+  }, [isCurrentMomentRequest, moment.id, onComment, onInteractionsRefresh, t]);
 
   const timeStr = useRelativeTime(moment.published_at);
 
@@ -337,53 +312,23 @@ export function MomentCard({
           <AnimatePresence>
             {showComments && (
               <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
-                className="overflow-hidden"
               >
-                <div className="mt-3 ml-1 space-y-3 rounded-lg border border-border/45 bg-muted/24 px-4 py-3">
+                <div className="mt-3 space-y-3 border-t border-border/45 pt-3">
                   {comments.map((c) => (
                     <div key={c.id} className="text-[13px] leading-6 text-foreground/88">
                       <span className="mr-1.5 text-[11px] text-muted-foreground">
-                        {c.actor_type === "ai" ? displayName : t("actorYou")}
+                        {c.actor_type === "ai" ? displayName : c.user_profile_username ?? t("actorYou")}
                       </span>
                       <span>{c.content}</span>
                     </div>
                   ))}
 
-                  <div className="flex items-center gap-2 pt-1">
-                    <Input
-                      aria-label={t("addComment")}
-                      value={commentText}
-                      onChange={(e) => {
-                        setCommentText(e.target.value);
-                        if (actionError) setActionError(null);
-                      }}
-                      placeholder={t("addComment")}
-                      maxLength={2000}
-                      className="ui-paper-input h-9 rounded-full border border-transparent bg-background/82 px-3 text-sm shadow-none focus-visible:border-border/55 focus-visible:ring-0"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          handleComment();
-                        }
-                      }}
-                    />
-                    {commentText.trim() && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 shrink-0 rounded-full px-3 text-[13px] font-medium text-primary hover:bg-muted/55"
-                        onClick={handleComment}
-                        disabled={submitting}
-                        aria-busy={submitting}
-                      >
-                        {t("post")}
-                      </Button>
-                    )}
-                  </div>
+                  <MomentCommentComposer key={`${moment.user_id}:${moment.id}`}
+                    momentId={moment.id} userId={moment.user_id} onSend={handleComment} />
                 </div>
               </motion.div>
             )}

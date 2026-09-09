@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { getAccessToken } from "@/lib/auth";
 import { registerSessionReset } from "@/lib/session-reset";
+import type { MomentCommentIntent } from "@/lib/moment-comment-drafts";
 
 export interface MomentInteraction {
   id: string;
@@ -13,6 +14,9 @@ export interface MomentInteraction {
   content: string | null;
   actor_type: "user" | "ai";
   created_at: string;
+  user_profile_id?: string | null;
+  user_profile_username?: string | null;
+  reply_task_id?: string | null;
 }
 
 export interface MomentMedia {
@@ -204,33 +208,37 @@ export function useMomentActions() {
     }
   }, []);
 
-  const toggleLike = useCallback(async (momentId: string) => {
+  const setLike = useCallback(async (momentId: string, liked: boolean) => {
     const result = await runTrackedAction(() =>
       api<{ liked: boolean }>(
         `/v1/moments/${momentId}/like`,
-        { method: "POST" },
+        { method: "PUT", body: JSON.stringify({ liked }) },
       ),
     );
     return result.liked;
   }, [runTrackedAction]);
 
-  const addComment = useCallback(async (momentId: string, content: string) => {
-    return runTrackedAction(() =>
-      api<MomentInteraction>(
+  const addComment = useCallback(async (momentId: string, intent: MomentCommentIntent) => {
+    return runTrackedAction(async () => {
+      return api<MomentInteraction>(
         `/v1/moments/${momentId}/comment`,
         {
           method: "POST",
-          body: JSON.stringify({ content }),
+          headers: { "Idempotency-Key": intent.key },
+          body: JSON.stringify({
+            content: intent.content,
+            user_profile_id: intent.profileId,
+          }),
         },
-      ),
-    );
+      );
+    });
   }, [runTrackedAction]);
 
   const loadInteractions = useCallback(async (momentId: string) => {
     return api<MomentInteraction[]>(`/v1/moments/${momentId}/interactions`);
   }, []);
 
-  return { acting, toggleLike, addComment, loadInteractions };
+  return { acting, setLike, addComment, loadInteractions };
 }
 
 export function enrichMoments(

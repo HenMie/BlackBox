@@ -1,40 +1,27 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
-use blackbox_provider_gateway::{
-    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
-    TextRuntimeResolver, execute_text_runtime_with_thinking_mode, resolve_text_runtime_request,
-};
-use blackbox_runtime_kernel::TokenUsageLedgerWrite;
 use chrono::{DateTime, Utc};
-use redis::AsyncCommands;
-use reqwest::{Client, Method as ReqwestMethod};
+use reqwest::Method as ReqwestMethod;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::{PgPool, Row};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::{
     error::{ApiError, ErrorBody},
+    idempotency,
     middleware::AuthUser,
-    model_config::resolve_task_generation_config,
     prompts::{
         build_scope_generation_variable_context, load_scope_template_blocks,
         render_preview_prep_response, rendered_template_sections, resolve_scope_prompt_template_id,
     },
 };
-use crate::{
-    app::AppState,
-    hindsight::{HindsightError, memory_bank_id},
-    moments_diary_worker_contracts::{
-        build_moment_ai_reply_worker_message_plan, build_moments_diary_reliable_queue_enqueue_plan,
-        build_moments_diary_reliable_queue_message,
-    },
-    reliable_queue_redis::RedisReliableQueueEnqueuePlan,
-};
+use crate::social_tasks::{SocialGenerationTask, SocialTaskKind, SubmitSocialTask, submit_task};
+use crate::{app::AppState, hindsight::memory_bank_id};
 
 const DEFAULT_MOMENTS_LIMIT: i64 = 20;
 const MAX_MOMENTS_LIMIT: i64 = 50;
@@ -60,13 +47,12 @@ pub struct MomentInteractionResponse {
     pub interaction_type: String,
     pub content: Option<String>,
     pub actor_type: String,
-    /// 评论者的身份 id;仅用户评论(actor_type = "user")可能带值,
-    /// 身份被删除后为 null(评论保留,归因清空)。
+    /// 新评论保留发送时身份 id；无任务快照的历史评论使用仍可查的身份关联。
     pub user_profile_id: Option<Uuid>,
-    /// 评论者身份的 username,用于 iOS 显示「以某身份」小标;
-    /// AI 回复与已删除身份为 null。
+    /// 新评论使用发送时 username，不随身份改名/删除变化；历史评论使用现有归因。
     pub user_profile_username: Option<String>,
     pub created_at: DateTime<Utc>,
+    pub reply_task_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -90,6 +76,9 @@ pub struct MomentResponse {
     pub like_count: i64,
     pub comment_count: i64,
     pub user_liked: bool,
+    pub memory_sync_status: String,
+    pub memory_operation_id: Option<Uuid>,
+    pub memory_sync_error: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -114,19 +103,17 @@ pub struct MomentCommentCreate {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MomentLikeUpdate {
+    pub liked: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MomentGenerateRequest {
     pub character_id: Uuid,
     #[serde(default = "default_moment_trigger_type")]
     pub trigger_type: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MomentAiReplyCloseoutRequest {
-    pub character_id: Uuid,
-    pub moment_id: Uuid,
-    pub interaction_id: Uuid,
-    pub moment_content: String,
-    pub user_comment: String,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -143,6 +130,9 @@ struct MomentRow {
     trigger_type: String,
     published_at: DateTime<Utc>,
     created_at: DateTime<Utc>,
+    memory_sync_status: String,
+    memory_operation_id: Option<Uuid>,
+    memory_sync_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +153,7 @@ struct MomentInteractionRow {
     actor_type: String,
     user_profile_id: Option<Uuid>,
     user_profile_username: Option<String>,
+    reply_task_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -178,13 +169,12 @@ fn default_moment_trigger_type() -> String {
 }
 
 fn validate_moment_trigger_type(trigger_type: &str) -> Result<(), ApiError> {
-    match trigger_type {
-        // scheduled = cron 调度器按 moment_auto_rule 自动发布(worker 侧
-        // generate_moment_closeout 复用同一入口,必须放行,否则 422)。
-        "manual" | "random" | "event" | "scheduled" => Ok(()),
-        _ => Err(ApiError::unprocessable(
-            "trigger_type must match ^(manual|random|event|scheduled)$",
-        )),
+    if trigger_type == "manual" {
+        Ok(())
+    } else {
+        Err(ApiError::unprocessable(
+            "Manual generation requires trigger_type = manual",
+        ))
     }
 }
 
@@ -193,135 +183,6 @@ fn validate_moments_limit(limit: i64) -> Result<(), ApiError> {
         return Err(ApiError::unprocessable("limit must be between 1 and 50"));
     }
     Ok(())
-}
-
-/// ai_characters.moment_auto_rule 的调度语义(migration 0001 默认结构):
-/// mode = fixed_time(每天定点)/ probability(周期掷骰)/ random_window(窗口内散布);
-/// daily_max_posts 为当日发布硬上限(所有 mode 共用)。解析宽容:字段缺失按
-/// migration 默认值回退,时间形如 "HH:MM" 且按 UTC 对齐(cron 的 target_minute
-/// 即 UTC 文本;用户本地时区个性化归后续波次)。
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct MomentAutoRule {
-    pub mode: String,
-    /// fixed_time 模式的当天分钟序号("20:00" → 1200);解析失败为 None(不发布)。
-    pub fixed_time_minute: Option<i64>,
-    pub probability: f64,
-    pub interval_minutes: i64,
-    pub window_start_minute: Option<i64>,
-    pub window_end_minute: Option<i64>,
-    pub posts_per_day: i64,
-    pub daily_max_posts: i64,
-}
-
-/// 解析 jsonb rule;结构完全读不出(非对象等)返回 None,调度器跳过该角色
-/// 而不是 crash 整个 tick。
-pub(crate) fn parse_moment_auto_rule(raw: &serde_json::Value) -> Option<MomentAutoRule> {
-    let obj = raw.as_object()?;
-    let mode = obj
-        .get("mode")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("fixed_time")
-        .to_string();
-    let fixed_time_minute = obj
-        .get("fixed_time")
-        .and_then(|node| node.get("time"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(parse_hhmm_minute);
-    let probability = obj
-        .get("probability")
-        .and_then(|node| node.get("probability"))
-        .and_then(serde_json::Value::as_f64)
-        .unwrap_or(0.3)
-        .clamp(0.0, 1.0);
-    let interval_minutes = obj
-        .get("probability")
-        .and_then(|node| node.get("interval_minutes"))
-        .and_then(serde_json::Value::as_i64)
-        .filter(|minutes| *minutes > 0)
-        .unwrap_or(60);
-    let window = obj.get("random_window");
-    let window_start_minute = window
-        .and_then(|node| node.get("start_time"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(parse_hhmm_minute);
-    let window_end_minute = window
-        .and_then(|node| node.get("end_time"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(parse_hhmm_minute);
-    let posts_per_day = window
-        .and_then(|node| node.get("posts_per_day"))
-        .and_then(serde_json::Value::as_i64)
-        .filter(|count| *count > 0)
-        .unwrap_or(1);
-    let daily_max_posts = obj
-        .get("daily_max_posts")
-        .and_then(serde_json::Value::as_i64)
-        .filter(|count| *count > 0)
-        .unwrap_or(1);
-    Some(MomentAutoRule {
-        mode,
-        fixed_time_minute,
-        probability,
-        interval_minutes,
-        window_start_minute,
-        window_end_minute,
-        posts_per_day,
-        daily_max_posts,
-    })
-}
-
-/// 本 tick 是否应发布:`target_minute` 形如 "2026-08-23T06:04Z"(UTC);
-/// `roll` ∈ [0,1) 由调用方掷一次(rand),判定本身是纯逻辑可单测。
-/// 未知 mode / 坏 rule 一律不发布(安全默认)。
-pub(crate) fn moment_should_publish_now(
-    rule: &MomentAutoRule,
-    target_minute: &str,
-    published_today: i64,
-    roll: f64,
-) -> bool {
-    if published_today >= rule.daily_max_posts {
-        return false;
-    }
-    let Some(now) = minute_of_day(target_minute) else {
-        return false;
-    };
-    match rule.mode.as_str() {
-        "fixed_time" => rule.fixed_time_minute.is_some_and(|minute| minute == now),
-        "probability" => {
-            rule.interval_minutes > 0 && now % rule.interval_minutes == 0 && roll < rule.probability
-        }
-        "random_window" => {
-            let (Some(start), Some(end)) = (rule.window_start_minute, rule.window_end_minute)
-            else {
-                return false;
-            };
-            if !(start <= now && now < end) {
-                return false;
-            }
-            // 每个 tick 以 posts_per_day / 窗口分钟数 的概率入选,
-            // 期望≈posts_per_day,由 daily_max_posts 硬封顶兜底。
-            let window_minutes = (end - start).max(1);
-            roll < (rule.posts_per_day as f64 / window_minutes as f64).clamp(0.0, 1.0)
-        }
-        _ => false,
-    }
-}
-
-/// "HH:MM" → 当天分钟序号;格式/范围非法返回 None。
-fn parse_hhmm_minute(text: &str) -> Option<i64> {
-    let (hour, minute) = text.split_once(':')?;
-    let hour: i64 = hour.trim().parse().ok()?;
-    let minute: i64 = minute.trim().parse().ok()?;
-    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) {
-        return None;
-    }
-    Some(hour * 60 + minute)
-}
-
-/// "2026-08-23T06:04Z" → 6*60+4;宽容无零填充与尾缀差异。
-fn minute_of_day(target_minute: &str) -> Option<i64> {
-    let time = target_minute.split('T').nth(1)?;
-    parse_hhmm_minute(time.trim_end_matches('Z'))
 }
 
 fn parse_cursor(cursor: Option<&str>) -> Result<Option<MomentFeedCursor>, ApiError> {
@@ -346,6 +207,9 @@ fn moment_row_from_pg(row: sqlx::postgres::PgRow) -> MomentRow {
         trigger_type: row.get("trigger_type"),
         published_at: row.get("published_at"),
         created_at: row.get("created_at"),
+        memory_sync_status: row.get("memory_sync_status"),
+        memory_operation_id: row.get("memory_operation_id"),
+        memory_sync_error: row.get("memory_sync_error"),
     }
 }
 
@@ -367,8 +231,8 @@ fn interaction_row_from_pg(row: sqlx::postgres::PgRow) -> MomentInteractionRow {
         content: row.get("content"),
         actor_type: row.get("actor_type"),
         user_profile_id: row.get("user_profile_id"),
-        // 写入路径的 RETURNING 不带 join 列,读路径的 join 查询才有 username。
-        user_profile_username: row.try_get("user_profile_username").ok().flatten(),
+        user_profile_username: row.get("user_profile_username"),
+        reply_task_id: row.get("reply_task_id"),
         created_at: row.get("created_at"),
     }
 }
@@ -384,6 +248,7 @@ fn response_from_interaction(row: MomentInteractionRow) -> MomentInteractionResp
         user_profile_id: row.user_profile_id,
         user_profile_username: row.user_profile_username,
         created_at: row.created_at,
+        reply_task_id: row.reply_task_id,
     }
 }
 
@@ -396,7 +261,7 @@ fn response_from_media(row: MomentMediaRow) -> MomentMediaResponse {
 }
 
 fn character_moments_feed_after_cursor_query() -> &'static str {
-    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at, memory_sync_status, memory_operation_id, memory_sync_error \
      FROM ai_moments \
      WHERE user_id = $1 AND character_id = $2 \
        AND (published_at < $3 OR (published_at = $3 AND id < $4)) \
@@ -404,14 +269,14 @@ fn character_moments_feed_after_cursor_query() -> &'static str {
 }
 
 fn character_moments_feed_query() -> &'static str {
-    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at, memory_sync_status, memory_operation_id, memory_sync_error \
      FROM ai_moments \
      WHERE user_id = $1 AND character_id = $2 \
      ORDER BY published_at DESC, id DESC LIMIT $3"
 }
 
 fn moments_feed_after_cursor_query() -> &'static str {
-    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at, memory_sync_status, memory_operation_id, memory_sync_error \
      FROM ai_moments \
      WHERE user_id = $1 \
        AND (published_at < $2 OR (published_at = $2 AND id < $3)) \
@@ -419,7 +284,7 @@ fn moments_feed_after_cursor_query() -> &'static str {
 }
 
 fn moments_feed_query() -> &'static str {
-    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at \
+    "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at, memory_sync_status, memory_operation_id, memory_sync_error \
      FROM ai_moments \
      WHERE user_id = $1 ORDER BY published_at DESC, id DESC LIMIT $2"
 }
@@ -432,37 +297,39 @@ fn owned_moment_detail_query() -> &'static str {
     "SELECT id, character_id, content FROM ai_moments WHERE id = $1 AND user_id = $2 LIMIT 1"
 }
 
-fn owned_character_moment_query() -> &'static str {
-    "SELECT id FROM ai_moments \
-     WHERE id = $1 AND user_id = $2 AND character_id = $3 LIMIT 1"
-}
-
 fn owned_profile_username_query() -> &'static str {
     "SELECT username FROM user_profiles WHERE id = $1 AND user_id = $2 LIMIT 1"
 }
 
-fn moment_interactions_query() -> &'static str {
+fn interaction_select_query() -> &'static str {
     "SELECT i.id, i.moment_id, i.user_id, i.interaction_type, i.content, i.actor_type, \
-     i.user_profile_id, p.username AS user_profile_username, i.created_at \
+     CASE WHEN t.job_id IS NOT NULL THEN (t.input_snapshot->'request'->>'user_profile_id')::uuid \
+          ELSE i.user_profile_id END AS user_profile_id, \
+     CASE WHEN t.job_id IS NOT NULL THEN t.input_snapshot->'request'->>'profile_username' \
+          ELSE p.username END AS user_profile_username, t.job_id AS reply_task_id, i.created_at \
      FROM ai_moment_interactions i \
      LEFT JOIN user_profiles p ON p.id = i.user_profile_id \
-     WHERE i.moment_id = $1 ORDER BY i.created_at"
+     LEFT JOIN social_generation_tasks t ON t.source_interaction_id = i.id AND t.user_id = i.user_id"
 }
 
-fn user_like_query() -> &'static str {
-    "SELECT id FROM ai_moment_interactions \
-     WHERE moment_id = $1 AND user_id = $2 AND interaction_type = 'like' AND actor_type = 'user' \
-     LIMIT 1"
+fn moment_interactions_query() -> String {
+    format!(
+        "{} WHERE i.moment_id = $1 ORDER BY i.created_at, i.id",
+        interaction_select_query()
+    )
 }
 
 fn delete_like_query() -> &'static str {
-    "DELETE FROM ai_moment_interactions WHERE id = $1"
+    "DELETE FROM ai_moment_interactions \
+     WHERE moment_id = $1 AND user_id = $2 AND interaction_type = 'like' AND actor_type = 'user'"
 }
 
 fn insert_like_query() -> &'static str {
     "INSERT INTO ai_moment_interactions \
      (id, moment_id, user_id, interaction_type, actor_type) \
-     VALUES ($1, $2, $3, 'like', 'user')"
+     SELECT $1, $2, $3, 'like', 'user' WHERE NOT EXISTS ( \
+       SELECT 1 FROM ai_moment_interactions WHERE moment_id = $2 AND user_id = $3 \
+       AND interaction_type = 'like' AND actor_type = 'user')"
 }
 
 fn insert_comment_query() -> &'static str {
@@ -470,35 +337,22 @@ fn insert_comment_query() -> &'static str {
      (id, moment_id, user_id, interaction_type, content, actor_type, user_profile_id) \
      VALUES ($1, $2, $3, 'comment', $4, 'user', $5) \
      RETURNING id, moment_id, user_id, interaction_type, content, actor_type, \
-     user_profile_id, created_at"
+     user_profile_id, created_at, NULL::text AS user_profile_username, NULL::uuid AS reply_task_id"
 }
 
-fn source_user_comment_query() -> &'static str {
-    "SELECT i.id, p.username AS user_profile_username \
-     FROM ai_moment_interactions i \
-     LEFT JOIN user_profiles p ON p.id = i.user_profile_id \
-     WHERE i.id = $1 AND i.moment_id = $2 AND i.user_id = $3 \
-       AND i.interaction_type = 'comment' AND i.actor_type = 'user' \
-     LIMIT 1"
-}
-
-fn insert_ai_reply_query() -> &'static str {
+pub(crate) fn insert_ai_reply_query() -> &'static str {
     "INSERT INTO ai_moment_interactions \
      (id, moment_id, user_id, interaction_type, content, actor_type) \
      VALUES ($1, $2, $3, 'comment', $4, 'ai') \
      ON CONFLICT (id) DO UPDATE SET content = ai_moment_interactions.content \
      RETURNING id, moment_id, user_id, interaction_type, content, actor_type, \
-     user_profile_id, created_at"
+     user_profile_id, created_at, NULL::text AS user_profile_username, NULL::uuid AS reply_task_id"
 }
 
-fn ensure_character_owned_query() -> &'static str {
-    "SELECT id FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
-}
-
-fn insert_moment_query() -> &'static str {
+pub(crate) fn insert_moment_query() -> &'static str {
     "INSERT INTO ai_moments (id, user_id, character_id, content, trigger_type) \
      VALUES ($1, $2, $3, $4, $5) \
-     RETURNING id, user_id, character_id, content, trigger_type, published_at, created_at"
+     RETURNING id, user_id, character_id, content, trigger_type, published_at, created_at, memory_sync_status, memory_operation_id, memory_sync_error"
 }
 
 fn validate_comment_content(content: &str) -> Result<(), ApiError> {
@@ -514,108 +368,6 @@ fn validate_comment_content(content: &str) -> Result<(), ApiError> {
         ));
     }
     Ok(())
-}
-
-fn normalize_cache_prompt_tokens(
-    prompt_tokens: u32,
-    cache_write_prompt_tokens: u32,
-    cache_read_prompt_tokens: u32,
-) -> (u32, u32) {
-    if prompt_tokens == 0 {
-        return (0, 0);
-    }
-    let normalized_write = cache_write_prompt_tokens.min(prompt_tokens);
-    let remaining_prompt = prompt_tokens.saturating_sub(normalized_write);
-    let normalized_read = cache_read_prompt_tokens.min(remaining_prompt);
-    (normalized_write, normalized_read)
-}
-
-fn calculate_estimated_cost(
-    prompt_tokens: u32,
-    cache_write_prompt_tokens: u32,
-    cache_read_prompt_tokens: u32,
-    completion_tokens: u32,
-    pricing: &Pricing,
-) -> f64 {
-    let (normalized_write, normalized_read) = normalize_cache_prompt_tokens(
-        prompt_tokens,
-        cache_write_prompt_tokens,
-        cache_read_prompt_tokens,
-    );
-    let regular_prompt_tokens = prompt_tokens
-        .saturating_sub(normalized_write)
-        .saturating_sub(normalized_read);
-    let prompt_cost = (f64::from(regular_prompt_tokens) * pricing.input_price_per_million
-        + f64::from(normalized_write) * pricing.cache_write_input_price_per_million
-        + f64::from(normalized_read) * pricing.cache_read_input_price_per_million)
-        / 1_000_000.0;
-    let completion_cost =
-        (f64::from(completion_tokens) * pricing.output_price_per_million) / 1_000_000.0;
-    prompt_cost + completion_cost
-}
-
-fn token_i32(value: u32, field: &str) -> Result<i32, ApiError> {
-    i32::try_from(value).map_err(|_| ApiError::internal(format!("{field} is out of range")))
-}
-
-fn token_usage_from_text_execution(
-    user_id: Uuid,
-    execution: &ExecutedTextRuntime,
-) -> TokenUsageLedgerWrite {
-    let pricing = &execution.resolved.pricing;
-    TokenUsageLedgerWrite {
-        user_id,
-        conversation_id: None,
-        model_preset_id: Some(pricing.model_preset_id),
-        provider: execution.response.provider.to_string(),
-        model: execution.response.model.clone(),
-        task_type: "moment".to_string(),
-        prompt_tokens: execution.response.prompt_tokens,
-        cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
-        cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
-        completion_tokens: execution.response.completion_tokens,
-        total_tokens: execution.response.total_tokens,
-        estimated_cost: calculate_estimated_cost(
-            execution.response.prompt_tokens,
-            execution.response.cache_write_prompt_tokens,
-            execution.response.cache_read_prompt_tokens,
-            execution.response.completion_tokens,
-            &pricing.pricing,
-        ),
-    }
-}
-
-async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Result<(), ApiError> {
-    sqlx::query(
-        "INSERT INTO token_usage_ledger \
-         (id, user_id, conversation_id, model_preset_id, provider, model, task_type, \
-          prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens, \
-          completion_tokens, total_tokens, estimated_cost, has_split_cache_tokens) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(usage.user_id)
-    .bind(usage.conversation_id)
-    .bind(usage.model_preset_id)
-    .bind(&usage.provider)
-    .bind(&usage.model)
-    .bind(&usage.task_type)
-    .bind(token_i32(usage.prompt_tokens, "prompt_tokens")?)
-    .bind(token_i32(
-        usage.cache_write_prompt_tokens,
-        "cache_write_prompt_tokens",
-    )?)
-    .bind(token_i32(
-        usage.cache_read_prompt_tokens,
-        "cache_read_prompt_tokens",
-    )?)
-    .bind(token_i32(usage.completion_tokens, "completion_tokens")?)
-    .bind(token_i32(usage.total_tokens, "total_tokens")?)
-    .bind(usage.estimated_cost)
-    .execute(pool)
-    .await
-    .map(|_| ())
-    .map_err(|_| ApiError::internal("Failed to record token usage"))
 }
 
 fn build_moment_generation_prompt(memory_text: &str) -> String {
@@ -656,7 +408,7 @@ fn moment_template_binding_query() -> &'static str {
 /// system 前导换成渲染后的模板 system 块(经 preview 渲染器,与模板编辑器
 /// 预览同源),非 system 块以 [role] 段落追加;未绑定 / 无 system 块时保留
 /// 硬编码 DEFAULT_MOMENT_PROMPT(未绑定用户零行为变化)。记忆段拼接不变。
-async fn build_moment_generation_prompt_with_template(
+pub(crate) async fn build_moment_generation_prompt_with_template(
     pool: &PgPool,
     user_id: Uuid,
     character_id: Uuid,
@@ -700,7 +452,7 @@ async fn build_moment_generation_prompt_with_template(
     ))
 }
 
-fn build_moment_ai_reply_prompt(
+pub(crate) fn build_moment_ai_reply_prompt(
     moment_content: &str,
     user_comment: &str,
     commenter_name: Option<&str>,
@@ -714,7 +466,7 @@ fn build_moment_ai_reply_prompt(
     )
 }
 
-fn deterministic_ai_reply_id(source_interaction_id: Uuid) -> Uuid {
+pub(crate) fn deterministic_ai_reply_id(source_interaction_id: Uuid) -> Uuid {
     let mut bytes = *source_interaction_id.as_bytes();
     bytes[0] ^= 0xA1;
     bytes[1] ^= 0x1A;
@@ -725,34 +477,7 @@ fn deterministic_ai_reply_id(source_interaction_id: Uuid) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-async fn ensure_character_owned(
-    pool: &PgPool,
-    character_id: Uuid,
-    user_id: Uuid,
-) -> Result<(), ApiError> {
-    let exists = sqlx::query(ensure_character_owned_query())
-        .bind(character_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load character"))?
-        .is_some();
-    if !exists {
-        return Err(ApiError::not_found("Character not found"));
-    }
-    Ok(())
-}
-
-fn map_hindsight_error(error: HindsightError) -> ApiError {
-    eprintln!("Hindsight request failed: {error}");
-    ApiError {
-        status: error.status(),
-        detail: error.public_detail(),
-        code: None,
-    }
-}
-
-async fn load_recent_memory_context(
+pub(crate) async fn load_recent_memory_context(
     state: &AppState,
     pool: &PgPool,
     user_id: Uuid,
@@ -772,21 +497,24 @@ async fn load_recent_memory_context(
     }
     let bank_id = memory_bank_id(user_id, character_id);
     let character_name = character.get::<String, _>("name");
-    // F8 降级:记忆是独立服务,单独故障时动态照发(没有记忆上下文),
-    // 不向用户冒 5xx——与聊天页对记忆召回的容错语义一致。
-    let recall = async {
-        state
-            .hindsight
-            .bank_request(
-                ReqwestMethod::PUT,
-                &bank_id,
-                &[],
-                &[],
-                Some(json!({"name": character_name})),
+    state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::PUT,
+            &bank_id,
+            &[],
+            &[],
+            Some(json!({"name": character_name})),
+        )
+        .await
+        .map_err(|error| {
+            ApiError::with_code(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "memory_recall_failed",
+                error.public_detail(),
             )
-            .await
-            .map_err(|error| error.to_string())?;
-        let response = state
+        })?;
+    let response = state
             .hindsight
             .bank_request(
                 ReqwestMethod::POST,
@@ -801,113 +529,14 @@ async fn load_recent_memory_context(
                 })),
             )
             .await
-            .map_err(|error| error.to_string())?;
-        let text = response
-            .get("results")
-            .and_then(Value::as_array)
-            .map(|results| {
-                results
-                    .iter()
-                    .filter_map(|item| item.get("text").and_then(Value::as_str))
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty())
-                    .map(|text| format!("- {text}"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
-        Ok::<String, String>(text)
-    };
-    match recall.await {
-        Ok(text) => Ok(text),
-        Err(error) => {
-            eprintln!("moment memory recall degraded (Hindsight failure): {error}");
-            Ok(String::new())
-        }
-    }
-}
-
-async fn retain_moment_memory(
-    state: &AppState,
-    user_id: Uuid,
-    moment: &MomentRow,
-) -> Result<(), ApiError> {
-    let row = sqlx::query("SELECT name, COALESCE(memory_enabled, FALSE) AS memory_enabled FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1")
-        .bind(moment.character_id).bind(user_id).fetch_one(db_pool(state)?).await
-        .map_err(|_| ApiError::internal("Failed to load moment memory character"))?;
-    if !row.get::<bool, _>("memory_enabled") {
-        return Ok(());
-    }
-    let bank_id = memory_bank_id(user_id, moment.character_id);
-    state
-        .hindsight
-        .bank_request(
-            ReqwestMethod::PUT,
-            &bank_id,
-            &[],
-            &[],
-            Some(json!({"name": row.get::<String, _>("name")})),
+            .map_err(|error| ApiError::with_code(StatusCode::SERVICE_UNAVAILABLE,"memory_recall_failed",error.public_detail()))?;
+    crate::hindsight::recall_context_text(response).map_err(|error| {
+        ApiError::with_code(
+            StatusCode::BAD_GATEWAY,
+            "memory_recall_invalid",
+            error.public_detail(),
         )
-        .await
-        .map_err(map_hindsight_error)?;
-    state
-        .hindsight
-        .bank_request(
-            ReqwestMethod::POST,
-            &bank_id,
-            &["memories"],
-            &[],
-            Some(json!({"async": true, "operation_id": moment.id, "items": [{
-                "content": moment.content,
-                "context": "AI social post",
-                "timestamp": moment.created_at.to_rfc3339(),
-                "metadata": {"source": "moment", "moment_id": moment.id.to_string()},
-                "document_id": format!("moment:{}", moment.id),
-                "tags": ["source:moment"],
-                "observation_scopes": "shared",
-                "update_mode": "replace"
-            }]})),
-        )
-        .await
-        .map_err(map_hindsight_error)?;
-    Ok(())
-}
-
-async fn execute_main_chat_text_runtime(
-    state: &AppState,
-    pool: &PgPool,
-    user_id: Uuid,
-    prompt: &str,
-) -> Result<ExecutedTextRuntime, ApiError> {
-    let encryption_key = state
-        .encryption_key_b64
-        .as_deref()
-        .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))?;
-    let generation = resolve_task_generation_config(pool, user_id, "moment").await?;
-    let runtime_request = SqlxTextRuntimeResolver::new(pool.clone())
-        .resolve_for_preset(user_id, "moment", generation.model_preset_id)
-        .await
-        .map_err(|error| ApiError::conflict(format!("Moment model resolution failed: {error}")))?;
-    let resolved = resolve_text_runtime_request(
-        runtime_request,
-        encryption_key,
-        state.openai_compat_litellm_enabled,
-    )
-    .map_err(|error| ApiError::conflict(format!("Moment model configuration failed: {error}")))?;
-    execute_text_runtime_with_thinking_mode(
-        &Client::new(),
-        resolved,
-        prompt,
-        TextRuntimeGenerationOptions {
-            max_tokens: generation.max_tokens,
-            temperature: generation.temperature,
-            top_p: generation.top_p,
-            reasoning_effort: generation.reasoning_effort.as_deref(),
-            thinking_mode: &generation.thinking_mode,
-        },
-    )
-    .await
-    .map_err(|error| ApiError::internal(format!("Moment generation failed: {error}")))
+    })
 }
 
 fn enrich_moment_rows(
@@ -959,6 +588,9 @@ fn enrich_moment_rows(
             like_count: *like_counts.get(&moment.id).unwrap_or(&0),
             comment_count: *comment_counts.get(&moment.id).unwrap_or(&0),
             user_liked: user_likes.contains(&moment.id),
+            memory_sync_status: moment.memory_sync_status,
+            memory_operation_id: moment.memory_operation_id,
+            memory_sync_error: moment.memory_sync_error,
         })
         .collect()
 }
@@ -968,11 +600,13 @@ fn enrich_moment_rows(
     path = "/api/v1/moments/generate",
     tag = "moments",
     request_body = MomentGenerateRequest,
+    params(("Idempotency-Key" = String, Header, description = "Stable key for this generation request")),
     responses(
-        (status = 200, description = "Moment generated and published", body = MomentResponse),
+        (status = 202, description = "Persistent moment task accepted or replayed", body = SocialGenerationTask),
+        (status = 400, description = "Missing or invalid idempotency key", body = ErrorBody),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Character not found", body = ErrorBody),
-        (status = 409, description = "Moment model resolution or configuration failed", body = ErrorBody),
+        (status = 409, description = "Idempotency key parameter conflict", body = ErrorBody),
         (status = 422, description = "Invalid trigger_type", body = ErrorBody),
     ),
     security(("bearer_auth" = []))
@@ -980,56 +614,31 @@ fn enrich_moment_rows(
 pub async fn generate_moment(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<MomentGenerateRequest>,
-) -> Result<Json<MomentResponse>, ApiError> {
-    generate_moment_closeout(&state, &user, body)
-        .await
-        .map(Json)
-}
-
-pub async fn generate_moment_closeout(
-    state: &AppState,
-    user: &AuthUser,
-    body: MomentGenerateRequest,
-) -> Result<MomentResponse, ApiError> {
+) -> Result<(StatusCode, Json<SocialGenerationTask>), ApiError> {
     validate_moment_trigger_type(&body.trigger_type)?;
-    let pool = db_pool(state)?;
-    ensure_character_owned(pool, body.character_id, user.id).await?;
-    let memory_text = load_recent_memory_context(state, pool, user.id, body.character_id).await?;
-    let prompt = build_moment_generation_prompt_with_template(
-        pool,
-        user.id,
-        body.character_id,
-        &user.timezone,
-        &memory_text,
+    let key = idempotency::required_key(&headers)?;
+    let pool = db_pool(&state)?;
+    let mut tx = pool.begin().await?;
+    let task = submit_task(
+        &mut tx,
+        &SubmitSocialTask {
+            user_id: user.id,
+            character_id: body.character_id,
+            kind: SocialTaskKind::Moment,
+            business_key: format!("manual:{key}"),
+            target_date: None,
+            source_interaction_id: None,
+            input: serde_json::to_value(&body)
+                .map_err(|_| ApiError::internal("Failed to encode moment request"))?,
+        },
+        &key,
+        Utc::now(),
     )
     .await?;
-    let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
-    let usage = token_usage_from_text_execution(user.id, &execution);
-    insert_token_usage(pool, &usage).await?;
-
-    let row = sqlx::query(insert_moment_query())
-        .bind(Uuid::new_v4())
-        .bind(user.id)
-        .bind(body.character_id)
-        .bind(execution.response.content.trim())
-        .bind(body.trigger_type)
-        .fetch_one(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to publish moment"))?;
-    let moment = moment_row_from_pg(row);
-    // F8 降级:动态此刻已发布,记忆留存失败不能让请求 500(否则用户看到
-    // "没发出来"但 feed 里其实有了)。留不住就留不住,下次召回自然缺失。
-    if let Err(error) = retain_moment_memory(state, user.id, &moment).await {
-        eprintln!("moment memory retain failed (moment already published): {error:?}");
-    }
-
-    let media_rows = load_moment_media(pool, &[moment.id]).await?;
-    let interaction_rows = load_moment_interactions(pool, &[moment.id]).await?;
-    let mut enriched = enrich_moment_rows(vec![moment], media_rows, interaction_rows, user.id);
-    enriched
-        .pop()
-        .ok_or_else(|| ApiError::internal("Failed to load generated moment"))
+    tx.commit().await?;
+    Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
 async fn get_owned_moment_exists(
@@ -1048,87 +657,6 @@ async fn get_owned_moment_exists(
         return Err(ApiError::not_found("Ai Moment not found"));
     }
     Ok(())
-}
-
-async fn get_owned_character_moment_exists(
-    pool: &PgPool,
-    moment_id: Uuid,
-    user_id: Uuid,
-    character_id: Uuid,
-) -> Result<(), ApiError> {
-    let exists = sqlx::query(owned_character_moment_query())
-        .bind(moment_id)
-        .bind(user_id)
-        .bind(character_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load moment"))?
-        .is_some();
-    if !exists {
-        return Err(ApiError::not_found("Ai Moment not found"));
-    }
-    Ok(())
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SourceUserComment {
-    user_profile_username: Option<String>,
-}
-
-async fn get_source_user_comment(
-    pool: &PgPool,
-    interaction_id: Uuid,
-    moment_id: Uuid,
-    user_id: Uuid,
-) -> Result<SourceUserComment, ApiError> {
-    let row = sqlx::query(source_user_comment_query())
-        .bind(interaction_id)
-        .bind(moment_id)
-        .bind(user_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to load moment interaction"))?
-        .ok_or_else(|| ApiError::not_found("Moment comment not found"))?;
-    Ok(SourceUserComment {
-        user_profile_username: row.get("user_profile_username"),
-    })
-}
-
-pub async fn generate_moment_ai_reply_closeout(
-    state: &AppState,
-    user: &AuthUser,
-    body: MomentAiReplyCloseoutRequest,
-) -> Result<MomentInteractionResponse, ApiError> {
-    validate_comment_content(&body.user_comment)?;
-    if body.moment_content.trim().is_empty() {
-        return Err(ApiError::unprocessable(
-            "moment_content must be at least 1 character",
-        ));
-    }
-    let pool = db_pool(state)?;
-    ensure_character_owned(pool, body.character_id, user.id).await?;
-    get_owned_character_moment_exists(pool, body.moment_id, user.id, body.character_id).await?;
-    let source_comment =
-        get_source_user_comment(pool, body.interaction_id, body.moment_id, user.id).await?;
-
-    let prompt = build_moment_ai_reply_prompt(
-        &body.moment_content,
-        &body.user_comment,
-        source_comment.user_profile_username.as_deref(),
-    );
-    let execution = execute_main_chat_text_runtime(state, pool, user.id, &prompt).await?;
-    let usage = token_usage_from_text_execution(user.id, &execution);
-    insert_token_usage(pool, &usage).await?;
-
-    let row = sqlx::query(insert_ai_reply_query())
-        .bind(deterministic_ai_reply_id(body.interaction_id))
-        .bind(body.moment_id)
-        .bind(user.id)
-        .bind(execution.response.content.trim())
-        .fetch_one(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to insert AI moment reply"))?;
-    Ok(response_from_interaction(interaction_row_from_pg(row)))
 }
 
 async fn load_moment_media(
@@ -1156,17 +684,15 @@ async fn load_moment_interactions(
     if moment_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query(
-        "SELECT i.id, i.moment_id, i.user_id, i.interaction_type, i.content, i.actor_type, \
-         i.user_profile_id, p.username AS user_profile_username, i.created_at \
-         FROM ai_moment_interactions i \
-         LEFT JOIN user_profiles p ON p.id = i.user_profile_id \
-         WHERE i.moment_id = ANY($1) ORDER BY i.created_at",
-    )
-    .bind(moment_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|_| ApiError::internal("Failed to load moment interactions"))?;
+    let query = format!(
+        "{} WHERE i.moment_id = ANY($1) ORDER BY i.created_at, i.id",
+        interaction_select_query()
+    );
+    let rows = sqlx::query(&query)
+        .bind(moment_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load moment interactions"))?;
     Ok(rows.into_iter().map(interaction_row_from_pg).collect())
 }
 
@@ -1185,6 +711,65 @@ async fn get_owned_moment_detail(
     Ok((row.get("character_id"), row.get("content")))
 }
 
+#[utoipa::path(get,path="/api/v1/moments/{moment_id}",tag="moments",
+    params(("moment_id"=Uuid,Path)),
+    responses((status=200,description="Owned moment and interactions",body=MomentResponse),
+        (status=401,description="Unauthenticated",body=ErrorBody),
+        (status=404,description="Moment not found",body=ErrorBody)),security(("bearer_auth"=[])))]
+pub async fn get_moment(
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<MomentResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let row=sqlx::query("SELECT id,user_id,character_id,content,trigger_type,published_at,created_at,memory_sync_status,memory_operation_id,memory_sync_error FROM ai_moments WHERE id=$1 AND user_id=$2")
+        .bind(id).bind(user.id).fetch_optional(pool).await?.ok_or_else(||ApiError::not_found("Moment not found"))?;
+    let media = load_moment_media(pool, &[id]).await?;
+    let interactions = load_moment_interactions(pool, &[id]).await?;
+    enrich_moment_rows(vec![moment_row_from_pg(row)], media, interactions, user.id)
+        .pop()
+        .map(Json)
+        .ok_or_else(|| ApiError::internal("Failed to read moment"))
+}
+
+#[utoipa::path(post,path="/api/v1/moments/{moment_id}/memory-sync",tag="moments",
+    params(("moment_id"=Uuid,Path)),
+    responses((status=200,description="Memory sync scheduled independently of content generation",body=MomentResponse),
+        (status=401,description="Unauthenticated",body=ErrorBody),(status=404,description="Moment not found",body=ErrorBody),
+        (status=409,description="Memory disabled or already synchronized",body=ErrorBody)),security(("bearer_auth"=[])))]
+pub async fn retry_moment_memory_sync(
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<MomentResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let (character_id, _) = get_owned_moment_detail(pool, id, user.id).await?;
+    if !crate::social_memory::retry(pool, user.id, id, Utc::now()).await? {
+        let enabled: bool = sqlx::query_scalar(
+            "SELECT memory_enabled FROM ai_characters WHERE id=$1 AND user_id=$2",
+        )
+        .bind(character_id)
+        .bind(user.id)
+        .fetch_one(pool)
+        .await?;
+        if !enabled {
+            return Err(ApiError::conflict("Memory is disabled for this character"));
+        }
+        let mut tx = pool.begin().await?;
+        crate::social_memory::enqueue(
+            &mut tx,
+            user.id,
+            character_id,
+            SocialTaskKind::Moment,
+            id,
+            Utc::now(),
+        )
+        .await?;
+        tx.commit().await?;
+    }
+    get_moment(Path(id), State(state), user).await
+}
+
 async fn get_owned_profile_username(
     pool: &PgPool,
     user_profile_id: Uuid,
@@ -1198,48 +783,6 @@ async fn get_owned_profile_username(
         .map_err(|_| ApiError::internal("Failed to validate user profile"))?
         .map(|row| row.get("username"))
         .ok_or_else(|| ApiError::not_found("User profile not found"))
-}
-
-fn build_moment_ai_reply_enqueue_plan(
-    user_id: Uuid,
-    character_id: Uuid,
-    moment_id: Uuid,
-    interaction_id: Uuid,
-    moment_content: &str,
-    user_comment: &str,
-) -> Result<RedisReliableQueueEnqueuePlan, ApiError> {
-    let plan = build_moment_ai_reply_worker_message_plan(
-        user_id,
-        character_id,
-        moment_id,
-        interaction_id,
-        moment_content,
-        user_comment,
-    )
-    .map_err(|_| ApiError::internal("Failed to build moment AI reply task"))?;
-    let message = build_moments_diary_reliable_queue_message(&plan, Utc::now().timestamp_millis())
-        .map_err(|_| ApiError::internal("Failed to build moment AI reply task"))?;
-    build_moments_diary_reliable_queue_enqueue_plan(&plan, &message)
-        .map_err(|_| ApiError::internal("Failed to build moment AI reply task"))
-}
-
-async fn enqueue_moment_ai_reply(
-    state: &AppState,
-    enqueue_plan: RedisReliableQueueEnqueuePlan,
-) -> Result<(), ApiError> {
-    let redis_client = state
-        .redis_client
-        .as_ref()
-        .ok_or_else(|| ApiError::internal("redis not configured"))?;
-    let mut conn = redis_client
-        .get_multiplexed_async_connection()
-        .await
-        .map_err(|_| ApiError::internal("Failed to enqueue moment AI reply"))?;
-    let _: i64 = conn
-        .lpush(&state.moments_queue_name, enqueue_plan.serialized_message)
-        .await
-        .map_err(|_| ApiError::internal("Failed to enqueue moment AI reply"))?;
-    Ok(())
 }
 
 #[utoipa::path(
@@ -1357,7 +900,7 @@ pub async fn list_interactions(
 ) -> Result<Json<Vec<MomentInteractionResponse>>, ApiError> {
     let pool = db_pool(&state)?;
     get_owned_moment_exists(pool, moment_id, user.id).await?;
-    let rows = sqlx::query(moment_interactions_query())
+    let rows = sqlx::query(&moment_interactions_query())
         .bind(moment_id)
         .fetch_all(pool)
         .await
@@ -1371,58 +914,60 @@ pub async fn list_interactions(
 }
 
 #[utoipa::path(
-    post,
+    put,
     path = "/api/v1/moments/{moment_id}/like",
     tag = "moments",
     params(
         ("moment_id" = Uuid, Path, description = "Moment id"),
     ),
+    request_body = MomentLikeUpdate,
     responses(
-        (status = 201, description = "Like toggled; liked reflects the new state", body = LikeMomentResponse),
+        (status = 200, description = "Confirmed target like state", body = LikeMomentResponse),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Moment not found", body = ErrorBody),
     ),
     security(("bearer_auth" = []))
 )]
-pub async fn like_moment(
+pub async fn set_moment_like(
     Path(moment_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
-) -> Result<(StatusCode, Json<LikeMomentResponse>), ApiError> {
+    Json(body): Json<MomentLikeUpdate>,
+) -> Result<Json<LikeMomentResponse>, ApiError> {
     let pool = db_pool(&state)?;
-    get_owned_moment_exists(pool, moment_id, user.id).await?;
-
-    let existing_like = sqlx::query(user_like_query())
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start like update"))?;
+    // Serialize target-state writes on the owned moment, including concurrent inserts.
+    sqlx::query("SELECT id FROM ai_moments WHERE id = $1 AND user_id = $2 FOR UPDATE")
         .bind(moment_id)
         .bind(user.id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| ApiError::internal("Failed to load moment like"))?;
+        .map_err(|_| ApiError::internal("Failed to load moment"))?
+        .ok_or_else(|| ApiError::not_found("Moment not found"))?;
 
-    if let Some(row) = existing_like {
-        let like_id: Uuid = row.get("id");
+    if body.liked {
+        sqlx::query(insert_like_query())
+            .bind(Uuid::new_v4())
+            .bind(moment_id)
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to like moment"))?;
+    } else {
         sqlx::query(delete_like_query())
-            .bind(like_id)
-            .execute(pool)
+            .bind(moment_id)
+            .bind(user.id)
+            .execute(&mut *tx)
             .await
             .map_err(|_| ApiError::internal("Failed to unlike moment"))?;
-        return Ok((
-            StatusCode::CREATED,
-            Json(LikeMomentResponse { liked: false }),
-        ));
     }
-
-    sqlx::query(insert_like_query())
-        .bind(Uuid::new_v4())
-        .bind(moment_id)
-        .bind(user.id)
-        .execute(pool)
+    tx.commit()
         .await
-        .map_err(|_| ApiError::internal("Failed to like moment"))?;
-    Ok((
-        StatusCode::CREATED,
-        Json(LikeMomentResponse { liked: true }),
-    ))
+        .map_err(|_| ApiError::internal("Failed to commit like update"))?;
+    Ok(Json(LikeMomentResponse { liked: body.liked }))
 }
 
 #[utoipa::path(
@@ -1431,6 +976,7 @@ pub async fn like_moment(
     tag = "moments",
     params(
         ("moment_id" = Uuid, Path, description = "Moment id"),
+        ("Idempotency-Key" = String, Header, description = "Stable key for this comment"),
     ),
     request_body = MomentCommentCreate,
     responses(
@@ -1445,40 +991,76 @@ pub async fn comment_on_moment(
     Path(moment_id): Path<Uuid>,
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<MomentCommentCreate>,
 ) -> Result<(StatusCode, Json<MomentInteractionResponse>), ApiError> {
     validate_comment_content(&body.content)?;
+    let key = idempotency::required_key(&headers)?;
     let pool = db_pool(&state)?;
     let (character_id, moment_content) = get_owned_moment_detail(pool, moment_id, user.id).await?;
-    let profile_username = get_owned_profile_username(pool, body.user_profile_id, user.id).await?;
 
-    let comment_id = Uuid::new_v4();
+    use sha2::{Digest, Sha256};
+    let identity = serde_json::to_vec(&(user.id, &key))
+        .map_err(|_| ApiError::internal("Failed to encode comment key"))?;
+    let digest = Sha256::digest(identity);
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0F) | 0x40;
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    let comment_id = Uuid::from_bytes(bytes);
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("social-comment:{}:{key}", user.id))
+        .execute(tx.as_mut())
+        .await?;
+    let existing_query = format!(
+        "{} WHERE i.id=$1 AND i.user_id=$2",
+        interaction_select_query()
+    );
+    let existing = sqlx::query(&existing_query)
+        .bind(comment_id)
+        .bind(user.id)
+        .fetch_optional(tx.as_mut())
+        .await?;
+    if let Some(row) = existing {
+        let interaction = interaction_row_from_pg(row);
+        if interaction.moment_id != moment_id
+            || interaction.content.as_deref() != Some(body.content.as_str())
+            || interaction.user_profile_id != Some(body.user_profile_id)
+        {
+            return Err(ApiError::with_code(
+                StatusCode::CONFLICT,
+                "idempotency_conflict",
+                "The comment key was already used with different parameters",
+            ));
+        }
+        let response = response_from_interaction(interaction);
+        tx.commit().await?;
+        return Ok((StatusCode::CREATED, Json(response)));
+    }
+    let profile_username = get_owned_profile_username(pool, body.user_profile_id, user.id).await?;
     let row = sqlx::query(insert_comment_query())
         .bind(comment_id)
         .bind(moment_id)
         .bind(user.id)
         .bind(&body.content)
         .bind(body.user_profile_id)
-        .fetch_one(pool)
+        .fetch_one(tx.as_mut())
         .await
         .map_err(|_| ApiError::internal("Failed to comment on moment"))?;
     let mut interaction = interaction_row_from_pg(row);
     interaction.user_profile_username = Some(profile_username);
 
-    let enqueue_plan = build_moment_ai_reply_enqueue_plan(
-        user.id,
-        character_id,
-        moment_id,
-        comment_id,
-        &moment_content,
-        &body.content,
-    )?;
-    enqueue_moment_ai_reply(&state, enqueue_plan).await?;
-
-    Ok((
-        StatusCode::CREATED,
-        Json(response_from_interaction(interaction)),
-    ))
+    let task=submit_task(&mut tx,&SubmitSocialTask {
+        user_id:user.id, character_id, kind:SocialTaskKind::MomentReply,
+        business_key:comment_id.to_string(),target_date:None,source_interaction_id:Some(comment_id),
+        input:json!({"moment_id":moment_id,"content":body.content,"user_profile_id":body.user_profile_id,
+            "profile_username":interaction.user_profile_username,"moment_content":moment_content}),
+    },&key,Utc::now()).await?;
+    let mut response = response_from_interaction(interaction);
+    response.reply_task_id = Some(task.id);
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 #[cfg(test)]
@@ -1494,24 +1076,38 @@ mod tests {
 
     use super::{
         DEFAULT_MOMENT_PROMPT, DEFAULT_REPLY_PROMPT, MomentFeedCursor, MomentGenerateRequest,
-        MomentInteractionRow, MomentMediaRow, MomentRow, MomentsFeedQuery,
-        build_moment_ai_reply_enqueue_plan, build_moment_ai_reply_prompt,
-        build_moment_generation_prompt, character_moments_feed_after_cursor_query,
-        character_moments_feed_query, comment_on_moment, compose_moment_generation_prompt,
-        delete_like_query, deterministic_ai_reply_id, enrich_moment_rows,
-        ensure_character_owned_query, generate_moment, get_moments_feed, insert_ai_reply_query,
-        insert_comment_query, insert_like_query, insert_moment_query, like_moment,
-        list_interactions, moment_interactions_query, moment_should_publish_now,
-        moments_feed_after_cursor_query, moments_feed_query, owned_character_moment_query,
+        MomentInteractionRow, MomentLikeUpdate, MomentMediaRow, MomentRow, MomentsFeedQuery,
+        build_moment_ai_reply_prompt, build_moment_generation_prompt,
+        character_moments_feed_after_cursor_query, character_moments_feed_query, comment_on_moment,
+        compose_moment_generation_prompt, delete_like_query, deterministic_ai_reply_id,
+        enrich_moment_rows, generate_moment, get_moments_feed, insert_ai_reply_query,
+        insert_comment_query, insert_like_query, insert_moment_query, list_interactions,
+        moment_interactions_query, moments_feed_after_cursor_query, moments_feed_query,
         owned_moment_detail_query, owned_moment_query, owned_profile_username_query, parse_cursor,
-        parse_moment_auto_rule, response_from_interaction, serialize_cursor,
-        source_user_comment_query, user_like_query, validate_comment_content,
+        response_from_interaction, serialize_cursor, set_moment_like, validate_comment_content,
         validate_moment_trigger_type, validate_moments_limit,
     };
-    use crate::moments_diary_worker_contracts::{
-        MOMENT_AI_REPLY_EXECUTE_TASK_NAME, MomentsDiaryWorkerExecuteTask,
+    use crate::social_auto_rules::{
+        AutoRuleError, MomentAutoRule, MomentSchedule, scheduled_local_minute,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
+
+    fn parse_moment_auto_rule(raw: &Value) -> Result<MomentAutoRule, AutoRuleError> {
+        MomentAutoRule::parse(raw)
+    }
+
+    fn moment_should_publish_now(
+        rule: &MomentAutoRule,
+        local: &str,
+        count: i64,
+        roll: f64,
+    ) -> bool {
+        rule.should_publish(
+            scheduled_local_minute(local).expect("valid local timestamp"),
+            count,
+            roll,
+        )
+    }
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -1543,6 +1139,9 @@ mod tests {
             trigger_type: "random".to_string(),
             published_at: ts("2026-02-09T12:00:00Z"),
             created_at: ts("2026-02-09T12:00:00Z"),
+            memory_sync_status: "unconfirmed".into(),
+            memory_operation_id: None,
+            memory_sync_error: None,
         }
     }
 
@@ -1564,6 +1163,7 @@ mod tests {
             actor_type: actor_type.to_string(),
             user_profile_id: None,
             user_profile_username: None,
+            reply_task_id: None,
             created_at: ts(created_at),
         }
     }
@@ -1690,10 +1290,9 @@ mod tests {
     #[test]
     fn moments_public_handler_prep_keeps_read_and_write_query_shapes_scoped() {
         let joined = format!(
-            "{} {} {} {} {} {}",
+            "{} {} {} {} {}",
             owned_moment_query(),
             moment_interactions_query(),
-            user_like_query(),
             delete_like_query(),
             insert_like_query(),
             insert_comment_query()
@@ -1707,7 +1306,11 @@ mod tests {
         assert!(joined.contains("ORDER BY i.created_at"));
         assert!(joined.contains("interaction_type = 'like'"));
         assert!(joined.contains("actor_type = 'user'"));
-        assert!(joined.contains("DELETE FROM ai_moment_interactions WHERE id = $1"));
+        assert!(
+            joined.contains(
+                "DELETE FROM ai_moment_interactions WHERE moment_id = $1 AND user_id = $2"
+            )
+        );
         assert!(joined.contains("INSERT INTO ai_moment_interactions"));
         assert!(joined.contains("'comment'"));
         assert!(joined.contains("user_profile_id"));
@@ -1786,62 +1389,6 @@ mod tests {
     }
 
     #[test]
-    fn moments_comment_enqueues_ai_reply_task_for_worker() {
-        let user_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000001011").expect("uuid should parse");
-        let character_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000001012").expect("uuid should parse");
-        let moment_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse");
-        let interaction_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000001017").expect("uuid should parse");
-
-        let plan = build_moment_ai_reply_enqueue_plan(
-            user_id,
-            character_id,
-            moment_id,
-            interaction_id,
-            "今天在海边散步。",
-            "听起来很开心！",
-        )
-        .expect("enqueue plan should build");
-
-        assert_eq!(plan.message.task_name, MOMENT_AI_REPLY_EXECUTE_TASK_NAME);
-        assert_eq!(
-            plan.message.idempotency_key,
-            format!("moment_ai_reply:{interaction_id}")
-        );
-        match serde_json::from_value::<MomentsDiaryWorkerExecuteTask>(plan.message.payload.clone())
-            .expect("payload should decode")
-        {
-            MomentsDiaryWorkerExecuteTask::MomentAiReply {
-                user_id: payload_user_id,
-                character_id: payload_character_id,
-                moment_id: payload_moment_id,
-                interaction_id: payload_interaction_id,
-                moment_content,
-                user_comment,
-            } => {
-                assert_eq!(payload_user_id, user_id);
-                assert_eq!(payload_character_id, character_id);
-                assert_eq!(payload_moment_id, moment_id);
-                assert_eq!(payload_interaction_id, interaction_id);
-                assert_eq!(moment_content, "今天在海边散步。");
-                assert_eq!(user_comment, "听起来很开心！");
-            }
-            other => panic!("unexpected worker payload: {other:?}"),
-        }
-        // 队列名以 AppState 配置为准;默认与 moments worker 约定的 ready 队列一致。
-        assert_eq!(plan.queue_name, crate::config::DEFAULT_MOMENTS_QUEUE_NAME);
-        let serialized: Value =
-            serde_json::from_str(&plan.serialized_message).expect("message should serialize");
-        assert_eq!(
-            serialized.get("task_name").and_then(Value::as_str),
-            Some(MOMENT_AI_REPLY_EXECUTE_TASK_NAME)
-        );
-    }
-
-    #[test]
     fn moments_public_handler_prep_validates_comment_content_like_current() {
         let empty = validate_comment_content("").expect_err("empty comment should fail");
         assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1856,19 +1403,16 @@ mod tests {
     }
 
     #[test]
-    fn moments_public_generation_validates_trigger_type_like_current_pattern() {
+    fn moments_public_generation_only_accepts_manual_requests() {
         validate_moment_trigger_type("manual").expect("manual should pass");
-        validate_moment_trigger_type("random").expect("random should pass");
-        validate_moment_trigger_type("event").expect("event should pass");
-        // cron 调度器派发的 trigger_type 必须放行,否则 worker closeout 被 422 拒。
-        validate_moment_trigger_type("scheduled").expect("scheduled should pass");
-
-        let err = validate_moment_trigger_type("cron").expect_err("bad trigger should fail");
-        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(
-            err.detail,
-            "trigger_type must match ^(manual|random|event|scheduled)$"
-        );
+        for trigger in ["random", "event", "scheduled", "cron", "", " manual "] {
+            let err = validate_moment_trigger_type(trigger).expect_err("not a manual request");
+            assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(
+                err.detail,
+                "Manual generation requires trigger_type = manual"
+            );
+        }
     }
 
     #[test]
@@ -1881,34 +1425,23 @@ mod tests {
             "daily_max_posts": 1
         }))
         .expect("default rule should parse");
-        assert_eq!(rule.mode, "fixed_time");
-        assert_eq!(rule.fixed_time_minute, Some(20 * 60));
-        assert_eq!(rule.probability, 0.3);
-        assert_eq!(rule.interval_minutes, 60);
-        assert_eq!(rule.window_start_minute, Some(9 * 60));
-        assert_eq!(rule.window_end_minute, Some(22 * 60));
-        assert_eq!(rule.posts_per_day, 1);
+        assert!(
+            matches!(rule.schedule, MomentSchedule::FixedTime(time) if time.value() == 20 * 60)
+        );
         assert_eq!(rule.daily_max_posts, 1);
     }
 
     #[test]
-    fn moments_auto_rule_falls_back_and_rejects_bad_shapes() {
-        // 非对象 → None(调度器跳过该角色)。
-        assert!(parse_moment_auto_rule(&serde_json::json!("fixed_time")).is_none());
-        // 空对象:字段缺失按 migration 默认回退,时间解析失败为 None。
-        let fallback = parse_moment_auto_rule(&serde_json::json!({})).expect("empty object parses");
-        assert_eq!(fallback.mode, "fixed_time");
-        assert_eq!(fallback.fixed_time_minute, None);
-        assert_eq!(fallback.probability, 0.3);
-        assert_eq!(fallback.interval_minutes, 60);
-        assert_eq!(fallback.daily_max_posts, 1);
-        // 非法时间("25:00"/"9am")→ None。
-        let bad_time = parse_moment_auto_rule(&serde_json::json!({
+    fn moments_auto_rule_rejects_bad_shapes_without_defaults() {
+        assert!(parse_moment_auto_rule(&serde_json::json!("fixed_time")).is_err());
+        assert!(parse_moment_auto_rule(&serde_json::json!({})).is_err());
+        let error = parse_moment_auto_rule(&serde_json::json!({
             "mode": "fixed_time",
+            "daily_max_posts": 1,
             "fixed_time": {"time": "25:00"},
         }))
-        .expect("still parses");
-        assert_eq!(bad_time.fixed_time_minute, None);
+        .expect_err("invalid time is an explicit configuration failure");
+        assert_eq!(error.field, "moment_auto_rule.fixed_time.time");
     }
 
     #[test]
@@ -2005,18 +1538,13 @@ mod tests {
             0,
             0.009
         ));
-        // 坏窗口(缺 end_time)→ 一律不发。
-        let broken = parse_moment_auto_rule(&serde_json::json!({
-            "mode": "random_window",
-            "random_window": {"start_time": "09:00", "posts_per_day": 2}
-        }))
-        .expect("rule parses");
-        assert!(!moment_should_publish_now(
-            &broken,
-            "2026-08-23T10:00Z",
-            0,
-            0.0
-        ));
+        assert!(
+            parse_moment_auto_rule(&serde_json::json!({
+                "mode": "random_window",
+                "random_window": {"start_time": "09:00", "posts_per_day": 2}
+            }))
+            .is_err()
+        );
     }
 
     #[test]
@@ -2084,20 +1612,9 @@ mod tests {
     }
 
     #[test]
-    fn moments_ai_reply_closeout_queries_bind_source_comment_and_ai_actor_insert() {
-        let joined = [
-            owned_character_moment_query(),
-            source_user_comment_query(),
-            insert_ai_reply_query(),
-        ]
-        .join("\n");
-
-        assert!(joined.contains("ai_moments"));
-        assert!(joined.contains("character_id = $3"));
+    fn moments_ai_reply_insert_preserves_existing_reply_content() {
+        let joined = insert_ai_reply_query();
         assert!(joined.contains("ai_moment_interactions"));
-        // 源评论经 LEFT JOIN user_profiles 取评论者身份名,注入回复 prompt。
-        assert!(joined.contains("LEFT JOIN user_profiles p ON p.id = i.user_profile_id"));
-        assert!(joined.contains("i.interaction_type = 'comment' AND i.actor_type = 'user'"));
         assert!(joined.contains("VALUES ($1, $2, $3, 'comment', $4, 'ai')"));
         assert!(joined.contains("ON CONFLICT (id) DO UPDATE"));
         assert!(joined.contains("RETURNING id, moment_id, user_id"));
@@ -2115,14 +1632,7 @@ mod tests {
 
     #[test]
     fn moments_public_generation_keeps_owned_write_runtime_query_shapes() {
-        let joined = format!(
-            "{} {}",
-            ensure_character_owned_query(),
-            insert_moment_query(),
-        );
-
-        assert!(joined.contains("FROM ai_characters"));
-        assert!(joined.contains("WHERE id = $1 AND user_id = $2"));
+        let joined = insert_moment_query();
         assert!(joined.contains("INSERT INTO ai_moments"));
         assert!(joined.contains("RETURNING id, user_id, character_id"));
         assert!(!joined.contains("SELECT *"));
@@ -2170,6 +1680,7 @@ mod tests {
         let err = generate_moment(
             State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::new(),
             Json(MomentGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000001012")
                     .expect("uuid should parse"),
@@ -2182,7 +1693,7 @@ mod tests {
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             err.detail,
-            "trigger_type must match ^(manual|random|event|scheduled)$"
+            "Manual generation requires trigger_type = manual"
         );
     }
 
@@ -2191,6 +1702,10 @@ mod tests {
         let err = generate_moment(
             State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::from_iter([(
+                axum::http::HeaderName::from_static("idempotency-key"),
+                axum::http::HeaderValue::from_static("moment-test"),
+            )]),
             Json(MomentGenerateRequest {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000001012")
                     .expect("uuid should parse"),
@@ -2222,12 +1737,13 @@ mod tests {
 
     #[tokio::test]
     async fn like_moment_valid_request_reaches_db_pool_boundary() {
-        let err = like_moment(
+        let err = set_moment_like(
             Path(
                 Uuid::parse_str("00000000-0000-0000-0000-000000001013").expect("uuid should parse"),
             ),
             State(AppState::test_stub()),
             sample_user(),
+            Json(MomentLikeUpdate { liked: true }),
         )
         .await
         .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
@@ -2244,6 +1760,7 @@ mod tests {
             ),
             State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::new(),
             Json(super::MomentCommentCreate {
                 content: String::new(),
                 user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000001018")
@@ -2265,6 +1782,10 @@ mod tests {
             ),
             State(AppState::test_stub()),
             sample_user(),
+            axum::http::HeaderMap::from_iter([(
+                axum::http::HeaderName::from_static("idempotency-key"),
+                axum::http::HeaderValue::from_static("comment-test"),
+            )]),
             Json(super::MomentCommentCreate {
                 content: "Nice moment".to_string(),
                 user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000001018")

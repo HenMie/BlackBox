@@ -23,6 +23,7 @@ struct SettingsView: View {
     @State private var showFeedback = false
     @State private var showDebug = false
     @State private var showBarkSettings = false
+    @State private var modelTask: SocialModelTask?
     @State private var showTimezonePicker = false
     @State private var showLogoutConfirm = false
     @State private var showLogoutAllConfirm = false
@@ -77,6 +78,9 @@ struct SettingsView: View {
         }
         .navigationDestination(isPresented: $showDebug) {
             DebugView()
+        }
+        .sheet(item: $modelTask) { task in
+            TaskModelView(task: task, client: appState.client, onSessionExpired: { appState.noteSessionExpired() })
         }
         .alert("退出登录?", isPresented: $showLogoutConfirm) {
             Button("退出登录", role: .destructive) {
@@ -240,6 +244,12 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             } else {
                 rowLabel("当前模型", systemImage: "cpu", value: modelValue)
+            }
+            ForEach(SocialModelTask.allCases) { task in
+                Button { modelTask = task } label: {
+                    rowLabel(task.title, systemImage: task == .diary ? "book.closed" : "bubble.left.and.bubble.right", showsChevron: true)
+                }
+                .buttonStyle(.plain)
             }
         }
     }

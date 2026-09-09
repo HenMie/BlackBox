@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 export interface ModelCatalogStatus {
@@ -35,8 +35,10 @@ export function useAdminModelCatalog() {
   const [models, setModels] = useState<ModelCatalogModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
 
   const refresh = useCallback(async (query = "") => {
+    if (!mounted.current) return;
     setLoading(true);
     setError(null);
     try {
@@ -46,16 +48,21 @@ export function useAdminModelCatalog() {
         api<ModelCatalogStatus>("/v1/admin/model-catalog/status"),
         api<ModelCatalogModel[]>(`/v1/admin/model-catalog/models?${params.toString()}`),
       ]);
+      if (!mounted.current) return;
       setStatus(nextStatus);
       setModels(nextModels);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to load model catalog");
+      if (mounted.current) setError(cause instanceof Error ? cause.message : "Failed to load model catalog");
     } finally {
-      setLoading(false);
+      if (mounted.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    mounted.current = true;
+    void refresh();
+    return () => { mounted.current = false; };
+  }, [refresh]);
 
   const syncNow = useCallback(async () => {
     await api("/v1/admin/model-catalog/sync", { method: "POST" });

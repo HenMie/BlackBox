@@ -128,7 +128,15 @@ describe("SocialPage", () => {
 
   it("generates for the selected character and refreshes only the active feed", async () => {
     const user = userEvent.setup();
-    apiMock.mockResolvedValueOnce({});
+    apiMock.mockResolvedValueOnce({
+      id: "task-1",
+      kind: "moment",
+      status: "completed",
+      result_id: "moment-1",
+      error_code: null,
+      error_message: null,
+      retryable: false,
+    });
     render(<SocialPage />);
 
     await selectCharacter(user, "Alice");
@@ -139,6 +147,7 @@ describe("SocialPage", () => {
       expect(apiMock).toHaveBeenCalledWith("/v1/moments/generate", {
         method: "POST",
         body: JSON.stringify({ character_id: "char-1" }),
+        headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }),
       });
       expect(toastSuccessMock).toHaveBeenCalledWith("social.generateSuccess");
       expect(momentsFeedMountMock).toHaveBeenCalledTimes(2);

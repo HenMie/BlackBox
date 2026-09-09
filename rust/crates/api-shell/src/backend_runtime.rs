@@ -14,7 +14,8 @@ use blackbox_provider_gateway::{
     TextRuntimeResolver, TextRuntimeServiceError, execute_text_runtime_with_thinking_mode,
     resolve_text_runtime_request,
 };
-mod text_streaming;
+mod social_backup;
+pub(crate) mod text_streaming;
 use blackbox_runtime_kernel::{ChatStreamWritePlan, TokenUsageLedgerWrite};
 use redis::AsyncCommands;
 use reqwest::Client;
@@ -34,6 +35,7 @@ use crate::backup_cron_schedule::{
     BackupCronLeaseGatedDispatchPlan, build_backup_cron_lease_gated_dispatch_plan,
     build_backup_cron_schedule_plan,
 };
+use crate::backup_cron_schedule_key;
 use crate::cleanup_plan::{
     CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE, CleanupArtifactClass, CleanupCandidateFile,
     CleanupCandidatePlan, CleanupCandidatePlanPreview, CleanupExecutionReport,
@@ -55,34 +57,7 @@ use crate::error_log_cleanup_plan::{
 use crate::hindsight::{
     HindsightError, HindsightPort, build_hindsight_client_from_env, memory_bank_id,
 };
-use crate::moments_diary_cron_schedule::{
-    DiaryCronCandidate, MomentsCronCandidate, MomentsDiaryCronLeaseGatedDispatchPlan,
-    MomentsDiaryCronStartPlan, MomentsDiaryCronStartRequest, build_diary_cron_schedule_plan,
-    build_moments_cron_schedule_plan, build_moments_diary_cron_lease_gated_dispatch_plan,
-};
-use crate::moments_diary_worker_contracts::{
-    MOMENTS_DIARY_WORKER_RETRY_DELAY_MS, MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-    MomentsDiaryWorkerClaimCycleInspection, MomentsDiaryWorkerExecuteTask,
-    MomentsDiaryWorkerRuntimeMessagePlan, MomentsDiaryWorkerTaskEnvelope,
-    build_diary_generation_worker_message_plan, build_moment_publish_worker_message_plan,
-    build_moments_diary_reliable_queue_enqueue_plan, build_moments_diary_reliable_queue_message,
-    build_moments_diary_reliable_queue_names, build_moments_diary_worker_task_envelope,
-    inspect_moments_diary_reliable_queue_claim_cycle_for_domain,
-};
-use crate::public_api::diary::{DiaryGenerateRequest, generate_diary_closeout};
-use crate::public_api::error::ApiError;
-use crate::public_api::middleware::load_user_by_id;
-use crate::public_api::moments::{
-    MomentAiReplyCloseoutRequest, MomentGenerateRequest, generate_moment_ai_reply_closeout,
-    generate_moment_closeout, moment_should_publish_now, parse_moment_auto_rule,
-};
-use crate::reliable_queue::{ReliableQueueAck, ReliableQueueMessage};
-use crate::reliable_queue_redis::{
-    RedisReliableQueueEnqueuePlan, RedisReliableQueueFailurePlan, RedisReliableQueueNames,
-    RedisReliableQueueStore, build_redis_reliable_queue_ack_at,
-    build_redis_reliable_queue_enqueue_plan, validate_redis_reliable_queue_names,
-    validate_redis_reliable_queue_processing_key,
-};
+use crate::reliable_queue_redis::{RedisReliableQueueNames, validate_redis_reliable_queue_names};
 use crate::restore_archive::{
     CHAT_BACKUP_FORMAT_VERSION, plan_restore_import_from_data_json, read_restore_archive_payload,
     stage_restore_upload_files,
@@ -90,7 +65,6 @@ use crate::restore_archive::{
 use crate::restore_closeout_plan::plan_restore_job_closeout;
 use crate::restore_closeout_plan::{RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket};
 use crate::scheduler_lock_redis::RedisSchedulerLeaseStore;
-use crate::{backup_cron_schedule_key, diary_cron_schedule_key, moments_cron_schedule_key};
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
     "restore archive filename must be a .tar.gz basename";
@@ -623,250 +597,16 @@ pub struct BackupCronSchedulerRuntimeSummary {
     pub stop_line: &'static str,
 }
 
-pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str =
-    "Moments and diary scheduling preview is non-mutating.";
-pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str =
-    "Moments and diary jobs are enqueued only while the scheduler lease is held.";
-pub const MOMENTS_DIARY_CRON_SCHEDULER_RUNTIME_STOP_LINE: &str =
-    "Moments and diary scheduling runs continuously with Redis duplicate suppression.";
-pub const MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE: &str =
-    "Moments and diary workers acknowledge jobs only after the Rust closeout succeeds.";
-pub const MOMENTS_DIARY_WORKER_RUNTIME_FAILURE: &str =
-    "rust moments/diary worker runtime closeout failed";
-pub const MOMENTS_DIARY_WORKER_CLOSEOUT_FAILURE: &str =
-    "rust moments/diary worker closeout execution failed";
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryCronSchedulerPreviewDomainSummary {
-    pub domain: &'static str,
-    pub status: String,
-    pub reason: Option<String>,
-    pub backend_count: usize,
-    pub dispatch_allowed: bool,
-    pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
-    pub preview_starts: Vec<MomentsDiaryCronStartPlan>,
-    pub preview_worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
-    pub preview_worker_envelopes: Vec<MomentsDiaryWorkerTaskEnvelope>,
-    pub preview_reliable_queue_messages: Vec<ReliableQueueMessage>,
-    pub preview_reliable_queue_enqueue_plans: Vec<RedisReliableQueueEnqueuePlan>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryCronSchedulerEnqueueResult {
-    pub idempotency_key: String,
-    pub task_name: String,
-    pub queue_name: String,
-    pub message_id: Uuid,
-    pub ready_depth_after_enqueue: Option<i64>,
-    pub status: String,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryCronSchedulerEnqueueDomainSummary {
-    pub domain: &'static str,
-    pub status: String,
-    pub reason: Option<String>,
-    pub backend_count: usize,
-    pub dispatch_allowed: bool,
-    pub lease_decision: Option<crate::scheduler_lock::SchedulerLeaseDecision>,
-    pub scheduled_starts: Vec<MomentsDiaryCronStartPlan>,
-    pub worker_messages: Vec<MomentsDiaryWorkerRuntimeMessagePlan>,
-    pub reliable_queue_messages: Vec<ReliableQueueMessage>,
-    pub reliable_queue_enqueue_plans: Vec<RedisReliableQueueEnqueuePlan>,
-    pub enqueue_results: Vec<MomentsDiaryCronSchedulerEnqueueResult>,
-    pub enqueued: usize,
-    pub failed: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryCronSchedulerPreviewSummary {
-    pub status: String,
-    pub reason: Option<String>,
-    pub target_minute: String,
-    pub target_date: String,
-    pub moments_schedule_key: String,
-    pub diary_schedule_key: String,
-    pub scheduler_owner_id: String,
-    pub moments: MomentsDiaryCronSchedulerPreviewDomainSummary,
-    pub diary: MomentsDiaryCronSchedulerPreviewDomainSummary,
-    pub stop_line: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryCronSchedulerEnqueueOnceSummary {
-    pub status: String,
-    pub reason: Option<String>,
-    pub target_minute: String,
-    pub target_date: String,
-    pub moments_schedule_key: String,
-    pub diary_schedule_key: String,
-    pub scheduler_owner_id: String,
-    pub enqueue_enabled: bool,
-    pub moments: MomentsDiaryCronSchedulerEnqueueDomainSummary,
-    pub diary: MomentsDiaryCronSchedulerEnqueueDomainSummary,
-    pub enqueued: usize,
-    pub failed: usize,
-    pub stop_line: &'static str,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MomentsDiaryCronSchedulerRuntimePlan {
-    pub enabled: bool,
     pub interval_ms: u64,
     pub max_iterations: Option<usize>,
-    pub stop_line: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryCronSchedulerRuntimeSummary {
-    pub status: String,
-    pub reason: Option<String>,
-    pub scheduler_enabled: bool,
-    pub enqueue_enabled: bool,
-    pub interval_ms: u64,
-    pub max_iterations: Option<usize>,
-    pub iterations_completed: usize,
-    pub enqueued: usize,
-    pub failed: usize,
-    pub iteration_summaries: Vec<MomentsDiaryCronSchedulerEnqueueOnceSummary>,
-    pub stop_line: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MomentsDiaryWorkerRuntimePlan {
-    pub enabled: bool,
     pub interval_ms: u64,
     pub max_iterations: Option<usize>,
-    pub max_expired_requeues: usize,
-    pub stop_line: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryWorkerExecutionFoundationDisposition {
-    pub domain: &'static str,
-    pub task_name: String,
-    pub execution_kind: String,
-    pub idempotency_key: String,
-    pub message_id: Uuid,
-    pub attempts: u32,
-    pub max_attempts: u32,
-    pub status_closeout_owner: &'static str,
-    pub processing_key: String,
-    pub processing_queue_name: String,
-    pub processing_deadline_set_name: String,
-    pub ready_queue_name: String,
-    pub dead_letter_queue_name: String,
-    pub failure_error: &'static str,
-    pub disposition: &'static str,
-    pub failure: RedisReliableQueueFailurePlan,
-    pub prerequisite_summary: &'static str,
-    pub stop_line: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum MomentsDiaryWorkerCloseoutExecutionResult {
-    MomentPublish {
-        moment_id: Uuid,
-        user_id: Uuid,
-        character_id: Uuid,
-        trigger_type: String,
-    },
-    MomentAiReply {
-        reply_id: Uuid,
-        user_id: Uuid,
-        character_id: Uuid,
-        moment_id: Uuid,
-        source_interaction_id: Uuid,
-    },
-    DiaryGenerate {
-        diary_entry_id: Uuid,
-        user_id: Uuid,
-        character_id: Uuid,
-        target_date: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryWorkerSuccessAckDisposition {
-    pub domain: &'static str,
-    pub task_name: String,
-    pub execution_kind: String,
-    pub idempotency_key: String,
-    pub message_id: Uuid,
-    pub attempts: u32,
-    pub max_attempts: u32,
-    pub status_closeout_owner: &'static str,
-    pub processing_key: String,
-    pub processing_queue_name: String,
-    pub processing_deadline_set_name: String,
-    pub ready_queue_name: String,
-    pub dead_letter_queue_name: String,
-    pub ack: ReliableQueueAck,
-    pub acked_processing_entries: i64,
-    pub closeout: MomentsDiaryWorkerCloseoutExecutionResult,
-    pub stop_line: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryWorkerRuntimeDomainSummary {
-    pub domain: &'static str,
-    pub status: String,
-    pub reason: Option<String>,
-    pub queue_names: RedisReliableQueueNames,
-    pub worker_owner_id: String,
-    pub max_expired_requeues: usize,
-    pub expired_requeued: usize,
-    pub claimed: bool,
-    pub classified: bool,
-    pub disposed: bool,
-    pub acked: bool,
-    pub retried: bool,
-    pub dead_lettered: bool,
-    pub execution_kind: Option<String>,
-    pub success: Option<MomentsDiaryWorkerSuccessAckDisposition>,
-    pub disposition: Option<MomentsDiaryWorkerExecutionFoundationDisposition>,
-    pub inspection: Option<MomentsDiaryWorkerClaimCycleInspection>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryWorkerRuntimeIterationSummary {
-    pub iteration: usize,
-    pub moments: MomentsDiaryWorkerRuntimeDomainSummary,
-    pub diary: MomentsDiaryWorkerRuntimeDomainSummary,
-    pub expired_requeued: usize,
-    pub claimed: usize,
-    pub classified: usize,
-    pub disposed: usize,
-    pub acked: usize,
-    pub retried: usize,
-    pub dead_lettered: usize,
-    pub failed: usize,
-    pub stop_line: &'static str,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MomentsDiaryWorkerRuntimeSummary {
-    pub status: String,
-    pub reason: Option<String>,
-    pub worker_owner_id: String,
-    pub worker_enabled: bool,
-    pub interval_ms: u64,
-    pub max_iterations: Option<usize>,
-    pub max_expired_requeues: usize,
-    pub iterations_completed: usize,
-    pub expired_requeued: usize,
-    pub claimed: usize,
-    pub classified: usize,
-    pub disposed: usize,
-    pub acked: usize,
-    pub retried: usize,
-    pub dead_lettered: usize,
-    pub failed: usize,
-    pub iteration_summaries: Vec<MomentsDiaryWorkerRuntimeIterationSummary>,
-    pub stop_line: &'static str,
 }
 
 const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
@@ -1786,6 +1526,10 @@ impl SqlxBackendRuntimeRepository {
         user_id: Uuid,
         uploads_root: PathBuf,
     ) -> Result<ExportArchiveData, BackendRuntimeError> {
+        let mut snapshot = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(snapshot.as_mut())
+            .await?;
         let user_row = sqlx::query(
             "SELECT row_to_json(user_row) AS payload
              FROM (
@@ -1804,7 +1548,7 @@ impl SqlxBackendRuntimeRepository {
              ) AS user_row",
         )
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(snapshot.as_mut())
         .await?;
 
         let mut root = serde_json::Map::new();
@@ -1812,6 +1556,7 @@ impl SqlxBackendRuntimeRepository {
             "chat_format_version".to_string(),
             json!(CHAT_BACKUP_FORMAT_VERSION),
         );
+        root.insert("social_format_version".to_string(), json!(1));
         if let Some(row) = user_row {
             let value: Option<Value> = row.get("payload");
             if let Some(Value::Object(mut obj)) = value {
@@ -1824,7 +1569,7 @@ impl SqlxBackendRuntimeRepository {
             let query = build_export_table_query(table_name);
             let rows = sqlx::query(&query)
                 .bind(user_id)
-                .fetch_all(&self.pool)
+                .fetch_all(snapshot.as_mut())
                 .await?;
             let values = rows
                 .into_iter()
@@ -1836,8 +1581,9 @@ impl SqlxBackendRuntimeRepository {
         let character_rows =
             sqlx::query("SELECT id FROM ai_characters WHERE user_id = $1 ORDER BY created_at, id")
                 .bind(user_id)
-                .fetch_all(&self.pool)
+                .fetch_all(snapshot.as_mut())
                 .await?;
+        snapshot.commit().await?;
         let mut hindsight_banks = Vec::new();
         for row in character_rows {
             let character_id: Uuid = row.get("id");
@@ -2030,7 +1776,7 @@ impl SqlxBackendRuntimeRepository {
                 staged_upload_files: upload_stage.staged_files,
                 replaced_existing_uploads: upload_stage.replaced_existing_uploads,
                 rebuild_character_ids,
-                warnings: vec![],
+                warnings: vec![social_backup::RESTORE_WARNING.to_string()],
                 error: None,
             }),
             Err(err) => {
@@ -2165,11 +1911,22 @@ fn export_table_names() -> &'static [&'static str] {
         "user_provider_credentials",
         "user_model_profiles",
         "external_data_sources",
+        "async_jobs",
+        "social_generation_tasks",
+        "social_generation_requests",
+        "social_generation_attempts",
+        "social_generation_outbox",
+        "social_schedule_occurrences",
+        "social_schedule_state",
+        "social_memory_jobs",
+        "bark_notification_deliveries",
     ]
 }
 
 fn build_export_table_query(table_name: &str) -> String {
     match table_name {
+        "async_jobs" => "SELECT row_to_json(j) AS payload FROM async_jobs j JOIN social_generation_tasks t ON t.job_id=j.id AND t.user_id=j.user_id WHERE j.user_id=$1".to_string(),
+        "social_generation_attempts" | "social_generation_outbox" => format!("SELECT row_to_json(r) AS payload FROM {table_name} r JOIN social_generation_tasks t ON t.job_id=r.job_id WHERE t.user_id=$1"),
         "prompt_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT pb.* FROM prompt_blocks pb JOIN prompt_templates pt ON pt.id = pb.template_id WHERE pt.user_id = $1) AS row_payload".to_string(),
         "chat_messages" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT m.* FROM chat_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
         "chat_message_assets" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT mm.* FROM chat_message_assets mm JOIN chat_messages m ON m.id = mm.message_id JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
@@ -2205,6 +1962,14 @@ fn restore_import_table_names() -> &'static [&'static str] {
         "user_provider_credentials",
         "user_model_profiles",
         "external_data_sources",
+        "async_jobs",
+        "social_generation_tasks",
+        "social_generation_requests",
+        "social_generation_attempts",
+        "social_schedule_occurrences",
+        "social_schedule_state",
+        "social_memory_jobs",
+        "bark_notification_deliveries",
     ]
 }
 
@@ -2293,6 +2058,7 @@ fn normalize_restore_import_rows(
                 | "stickers"
                 | "prompt_blocks"
                 | "ai_moment_media"
+                | "social_generation_attempts"
         ) {
             row.insert("user_id".to_string(), Value::String(user_id.to_string()));
         }
@@ -2344,7 +2110,7 @@ fn restore_rows_for_table(
     }
     let mut rows = rows.clone();
     normalize_restore_import_rows(table_name, &mut rows, default_profile_id, user_id)?;
-    Ok(rows)
+    social_backup::restore_rows(table_name, rows, data_json, user_id)
 }
 
 fn restore_conversation_heads(
@@ -2538,6 +2304,25 @@ async fn delete_restore_owned_rows(
     user_id: Uuid,
     keep_user_profiles: bool,
 ) -> Result<(), BackendRuntimeError> {
+    // Delete side-effect metadata before parent jobs/content; restore imports a clean,
+    // account-scoped history and never carries active leases across the boundary.
+    for query in [
+        "DELETE FROM bark_notification_deliveries WHERE user_id = $1",
+        "DELETE FROM social_memory_jobs WHERE user_id = $1",
+        "DELETE FROM social_schedule_state WHERE user_id = $1",
+        "DELETE FROM social_schedule_occurrences WHERE user_id = $1",
+        "DELETE FROM social_generation_attempts WHERE job_id IN (SELECT id FROM async_jobs WHERE user_id = $1)",
+        "DELETE FROM social_generation_outbox WHERE job_id IN (SELECT id FROM async_jobs WHERE user_id = $1)",
+        "DELETE FROM social_generation_requests WHERE user_id = $1",
+        "DELETE FROM social_generation_tasks WHERE user_id = $1",
+        "DELETE FROM async_jobs WHERE user_id = $1 AND job_type LIKE 'social_%'",
+    ] {
+        sqlx::query(query)
+            .bind(user_id)
+            .execute(tx.as_mut())
+            .await?;
+    }
+
     for query in [
         "DELETE FROM ai_moment_media WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
         "DELETE FROM ai_moment_interactions WHERE moment_id IN (SELECT id FROM ai_moments WHERE user_id = $1)",
@@ -3478,7 +3263,7 @@ impl BackendRuntimeRepository for SqlxBackendRuntimeRepository {
                 staged_upload_files: upload_stage.staged_files,
                 replaced_existing_uploads: upload_stage.replaced_existing_uploads,
                 rebuild_character_ids,
-                warnings: vec![],
+                warnings: vec![social_backup::RESTORE_WARNING.to_string()],
                 error: None,
             }),
             Err(err) => {
@@ -5350,30 +5135,6 @@ pub async fn execute_error_log_cleanup_runtime(
     Ok(materialize_error_log_cleanup_result(deleted))
 }
 
-fn worker_max_expired_requeues_from_env_value(
-    raw_max_expired_requeues: Option<String>,
-    default_max_expired_requeues: usize,
-    env_name: &'static str,
-    worker_lane: &'static str,
-) -> Result<usize, BackendRuntimeError> {
-    let Some(raw_max_expired_requeues) = raw_max_expired_requeues else {
-        return Ok(default_max_expired_requeues);
-    };
-    if raw_max_expired_requeues.trim().is_empty() {
-        return Ok(default_max_expired_requeues);
-    }
-    if raw_max_expired_requeues != raw_max_expired_requeues.trim() {
-        return Err(BackendRuntimeError::InvalidInput(format!(
-            "{env_name} invalid for {worker_lane} max expired requeues: surrounding whitespace is not allowed"
-        )));
-    }
-    raw_max_expired_requeues.parse::<usize>().map_err(|_error| {
-        BackendRuntimeError::InvalidInput(format!(
-            "{env_name} invalid for {worker_lane} max expired requeues: expected non-negative integer"
-        ))
-    })
-}
-
 fn error_log_cleanup_worker_queue_names(
     queue_name: impl Into<String>,
     dead_letter_queue_name: impl Into<String>,
@@ -5415,13 +5176,6 @@ pub fn build_live_backend_runtime_service(
         queue,
         text_gateway,
     ))
-}
-
-fn env_flag_explicitly_enabled(raw: Option<&str>) -> bool {
-    matches!(
-        raw.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
-        Some("1" | "true" | "yes" | "on")
-    )
 }
 
 fn backup_cron_scheduler_target_date() -> String {
@@ -5775,265 +5529,6 @@ pub async fn run_backup_cron_scheduler(
     ))
 }
 
-fn moments_diary_cron_scheduler_target_minute() -> String {
-    std::env::var("RUST_MOMENTS_DIARY_CRON_TARGET_MINUTE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| Utc::now().format("%Y-%m-%dT%H:%MZ").to_string())
-}
-
-fn moments_diary_cron_scheduler_target_date() -> String {
-    std::env::var("RUST_DIARY_CRON_TARGET_DATE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| Utc::now().date_naive().to_string())
-}
-
-fn moments_diary_cron_scheduler_owner_id() -> Result<String, BackendRuntimeError> {
-    cron_scheduler_owner_id_from_env_value(
-        std::env::var("BLACKBOX_RUST_SCHEDULER_OWNER_ID").ok(),
-        "blackbox-rust-moments-diary-cron-scheduler-preview",
-        "moments/diary cron",
-    )
-}
-
-fn moments_diary_cron_scheduler_lease_ttl_ms() -> Result<i64, BackendRuntimeError> {
-    cron_scheduler_lease_ttl_ms_from_env_value(
-        std::env::var("RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS").ok(),
-        60 * 1000,
-        "RUST_MOMENTS_DIARY_CRON_LEASE_TTL_MS",
-        "moments/diary cron",
-    )
-}
-
-async fn load_moments_cron_candidates(
-    pool: &PgPool,
-    target_minute: &str,
-) -> Result<Vec<MomentsCronCandidate>, BackendRuntimeError> {
-    // local_minute / published_today 都按 users.timezone 对齐(空值回退
-    // UTC,与 diary_interactions_query 同款):fixed_time 等规则的 HH:MM
-    // 语义是用户本地时间,daily_max_posts 的"当日"也是用户时区日界。
-    // 时刻统一取 tick 的 $1(RUST_MOMENTS_DIARY_CRON_TARGET_MINUTE 可覆盖,
-    // preview / 回放语义不变),不用 now()。scheduler 的 lease /
-    // idempotency key 仍用全局 UTC tick,不受影响。
-    let rows = sqlx::query(
-        "SELECT users.id AS user_id, ai_characters.id AS character_id, \
-         ai_characters.moment_auto_rule, \
-         to_char($1::timestamptz AT TIME ZONE COALESCE(NULLIF(users.timezone, ''), 'UTC'), \
-                 'YYYY-MM-DD\"T\"HH24:MI\"Z\"') AS local_minute, \
-         (SELECT COUNT(*) FROM ai_moments m \
-          WHERE m.user_id = users.id AND m.character_id = ai_characters.id \
-            AND m.created_at >= date_trunc('day', $1::timestamptz AT TIME ZONE COALESCE(NULLIF(users.timezone, ''), 'UTC')) \
-                     AT TIME ZONE COALESCE(NULLIF(users.timezone, ''), 'UTC')) AS published_today \
-         FROM users \
-         JOIN ai_characters ON ai_characters.user_id = users.id \
-         WHERE users.status = 'active' AND ai_characters.moment_enabled = TRUE \
-         ORDER BY users.id, ai_characters.id",
-    )
-    .bind(target_minute)
-    .fetch_all(pool)
-    .await?;
-
-    // moment_auto_rule 三种 mode(fixed_time / probability / random_window)在
-    // 这里裁决是否本 tick 发布;判定用每用户的 local_minute。rule 解析失败的
-    // 角色跳过(不 crash 整个 tick)。掷骰用全局 rand,每个候选独立一次;
-    // trigger_kind 走 closeout 合法枚举 "scheduled"。
-    let mut candidates = Vec::new();
-    for row in rows {
-        let user_id: Uuid = row
-            .try_get("user_id")
-            .map_err(BackendRuntimeError::Database)?;
-        let character_id: Uuid = row
-            .try_get("character_id")
-            .map_err(BackendRuntimeError::Database)?;
-        let rule_raw: serde_json::Value = row
-            .try_get("moment_auto_rule")
-            .map_err(BackendRuntimeError::Database)?;
-        let local_minute: String = row
-            .try_get("local_minute")
-            .map_err(BackendRuntimeError::Database)?;
-        let published_today: i64 = row
-            .try_get("published_today")
-            .map_err(BackendRuntimeError::Database)?;
-        let Some(rule) = parse_moment_auto_rule(&rule_raw) else {
-            continue;
-        };
-        if !moment_should_publish_now(&rule, &local_minute, published_today, rand::random::<f64>())
-        {
-            continue;
-        }
-        candidates.push(MomentsCronCandidate {
-            user_id,
-            character_id,
-            local_minute,
-            trigger_kind: "scheduled".to_string(),
-        });
-    }
-    Ok(candidates)
-}
-
-async fn load_diary_cron_candidates(
-    pool: &PgPool,
-    target_date: &str,
-) -> Result<Vec<DiaryCronCandidate>, BackendRuntimeError> {
-    let rows = sqlx::query(
-        "SELECT users.id AS user_id, ai_characters.id AS character_id \
-         FROM users \
-         JOIN ai_characters ON ai_characters.user_id = users.id \
-         WHERE users.status = 'active' AND ai_characters.diary_enabled = TRUE \
-         ORDER BY users.id, ai_characters.id",
-    )
-    .fetch_all(pool)
-    .await?;
-
-    rows.into_iter()
-        .map(|row| {
-            Ok(DiaryCronCandidate {
-                user_id: row.try_get::<Uuid, _>("user_id")?,
-                character_id: row.try_get::<Uuid, _>("character_id")?,
-                target_date: target_date.to_string(),
-            })
-        })
-        .collect::<Result<Vec<_>, sqlx::Error>>()
-        .map_err(BackendRuntimeError::Database)
-}
-
-fn build_moments_diary_preview_domain_summary(
-    dispatch_plan: MomentsDiaryCronLeaseGatedDispatchPlan,
-    backend_count: usize,
-    now_epoch_ms: i64,
-) -> Result<MomentsDiaryCronSchedulerPreviewDomainSummary, BackendRuntimeError> {
-    let preview_worker_messages =
-        build_moments_diary_preview_worker_messages(&dispatch_plan.starts)?;
-    let preview_worker_envelopes =
-        build_moments_diary_preview_worker_envelopes(&preview_worker_messages)?;
-    let preview_reliable_queue_messages = build_moments_diary_preview_reliable_queue_messages(
-        &preview_worker_messages,
-        now_epoch_ms,
-    )?;
-    let preview_reliable_queue_enqueue_plans =
-        build_moments_diary_preview_reliable_queue_enqueue_plans(
-            &preview_worker_messages,
-            &preview_reliable_queue_messages,
-        )?;
-    Ok(MomentsDiaryCronSchedulerPreviewDomainSummary {
-        domain: dispatch_plan.domain,
-        status: if dispatch_plan.dispatch_allowed {
-            "preview_ready".to_string()
-        } else {
-            "duplicate_suppressed".to_string()
-        },
-        reason: if dispatch_plan.dispatch_allowed {
-            None
-        } else {
-            Some("scheduler_lease_not_acquired".to_string())
-        },
-        backend_count,
-        dispatch_allowed: dispatch_plan.dispatch_allowed,
-        lease_decision: Some(dispatch_plan.lease_decision),
-        preview_starts: dispatch_plan.starts,
-        preview_worker_messages,
-        preview_worker_envelopes,
-        preview_reliable_queue_messages,
-        preview_reliable_queue_enqueue_plans,
-    })
-}
-
-fn build_moments_diary_preview_worker_messages(
-    starts: &[MomentsDiaryCronStartPlan],
-) -> Result<Vec<MomentsDiaryWorkerRuntimeMessagePlan>, BackendRuntimeError> {
-    starts
-        .iter()
-        .map(|start| match &start.request {
-            MomentsDiaryCronStartRequest::MomentPublish {
-                user_id,
-                character_id,
-                trigger_kind,
-                ..
-            } => build_moment_publish_worker_message_plan(
-                *user_id,
-                *character_id,
-                trigger_kind.clone(),
-                start.idempotency_key.clone(),
-            )
-            .map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "moments cron worker message preview failed: {error:?}"
-                ))
-            }),
-            MomentsDiaryCronStartRequest::DiaryGenerate {
-                user_id,
-                character_id,
-                target_date,
-            } => build_diary_generation_worker_message_plan(
-                *user_id,
-                *character_id,
-                target_date.clone(),
-            )
-            .map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "diary cron worker message preview failed: {error:?}"
-                ))
-            }),
-        })
-        .collect()
-}
-
-fn build_moments_diary_preview_worker_envelopes(
-    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
-) -> Result<Vec<MomentsDiaryWorkerTaskEnvelope>, BackendRuntimeError> {
-    messages
-        .iter()
-        .map(|message| {
-            build_moments_diary_worker_task_envelope(message).map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "moments/diary worker envelope preview failed: {error:?}"
-                ))
-            })
-        })
-        .collect()
-}
-
-fn build_moments_diary_preview_reliable_queue_messages(
-    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
-    now_epoch_ms: i64,
-) -> Result<Vec<ReliableQueueMessage>, BackendRuntimeError> {
-    messages
-        .iter()
-        .map(|message| {
-            build_moments_diary_reliable_queue_message(message, now_epoch_ms).map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "moments/diary reliable queue message preview failed: {error:?}"
-                ))
-            })
-        })
-        .collect()
-}
-
-fn build_moments_diary_preview_reliable_queue_enqueue_plans(
-    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
-    queue_messages: &[ReliableQueueMessage],
-) -> Result<Vec<RedisReliableQueueEnqueuePlan>, BackendRuntimeError> {
-    if messages.len() != queue_messages.len() {
-        return Err(BackendRuntimeError::InvalidInput(
-            "moments/diary reliable queue enqueue plan preview mismatch".to_string(),
-        ));
-    }
-    messages
-        .iter()
-        .zip(queue_messages)
-        .map(|(message, queue_message)| {
-            build_moments_diary_reliable_queue_enqueue_plan(message, queue_message).map_err(
-                |error| {
-                    BackendRuntimeError::InvalidInput(format!(
-                        "moments/diary reliable queue enqueue plan preview failed: {error:?}"
-                    ))
-                },
-            )
-        })
-        .collect()
-}
-
 fn moments_diary_cron_scheduler_positive_u64_from_env_value(
     raw_value: Option<String>,
     default_value: u64,
@@ -6096,11 +5591,6 @@ fn moments_diary_cron_scheduler_optional_usize_from_env_value(
 pub fn build_moments_diary_cron_scheduler_runtime_plan_from_env()
 -> Result<MomentsDiaryCronSchedulerRuntimePlan, BackendRuntimeError> {
     Ok(MomentsDiaryCronSchedulerRuntimePlan {
-        enabled: env_flag_explicitly_enabled(
-            std::env::var("RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED")
-                .ok()
-                .as_deref(),
-        ),
         interval_ms: moments_diary_cron_scheduler_positive_u64_from_env_value(
             std::env::var("RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS").ok(),
             60_000,
@@ -6112,562 +5602,12 @@ pub fn build_moments_diary_cron_scheduler_runtime_plan_from_env()
             "RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS",
             "max iterations",
         )?,
-        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_RUNTIME_STOP_LINE,
     })
-}
-
-fn build_moments_diary_configured_reliable_queue_names(
-    config: &BackendRuntimeConfig,
-    message: &MomentsDiaryWorkerRuntimeMessagePlan,
-) -> Result<RedisReliableQueueNames, BackendRuntimeError> {
-    let default_names = build_moments_diary_reliable_queue_names(message).map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!(
-            "moments/diary reliable queue names failed: {error:?}"
-        ))
-    })?;
-    let (ready_queue_name, dead_letter_queue_name) = match message.domain {
-        crate::MOMENTS_WORKER_DOMAIN => (
-            config.moments_queue_name.clone(),
-            config.moments_dead_letter_queue_name.clone(),
-        ),
-        crate::DIARY_GENERATION_WORKER_DOMAIN => (
-            config.diary_queue_name.clone(),
-            config.diary_dead_letter_queue_name.clone(),
-        ),
-        domain => {
-            return Err(BackendRuntimeError::InvalidInput(format!(
-                "unexpected moments/diary worker domain for enqueue: {domain}"
-            )));
-        }
-    };
-    Ok(RedisReliableQueueNames {
-        processing_queue_name: if ready_queue_name == default_names.ready_queue_name {
-            default_names.processing_queue_name
-        } else {
-            format!("{ready_queue_name}-processing")
-        },
-        processing_deadline_set_name: if ready_queue_name == default_names.ready_queue_name {
-            default_names.processing_deadline_set_name
-        } else {
-            format!("{ready_queue_name}-processing-deadline")
-        },
-        ready_queue_name,
-        dead_letter_queue_name,
-    })
-}
-
-fn build_moments_diary_configured_reliable_queue_enqueue_plans(
-    config: &BackendRuntimeConfig,
-    messages: &[MomentsDiaryWorkerRuntimeMessagePlan],
-    queue_messages: &[ReliableQueueMessage],
-) -> Result<Vec<RedisReliableQueueEnqueuePlan>, BackendRuntimeError> {
-    if messages.len() != queue_messages.len() {
-        return Err(BackendRuntimeError::InvalidInput(
-            "moments/diary reliable queue enqueue plan mismatch".to_string(),
-        ));
-    }
-    messages
-        .iter()
-        .zip(queue_messages)
-        .map(|(message, queue_message)| {
-            build_moments_diary_reliable_queue_enqueue_plan(message, queue_message).map_err(
-                |error| {
-                    BackendRuntimeError::InvalidInput(format!(
-                        "moments/diary reliable queue enqueue plan validation failed: {error:?}"
-                    ))
-                },
-            )?;
-            let names = build_moments_diary_configured_reliable_queue_names(config, message)?;
-            build_redis_reliable_queue_enqueue_plan(&names, queue_message).map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "moments/diary reliable queue configured enqueue plan failed: {error}"
-                ))
-            })
-        })
-        .collect()
-}
-
-fn build_moments_diary_enqueue_domain_summary_without_io(
-    config: &BackendRuntimeConfig,
-    dispatch_plan: MomentsDiaryCronLeaseGatedDispatchPlan,
-    backend_count: usize,
-    now_epoch_ms: i64,
-) -> Result<MomentsDiaryCronSchedulerEnqueueDomainSummary, BackendRuntimeError> {
-    let worker_messages = build_moments_diary_preview_worker_messages(&dispatch_plan.starts)?;
-    let reliable_queue_messages =
-        build_moments_diary_preview_reliable_queue_messages(&worker_messages, now_epoch_ms)?;
-    let reliable_queue_enqueue_plans = build_moments_diary_configured_reliable_queue_enqueue_plans(
-        config,
-        &worker_messages,
-        &reliable_queue_messages,
-    )?;
-    Ok(MomentsDiaryCronSchedulerEnqueueDomainSummary {
-        domain: dispatch_plan.domain,
-        status: if dispatch_plan.dispatch_allowed {
-            "enqueue_ready".to_string()
-        } else {
-            "duplicate_suppressed".to_string()
-        },
-        reason: if dispatch_plan.dispatch_allowed {
-            None
-        } else {
-            Some("scheduler_lease_not_acquired".to_string())
-        },
-        backend_count,
-        dispatch_allowed: dispatch_plan.dispatch_allowed,
-        lease_decision: Some(dispatch_plan.lease_decision),
-        scheduled_starts: dispatch_plan.starts,
-        worker_messages,
-        reliable_queue_messages,
-        reliable_queue_enqueue_plans,
-        enqueue_results: vec![],
-        enqueued: 0,
-        failed: 0,
-    })
-}
-
-async fn enqueue_moments_diary_domain_reliable_queue_messages(
-    config: &BackendRuntimeConfig,
-    summary: &mut MomentsDiaryCronSchedulerEnqueueDomainSummary,
-) -> Result<(), BackendRuntimeError> {
-    if !summary.dispatch_allowed {
-        return Ok(());
-    }
-    if summary.worker_messages.len() != summary.reliable_queue_messages.len()
-        || summary.worker_messages.len() != summary.reliable_queue_enqueue_plans.len()
-    {
-        return Err(BackendRuntimeError::InvalidInput(
-            "moments/diary reliable queue enqueue input mismatch".to_string(),
-        ));
-    }
-
-    for ((worker_message, queue_message), enqueue_plan) in summary
-        .worker_messages
-        .iter()
-        .zip(&summary.reliable_queue_messages)
-        .zip(&summary.reliable_queue_enqueue_plans)
-    {
-        let queue_names =
-            build_moments_diary_configured_reliable_queue_names(config, worker_message)?;
-        if queue_names.ready_queue_name != enqueue_plan.queue_name {
-            return Err(BackendRuntimeError::InvalidInput(
-                "moments/diary reliable queue enqueue plan queue mismatch".to_string(),
-            ));
-        }
-        let store =
-            RedisReliableQueueStore::new(&config.redis_url, queue_names).map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "moments/diary reliable queue store failed: {error}"
-                ))
-            })?;
-        let result = match store.enqueue_ready(queue_message).await {
-            Ok(depth) => {
-                summary.enqueued += 1;
-                MomentsDiaryCronSchedulerEnqueueResult {
-                    idempotency_key: worker_message.idempotency_key.clone(),
-                    task_name: worker_message.task_name.to_string(),
-                    queue_name: enqueue_plan.queue_name.clone(),
-                    message_id: queue_message.id,
-                    ready_depth_after_enqueue: Some(depth),
-                    status: "enqueued".to_string(),
-                    error: None,
-                }
-            }
-            Err(error) => {
-                summary.failed += 1;
-                MomentsDiaryCronSchedulerEnqueueResult {
-                    idempotency_key: worker_message.idempotency_key.clone(),
-                    task_name: worker_message.task_name.to_string(),
-                    queue_name: enqueue_plan.queue_name.clone(),
-                    message_id: queue_message.id,
-                    ready_depth_after_enqueue: None,
-                    status: "error".to_string(),
-                    error: Some(error.to_string()),
-                }
-            }
-        };
-        summary.enqueue_results.push(result);
-    }
-    if summary.failed > 0 {
-        summary.status = "partial_error".to_string();
-        summary.reason = Some("reliable_queue_enqueue_error".to_string());
-    } else if summary.enqueued > 0 {
-        summary.status = "enqueued".to_string();
-    }
-    Ok(())
-}
-
-async fn build_moments_diary_cron_dispatch_plans(
-    config: &BackendRuntimeConfig,
-    target_minute: &str,
-    target_date: &str,
-    scheduler_owner_id: &str,
-    run_at_epoch_ms: i64,
-) -> Result<
-    (
-        MomentsDiaryCronLeaseGatedDispatchPlan,
-        MomentsDiaryCronLeaseGatedDispatchPlan,
-        usize,
-        usize,
-    ),
-    BackendRuntimeError,
-> {
-    let pool = PgPoolOptions::new()
-        .max_connections(2)
-        .connect_lazy(&config.database_url)?;
-    let moments_candidates = load_moments_cron_candidates(&pool, target_minute).await?;
-    let diary_candidates = load_diary_cron_candidates(&pool, target_date).await?;
-    let lease_ttl_ms = moments_diary_cron_scheduler_lease_ttl_ms()?;
-
-    let moments_plan = build_moments_cron_schedule_plan(
-        moments_candidates,
-        target_minute.to_string(),
-        scheduler_owner_id.to_string(),
-        run_at_epoch_ms,
-        lease_ttl_ms,
-    )
-    .map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!("moments cron schedule plan failed: {error:?}"))
-    })?;
-    let diary_plan = build_diary_cron_schedule_plan(
-        diary_candidates,
-        target_minute.to_string(),
-        scheduler_owner_id.to_string(),
-        run_at_epoch_ms,
-        lease_ttl_ms,
-    )
-    .map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!("diary cron schedule plan failed: {error:?}"))
-    })?;
-
-    let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url).map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!(
-            "moments/diary cron scheduler lock store failed: {error}"
-        ))
-    })?;
-    let moments_lease_decision = lease_store
-        .acquire_or_suppress_duplicate(moments_plan.lease_request.clone(), run_at_epoch_ms)
-        .await
-        .map_err(|error| {
-            BackendRuntimeError::InvalidInput(format!(
-                "moments cron scheduler lock acquire failed: {error}"
-            ))
-        })?;
-    let diary_lease_decision = lease_store
-        .acquire_or_suppress_duplicate(diary_plan.lease_request.clone(), run_at_epoch_ms)
-        .await
-        .map_err(|error| {
-            BackendRuntimeError::InvalidInput(format!(
-                "diary cron scheduler lock acquire failed: {error}"
-            ))
-        })?;
-
-    let moments_candidate_count = moments_plan.starts.len();
-    let diary_candidate_count = diary_plan.starts.len();
-    let moments_dispatch_plan =
-        build_moments_diary_cron_lease_gated_dispatch_plan(&moments_plan, moments_lease_decision)
-            .map_err(|error| {
-            BackendRuntimeError::InvalidInput(format!(
-                "moments cron lease-gated dispatch plan failed: {error:?}"
-            ))
-        })?;
-    let diary_dispatch_plan =
-        build_moments_diary_cron_lease_gated_dispatch_plan(&diary_plan, diary_lease_decision)
-            .map_err(|error| {
-                BackendRuntimeError::InvalidInput(format!(
-                    "diary cron lease-gated dispatch plan failed: {error:?}"
-                ))
-            })?;
-
-    Ok((
-        moments_dispatch_plan,
-        diary_dispatch_plan,
-        moments_candidate_count,
-        diary_candidate_count,
-    ))
-}
-
-pub async fn run_moments_diary_cron_scheduler_preview(
-    config: &BackendRuntimeConfig,
-) -> Result<MomentsDiaryCronSchedulerPreviewSummary, BackendRuntimeError> {
-    let target_minute = moments_diary_cron_scheduler_target_minute();
-    let target_date = moments_diary_cron_scheduler_target_date();
-    let moments_schedule_key = moments_cron_schedule_key(&target_minute);
-    let diary_schedule_key = diary_cron_schedule_key(&target_minute);
-    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id()?;
-    let run_at_epoch_ms = Utc::now().timestamp_millis();
-    let (moments_dispatch_plan, diary_dispatch_plan, moments_count, diary_count) =
-        build_moments_diary_cron_dispatch_plans(
-            config,
-            &target_minute,
-            &target_date,
-            &scheduler_owner_id,
-            run_at_epoch_ms,
-        )
-        .await?;
-
-    let moments = build_moments_diary_preview_domain_summary(
-        moments_dispatch_plan,
-        moments_count,
-        run_at_epoch_ms,
-    )?;
-    let diary = build_moments_diary_preview_domain_summary(
-        diary_dispatch_plan,
-        diary_count,
-        run_at_epoch_ms,
-    )?;
-    let status = if moments.dispatch_allowed || diary.dispatch_allowed {
-        "preview_ready"
-    } else {
-        "duplicate_suppressed"
-    };
-
-    Ok(MomentsDiaryCronSchedulerPreviewSummary {
-        status: status.to_string(),
-        reason: if status == "preview_ready" {
-            None
-        } else {
-            Some("scheduler_lease_not_acquired".to_string())
-        },
-        target_minute,
-        target_date,
-        moments_schedule_key,
-        diary_schedule_key,
-        scheduler_owner_id,
-        moments,
-        diary,
-        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE,
-    })
-}
-
-pub async fn run_moments_diary_cron_scheduler_enqueue_once(
-    config: &BackendRuntimeConfig,
-) -> Result<MomentsDiaryCronSchedulerEnqueueOnceSummary, BackendRuntimeError> {
-    let target_minute = moments_diary_cron_scheduler_target_minute();
-    let target_date = moments_diary_cron_scheduler_target_date();
-    let moments_schedule_key = moments_cron_schedule_key(&target_minute);
-    let diary_schedule_key = diary_cron_schedule_key(&target_minute);
-    let scheduler_owner_id = moments_diary_cron_scheduler_owner_id()?;
-    let enqueue_enabled = true;
-
-    let run_at_epoch_ms = Utc::now().timestamp_millis();
-    let (moments_dispatch_plan, diary_dispatch_plan, moments_count, diary_count) =
-        build_moments_diary_cron_dispatch_plans(
-            config,
-            &target_minute,
-            &target_date,
-            &scheduler_owner_id,
-            run_at_epoch_ms,
-        )
-        .await?;
-
-    let mut moments = build_moments_diary_enqueue_domain_summary_without_io(
-        config,
-        moments_dispatch_plan,
-        moments_count,
-        run_at_epoch_ms,
-    )?;
-    let mut diary = build_moments_diary_enqueue_domain_summary_without_io(
-        config,
-        diary_dispatch_plan,
-        diary_count,
-        run_at_epoch_ms,
-    )?;
-    enqueue_moments_diary_domain_reliable_queue_messages(config, &mut moments).await?;
-    enqueue_moments_diary_domain_reliable_queue_messages(config, &mut diary).await?;
-
-    let enqueued = moments.enqueued + diary.enqueued;
-    let failed = moments.failed + diary.failed;
-    let any_dispatch = moments.dispatch_allowed || diary.dispatch_allowed;
-    let status = if failed > 0 {
-        "partial_error"
-    } else if enqueued > 0 {
-        "enqueued"
-    } else if any_dispatch {
-        "enqueue_ready"
-    } else {
-        "duplicate_suppressed"
-    };
-
-    Ok(MomentsDiaryCronSchedulerEnqueueOnceSummary {
-        status: status.to_string(),
-        reason: if status == "duplicate_suppressed" {
-            Some("scheduler_lease_not_acquired".to_string())
-        } else if status == "partial_error" {
-            Some("reliable_queue_enqueue_error".to_string())
-        } else {
-            None
-        },
-        target_minute,
-        target_date,
-        moments_schedule_key,
-        diary_schedule_key,
-        scheduler_owner_id,
-        enqueue_enabled,
-        moments,
-        diary,
-        enqueued,
-        failed,
-        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE,
-    })
-}
-
-fn build_moments_diary_cron_scheduler_runtime_summary(
-    plan: MomentsDiaryCronSchedulerRuntimePlan,
-    enqueue_enabled: bool,
-    iteration_summaries: Vec<MomentsDiaryCronSchedulerEnqueueOnceSummary>,
-) -> MomentsDiaryCronSchedulerRuntimeSummary {
-    let enqueued: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.enqueued)
-        .sum();
-    let failed: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.failed)
-        .sum();
-    let iterations_completed = iteration_summaries.len();
-    let saw_partial_error = iteration_summaries
-        .iter()
-        .any(|summary| summary.status == "partial_error");
-    let saw_skipped = iteration_summaries
-        .iter()
-        .any(|summary| summary.status == "skipped");
-    let saw_duplicate_suppressed = iteration_summaries
-        .iter()
-        .all(|summary| summary.status == "duplicate_suppressed");
-    let status = if saw_partial_error || failed > 0 {
-        "partial_error"
-    } else if enqueued > 0 {
-        "ran"
-    } else if saw_skipped {
-        "partial_skipped"
-    } else if iterations_completed > 0 && saw_duplicate_suppressed {
-        "duplicate_suppressed"
-    } else if iterations_completed > 0 {
-        "idle"
-    } else {
-        "skipped"
-    };
-    let reason = match status {
-        "partial_error" => Some("one_or_more_enqueue_iterations_failed".to_string()),
-        "partial_skipped" => Some("one_or_more_enqueue_iterations_skipped".to_string()),
-        "duplicate_suppressed" => Some("scheduler_lease_not_acquired".to_string()),
-        "skipped" => Some("no_iterations_executed".to_string()),
-        _ => None,
-    };
-
-    MomentsDiaryCronSchedulerRuntimeSummary {
-        status: status.to_string(),
-        reason,
-        scheduler_enabled: plan.enabled,
-        enqueue_enabled,
-        interval_ms: plan.interval_ms,
-        max_iterations: plan.max_iterations,
-        iterations_completed,
-        enqueued,
-        failed,
-        iteration_summaries,
-        stop_line: MOMENTS_DIARY_CRON_SCHEDULER_RUNTIME_STOP_LINE,
-    }
-}
-
-pub async fn run_moments_diary_cron_scheduler(
-    config: &BackendRuntimeConfig,
-) -> Result<MomentsDiaryCronSchedulerRuntimeSummary, BackendRuntimeError> {
-    let plan = build_moments_diary_cron_scheduler_runtime_plan_from_env()?;
-    let enqueue_enabled = true;
-
-    let mut iteration_summaries = Vec::new();
-    loop {
-        let iteration = run_moments_diary_cron_scheduler_enqueue_once(config).await?;
-        iteration_summaries.push(iteration);
-        if plan
-            .max_iterations
-            .is_some_and(|max_iterations| iteration_summaries.len() >= max_iterations)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(plan.interval_ms)).await;
-    }
-
-    Ok(build_moments_diary_cron_scheduler_runtime_summary(
-        plan,
-        enqueue_enabled,
-        iteration_summaries,
-    ))
-}
-
-fn moments_diary_worker_owner_id_from_env_value(
-    raw_owner_id: Option<String>,
-    default_owner_id: &'static str,
-) -> Result<String, BackendRuntimeError> {
-    let Some(owner_id) = raw_owner_id else {
-        return Ok(default_owner_id.to_string());
-    };
-    if owner_id.trim().is_empty() {
-        return Ok(default_owner_id.to_string());
-    }
-    validate_redis_reliable_queue_processing_key(&owner_id).map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!(
-            "BLACKBOX_RUST_WORKER_OWNER_ID invalid for moments/diary worker processing key: {error}"
-        ))
-    })?;
-    Ok(owner_id)
-}
-
-fn moments_diary_worker_max_expired_requeues() -> Result<usize, BackendRuntimeError> {
-    worker_max_expired_requeues_from_env_value(
-        std::env::var("RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES").ok(),
-        1,
-        "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES",
-        "moments/diary worker",
-    )
-}
-
-fn build_moments_diary_configured_reliable_queue_names_for_domain(
-    config: &BackendRuntimeConfig,
-    domain: &str,
-) -> Result<RedisReliableQueueNames, BackendRuntimeError> {
-    let (ready_queue_name, dead_letter_queue_name) = match domain {
-        crate::MOMENTS_WORKER_DOMAIN => (
-            config.moments_queue_name.clone(),
-            config.moments_dead_letter_queue_name.clone(),
-        ),
-        crate::DIARY_GENERATION_WORKER_DOMAIN => (
-            config.diary_queue_name.clone(),
-            config.diary_dead_letter_queue_name.clone(),
-        ),
-        domain => {
-            return Err(BackendRuntimeError::InvalidInput(format!(
-                "unexpected moments/diary worker claim domain: {domain}"
-            )));
-        }
-    };
-    let queue_names = RedisReliableQueueNames {
-        processing_queue_name: format!("{ready_queue_name}-processing"),
-        processing_deadline_set_name: format!("{ready_queue_name}-processing-deadline"),
-        ready_queue_name,
-        dead_letter_queue_name,
-    };
-    validate_redis_reliable_queue_names(&queue_names).map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!(
-            "moments/diary worker configured queue names invalid for {domain}: {error}"
-        ))
-    })?;
-    Ok(queue_names)
-}
-
-fn moments_diary_worker_runtime_owner_id() -> Result<String, BackendRuntimeError> {
-    moments_diary_worker_owner_id_from_env_value(
-        std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID").ok(),
-        "blackbox-rust-moments-diary-worker",
-    )
 }
 
 pub fn build_moments_diary_worker_runtime_plan_from_env()
 -> Result<MomentsDiaryWorkerRuntimePlan, BackendRuntimeError> {
     Ok(MomentsDiaryWorkerRuntimePlan {
-        enabled: true,
         interval_ms: moments_diary_cron_scheduler_positive_u64_from_env_value(
             std::env::var("RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS").ok(),
             60_000,
@@ -6679,804 +5619,26 @@ pub fn build_moments_diary_worker_runtime_plan_from_env()
             "RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS",
             "max iterations",
         )?,
-        max_expired_requeues: moments_diary_worker_max_expired_requeues()?,
-        stop_line: MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE,
     })
-}
-
-fn moments_diary_worker_failure_disposition_label(
-    failure: &RedisReliableQueueFailurePlan,
-) -> &'static str {
-    match failure {
-        RedisReliableQueueFailurePlan::Retry(_) => "retry",
-        RedisReliableQueueFailurePlan::DeadLetter(_) => "dead_letter",
-    }
-}
-
-fn moments_diary_worker_execution_kind(envelope: &MomentsDiaryWorkerTaskEnvelope) -> &'static str {
-    match &envelope.kwargs {
-        MomentsDiaryWorkerExecuteTask::MomentPublish { .. } => "moment_publish",
-        MomentsDiaryWorkerExecuteTask::MomentAiReply { .. } => "moment_ai_reply",
-        MomentsDiaryWorkerExecuteTask::DiaryGenerate { .. } => "diary_generation",
-    }
-}
-
-fn moments_diary_worker_prerequisite_summary(
-    envelope: &MomentsDiaryWorkerTaskEnvelope,
-) -> &'static str {
-    match &envelope.kwargs {
-        MomentsDiaryWorkerExecuteTask::MomentPublish { .. } => {
-            "requires Rust LLM generation plus AIMoment publish closeout parity before success ack"
-        }
-        MomentsDiaryWorkerExecuteTask::MomentAiReply { .. } => {
-            "requires Rust LLM generation plus AIMomentInteraction reply closeout parity before success ack"
-        }
-        MomentsDiaryWorkerExecuteTask::DiaryGenerate { .. } => {
-            "requires Rust LLM generation plus AIDiaryEntry closeout/vector parity before success ack"
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum MomentsDiaryWorkerCloseoutExecutionRequest {
-    MomentPublish {
-        user_id: Uuid,
-        character_id: Uuid,
-        trigger_type: String,
-    },
-    MomentAiReply {
-        user_id: Uuid,
-        character_id: Uuid,
-        moment_id: Uuid,
-        interaction_id: Uuid,
-        moment_content: String,
-        user_comment: String,
-    },
-    DiaryGenerate {
-        user_id: Uuid,
-        character_id: Uuid,
-        target_date: NaiveDate,
-    },
-}
-
-fn backend_runtime_error_from_api_error(
-    context: &'static str,
-    error: ApiError,
-) -> BackendRuntimeError {
-    let detail = format!(
-        "{context}: http_status={} detail={}",
-        error.status, error.detail
-    );
-    match error.status.as_u16() {
-        404 => BackendRuntimeError::NotFound(detail),
-        409 => BackendRuntimeError::Conflict(detail),
-        _ => BackendRuntimeError::InvalidInput(detail),
-    }
-}
-
-fn moments_diary_worker_closeout_execution_request(
-    envelope: &MomentsDiaryWorkerTaskEnvelope,
-) -> Result<MomentsDiaryWorkerCloseoutExecutionRequest, BackendRuntimeError> {
-    match &envelope.kwargs {
-        MomentsDiaryWorkerExecuteTask::MomentPublish {
-            user_id,
-            character_id,
-            trigger_type,
-            ..
-        } => Ok(MomentsDiaryWorkerCloseoutExecutionRequest::MomentPublish {
-            user_id: *user_id,
-            character_id: *character_id,
-            trigger_type: trigger_type.clone(),
-        }),
-        MomentsDiaryWorkerExecuteTask::DiaryGenerate {
-            user_id,
-            character_id,
-            target_date,
-        } => {
-            let target_date = NaiveDate::parse_from_str(target_date, "%Y-%m-%d").map_err(|_| {
-                BackendRuntimeError::InvalidInput(
-                    "diary worker target_date must use YYYY-MM-DD".to_string(),
-                )
-            })?;
-            Ok(MomentsDiaryWorkerCloseoutExecutionRequest::DiaryGenerate {
-                user_id: *user_id,
-                character_id: *character_id,
-                target_date,
-            })
-        }
-        MomentsDiaryWorkerExecuteTask::MomentAiReply {
-            user_id,
-            character_id,
-            moment_id,
-            interaction_id,
-            moment_content,
-            user_comment,
-        } => Ok(MomentsDiaryWorkerCloseoutExecutionRequest::MomentAiReply {
-            user_id: *user_id,
-            character_id: *character_id,
-            moment_id: *moment_id,
-            interaction_id: *interaction_id,
-            moment_content: moment_content.clone(),
-            user_comment: user_comment.clone(),
-        }),
-    }
-}
-
-async fn execute_moments_diary_worker_closeout(
-    config: &BackendRuntimeConfig,
-    envelope: &MomentsDiaryWorkerTaskEnvelope,
-) -> Result<MomentsDiaryWorkerCloseoutExecutionResult, BackendRuntimeError> {
-    let request = moments_diary_worker_closeout_execution_request(envelope)?;
-    let state = crate::app::build_app_state_from_config(config)?;
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or(BackendRuntimeError::MissingConfig("DATABASE_URL"))?;
-    match request {
-        MomentsDiaryWorkerCloseoutExecutionRequest::MomentPublish {
-            user_id,
-            character_id,
-            trigger_type,
-        } => {
-            let user = load_user_by_id(pool, user_id)
-                .await
-                .map_err(BackendRuntimeError::Database)?
-                .ok_or_else(|| BackendRuntimeError::NotFound("User not found".to_string()))?;
-            let response = generate_moment_closeout(
-                &state,
-                &user,
-                MomentGenerateRequest {
-                    character_id,
-                    trigger_type,
-                },
-            )
-            .await
-            .map_err(|error| {
-                backend_runtime_error_from_api_error("moment publish closeout", error)
-            })?;
-            // Bark 推送(fire-and-forget):仅调度器自动发布推,手动催更不推。
-            if response.trigger_type == "scheduled" {
-                crate::notify::spawn_notify_moment_published(
-                    pool,
-                    response.user_id,
-                    response.character_id,
-                    &response.content,
-                );
-            }
-            Ok(MomentsDiaryWorkerCloseoutExecutionResult::MomentPublish {
-                moment_id: response.id,
-                user_id: response.user_id,
-                character_id: response.character_id,
-                trigger_type: response.trigger_type,
-            })
-        }
-        MomentsDiaryWorkerCloseoutExecutionRequest::MomentAiReply {
-            user_id,
-            character_id,
-            moment_id,
-            interaction_id,
-            moment_content,
-            user_comment,
-        } => {
-            let user = load_user_by_id(pool, user_id)
-                .await
-                .map_err(BackendRuntimeError::Database)?
-                .ok_or_else(|| BackendRuntimeError::NotFound("User not found".to_string()))?;
-            let response = generate_moment_ai_reply_closeout(
-                &state,
-                &user,
-                MomentAiReplyCloseoutRequest {
-                    character_id,
-                    moment_id,
-                    interaction_id,
-                    moment_content,
-                    user_comment,
-                },
-            )
-            .await
-            .map_err(|error| {
-                backend_runtime_error_from_api_error("moment AI reply closeout", error)
-            })?;
-            // Bark 推送(fire-and-forget):TA 回复了用户的动态评论。
-            if let Some(content) = response.content.as_deref() {
-                crate::notify::spawn_notify_moment_reply(pool, user_id, character_id, content);
-            }
-            Ok(MomentsDiaryWorkerCloseoutExecutionResult::MomentAiReply {
-                reply_id: response.id,
-                user_id: response.user_id,
-                character_id,
-                moment_id: response.moment_id,
-                source_interaction_id: interaction_id,
-            })
-        }
-        MomentsDiaryWorkerCloseoutExecutionRequest::DiaryGenerate {
-            user_id,
-            character_id,
-            target_date,
-        } => {
-            let user = load_user_by_id(pool, user_id)
-                .await
-                .map_err(BackendRuntimeError::Database)?
-                .ok_or_else(|| BackendRuntimeError::NotFound("User not found".to_string()))?;
-            let response = generate_diary_closeout(
-                &state,
-                &user,
-                DiaryGenerateRequest {
-                    character_id,
-                    target_date,
-                },
-            )
-            .await
-            .map_err(|error| {
-                backend_runtime_error_from_api_error("diary generation closeout", error)
-            })?;
-            // Bark 推送(fire-and-forget):日记写好了。
-            crate::notify::spawn_notify_diary_written(
-                pool,
-                response.user_id,
-                response.character_id,
-                &response.content,
-            );
-            Ok(MomentsDiaryWorkerCloseoutExecutionResult::DiaryGenerate {
-                diary_entry_id: response.id,
-                user_id: response.user_id,
-                character_id: response.character_id,
-                target_date: response.entry_date.to_string(),
-            })
-        }
-    }
-}
-
-async fn run_moments_diary_worker_runtime_domain_once(
-    config: &BackendRuntimeConfig,
-    domain: &'static str,
-    queue_names: RedisReliableQueueNames,
-    worker_owner_id: &str,
-    max_expired_requeues: usize,
-) -> MomentsDiaryWorkerRuntimeDomainSummary {
-    let store = match RedisReliableQueueStore::new(&config.redis_url, queue_names.clone()) {
-        Ok(store) => store,
-        Err(error) => {
-            return MomentsDiaryWorkerRuntimeDomainSummary {
-                domain,
-                status: "error".to_string(),
-                reason: Some("reliable_queue_store_error".to_string()),
-                queue_names,
-                worker_owner_id: worker_owner_id.to_string(),
-                max_expired_requeues,
-                expired_requeued: 0,
-                claimed: false,
-                classified: false,
-                disposed: false,
-                acked: false,
-                retried: false,
-                dead_lettered: false,
-                execution_kind: None,
-                success: None,
-                disposition: None,
-                inspection: None,
-                error: Some(error.to_string()),
-            };
-        }
-    };
-    let now_epoch_ms = Utc::now().timestamp_millis();
-    let cycle = match store
-        .claim_next_after_requeueing_expired_without_invalid_dead_letter(
-            worker_owner_id,
-            now_epoch_ms,
-            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
-            max_expired_requeues,
-        )
-        .await
-    {
-        Ok(cycle) => cycle,
-        Err(error) => {
-            return MomentsDiaryWorkerRuntimeDomainSummary {
-                domain,
-                status: "error".to_string(),
-                reason: Some("reliable_queue_claim_cycle_error".to_string()),
-                queue_names,
-                worker_owner_id: worker_owner_id.to_string(),
-                max_expired_requeues,
-                expired_requeued: 0,
-                claimed: false,
-                classified: false,
-                disposed: false,
-                acked: false,
-                retried: false,
-                dead_lettered: false,
-                execution_kind: None,
-                success: None,
-                disposition: None,
-                inspection: None,
-                error: Some(error.to_string()),
-            };
-        }
-    };
-    let inspection =
-        match inspect_moments_diary_reliable_queue_claim_cycle_for_domain(domain, &cycle) {
-            Ok(inspection) => inspection,
-            Err(error) => {
-                return MomentsDiaryWorkerRuntimeDomainSummary {
-                    domain,
-                    status: "error".to_string(),
-                    reason: Some("claim_cycle_inspection_error".to_string()),
-                    queue_names,
-                    worker_owner_id: worker_owner_id.to_string(),
-                    max_expired_requeues,
-                    expired_requeued: 0,
-                    claimed: false,
-                    classified: false,
-                    disposed: false,
-                    acked: false,
-                    retried: false,
-                    dead_lettered: false,
-                    execution_kind: None,
-                    success: None,
-                    disposition: None,
-                    inspection: None,
-                    error: Some(format!("{error:?}")),
-                };
-            }
-        };
-    let expired_requeued = inspection.expired_requeues.len();
-    let claim_inspection = inspection.claim.clone();
-    let Some(claim) = cycle.claim else {
-        let status = if expired_requeued > 0 {
-            "requeued_expired"
-        } else {
-            "idle"
-        };
-        return MomentsDiaryWorkerRuntimeDomainSummary {
-            domain,
-            status: status.to_string(),
-            reason: None,
-            queue_names,
-            worker_owner_id: worker_owner_id.to_string(),
-            max_expired_requeues,
-            expired_requeued,
-            claimed: false,
-            classified: false,
-            disposed: false,
-            acked: false,
-            retried: false,
-            dead_lettered: false,
-            execution_kind: None,
-            success: None,
-            disposition: None,
-            inspection: Some(inspection),
-            error: None,
-        };
-    };
-    let Some(claim_inspection) = claim_inspection else {
-        return MomentsDiaryWorkerRuntimeDomainSummary {
-            domain,
-            status: "error".to_string(),
-            reason: Some("claim_cycle_inspection_missing_claim".to_string()),
-            queue_names,
-            worker_owner_id: worker_owner_id.to_string(),
-            max_expired_requeues,
-            expired_requeued,
-            claimed: true,
-            classified: false,
-            disposed: false,
-            acked: false,
-            retried: false,
-            dead_lettered: false,
-            execution_kind: None,
-            success: None,
-            disposition: None,
-            inspection: Some(inspection),
-            error: Some("claim inspection missing for claimed lease".to_string()),
-        };
-    };
-
-    let execution_kind = moments_diary_worker_execution_kind(&claim_inspection.envelope);
-    let prerequisite_summary =
-        moments_diary_worker_prerequisite_summary(&claim_inspection.envelope);
-    let message_id = claim.lease.message.id;
-    let task_name = claim.lease.message.task_name.clone();
-    let idempotency_key = claim.lease.message.idempotency_key.clone();
-    let attempts = claim.lease.message.attempts;
-    let max_attempts = claim.lease.message.max_attempts;
-    let processing_key = claim.lease.processing_key.clone();
-    match execute_moments_diary_worker_closeout(config, &claim_inspection.envelope).await {
-        Ok(closeout) => {
-            let acked_at_epoch_ms = Utc::now().timestamp_millis();
-            let ack = match build_redis_reliable_queue_ack_at(&claim.lease, acked_at_epoch_ms) {
-                Ok(ack) => ack,
-                Err(error) => {
-                    return MomentsDiaryWorkerRuntimeDomainSummary {
-                        domain,
-                        status: "error".to_string(),
-                        reason: Some("reliable_queue_ack_build_error".to_string()),
-                        queue_names,
-                        worker_owner_id: worker_owner_id.to_string(),
-                        max_expired_requeues,
-                        expired_requeued,
-                        claimed: true,
-                        classified: true,
-                        disposed: false,
-                        acked: false,
-                        retried: false,
-                        dead_lettered: false,
-                        execution_kind: Some(execution_kind.to_string()),
-                        success: None,
-                        disposition: None,
-                        inspection: Some(inspection),
-                        error: Some(format!("{error:?}")),
-                    };
-                }
-            };
-            let acked_processing_entries =
-                match store.ack_at(&claim.lease, &ack, acked_at_epoch_ms).await {
-                    Ok(removed) => removed,
-                    Err(error) => {
-                        return MomentsDiaryWorkerRuntimeDomainSummary {
-                            domain,
-                            status: "error".to_string(),
-                            reason: Some("reliable_queue_success_ack_error".to_string()),
-                            queue_names,
-                            worker_owner_id: worker_owner_id.to_string(),
-                            max_expired_requeues,
-                            expired_requeued,
-                            claimed: true,
-                            classified: true,
-                            disposed: false,
-                            acked: false,
-                            retried: false,
-                            dead_lettered: false,
-                            execution_kind: Some(execution_kind.to_string()),
-                            success: None,
-                            disposition: None,
-                            inspection: Some(inspection),
-                            error: Some(error.to_string()),
-                        };
-                    }
-                };
-            let success = MomentsDiaryWorkerSuccessAckDisposition {
-                domain,
-                task_name,
-                execution_kind: execution_kind.to_string(),
-                idempotency_key,
-                message_id,
-                attempts,
-                max_attempts,
-                status_closeout_owner: claim_inspection.status_closeout_owner,
-                processing_key,
-                processing_queue_name: queue_names.processing_queue_name.clone(),
-                processing_deadline_set_name: queue_names.processing_deadline_set_name.clone(),
-                ready_queue_name: queue_names.ready_queue_name.clone(),
-                dead_letter_queue_name: queue_names.dead_letter_queue_name.clone(),
-                ack,
-                acked_processing_entries,
-                closeout,
-                stop_line: MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE,
-            };
-            MomentsDiaryWorkerRuntimeDomainSummary {
-                domain,
-                status: "success_acked".to_string(),
-                reason: Some("closeout_executed_and_worker_lease_acked".to_string()),
-                queue_names,
-                worker_owner_id: worker_owner_id.to_string(),
-                max_expired_requeues,
-                expired_requeued,
-                claimed: true,
-                classified: true,
-                disposed: true,
-                acked: true,
-                retried: false,
-                dead_lettered: false,
-                execution_kind: Some(execution_kind.to_string()),
-                success: Some(success),
-                disposition: None,
-                inspection: Some(inspection),
-                error: None,
-            }
-        }
-        Err(closeout_error) => {
-            let failure_error = MOMENTS_DIARY_WORKER_CLOSEOUT_FAILURE;
-            let failure = match store
-                .record_failure(
-                    claim.lease,
-                    failure_error,
-                    Utc::now().timestamp_millis(),
-                    MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
-                )
-                .await
-            {
-                Ok(failure) => failure,
-                Err(error) => {
-                    return MomentsDiaryWorkerRuntimeDomainSummary {
-                        domain,
-                        status: "error".to_string(),
-                        reason: Some("reliable_queue_failure_record_error".to_string()),
-                        queue_names,
-                        worker_owner_id: worker_owner_id.to_string(),
-                        max_expired_requeues,
-                        expired_requeued,
-                        claimed: true,
-                        classified: true,
-                        disposed: false,
-                        acked: false,
-                        retried: false,
-                        dead_lettered: false,
-                        execution_kind: Some(execution_kind.to_string()),
-                        success: None,
-                        disposition: None,
-                        inspection: Some(inspection),
-                        error: Some(error.to_string()),
-                    };
-                }
-            };
-            let disposition_label = moments_diary_worker_failure_disposition_label(&failure);
-            let disposition = MomentsDiaryWorkerExecutionFoundationDisposition {
-                domain,
-                task_name,
-                execution_kind: execution_kind.to_string(),
-                idempotency_key,
-                message_id,
-                attempts,
-                max_attempts,
-                status_closeout_owner: claim_inspection.status_closeout_owner,
-                processing_key,
-                processing_queue_name: queue_names.processing_queue_name.clone(),
-                processing_deadline_set_name: queue_names.processing_deadline_set_name.clone(),
-                ready_queue_name: queue_names.ready_queue_name.clone(),
-                dead_letter_queue_name: queue_names.dead_letter_queue_name.clone(),
-                failure_error,
-                disposition: disposition_label,
-                failure,
-                prerequisite_summary,
-                stop_line: MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE,
-            };
-            MomentsDiaryWorkerRuntimeDomainSummary {
-                domain,
-                status: disposition_label.to_string(),
-                reason: Some(format!(
-                    "worker_closeout_failure_recorded: {closeout_error}"
-                )),
-                queue_names,
-                worker_owner_id: worker_owner_id.to_string(),
-                max_expired_requeues,
-                expired_requeued,
-                claimed: true,
-                classified: true,
-                disposed: true,
-                acked: false,
-                retried: disposition_label == "retry",
-                dead_lettered: disposition_label == "dead_letter",
-                execution_kind: Some(execution_kind.to_string()),
-                success: None,
-                disposition: Some(disposition),
-                inspection: Some(inspection),
-                error: None,
-            }
-        }
-    }
-}
-
-fn build_moments_diary_worker_runtime_iteration_summary(
-    iteration: usize,
-    moments: MomentsDiaryWorkerRuntimeDomainSummary,
-    diary: MomentsDiaryWorkerRuntimeDomainSummary,
-) -> MomentsDiaryWorkerRuntimeIterationSummary {
-    let expired_requeued = moments.expired_requeued + diary.expired_requeued;
-    let claimed = usize::from(moments.claimed) + usize::from(diary.claimed);
-    let classified = usize::from(moments.classified) + usize::from(diary.classified);
-    let disposed = usize::from(moments.disposed) + usize::from(diary.disposed);
-    let acked = usize::from(moments.acked) + usize::from(diary.acked);
-    let retried = usize::from(moments.retried) + usize::from(diary.retried);
-    let dead_lettered = usize::from(moments.dead_lettered) + usize::from(diary.dead_lettered);
-    let failed = usize::from(moments.status == "error") + usize::from(diary.status == "error");
-    MomentsDiaryWorkerRuntimeIterationSummary {
-        iteration,
-        moments,
-        diary,
-        expired_requeued,
-        claimed,
-        classified,
-        disposed,
-        acked,
-        retried,
-        dead_lettered,
-        failed,
-        stop_line: MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE,
-    }
-}
-
-async fn run_moments_diary_worker_runtime_iteration(
-    config: &BackendRuntimeConfig,
-    iteration: usize,
-    worker_owner_id: &str,
-    max_expired_requeues: usize,
-) -> Result<MomentsDiaryWorkerRuntimeIterationSummary, BackendRuntimeError> {
-    let moments_queue_names = build_moments_diary_configured_reliable_queue_names_for_domain(
-        config,
-        crate::MOMENTS_WORKER_DOMAIN,
-    )?;
-    let diary_queue_names = build_moments_diary_configured_reliable_queue_names_for_domain(
-        config,
-        crate::DIARY_GENERATION_WORKER_DOMAIN,
-    )?;
-    let moments = run_moments_diary_worker_runtime_domain_once(
-        config,
-        crate::MOMENTS_WORKER_DOMAIN,
-        moments_queue_names,
-        worker_owner_id,
-        max_expired_requeues,
-    )
-    .await;
-    let diary = run_moments_diary_worker_runtime_domain_once(
-        config,
-        crate::DIARY_GENERATION_WORKER_DOMAIN,
-        diary_queue_names,
-        worker_owner_id,
-        max_expired_requeues,
-    )
-    .await;
-    Ok(build_moments_diary_worker_runtime_iteration_summary(
-        iteration, moments, diary,
-    ))
-}
-
-fn build_moments_diary_worker_runtime_summary(
-    worker_owner_id: String,
-    plan: MomentsDiaryWorkerRuntimePlan,
-    iteration_summaries: Vec<MomentsDiaryWorkerRuntimeIterationSummary>,
-) -> MomentsDiaryWorkerRuntimeSummary {
-    let expired_requeued: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.expired_requeued)
-        .sum();
-    let claimed: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.claimed)
-        .sum();
-    let classified: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.classified)
-        .sum();
-    let disposed: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.disposed)
-        .sum();
-    let acked: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.acked)
-        .sum();
-    let retried: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.retried)
-        .sum();
-    let dead_lettered: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.dead_lettered)
-        .sum();
-    let failed: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.failed)
-        .sum();
-    let iterations_completed = iteration_summaries.len();
-    let saw_claim = claimed > 0;
-    let saw_requeue = expired_requeued > 0;
-    let status = if failed > 0 {
-        "partial_error"
-    } else if dead_lettered > 0 {
-        "dead_lettered"
-    } else if retried > 0 {
-        "retried"
-    } else if acked > 0 {
-        "success_acked"
-    } else if saw_requeue {
-        "requeued_expired"
-    } else if iterations_completed > 0 {
-        "idle"
-    } else {
-        "skipped"
-    };
-    let reason = match status {
-        "partial_error" => Some("one_or_more_worker_iterations_failed".to_string()),
-        "dead_lettered" | "retried" if saw_claim => {
-            Some("worker_closeout_failure_recorded".to_string())
-        }
-        "success_acked" if acked > 0 => {
-            Some("closeout_executed_and_worker_lease_acked".to_string())
-        }
-        "skipped" => Some("no_iterations_executed".to_string()),
-        _ => None,
-    };
-    MomentsDiaryWorkerRuntimeSummary {
-        status: status.to_string(),
-        reason,
-        worker_owner_id,
-        worker_enabled: plan.enabled,
-        interval_ms: plan.interval_ms,
-        max_iterations: plan.max_iterations,
-        max_expired_requeues: plan.max_expired_requeues,
-        iterations_completed,
-        expired_requeued,
-        claimed,
-        classified,
-        disposed,
-        acked,
-        retried,
-        dead_lettered,
-        failed,
-        iteration_summaries,
-        stop_line: MOMENTS_DIARY_WORKER_RUNTIME_STOP_LINE,
-    }
-}
-
-pub async fn run_moments_diary_worker(
-    config: &BackendRuntimeConfig,
-) -> Result<MomentsDiaryWorkerRuntimeSummary, BackendRuntimeError> {
-    let worker_owner_id = moments_diary_worker_runtime_owner_id()?;
-    let plan = build_moments_diary_worker_runtime_plan_from_env()?;
-    let mut iteration_summaries = Vec::new();
-    loop {
-        let iteration = iteration_summaries.len() + 1;
-        let summary = run_moments_diary_worker_runtime_iteration(
-            config,
-            iteration,
-            &worker_owner_id,
-            plan.max_expired_requeues,
-        )
-        .await?;
-        if summary.failed > 0 {
-            return Err(BackendRuntimeError::Worker(format!(
-                "moments/diary worker iteration {iteration} failed"
-            )));
-        }
-        iteration_summaries.push(summary);
-        if plan
-            .max_iterations
-            .is_some_and(|max_iterations| iteration_summaries.len() >= max_iterations)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(plan.interval_ms)).await;
-    }
-
-    Ok(build_moments_diary_worker_runtime_summary(
-        worker_owner_id,
-        plan,
-        iteration_summaries,
-    ))
 }
 
 async fn run_moments_diary_domain_worker(
     config: &BackendRuntimeConfig,
-    domain: &'static str,
-    default_owner_id: &'static str,
+    social_kind: crate::social_tasks::SocialTaskKind,
 ) -> Result<(), BackendRuntimeError> {
-    let worker_owner_id = moments_diary_worker_owner_id_from_env_value(
-        std::env::var("BLACKBOX_RUST_WORKER_OWNER_ID").ok(),
-        default_owner_id,
-    )?;
     let plan = build_moments_diary_worker_runtime_plan_from_env()?;
-    let queue_names =
-        build_moments_diary_configured_reliable_queue_names_for_domain(config, domain)?;
+    let state = crate::app::build_app_state_from_config(config)?;
     let mut iteration = 0usize;
     loop {
         iteration += 1;
-        let summary = run_moments_diary_worker_runtime_domain_once(
-            config,
-            domain,
-            queue_names.clone(),
-            &worker_owner_id,
-            plan.max_expired_requeues,
-        )
-        .await;
-        if summary.status == "error" {
-            let reason = summary
-                .error
-                .or(summary.reason)
-                .unwrap_or_else(|| "unknown worker failure".to_string());
-            return Err(BackendRuntimeError::Worker(format!(
-                "{domain} iteration {iteration} failed: {reason}"
-            )));
-        }
+        crate::social_worker::run_once(config, &state, social_kind)
+            .await
+            .map_err(|error| {
+                BackendRuntimeError::Worker(format!(
+                    "Social task execution failed: {}",
+                    error.detail
+                ))
+            })?;
         if plan
             .max_iterations
             .is_some_and(|max_iterations| iteration >= max_iterations)
@@ -7488,21 +5650,11 @@ async fn run_moments_diary_domain_worker(
 }
 
 pub async fn run_moments_worker(config: &BackendRuntimeConfig) -> Result<(), BackendRuntimeError> {
-    run_moments_diary_domain_worker(
-        config,
-        crate::MOMENTS_WORKER_DOMAIN,
-        "blackbox-rust-moments-worker",
-    )
-    .await
+    run_moments_diary_domain_worker(config, crate::social_tasks::SocialTaskKind::Moment).await
 }
 
 pub async fn run_diary_worker(config: &BackendRuntimeConfig) -> Result<(), BackendRuntimeError> {
-    run_moments_diary_domain_worker(
-        config,
-        crate::DIARY_GENERATION_WORKER_DOMAIN,
-        "blackbox-rust-diary-worker",
-    )
-    .await
+    run_moments_diary_domain_worker(config, crate::social_tasks::SocialTaskKind::Diary).await
 }
 
 pub async fn run_backup_worker(config: &BackendRuntimeConfig) -> Result<(), BackendRuntimeError> {

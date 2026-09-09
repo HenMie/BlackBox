@@ -12,7 +12,8 @@ use utoipa::{Modify, OpenApi};
 
 use super::{
     auth, backup, calendar, characters, conversations, diary, error_reports, media, memory,
-    moments, prompts, run_journal, stickers, structured_messages, token_usage, user_profiles,
+    moments, prompts, run_journal, social, stickers, structured_messages, token_usage,
+    user_profiles,
 };
 
 #[derive(OpenApi)]
@@ -23,6 +24,12 @@ use super::{
         description = "Contract for the iOS client (phase 1 MVP + phase 2 domains: diary, moments, usage, data backup/export, prompts, model presets). Authenticated endpoints expect `Authorization: Bearer <access_token>`. Cursor pagination uses `?cursor=&limit=` and returns `next_cursor`/`has_more`; the usage history endpoint uses `?offset=&limit=` instead. Export/backup/restore run as async jobs: start via POST, poll `GET /api/v1/data/jobs/{job_id}`. Mutating endpoints listed in docs/backend-rust/openapi-mvp.md require an `Idempotency-Key` header. Moment comments require `user_profile_id` (identity attribution); each user comment enqueues an AI reply delivered via the feed/interactions endpoints."
     ),
     paths(
+        social::list_social_tasks,
+        social::get_notification,
+        social::retry_notification,
+        social::get_schedule_state,
+        social::get_social_task,
+        social::retry_social_task,
         auth::register,
         auth::login,
         auth::refresh,
@@ -52,6 +59,7 @@ use super::{
         characters::create_character,
         characters::get_character,
         characters::update_character,
+        characters::replace_character_automation,
         characters::delete_character,
         conversations::list_conversations,
         conversations::create_conversation,
@@ -74,6 +82,7 @@ use super::{
         memory::update_memory,
         error_reports::create_error_report,
         prompts::get_settings_model,
+        prompts::update_settings_model,
         user_profiles::list_profiles,
         user_profiles::create_profile,
         user_profiles::update_profile,
@@ -81,12 +90,15 @@ use super::{
         user_profiles::set_default,
         diary::get_diary_by_date,
         diary::list_diary_entries,
+        diary::list_recent_diary_entries,
         diary::list_diary_dates,
         diary::generate_diary,
         diary::retry_diary_memory_sync,
         moments::generate_moment,
+        moments::get_moment,
+        moments::retry_moment_memory_sync,
         moments::get_moments_feed,
-        moments::like_moment,
+        moments::set_moment_like,
         moments::comment_on_moment,
         moments::list_interactions,
         token_usage::token_history,

@@ -1,0 +1,92 @@
+Attributes: Application, 0x1188d0640, pid: 99284, label: 'BlackBox'
+Element subtree:
+ →Application, 0x1188d0640, pid: 99284, label: 'BlackBox'
+    Window (Main), 0x1188d0500, {{0.0, 0.0}, {1032.0, 1376.0}}
+      Other, 0x1188d0780, {{0.0, 0.0}, {1032.0, 1376.0}}
+        Other, 0x1188d08c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+          Other, 0x1188d0a00, {{0.0, 0.0}, {1032.0, 1376.0}}
+            Other, 0x1188d0b40, {{0.0, 0.0}, {1032.0, 1376.0}}
+              Other, 0x1188d0c80, {{0.0, 0.0}, {1032.0, 1376.0}}
+                Other, 0x1188d0dc0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                  Other, 0x1188d0f00, {{0.0, 0.0}, {1032.0, 1376.0}}
+                  Other, 0x1188d1040, {{0.0, 0.0}, {1032.0, 1376.0}}
+                    Other, 0x1188d1180, {{0.0, 0.0}, {1032.0, 1376.0}}
+                      Other, 0x1188d12c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                        Other, 0x1188d2e40, {{0.0, 0.0}, {1032.0, 1376.0}}
+                          Other, 0x1188d2f80, {{0.0, 0.0}, {1032.0, 1376.0}}
+                            Other, 0x1188d30c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                              NavigationBar, 0x1188d3200, {{0.0, 32.0}, {1032.0, 54.0}}, identifier: '小禾与安静的九月'
+                                Button, 0x1188d3340, {{10.0, 32.0}, {44.0, 44.0}}, identifier: 'BackButton', label: '伙伴'
+                                StaticText, 0x1188d35c0, {{448.5, 43.5}, {135.0, 21.0}}, label: '小禾与安静的九月'
+                                Other, 0x1188d3700, {{923.5, 36.0}, {41.5, 36.0}}, identifier: 'calendar.badge.clock', label: '自动日记与动态'
+                                  Other, 0x1188d3840, {{923.5, 36.0}, {41.5, 36.0}}
+                                    Button, 0x1188d3980, {{917.4, 32.5}, {41.5, 36.0}}, identifier: 'calendar.badge.clock', label: '自动日记与动态'
+                                Other, 0x1188d3ac0, {{981.0, 36.0}, {37.0, 36.0}}, identifier: 'pencil', label: '编辑资料'
+                                  Other, 0x1188d3c00, {{981.0, 36.0}, {37.0, 36.0}}
+                                    Button, 0x1188d3d40, {{974.9, 29.9}, {37.0, 36.0}}, identifier: 'pencil', label: '编辑资料'
+                              Other, 0x1188d3e80, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                Other, 0x1188cfac0, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                  Other, 0x1188cfd40, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                    Other, 0x1188cfe80, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                      ScrollView, 0x10a424140, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                        Other, 0x10a426d00, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                          Other, 0x10a427d40, {{0.0, 0.0}, {1032.0, 140.8}}
+                                        Other, 0x10a427e80, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                        Other, 0x10a425f40, {{0.0, 86.0}, {1032.0, 1009.5}}
+                                          StaticText, 0x10a426080, {{409.2, 103.6}, {213.5, 175.9}}, label: '小禾与安静的九月, 小禾与安静的九月, 相识于 Sep 9, 2026'
+                                            StaticText, 0x10a4257c0, {{468.0, 114.0}, {96.0, 96.0}}, label: '小禾与安静的九月'
+                                            StaticText, 0x10a425680, {{409.2, 220.0}, {213.5, 33.5}}, label: '小禾与安静的九月'
+                                            StaticText, 0x10a4266c0, {{457.2, 263.5}, {117.5, 16.0}}, label: '相识于 Sep 9, 2026'
+                                          Button, 0x10a426a80, {{184.0, 299.5}, {664.0, 50.0}}, label: '和 TA 聊天'
+                                          Button, 0x10a426800, {{484.0, 369.5}, {64.5, 16.0}}, label: '换个身份聊'
+                                          StaticText, 0x10a426940, {{167.5, 419.5}, {90.5, 19.5}}, label: '人格模板'
+                                            Image, 0x10a425a40, {{167.5, 423.0}, {19.0, 12.5}}, identifier: 'puzzlepiece', label: 'puzzlepiece'
+                                            StaticText, 0x10a425cc0, {{194.0, 419.5}, {64.0, 19.5}}, label: '人格模板'
+                                          Button, 0x10a426440, {{166.0, 449.0}, {700.0, 32.5}}, label: '默认对话模板, 默认'
+                                            StaticText, 0x10a424780, {{166.0, 455.0}, {101.5, 20.5}}, label: '默认对话模板'
+                                            StaticText, 0x10a4248c0, {{275.5, 458.5}, {22.0, 13.5}}, label: '默认'
+                                            Image, 0x10a4261c0, {{859.5, 460.0}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          StaticText, 0x10a426580, {{166.0, 529.5}, {88.0, 19.5}}, label: '✦, TA 的记忆'
+                                            StaticText, 0x10a426300, {{166.0, 531.2}, {10.5, 16.0}}, label: '✦'
+                                            StaticText, 0x10a425900, {{182.5, 529.5}, {71.5, 19.5}}, label: 'TA 的记忆'
+                                          Image, 0x10a426bc0, {{167.5, 566.0}, {12.5, 14.5}}, identifier: 'moon.zzz', label: 'Snooze'
+                                          StaticText, 0x10a4243c0, {{187.0, 565.2}, {197.5, 16.0}}, label: '记忆已关闭,可以在编辑里重新打开'
+                                          StaticText, 0x118930000, {{167.5, 647.8}, {93.5, 19.5}}, label: 'TA 的日记'
+                                            Image, 0x118930140, {{167.5, 651.5}, {14.5, 12.0}}, identifier: 'book', label: 'Bookmark'
+                                            StaticText, 0x118930280, {{189.5, 647.8}, {71.5, 19.5}}, label: 'TA 的日记'
+                                          Button, 0x1189303c0, {{803.5, 649.5}, {62.0, 16.0}}, label: '查看全部'
+                                            StaticText, 0x118930500, {{803.5, 649.5}, {52.0, 16.0}}, label: '查看全部'
+                                            Image, 0x118930640, {{859.5, 652.5}, {6.0, 10.5}}, identifier: 'chevron.right', label: 'Forward'
+                                          StaticText, 0x118930780, {{166.0, 696.5}, {67.5, 20.5}}, label: '日记日期'
+                                          DatePicker, 0x1189308c0, {{749.0, 689.5}, {117.0, 34.5}}
+                                            Button, 0x118930a00, {{749.0, 689.5}, {117.0, 34.5}}, label: 'Date Picker', value: Sep 9, 2026
+                                          Button, 0x118930b40, {{168.5, 746.5}, {74.0, 16.0}}, label: '写这一天'
+                                            Image, 0x118930c80, {{168.5, 746.5}, {14.0, 14.0}}, identifier: 'square.and.pencil', label: 'Compose'
+                                            StaticText, 0x118930dc0, {{168.5, 746.5}, {74.0, 16.0}}, label: '写这一天'
+                                          Button, 0x118930f00, {{836.5, 747.5}, {14.5, 13.0}}, identifier: 'clock.arrow.circlepath', label: '生成记录'
+                                          StaticText, 0x118931040, {{166.0, 792.0}, {97.0, 16.0}}, label: 'TA 还没有写日记'
+                                          StaticText, 0x118931180, {{167.5, 862.0}, {93.5, 19.5}}, label: 'TA 的动态'
+                                            Image, 0x1189312c0, {{167.5, 865.0}, {14.5, 14.0}}, identifier: 'newspaper', label: 'newspaper'
+                                            StaticText, 0x118931400, {{189.5, 862.0}, {71.5, 19.5}}, label: 'TA 的动态'
+                                          Button, 0x118931540, {{168.5, 906.0}, {97.0, 16.0}}, label: '让 TA 发一条', Disabled
+                                            Image, 0x118931680, {{168.5, 906.0}, {14.0, 14.0}}, identifier: 'square.and.pencil', label: 'Compose', Disabled
+                                            StaticText, 0x1189317c0, {{168.5, 906.0}, {97.0, 16.0}}, label: '让 TA 发一条', Disabled
+                                          Button, 0x118931900, {{836.5, 907.0}, {14.5, 13.0}}, identifier: 'clock.arrow.circlepath', label: '生成记录'
+                                          Button, 0x118931a40, {{166.0, 943.5}, {164.0, 44.0}}, label: '任务状态未更新，请重试'
+                                            Image, 0x118931b80, {{167.0, 958.0}, {11.5, 14.0}}, identifier: 'arrow.clockwise', label: 'Refresh'
+                                            StaticText, 0x118931cc0, {{166.0, 943.5}, {164.0, 44.0}}, label: '任务状态未更新，请重试'
+                                          StaticText, 0x118931e00, {{166.5, 995.5}, {81.5, 16.0}}, label: 'TA 正在写'
+                                          StaticText, 0x118931f40, {{166.0, 1027.5}, {188.0, 16.0}}, label: 'TA 还没发过动态,让 TA 发一条吧'
+                                        Other, 0x118932080, {{999.0, 86.0}, {30.0, 1258.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x1189321c0, {{1026.0, 329.5}, {3.0, 1011.5}}
+                                        Other, 0x118932300, {{999.0, 86.0}, {30.0, 1258.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                          Other, 0x118932440, {{1026.0, 329.5}, {3.0, 1011.5}}
+                              Other, 0x118932580, {{0.0, 0.0}, {1032.0, 1376.0}}
+                                Other, 0x1189326c0, {{0.0, 0.0}, {1032.0, 1376.0}}
+Path to element:
+ →Application, 0x1188d0640, pid: 99284, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x118932800, pid: 99284, label: 'BlackBox'
+  }

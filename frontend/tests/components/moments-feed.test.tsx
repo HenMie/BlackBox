@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MomentsFeed } from "@/components/moments-feed";
-import type { Moment } from "@/hooks/use-moments";
+import type { Moment, MomentInteraction } from "@/hooks/use-moments";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: { message?: string }) =>
@@ -45,7 +45,7 @@ vi.mock("@/hooks/use-moments", () => ({
     refresh: mockRefresh,
   }),
   useMomentActions: () => ({
-    toggleLike: mockToggleLike,
+    setLike: mockToggleLike,
     addComment: mockAddComment,
     loadInteractions: mockLoadInteractions,
   }),
@@ -107,6 +107,44 @@ describe("MomentsFeed", () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
+  it("submits a target and does not double-count a state already confirmed by refresh", async () => {
+    const user = userEvent.setup();
+    const original = makeMoment("m1", "Like this moment");
+    mockFeedState = { moments: [original], loading: false, error: null, hasMore: false };
+    mockToggleLike.mockResolvedValue(true);
+    render(<MomentsFeed characterMap={characterMap} />);
+
+    await user.click(screen.getByRole("button", { name: "likes" }));
+
+    expect(mockToggleLike).toHaveBeenCalledWith("m1", true);
+    const update = mockSetMoments.mock.calls[0][0] as (items: Moment[]) => Moment[];
+    expect(update([original])[0]).toMatchObject({ user_liked: true, like_count: 1 });
+    expect(update([{ ...original, user_liked: true, like_count: 1 }])[0])
+      .toMatchObject({ user_liked: true, like_count: 1 });
+  });
+
+
+  it("merges a confirmed comment once when refresh or replay already contains it", async () => {
+    const user = userEvent.setup();
+    const original = makeMoment("m1", "Comment here");
+    const comment: MomentInteraction = {
+      id: "comment-1", moment_id: "m1", user_id: "user-1",
+      interaction_type: "comment", actor_type: "user", content: "Hello",
+      created_at: new Date().toISOString(),
+    };
+    mockFeedState = { moments: [original], loading: false, error: null, hasMore: false };
+    mockAddComment.mockResolvedValue(comment);
+    const view = render(<MomentsFeed characterMap={characterMap} />);
+    await user.click(screen.getByRole("button", { name: "viewAllComments" }));
+    await user.type(screen.getByRole("textbox", { name: "addComment" }), "Hello");
+    await user.click(screen.getByRole("button", { name: "post" }));
+    const update = mockSetMoments.mock.calls[0][0] as (items: Moment[]) => Moment[];
+    expect(update([original])[0]).toMatchObject({ interactions: [comment], comment_count: 1 });
+    const refreshed = { ...original, interactions: [comment], comment_count: 1 };
+    expect(update([refreshed])[0]).toEqual(refreshed);
+    expect(update(update([original]))[0]).toEqual(refreshed);
+    view.unmount();
+  });
 
   it("renders mixed-feed context header", () => {
     mockFeedState = {

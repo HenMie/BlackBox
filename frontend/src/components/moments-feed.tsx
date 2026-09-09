@@ -6,6 +6,7 @@ import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { MomentCard } from "@/components/moment-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { MomentCommentIntent } from "@/lib/moment-comment-drafts";
 import { useMomentsFeed, useMomentActions, enrichMoments } from "@/hooks/use-moments";
 
 interface MomentsFeedProps {
@@ -21,7 +22,7 @@ export function MomentsFeed({
 }: MomentsFeedProps) {
   const { moments, setMoments, loading, error, hasMore, loadMore, refresh } =
     useMomentsFeed(characterId);
-  const { toggleLike, addComment, loadInteractions } = useMomentActions();
+  const { setLike, addComment, loadInteractions } = useMomentActions();
   const sentinelRef = useRef<HTMLDivElement>(null);
   const errorTitleId = useId();
   const errorDetailId = useId();
@@ -43,23 +44,25 @@ export function MomentsFeed({
   const errorMessage = error?.trim() ?? "";
 
   const handleLike = useCallback(async (momentId: string) => {
-    const liked = await toggleLike(momentId);
+    const current = moments.find((moment) => moment.id === momentId);
+    if (!current) throw new Error("Moment no longer available");
+    const liked = await setLike(momentId, !current.user_liked);
     setMoments((prev) =>
       prev.map((m) =>
         m.id === momentId
-          ? { ...m, user_liked: liked, like_count: m.like_count + (liked ? 1 : -1) }
+          ? { ...m, user_liked: liked, like_count: m.like_count + Number(liked) - Number(m.user_liked) }
           : m,
       ),
     );
     return liked;
-  }, [toggleLike, setMoments]);
+  }, [setLike, setMoments, moments]);
 
-  const handleComment = useCallback(async (momentId: string, content: string) => {
-    const newComment = await addComment(momentId, content);
+  const handleComment = useCallback(async (momentId: string, intent: MomentCommentIntent) => {
+    const newComment = await addComment(momentId, intent);
     setMoments((prev) =>
       prev.map((m) =>
-        m.id === momentId
-          ? { ...m, interactions: [...m.interactions, newComment] }
+        m.id === momentId && !m.interactions.some((interaction) => interaction.id === newComment.id)
+          ? { ...m, interactions: [...m.interactions, newComment], comment_count: m.comment_count + 1 }
           : m,
       ),
     );

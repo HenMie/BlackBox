@@ -1,0 +1,148 @@
+Attributes: Application, 0x114c3cf00, pid: 54767, label: 'BlackBox'
+Element subtree:
+ →Application, 0x114c3cf00, pid: 54767, label: 'BlackBox'
+    Window (Main), 0x114c3d180, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x114c3d2c0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x114c3d400, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x114c3d540, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x114c3d680, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x114c3d7c0, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x114c3d900, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x114c3da40, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x114c3db80, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x114c3dcc0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x114c3de00, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x114c3df40, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x114c3e080, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '动态'
+                              Button, 0x114c3e1c0, {{16.0, 62.0}, {44.0, 44.0}}, identifier: 'BackButton', label: '发现'
+                              StaticText, 0x114c3e300, {{184.0, 73.7}, {34.0, 20.7}}, label: '动态'
+                            Other, 0x114c3e440, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x114c3e580, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x114c3f480, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x114c3f5c0, {{0.0, 0.0}, {402.0, 874.0}}
+                                    ScrollView, 0x114c3f700, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Other, 0x114c3f840, {{0.0, 0.0}, {402.0, 874.0}}
+                                        Other, 0x114c3f980, {{0.0, 0.0}, {402.0, 170.8}}
+                                      Other, 0x114c3fac0, {{0.0, 0.0}, {402.0, 874.0}}
+                                      Other, 0x114c3fc00, {{0.0, 116.0}, {402.0, 398.0}}
+                                        Other, 0x114c3fd40, {{30.0, 150.0}, {342.0, 319.3}}
+                                          StaticText, 0x114c3fe80, {{30.0, 150.0}, {161.3, 40.0}}, label: '甲账号回复伙伴'
+                                            StaticText, 0x102e73340, {{30.0, 150.0}, {40.0, 40.0}}, label: '甲账号回复伙伴'
+                                            StaticText, 0x102e73480, {{80.0, 150.0}, {111.3, 19.3}}, label: '甲账号回复伙伴'
+                                          Other, 0x102e72bc0, {{32.2, 198.0}, {337.7, 42.3}}
+                                          Other, 0x102e73700, {{30.0, 198.0}, {337.7, 42.3}}, label: '窗边的书读到一半，天色慢慢暗下来。今天有一点安静，也有一点值得记住的小事。'
+                                            StaticText, 0x102e73840, {{30.0, 198.0}, {337.7, 42.3}}, label: '窗边的书读到一半，天色慢慢暗下来。今天有一点安静，也有一点值得记住的小事。'
+                                          StaticText, 0x102e73980, {{30.0, 248.3}, {26.0, 15.7}}, label: '刚刚'
+                                          Button, 0x102e73ac0, {{30.0, 272.0}, {44.0, 44.0}}, label: '点赞,当前 0 个赞'
+                                            Image, 0x102e73c00, {{39.7, 288.0}, {12.7, 11.7}}, identifier: 'heart', label: 'Love'
+                                            StaticText, 0x102e73d40, {{57.8, 286.2}, {8.3, 15.7}}, label: '0'
+                                          Button, 0x102e73e80, {{94.0, 272.0}, {44.0, 44.0}}, label: '评论,当前 1 条评论'
+                                            Image, 0x102e72f80, {{103.0, 287.3}, {14.0, 13.3}}, identifier: 'bubble.left', label: 'Comment Left'
+                                            StaticText, 0x114cd0000, {{122.5, 286.2}, {8.3, 15.7}}, label: '1'
+                                          Image, 0x114cd0140, {{31.0, 325.3}, {13.0, 13.0}}, identifier: 'pause.circle', label: 'Pause'
+                                          StaticText, 0x114cd0280, {{31.0, 324.0}, {86.7, 15.7}}, label: '记忆已关闭'
+                                          Other, 0x114cd03c0, {{30.0, 357.7}, {135.0, 57.7}}
+                                            StaticText, 0x114cd0500, {{30.0, 358.7}, {13.0, 15.7}}, label: '我'
+                                            StaticText, 0x114cd0640, {{54.0, 358.7}, {77.7, 15.7}}, label: '原生界面验收'
+                                            StaticText, 0x114cd0780, {{30.0, 377.3}, {135.0, 20.3}}, label: '甲账号发送的评论'
+                                            Image, 0x114cd08c0, {{31.7, 401.0}, {14.0, 13.3}}, identifier: 'bubble.left', label: 'Comment Left'
+                                            StaticText, 0x114cd0a00, {{31.7, 399.7}, {94.7, 15.7}}, label: 'TA 正在回复'
+                                          TextField, 0x114cd0b40, {{40.0, 439.3}, {270.0, 23.0}}, label: '评论内容', placeholderValue: '说点什么…', Keyboard Focused
+                                            Other, 0x114cd0c80, {{40.0, 439.3}, {0.0, 0.0}}, identifier: '_UITextSelectionRangeAdjustmentContainerView'
+                                              Other, 0x114cd0dc0, {{40.0, 439.3}, {0.0, 0.0}}, identifier: 'com.apple.text.grabber.leading'
+                                                Other, 0x114cd0f00, {{32.8, 425.8}, {16.5, 16.5}}
+                                                Other, 0x114cd1040, {{40.0, 439.3}, {2.0, 0.0}}
+                                              Other, 0x114cd1180, {{40.0, 439.3}, {0.0, 0.0}}, identifier: 'com.apple.text.grabber.leading'
+                                                Other, 0x114cd12c0, {{32.8, 425.8}, {16.5, 16.5}}
+                                                Other, 0x114cd1400, {{40.0, 439.3}, {2.0, 0.0}}
+                                            Other, 0x114cd1540, {{40.0, 447.8}, {270.0, 11.5}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                              Other, 0x114cd1680, {{43.0, 456.3}, {264.0, 3.0}}
+                                          Button, 0x114cd17c0, {{328.0, 425.3}, {44.0, 44.0}}, identifier: 'arrow.up.circle.fill', label: '发送评论', Disabled
+                                      Other, 0x114cd1900, {{369.0, 116.0}, {30.0, 423.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x114cd1a40, {{396.0, 186.0}, {3.0, 350.0}}
+                                      Other, 0x114cd1b80, {{369.0, 116.0}, {30.0, 423.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x114cd1cc0, {{396.0, 186.0}, {3.0, 350.0}}
+                            Other, 0x114cd1e00, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x114cd1f40, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x114cd2080, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x114cd21c0, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x114cd2300, {{0.0, 791.0}, {402.0, 83.0}}
+    Window, 0x114cd2440, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x114cd2580, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x114cd26c0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x114cd2800, {{0.0, 539.0}, {402.0, 335.0}}
+          Other, 0x114cd2940, {{0.0, 539.0}, {402.0, 335.0}}, identifier: 'inputView'
+    Window, 0x114cd2a80, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x114cd2bc0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x114cd2d00, {{0.0, 539.0}, {402.0, 335.0}}
+          Other, 0x114cd2e40, {{0.0, 539.0}, {402.0, 44.0}}, identifier: 'SystemInputAssistantView'
+            Other, 0x114cd2f80, {{0.0, 539.0}, {402.0, 44.0}}
+              Other, 0x114cd30c0, {{0.0, 539.0}, {402.0, 44.0}}, identifier: 'CenterPageView'
+                Other, 0x114cd3200, {{0.0, -61.0}, {402.0, 1244.0}}
+                  ScrollView, 0x114cd3340, {{0.0, 539.0}, {402.0, 44.0}}
+                Other, 0x114cd3480, {{0.0, 539.0}, {402.0, 44.0}}
+                  Other, 0x114cd35c0, {{0.0, 539.0}, {402.0, 44.0}}, label: 'Typing Predictions'
+                    Other, 0x114cd3700, {{0.0, 539.0}, {402.0, 44.0}}
+                      Other, 0x114cd3840, {{0.0, 539.0}, {402.0, 44.0}}
+                        Other, 0x114cd3980, {{0.0, 539.0}, {134.0, 44.0}}, label: 'I'
+                        Other, 0x114cd3ac0, {{134.0, 539.0}, {134.0, 44.0}}, label: 'The'
+                        Other, 0x114cd3c00, {{268.0, 539.0}, {134.0, 44.0}}, label: 'I’m'
+          Other, 0x114cd3d40, {{0.0, 539.0}, {402.0, 335.0}}
+            Other, 0x114cd3e80, {{0.0, 539.0}, {402.0, 335.0}}
+              Other, 0x114cd8000, {{0.0, 539.0}, {402.0, 335.0}}
+          Other, 0x114cd8140, {{0.0, 583.0}, {402.0, 233.0}}
+            Keyboard, 0x114cd8280, {{0.0, 583.0}, {402.0, 233.0}}
+              Other, 0x114cd83c0, {{0.0, 583.0}, {402.0, 233.0}}
+                Other, 0x114cd8500, {{0.0, 583.0}, {402.0, 233.0}}, identifier: 'UIKeyboardLayoutStar Preview'
+                  Key, 0x114cd8640, {{0.0, 583.0}, {0.0, 0.0}}, label: 'Padding-Left'
+                  Key, 0x114cd8780, {{4.7, 590.0}, {39.3, 54.0}}, label: 'Q'
+                  Key, 0x114cd88c0, {{44.0, 590.0}, {39.7, 54.0}}, label: 'W'
+                  Key, 0x114cd8a00, {{83.7, 590.0}, {39.3, 54.0}}, label: 'E'
+                  Key, 0x114cd8b40, {{123.0, 590.0}, {39.7, 54.0}}, label: 'R'
+                  Key, 0x114cd8c80, {{162.7, 590.0}, {39.3, 54.0}}, label: 'T'
+                  Key, 0x114cd8dc0, {{202.0, 590.0}, {39.7, 54.0}}, label: 'Y'
+                  Key, 0x114cd8f00, {{241.7, 590.0}, {39.3, 54.0}}, label: 'U'
+                  Key, 0x114cd9040, {{281.0, 590.0}, {39.7, 54.0}}, label: 'I'
+                  Key, 0x114cd9180, {{320.7, 590.0}, {39.3, 54.0}}, label: 'O'
+                  Key, 0x114cd92c0, {{360.0, 590.0}, {39.7, 54.0}}, label: 'P'
+                  Key, 0x114cd9400, {{0.0, 583.0}, {0.0, 0.0}}, label: 'Padding-Right'
+                  Key, 0x114cd9540, {{0.0, 583.0}, {0.0, 0.0}}, label: 'Padding-Left'
+                  Key, 0x114cd9680, {{24.3, 644.0}, {39.3, 54.0}}, label: 'A'
+                  Key, 0x114cd97c0, {{63.7, 644.0}, {39.7, 54.0}}, label: 'S'
+                  Key, 0x114cd9900, {{103.3, 644.0}, {39.3, 54.0}}, label: 'D'
+                  Key, 0x114cd9a40, {{142.7, 644.0}, {39.7, 54.0}}, label: 'F'
+                  Key, 0x114cd9b80, {{182.3, 644.0}, {39.3, 54.0}}, label: 'G'
+                  Key, 0x114cd9cc0, {{221.7, 644.0}, {39.7, 54.0}}, label: 'H'
+                  Key, 0x114cd9e00, {{261.3, 644.0}, {39.3, 54.0}}, label: 'J'
+                  Key, 0x114cd9f40, {{300.7, 644.0}, {39.7, 54.0}}, label: 'K'
+                  Key, 0x114cda080, {{340.3, 644.0}, {39.3, 54.0}}, label: 'L'
+                  Key, 0x114cda1c0, {{0.0, 583.0}, {0.0, 0.0}}, label: 'Padding-Right'
+                  Button, 0x114cda300, {{4.7, 698.0}, {51.3, 54.0}}, identifier: 'shift', label: 'shift', Selected
+                  Key, 0x114cda440, {{0.0, 583.0}, {0.0, 0.0}}, label: 'Padding-Left'
+                  Key, 0x114cda580, {{63.7, 698.0}, {39.7, 54.0}}, label: 'Z'
+                  Key, 0x114cda6c0, {{103.3, 698.0}, {39.3, 54.0}}, label: 'X'
+                  Key, 0x114cda800, {{142.7, 698.0}, {39.7, 54.0}}, label: 'C'
+                  Key, 0x114cda940, {{182.3, 698.0}, {39.3, 54.0}}, label: 'V'
+                  Key, 0x114cdaa80, {{221.7, 698.0}, {39.7, 54.0}}, label: 'B'
+                  Key, 0x114cdabc0, {{261.3, 698.0}, {39.3, 54.0}}, label: 'N'
+                  Key, 0x114cdad00, {{300.7, 698.0}, {39.7, 54.0}}, label: 'M'
+                  Key, 0x114cdae40, {{0.0, 583.0}, {0.0, 0.0}}, label: 'Padding-Right'
+                  Key, 0x114cdaf80, {{348.0, 698.0}, {51.7, 54.0}}, identifier: 'delete', label: 'delete'
+                  Key, 0x114cdb0c0, {{4.7, 752.0}, {49.3, 54.0}}, identifier: 'more', label: 'numbers'
+                  Button, 0x114cdb200, {{54.0, 752.0}, {49.3, 54.0}}, identifier: 'emoji', label: 'Emoji'
+                  Key, 0x114cdb340, {{103.3, 752.0}, {197.3, 54.0}}, identifier: 'space', label: ' '
+                  Button, 0x114cdb480, {{300.7, 752.0}, {99.0, 54.0}}, identifier: 'Return', label: 'return'
+          Other, 0x114cdb5c0, {{0.0, 583.0}, {402.0, 291.0}}
+            Button, 0x114cdb700, {{8.5, 805.7}, {68.1, 68.7}}, label: 'Next keyboard', value: 한국어
+              StaticText, 0x114cdb840, {{8.5, 805.7}, {0.0, 0.0}}
+            Button, 0x114cdb980, {{325.4, 805.4}, {68.1, 68.7}}, identifier: 'dictation', label: 'Dictate'
+              StaticText, 0x114cdbac0, {{325.4, 805.4}, {0.0, 0.0}}
+            Button, 0x114cdbc00, {{325.4, 805.4}, {68.1, 68.7}}, identifier: 'dictation', label: 'Dictate'
+              StaticText, 0x114cdbd40, {{325.4, 805.4}, {0.0, 0.0}}
+Path to element:
+ →Application, 0x114c3cf00, pid: 54767, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x114cdbe80, pid: 54767, label: 'BlackBox'
+  }

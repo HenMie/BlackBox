@@ -49,7 +49,7 @@ pub struct SettingsModelsPath {
     pub task_type: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct SettingsModelUpdateRequest {
     pub assignment_mode: String,
     pub model_preset_id: Option<Uuid>,
@@ -4178,6 +4178,21 @@ pub async fn get_settings_model(
     )?))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/settings/models/{task_type}",
+    tag = "settings",
+    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment")),
+    request_body = SettingsModelUpdateRequest,
+    responses(
+        (status = 200, description = "Saved effective task model assignment and parameters", body = SettingsModelResponse),
+        (status = 400, description = "Invalid task or unavailable model assignment", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Selected model preset is not accessible", body = ErrorBody),
+        (status = 422, description = "Invalid assignment or unsupported generation parameters", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_settings_model(
     Path(path): Path<SettingsModelsPath>,
     State(state): State<AppState>,

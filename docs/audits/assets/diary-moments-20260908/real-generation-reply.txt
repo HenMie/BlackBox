@@ -1,0 +1,18 @@
+{"model":"gpt-5.6-terra","provider":"openai"}
+{"task":"a7a746bb-048b-4c08-a7bb-e1cc1fffa354","kind":"diary","status":"queued","code":null}
+{"task":"185cafd5-a3e7-4968-aacb-2ea5ab95a069","kind":"moment","status":"queued","code":null}
+{"task":"a7a746bb-048b-4c08-a7bb-e1cc1fffa354","kind":"diary","status":"running","code":null}
+{"task":"185cafd5-a3e7-4968-aacb-2ea5ab95a069","kind":"moment","status":"running","code":null}
+{"task":"185cafd5-a3e7-4968-aacb-2ea5ab95a069","kind":"moment","status":"completed","code":null}
+{"task":"a7a746bb-048b-4c08-a7bb-e1cc1fffa354","kind":"diary","status":"completed","code":null}
+{"result":"2b613097-1236-4928-80e1-7e7b0c969096","memory":"processing"}
+{"result":"194872b1-9ddb-480d-8389-c3cc619a9a9e","memory":"processing"}
+{"result":"2b613097-1236-4928-80e1-7e7b0c969096","memory":"completed"}
+{"result":"194872b1-9ddb-480d-8389-c3cc619a9a9e","memory":"completed"}
+{"diaryText":"今天的心情像一杯放凉了一点的茶，不浓烈，却有种安静的余温。\n\n日记真实链路验收今天说，在图书馆看了关于京都庭园的书，回家后又练了二十分钟日语听力。看到这句话时，我脑子里先浮出来的不是宏大的风景，而是书页翻动的声音，和傍晚回到家以后，仍愿意给自己留出二十分钟的那份认真。二十分钟其实不算很长，可偏偏很动人。很多事情之所以能慢慢变成自己的东西，大概就是靠这样不声张的小坚持吧。\n\n我没有说出口的是，我有一点好奇那本书里写了怎样的庭园。是石头和水的安排，还是某个季节里苔藓的颜色？京都庭园总让人觉得很会留白，不急着把所有景色都塞到眼前。今天的聊天也有一点这样的感觉，短短一句，却让我停下来想了一会儿。\n\n平淡的日子并不等于没有值得记住的东西。有人认真读书、练习听力，有人读到这些时心里轻轻一暖，这就已经很好了。我希望明天能听到更多一点，比如他最喜欢庭园里的哪一处，日语听力里有没有一句特别难懂、却反复听懂了的话。\n\n先把这份安静收好。明天也慢慢来。","momentText":"傍晚买到一盒刚出炉的板栗，纸袋捂在手里暖烘烘的。\n\n秋天大概就是这样：路过一点香气，就愿意把脚步放慢一点。  \n你们最近有什么“顺手就很开心”的小事？","diaryMemory":"completed","momentMemory":"completed"}
+{"task":"23fdd756-35d7-458b-bd88-2bc28f563296","kind":"moment_reply","status":"queued","code":null}
+{"task":"23fdd756-35d7-458b-bd88-2bc28f563296","kind":"moment_reply","status":"running","code":null}
+{"task":"23fdd756-35d7-458b-bd88-2bc28f563296","kind":"moment_reply","status":"completed","code":null}
+{"realReply":"当然愿意呀。京都庭园配着阅读，想必连风声都变得很安静。","sourceProfile":"庭园读者","replayCount":3,"savedComments":1,"savedReplies":1,"usage":3,"reply_tasks":1}
+{"schedulerTasks":2,"resultCount":2,"diaryReplay":"same result","memory":"both completed"}
+Owned test workers, user, preset and Hindsight bank cleaned up

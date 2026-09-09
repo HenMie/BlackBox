@@ -58,12 +58,9 @@ struct CalendarMonthView: View {
             .bbToast($diaryError)
             .navigationDestination(item: $diaryTarget) { entry in
                 DiaryDetailView(
-                    entry: entry, characterName: character.name, memoryEnabled: character.memoryEnabled,
-                    onRetryMemorySync: { entryId in
-                        do { return DiaryEntrySummary(try await appState.client.retryDiaryMemorySync(entryId: entryId)) }
-                        catch Networking.APIError.unauthenticated { appState.noteSessionExpired(); return nil }
-                        catch { return nil }
-                    }
+                    entry: entry, characterId: character.id, characterName: character.name,
+                    memoryEnabled: character.memoryEnabled, client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() }
                 )
             }
             .sheet(item: $editingTarget) { item in

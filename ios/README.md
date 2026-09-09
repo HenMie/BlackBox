@@ -99,6 +99,46 @@ xcodebuild -project ios/BlackBox.xcodeproj -scheme BlackBox-UIAcceptance \
 每次等待有独立期限。测试截图保存在 xcresult 附件中。Networking 手动集成
 用例还会等待真实 Hindsight operation 完成（最多 120s），不以已提交代替完成。
 
+日记/动态页面的 `SocialAcceptanceTests` 还需要启动隔离夹具服务。只指定专用测试数据库与 API，切勿指向业务库：
+
+```sh
+BLACKBOX_TEST_BASE_URL=http://127.0.0.1:18080 \
+BLACKBOX_SOCIAL_TEST_POSTGRES_CONTAINER=your-isolated-postgres \
+BLACKBOX_SOCIAL_TEST_POSTGRES_DATABASE=your_test_database \
+BLACKBOX_SOCIAL_TEST_POSTGRES_USER=your_test_user \
+node scripts/social-ui-fixtures.cjs
+```
+
+服务绑定本机 18082；每次测试注册独立账号、写入明确的阅读夹具，并用单独转发地址隔离 Keychain。App 请求仍转发到真实 Rust API。测试 teardown 或夹具服务正常退出会删除自己创建的账号；进程强制中断后应核对并清理 `ui-social-` 测试账号。该页面测试不调用真实模型，不能替代生成/记忆链路验收。可在上述 xcodebuild 命令中添加 `-only-testing:BlackBoxUIAcceptanceTests/SocialAcceptanceTests` 单独执行。
+
+页面验收先通过登录 UI 建立真实会话，再重启 App 检查持久登录并开始页面流程，避免系统密码建议弹层的跨进程点击时序干扰。`testMonthSelectionAndReversibleLongMoment` 验证长文展开/收起的实际高度变化和月份选择；`testSocialLight` / `testSocialDarkLarge` 收集逐页可访问性报告，发现问题仍使测试失败。不要把功能用例通过当作可访问性审计通过。
+
+`testAutomationSaveAndDiscardAcrossRestart` 验证自动开关、概率模式保存、重启重读和放弃修改；`testTaskModelsPersistEffectiveSelection` 分别保存日记/动态模型，并通过真实 GET 接口核对有效预设与参数。配置测试使用独立命名的测试预设，不含可用供应商凭据、不执行生成；teardown 和服务正常退出同时清理该预设。两项多页面重启用例使用 120s 单项时限。
+
+`testTaskModelValidationIsVisibleAndKeepsInput` 输入超出模型上限的数值，检查错误可见、键盘收起、输入保留且服务端配置未变。该用例可单独使用 60s 时限。系统开关需点击其内部 Switch；替换数字需先选中原值；保存结果需等待编辑弹窗消失，不能依据其下方仍存在的导航栏推断保存完成。
+
+`testMomentAndReplyRecoverAcrossNavigationAndRestart` 和 `testDiaryRecoversAndReopensSameResult` 还需要真实 `moments`、`diary` worker，使用与隔离 API 相同的 `DATABASE_URL`、`REDIS_URL`、`SECRET_KEY`、`ENCRYPTION_KEY`；夹具服务也须传入该 `ENCRYPTION_KEY`。分别以 `BLACKBOX_WORKER_KIND=moments` / `diary` 启动 `rust/target/debug/blackbox-worker`，可将 `RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS` 设为 `1000`。这些进程必须全部指向专用测试基础设施。
+
+生命周期夹具通过 `social-ui-provider.cjs` 提供明确的测试 SSE 上游：收到真实请求后暂停终止帧，由 UI 测试在离页、后台和重启检查后主动释放。测试核对原任务 ID、结果引用、评论归因、调用/用量次数及后台停止轮询，不直接改写任务状态。使用 240s 单项时限和 `-maximum-concurrent-test-simulator-destinations 1`，避免被暂停的同类任务互相阻塞。此证据验证真实 API/worker 的原生恢复流程，不是外部模型内容或 Hindsight 同步验收；后者见后端真实链路记录。
+
+`testLostResponsesAndOfflineRecoveryReuseOriginalWrites` 使用相同生命周期环境，覆盖生成/评论响应丢失后的重启重试，以及任务观察断网后恢复。夹具 `drop-writes` 模式在真实 API 完整返回后断开客户端连接，`offline` 模式直接断开应用连接；均由测试明确开启并恢复，不修改生产网络行为。附件记录实际上游 HTTP 状态、幂等键、任务/评论/用量数量及被阻断请求数。
+
+`testAccountSwitchIsolatesDraftsAndRunningTasks` 使用两个真实测试账号验证退出/重新登录时任务和评论草稿归属；`testServerSwitchKeepsSameAccountDraftsSeparate` 使用服务器地址表单切换两个独立转发地址，验证同账号不同服务器的 SwiftData 缓存隔离。两者都通过真实 UI 和 API，不以 `launchArguments` 直接改地址来代替服务器表单操作。结果和限制见执行记录。
+
+`testAccountSwitchDuringReplyKeepsOriginalAttribution` 在甲账号的评论回复执行中登录乙账号，在乙账号使用期间释放上游响应，再登录甲账号；核对乙看不到甲的评论/回复，甲恢复原任务及单条回复，评论身份和本地用量不重复。此连续三次登录用例使用 240s 时限；夹具状态查询同时支持预置动态与任务生成的动态。
+
+`testMainPagesRemainReachableAcrossRotation` 验证十个主要页面的横竖屏关键操作与水平边界。横屏滑动必须针对实际 CollectionView/ScrollView，避免 Application 级手势丢失旋转后的坐标空间；该多页面用例使用 240s 时限。
+
+`testThousandMomentScrollPerformanceAndInteraction` 用明确的 `longList=1` 夹具创建 1000 条动态，测量三轮滚动的时钟、CPU 和内存数据，再验证真实游标分页和评论草稿输入。它使用 240s 时限，指标作为模拟器基线，不代表真机帧率或预设性能阈值。
+
+`testInvalidServerConfigurationIsVisibleWithoutFallback` 验证无效配置显示错误页；`testUnreachableServerAtColdStartRecoversAccountAndDraft` 验证已有会话在服务器不可达时显示重试入口，恢复后保留账号和草稿。`testFailedPreparationRetriesSameTaskAndUncertainDoesNotRetry` 验证模型准备失败可重试、provider 已开始但结果未知时不可自动重试。失败详情使用稳定中文文案，不展示 provider 原始错误体或内部错误码。
+
+`CharacterAutomationTests` 在 `BlackBox-Dev` scheme 下运行，覆盖定时、概率、随机时间段及模板绑定的规则编码和错误恢复。它们验证状态层契约；原生逐字段 UI 仍需按计划补充。
+
+`testAutomationSaveAndDiscardAcrossRestart` 还会在原生表单中依次显示三种发布方式，并滚动到开始/结束时间等字段后再保存；字段定位按实际 SwiftUI 可访问性结构执行。
+
+该用例以 `templates=1` 启动夹具时，还会分别选择日记与动态模板并通过服务端返回的模板 ID 验证绑定；Picker 选择后需按系统导航返回设置页再保存。
+
 ## 无签名归档门禁
 
 ```sh

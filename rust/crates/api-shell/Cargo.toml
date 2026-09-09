@@ -54,3 +54,6 @@ blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["process"] }

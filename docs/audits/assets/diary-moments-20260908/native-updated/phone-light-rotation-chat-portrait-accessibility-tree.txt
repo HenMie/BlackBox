@@ -1,0 +1,61 @@
+Attributes: Application, 0x11715e1c0, pid: 62574, label: 'BlackBox'
+Element subtree:
+ →Application, 0x11715e1c0, pid: 62574, label: 'BlackBox'
+    Window (Main), 0x11715e300, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x11715de00, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x11715df40, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x108ce4c80, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x108ce48c0, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x108ce4a00, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x108ce4640, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x108ce4780, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x108ce43c0, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x108ce4500, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x108ce4140, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x1056330c0, {{0.0, 0.0}, {402.0, 874.0}}
+                            NavigationBar, 0x105633ac0, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '_TtGC7SwiftUI32NavigationStackHosting'
+                              Button, 0x105633e80, {{16.0, 62.0}, {44.0, 44.0}}, identifier: 'BackButton', label: '对话'
+                              Other, 0x105633d40, {{114.3, 69.0}, {173.0, 30.0}}
+                                Other, 0x105633980, {{114.3, 69.0}, {173.0, 30.0}}
+                                  Button, 0x105633340, {{114.3, 69.0}, {173.0, 30.0}}, label: '小禾与安静的九月,打开伙伴主页'
+                                    StaticText, 0x105633840, {{114.3, 69.0}, {30.0, 30.0}}, label: '小禾与安静的九月'
+                                    StaticText, 0x105632f80, {{152.3, 73.8}, {135.0, 20.3}}, label: '小禾与安静的九月'
+                              Other, 0x108de4000, {{346.0, 66.0}, {36.0, 36.0}}, identifier: 'info.circle', label: '伙伴主页'
+                                Other, 0x108de4140, {{346.0, 66.0}, {36.0, 36.0}}
+                                  Button, 0x108de4280, {{349.0, 66.0}, {30.0, 36.0}}, identifier: 'info.circle', label: '伙伴主页'
+                            Other, 0x108de43c0, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x108de4500, {{0.0, 0.0}, {402.0, 874.0}}
+                                Other, 0x108de4640, {{0.0, 0.0}, {402.0, 874.0}}
+                                  Other, 0x108de4780, {{0.0, 0.0}, {402.0, 874.0}}
+                                    ScrollView, 0x108de48c0, {{0.0, 0.0}, {402.0, 749.0}}
+                                      Other, 0x108de4a00, {{0.0, 0.0}, {402.0, 749.0}}
+                                        Other, 0x108de4b40, {{0.0, 0.0}, {402.0, 170.8}}
+                                      Other, 0x108de4c80, {{0.0, 0.0}, {402.0, 749.0}}
+                                      Other, 0x108de4dc0, {{0.0, 554.0}, {402.0, 195.0}}
+                                        Other, 0x108de4f00, {{106.0, 576.0}, {270.0, 43.7}}
+                                          StaticText, 0x108de5040, {{106.0, 576.0}, {270.0, 43.7}}, label: '今天在图书馆阅读京都庭园资料，并练习了二十分钟日语听力。'
+                                      Other, 0x108de5180, {{369.0, 554.0}, {30.0, 195.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x108de52c0, {{396.0, 272.0}, {3.0, 36.0}}
+                                      Other, 0x108de5400, {{369.0, 554.0}, {30.0, 195.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                                        Other, 0x108de5540, {{396.0, 272.0}, {3.0, 36.0}}
+                                    TextField, 0x108de5680, {{24.0, 759.0}, {354.0, 23.0}}, placeholderValue: '和 TA 说点什么…'
+                                      Other, 0x108de57c0, {{24.0, 767.5}, {354.0, 11.5}}, label: 'Horizontal scroll bar, 1 page', value: 0%
+                                        Other, 0x108de5900, {{27.0, 776.0}, {348.0, 3.0}}
+                                    Button, 0x108de5a40, {{18.0, 784.0}, {44.0, 44.0}}, identifier: 'photo', label: '发送图片'
+                                    Button, 0x108de5b80, {{66.0, 784.0}, {44.0, 44.0}}, identifier: 'face.smiling', label: '发送贴纸'
+                                    Button, 0x108de5cc0, {{116.0, 793.3}, {64.7, 25.7}}, label: '当前模型:默认'
+                                      Image, 0x108de5e00, {{127.3, 800.7}, {11.0, 11.0}}, identifier: 'cpu', label: 'cpu'
+                                      StaticText, 0x108de5f40, {{144.7, 798.2}, {26.0, 15.7}}, label: '默认'
+                                    Button, 0x108de6080, {{340.0, 784.0}, {44.0, 44.0}}, identifier: 'arrow.up', label: '发送', Disabled
+                            Other, 0x108de61c0, {{0.0, 0.0}, {402.0, 874.0}}
+                              Other, 0x108de6300, {{0.0, 0.0}, {402.0, 874.0}}
+                Other, 0x108de6440, {{0.0, 791.0}, {402.0, 83.0}}
+                  Other, 0x108de6580, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x108de66c0, {{0.0, 791.0}, {402.0, 83.0}}
+Path to element:
+ →Application, 0x11715e1c0, pid: 62574, label: 'BlackBox'
+Query chain:
+ →Find: Target Application 'com.henmie.blackbox'
+  Output: {
+    Application, 0x108de6800, pid: 62574, label: 'BlackBox'
+  }

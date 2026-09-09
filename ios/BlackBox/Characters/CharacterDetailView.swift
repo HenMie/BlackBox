@@ -29,6 +29,7 @@ struct CharacterDetailView: View {
     /// 光环呼吸(慢速 2.8s 往返,减弱动效下常亮)。
     @State private var haloBreathing = false
     @State private var editTarget: CharacterSummary?
+    @State private var showAutomation = false
     @State private var showMemoryList = false
     @State private var showDiaryList = false
     @State private var showMomentsList = false
@@ -103,6 +104,8 @@ struct CharacterDetailView: View {
                     .bbStaggeredEntrance(appeared: appeared, order: 5, reduceMotion: reduceMotion)
             }
             .padding(.bottom, 32)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .bbPaperBackdrop()
         .onAppear {
@@ -118,6 +121,10 @@ struct CharacterDetailView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { showAutomation = true } label: { Image(systemName: "calendar.badge.clock") }
+                    .accessibilityLabel("自动日记与动态")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     editTarget = store.character
                 } label: {
@@ -128,6 +135,12 @@ struct CharacterDetailView: View {
             }
         }
         .task { await prepareAndLoad() }
+        .sheet(isPresented: $showAutomation) {
+            CharacterAutomationView(characterId: store.character.id, client: store.client, onSessionExpired: store.onSessionExpired) { updated in
+                store.noteEdited(updated)
+                onEdited(updated)
+            }
+        }
         .navigationDestination(item: $editTarget) { character in
             CharacterFormView(
                 mode: .edit(character),
@@ -157,9 +170,9 @@ struct CharacterDetailView: View {
         }
         .navigationDestination(item: $diaryDetailTarget) { entry in
             DiaryDetailView(
-                entry: entry, characterName: store.character.name,
+                entry: entry, characterId: store.character.id, characterName: store.character.name,
                 memoryEnabled: store.character.memoryEnabled,
-                onRetryMemorySync: { await store.diary.retryMemorySync(entryId: $0) }
+                client: store.client, onSessionExpired: store.onSessionExpired
             )
         }
         .navigationDestination(item: $chatTarget) { target in
@@ -385,7 +398,7 @@ struct CharacterDetailView: View {
     }
 
     private var memoryPreviewRows: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(store.memories.items) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.text)
@@ -408,28 +421,30 @@ struct CharacterDetailView: View {
         }
     }
 
-    // MARK: - 日记预览(A1 只读)
+    // MARK: - 日记预览
 
     private var diarySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 sectionHeader("TA 的日记", systemImage: "book")
                 Spacer()
-                if store.diary.phase == .loaded, !store.diary.entries.isEmpty {
-                    Button {
-                        showDiaryList = true
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text("查看全部")
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                        }
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbAccent)
+                Button {
+                    showDiaryList = true
+                } label: {
+                    HStack(spacing: 2) {
+                        Text("查看全部")
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
                     }
-                    .buttonStyle(.plain)
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(minHeight: 44)
                 }
+                .buttonStyle(.plain)
             }
+
+            SocialGenerationView(characterId: store.character.id, kind: .diary,
+                onCompleted: { await store.diary.load() }, onOpenDiary: { diaryDetailTarget = $0 })
 
             switch store.diary.phase {
             case .loading:
@@ -437,16 +452,21 @@ struct CharacterDetailView: View {
             case .failed:
                 // 行内错误重试,只影响该区块。
                 Button {
-                    Task { await store.diary.load(timeZone: appState.timezoneSelection.timeZone) }
+                    Task { await store.diary.load() }
                 } label: {
                     memoryMessage("日记没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
                 }
                 .buttonStyle(.plain)
             case .loaded:
-                if !store.diary.diaryEnabled {
-                    // 编辑页日记开关一期没做,这里只提示,不做跳转。
-                    memoryMessage("日记已关闭,可以在编辑里打开", systemImage: "moon.zzz")
-                } else if store.diary.entries.isEmpty {
+                if let error = store.diary.errorMessage {
+                    Button {
+                        Task { await store.diary.load() }
+                    } label: {
+                        memoryMessage(error, systemImage: "exclamationmark.triangle")
+                    }
+                    .buttonStyle(.plain)
+                }
+                if store.diary.entries.isEmpty {
                     memoryMessage("TA 还没有写日记", systemImage: nil)
                 } else {
                     diaryPreviewRows
@@ -468,13 +488,21 @@ struct CharacterDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(store.diary.entries.prefix(3)) { entry in
                 Button {
-                    diaryDetailTarget = entry
+                    Task { diaryDetailTarget = await store.diary.open(entry) }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.displayDate)
-                            .font(.bbCaption)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.bbSubtext)
+                        HStack(spacing: 8) {
+                            Text(entry.displayDate)
+                                .font(.bbCaption)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.bbSubtext)
+                            ZStack {
+                                if store.diary.loadingEntryId == entry.id {
+                                    ProgressView()
+                                }
+                            }
+                            .frame(width: 20, height: 20)
+                        }
                         Text(entry.excerpt)
                             .font(.bbMessage)
                             .foregroundStyle(Color.bbInk)
@@ -502,8 +530,13 @@ struct CharacterDetailView: View {
             HStack {
                 sectionHeader("TA 的动态", systemImage: "newspaper")
                 Spacer()
-                askButton
             }
+
+            SocialGenerationView(characterId: store.character.id, kind: .moment,
+                onCompleted: {
+                    await store.moments.load()
+                    appState.noteMomentsGenerated()
+                }, onOpenMoment: { showMomentsList = true })
 
             switch store.moments.phase {
             case .loading:
@@ -532,30 +565,6 @@ struct CharacterDetailView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.bbSeparator, lineWidth: 0.5)
         }
-    }
-
-    /// 催更按钮:同步 LLM 生成,进行中显示"TA 正在想…"(按钮禁用防重复)。
-    private var askButton: some View {
-        Button {
-            Task { await askForMoment() }
-        } label: {
-            HStack(spacing: 4) {
-                if store.isGeneratingMoment {
-                    ProgressView()
-                        .controlSize(.mini)
-                    Text("TA 正在想…")
-                } else {
-                    Image(systemName: "sparkles")
-                        .font(.caption2)
-                    Text("让 TA 发一条")
-                }
-            }
-            .font(.bbCaption)
-            .foregroundStyle(store.isGeneratingMoment ? Color.bbSubtext : Color.bbAccent)
-        }
-        .buttonStyle(.plain)
-        .disabled(store.isGeneratingMoment)
-        .accessibilityLabel(store.isGeneratingMoment ? "正在生成动态" : "让 TA 发一条动态")
     }
 
     private var momentPreviewRows: some View {
@@ -598,23 +607,11 @@ struct CharacterDetailView: View {
         }
     }
 
-    /// 催更成功:刷新预览 + 点亮动态 Tab 红点(人在主页,不在动态 Tab);
-    /// 失败 toast。409(动态模型未配置)等错误统一走"没发出来"文案,
-    /// 不把模型配置细节漏给用户。
-    private func askForMoment() async {
-        if await store.generateMoment() {
-            appState.noteMomentsGenerated()
-            toast = BBToastMessage("TA 发了一条新动态")
-        } else {
-            toast = BBToastMessage("没发出来,稍后再试", isError: true)
-        }
-    }
-
     // MARK: - 动作
 
     private func prepareAndLoad() async {
         async let memories: () = store.memories.load()
-        async let diary: () = store.diary.load(timeZone: appState.timezoneSelection.timeZone)
+        async let diary: () = store.diary.load()
         async let persona: () = store.loadPersonaTemplate()
         async let moments: () = store.moments.load()
         _ = await (memories, diary, persona, moments)

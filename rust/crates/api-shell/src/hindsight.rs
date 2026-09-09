@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use reqwest::{Client, Method, StatusCode, Url, multipart};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -174,6 +174,29 @@ pub enum HindsightError {
     Http { status: StatusCode, detail: String },
     #[error("Hindsight returned an invalid response: {0}")]
     InvalidResponse(String),
+}
+
+#[derive(Deserialize)]
+struct RecallContextResponse {
+    results: Vec<RecallContextItem>,
+}
+
+#[derive(Deserialize)]
+struct RecallContextItem {
+    text: String,
+}
+
+/// A malformed item invalidates the response; only an empty results array means no memories.
+pub(crate) fn recall_context_text(response: Value) -> Result<String, HindsightError> {
+    let response: RecallContextResponse = serde_json::from_value(response).map_err(|_| {
+        HindsightError::InvalidResponse("Recall requires a results array of text items".into())
+    })?;
+    Ok(response
+        .results
+        .into_iter()
+        .map(|item| format!("- {}", item.text.trim()))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 impl HindsightError {
@@ -515,6 +538,23 @@ mod tests {
         HttpHindsightClient, memory_bank_id,
     };
     use uuid::Uuid;
+
+    #[test]
+    fn recall_context_rejects_malformed_items_without_discarding_them() {
+        for response in [
+            json!({}),
+            json!({"results":null}),
+            json!({"results":[{}]}),
+            json!({"results":[{"text":"valid"},{"text":42}]}),
+        ] {
+            assert!(super::recall_context_text(response).is_err());
+        }
+        assert_eq!(
+            super::recall_context_text(json!({"results":[]})).unwrap(),
+            ""
+        );
+        assert_eq!(super::recall_context_text(json!({"results":[{"text":"  一起散步  ","id":"memory-1"},{"text":"Second memory"}]})).unwrap(),"- 一起散步\n- Second memory");
+    }
 
     #[derive(Debug, Clone, PartialEq)]
     struct CapturedRequest {

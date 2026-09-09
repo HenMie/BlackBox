@@ -232,7 +232,36 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 删除角色:连带删除 TA 的全部记忆库与所有会话(P5 二次确认文案依据)。
+    /// 保存伙伴自动开关与规则。
+    public func updateCharacterAutomation(id: String, diaryEnabled: Bool, diaryRule: Data, momentEnabled: Bool, momentRule: Data,
+                                          diaryTemplateId: String?, momentTemplateId: String?, diarySchemeId: String?, momentSchemeId: String?) async throws -> Components.Schemas.CharacterResponse {
+        let decoder = JSONDecoder()
+        let diary = try decoder.decode(OpenAPIRuntime.OpenAPIValueContainer.self, from: diaryRule)
+        let moment = try decoder.decode(OpenAPIRuntime.OpenAPIValueContainer.self, from: momentRule)
+        let output = try await client.replaceCharacterAutomation(.init(path: .init(characterId: id), body: .json(.init(
+            diaryAutoRule: diary, diaryEnabled: diaryEnabled, diarySchemeId: diarySchemeId, diaryTemplateId: diaryTemplateId,
+            momentAutoRule: moment, momentEnabled: momentEnabled, momentSchemeId: momentSchemeId, momentTemplateId: momentTemplateId
+        ))))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func socialSchedules(characterId: String) async throws -> [Components.Schemas.ScheduleState] {
+        let output = try await client.getScheduleState(.init(query: .init(characterId: characterId)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除角色及其拥有的内容。
     public func deleteCharacter(id: String) async throws {
         let output = try await client.deleteCharacter(.init(path: .init(characterId: id)))
         switch output {
@@ -404,10 +433,95 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    // MARK: - Diary(二期 A1,只读)
+    // MARK: - Social Tasks
 
-    /// 日记区间列表(entry_date 降序,不分页;`from`/`to` 为 YYYY-MM-DD 闭区间,
-    /// 见 openapi-mvp.md §9)。手机端只读,不调 generate。
+    public func socialNotification(taskId: String) async throws -> Components.Schemas.NotificationDelivery {
+        let output = try await client.getNotification(.init(path: .init(taskId: taskId)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func retrySocialNotification(taskId: String) async throws -> Components.Schemas.NotificationDelivery {
+        let output = try await client.retryNotification(.init(path: .init(taskId: taskId)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func socialTask(id: String) async throws -> Components.Schemas.SocialGenerationTask {
+        let output = try await client.getSocialTask(.init(path: .init(taskId: id)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func retrySocialTask(id: String) async throws -> Components.Schemas.SocialGenerationTask {
+        let output = try await client.retrySocialTask(.init(path: .init(taskId: id)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func socialTasks(characterId: String? = nil, kind: Components.Schemas.SocialTaskKind? = nil, cursor: String? = nil) async throws -> Components.Schemas.SocialTaskPage {
+        let output = try await client.listSocialTasks(.init(query: .init(characterId: characterId, kind: kind, cursor: cursor)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func generateDiary(characterId: String, date: String, idempotencyKey: String) async throws -> Components.Schemas.SocialGenerationTask {
+        let output = try await client.generateDiary(.init(headers: .init(idempotencyKey: idempotencyKey), body: .json(.init(characterId: characterId, targetDate: date))))
+        switch output {
+        case let .accepted(response): return try response.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func moment(id: String) async throws -> Components.Schemas.MomentResponse {
+        let output = try await client.getMoment(.init(path: .init(momentId: id)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func retryMomentMemorySync(momentId: String) async throws -> Components.Schemas.MomentResponse {
+        let output = try await client.retryMomentMemorySync(.init(path: .init(momentId: momentId)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    // MARK: - Diary
+
+    /// 日记区间列表，from/to 为 YYYY-MM-DD 闭区间。
     public func listDiaryEntries(
         characterId: String,
         from: String,
@@ -418,6 +532,26 @@ public struct BlackBoxClient: Sendable {
         case let .ok(ok): return try ok.body.json
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func recentDiaryEntries(characterId: String) async throws -> [Components.Schemas.DiaryPreviewResponse] {
+        let output = try await client.listRecentDiaryEntries(.init(query: .init(characterId: characterId)))
+        switch output {
+        case let .ok(response): return try response.body.json.entries
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func diaryEntry(characterId: String, date: String) async throws -> Components.Schemas.DiaryEntryResponse {
+        let output = try await client.getDiaryByDate(.init(query: .init(characterId: characterId, date: date)))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -1066,11 +1200,30 @@ public struct BlackBoxClient: Sendable {
     /// 当前聊天模型(P8 只读展示):取 main_chat 的有效指派;
     /// `model` 为 nil 表示未配置。
     public func currentChatModel() async throws -> Components.Schemas.SettingsModelResponse {
-        let output = try await client.getSettingsModel(.init(path: .init(taskType: "main_chat")))
+        try await taskModel(taskType: "main_chat")
+    }
+
+    public func taskModel(taskType: String) async throws -> Components.Schemas.SettingsModelResponse {
+        let output = try await client.getSettingsModel(.init(path: .init(taskType: taskType)))
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    public func updateTaskModel(taskType: String, assignmentMode: String, modelPresetId: String?,
+                               generationConfig: Components.Schemas.SettingsGenerationConfig) async throws -> Components.Schemas.SettingsModelResponse {
+        let output = try await client.updateSettingsModel(.init(path: .init(taskType: taskType), body: .json(.init(
+            assignmentMode: assignmentMode, generationConfig: generationConfig, modelPresetId: modelPresetId
+        ))))
+        switch output {
+        case let .ok(response): return try response.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -1176,17 +1329,17 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 「让 TA 发条动态」(手动催更):同步生成,服务端跑一次 LLM,可能要
-    /// 等几秒到几十秒。`triggerType` 契约仅接受 manual|random|event,手动
-    /// 固定传 "manual"。409 = 动态模型未配置 / 解析失败。
+    /// 提交持久任务。调用方保存任务 id;离页后从服务端查询原任务。
     @discardableResult
     public func generateMoment(
         characterId: String,
-        triggerType: String = "manual"
-    ) async throws -> Components.Schemas.MomentResponse {
-        let output = try await client.generateMoment(.init(body: .json(.init(characterId: characterId, triggerType: triggerType))))
+        triggerType: String = "manual",
+        idempotencyKey: String
+    ) async throws -> Components.Schemas.SocialGenerationTask {
+        let output = try await client.generateMoment(.init(headers: .init(idempotencyKey: idempotencyKey), body: .json(.init(characterId: characterId, triggerType: triggerType))))
         switch output {
-        case let .ok(ok): return try ok.body.json
+        case let .accepted(response): return try response.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
@@ -1195,16 +1348,17 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 评论一条动态,归因当前身份(`userProfileId` 契约必填)。201 返回落库
-    /// 的评论;TA 的回复由 worker 异步生成,延迟后 listMomentInteractions 刷新。
+    /// 保存评论并返回回复任务；调用方持久保存 idempotencyKey 以重放同一请求。
     @discardableResult
     public func commentOnMoment(
         momentId: String,
         content: String,
-        userProfileId: String
+        userProfileId: String,
+        idempotencyKey: String
     ) async throws -> Components.Schemas.MomentInteractionResponse {
         let output = try await client.commentOnMoment(.init(
             path: .init(momentId: momentId),
+            headers: .init(idempotencyKey: idempotencyKey),
             body: .json(.init(content: content, userProfileId: userProfileId))
         ))
         switch output {
@@ -1217,7 +1371,7 @@ public struct BlackBoxClient: Sendable {
     }
 
     /// 单条动态的互动列表(评论 + 点赞记录;调用方自行过滤 comment)。
-    /// 评论后延迟补拉 TA 的回复用。
+    /// 回复任务完成后读取确认的互动内容。
     public func listMomentInteractions(momentId: String) async throws -> [Components.Schemas.MomentInteractionResponse] {
         let output = try await client.listInteractions(.init(path: .init(momentId: momentId)))
         switch output {
@@ -1228,12 +1382,12 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 点赞 / 取消点赞(toggle 语义):返回操作后的 liked 状态。
+    /// 提交目标状态，同一目标重试不会反转点赞。
     @discardableResult
-    public func likeMoment(momentId: String) async throws -> Bool {
-        let output = try await client.likeMoment(.init(path: .init(momentId: momentId)))
+    public func setMomentLike(momentId: String, liked: Bool) async throws -> Bool {
+        let output = try await client.setMomentLike(.init(path: .init(momentId: momentId), body: .json(.init(liked: liked))))
         switch output {
-        case let .created(ok): return try ok.body.json.liked
+        case let .ok(ok): return try ok.body.json.liked
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)

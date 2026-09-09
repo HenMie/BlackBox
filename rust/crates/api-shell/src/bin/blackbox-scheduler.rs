@@ -1,6 +1,6 @@
 use blackbox_api_shell::{
     ApiShellConfig, BackendRuntimeConfig, run_auth_session_cleanup_scheduler,
-    run_backup_cron_scheduler, run_moments_diary_cron_scheduler,
+    run_backup_cron_scheduler, social_scheduler,
 };
 use tokio::task::JoinSet;
 
@@ -18,7 +18,7 @@ async fn main() {
                 .expect("backup scheduler should run");
         }
         "social" => {
-            run_moments_diary_cron_scheduler(&runtime_config)
+            social_scheduler::run(&runtime_config)
                 .await
                 .expect("social scheduler should run");
         }
@@ -39,7 +39,7 @@ async fn run_all(config: BackendRuntimeConfig) {
     let backup = config.clone();
     let auth = config.clone();
     schedulers.spawn(async move { run_backup_cron_scheduler(&backup).await.map(|_| ()) });
-    schedulers.spawn(async move { run_moments_diary_cron_scheduler(&config).await.map(|_| ()) });
+    schedulers.spawn(async move { social_scheduler::run(&config).await });
     schedulers.spawn(async move { run_auth_session_cleanup_scheduler(&auth).await });
 
     match schedulers.join_next().await {

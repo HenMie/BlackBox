@@ -42,6 +42,7 @@ struct CharacterFormView: View {
     @State private var personaTemplateName: String?
     @State private var personaTemplateFailed = false
     @State private var pickerStore: PromptTemplatePickerStore?
+    @State private var showAutomation = false
 
     private let existingAvatarUrl: String?
 
@@ -103,6 +104,10 @@ struct CharacterFormView: View {
                     )
 
                     personaTemplateRow
+                    Button { showAutomation = true } label: {
+                        Label("自动日记与动态", systemImage: "calendar.badge.clock")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
                 }
 
                 BBPrimaryButton("完成", isLoading: isSaving, isDisabled: !isNameValid) {
@@ -168,6 +173,12 @@ struct CharacterFormView: View {
             }
         }
         .bbToast($toast)
+        .sheet(isPresented: $showAutomation) {
+            if case let .edit(character) = mode {
+                CharacterAutomationView(characterId: character.id, client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() }) { updated in onSaved?(updated) }
+            }
+        }
         .interactiveDismissDisabled(isSaving || isDeleting)
     }
 

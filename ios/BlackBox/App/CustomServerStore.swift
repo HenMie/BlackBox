@@ -7,16 +7,18 @@ enum CustomServerStore {
 
     /// 非法配置必须暴露，避免用户以为连接自定义服务器而实际访问其他服务器。
     static var saved: URL? {
-        get throws {
-            guard let raw = UserDefaults.standard.string(forKey: storageKey) else { return nil }
-            return try validate(raw)
-        }
+        get throws { try read(defaults: .standard) }
+    }
+
+    static func read(defaults: UserDefaults) throws -> URL? {
+        guard let raw = defaults.string(forKey: storageKey) else { return nil }
+        return try validate(raw)
     }
 
     /// 生效地址:自定义优先,缺省回退 Info.plist。
-    static func effectiveBaseURL(fallback: URL) throws -> URL {
+    static func effectiveBaseURL(fallback: URL, defaults: UserDefaults = .standard) throws -> URL {
         #if DEBUG
-        return try saved ?? fallback
+        return try read(defaults: defaults) ?? fallback
         #else
         // Prod 从构建配置读取地址，不消费 Dev 遗留的 UserDefaults。
         return fallback
@@ -36,11 +38,11 @@ enum CustomServerStore {
         )
     }
 
-    static func save(_ url: URL) {
-        UserDefaults.standard.set(url.absoluteString, forKey: storageKey)
+    static func save(_ url: URL, defaults: UserDefaults = .standard) {
+        defaults.set(url.absoluteString, forKey: storageKey)
     }
 
-    static func clear() {
-        UserDefaults.standard.removeObject(forKey: storageKey)
+    static func clear(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: storageKey)
     }
 }
