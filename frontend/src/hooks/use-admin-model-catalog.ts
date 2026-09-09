@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 export interface ModelCatalogStatus {
+  schema_version: string | null;
   source_url: string;
-  status: "ready" | "syncing" | "stale" | "error";
+  status: "never" | "syncing" | "current" | "stale" | "failed";
   source_hash: string | null;
   last_attempt_at: string | null;
   last_success_at: string | null;
@@ -27,6 +28,20 @@ export interface ModelCatalogModel {
   max_output_tokens: number | null;
   pricing: Record<string, unknown>;
   reasoning_options?: unknown[];
+  interleaved: boolean | { field: string } | null;
+  input_limit: number | null;
+  metadata: {
+    schema_version: string;
+    source_hash: string;
+    price_unit: { currency: "USD"; tokens: 1000000 };
+    capabilities: Record<string, unknown>;
+    modalities: Record<string, unknown> | null;
+    limit: Record<string, number> | null;
+    cost: Record<string, unknown> | null;
+    reasoning_options: unknown[] | null;
+    interleaved: boolean | { field: string } | null;
+  } | null;
+  raw: Record<string, unknown>;
   available: boolean;
   last_seen_at: string;
 }

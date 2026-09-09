@@ -35,6 +35,7 @@ pub mod media_storage_path;
 pub mod media_upload;
 pub mod message_media;
 pub mod model_catalog;
+mod model_catalog_metadata;
 pub mod model_preset_contracts;
 pub mod notify;
 pub mod prompt_default_scaffolding;

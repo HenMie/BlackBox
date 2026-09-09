@@ -4,6 +4,7 @@ use thiserror::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdapterKind {
     OfficialOpenAi,
+    OpenAiResponses,
     OpenAiCompat,
     OpenAiCompatLiteLlm,
     Gemini,
@@ -12,8 +13,9 @@ pub enum AdapterKind {
 }
 
 impl AdapterKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::OfficialOpenAi,
+        Self::OpenAiResponses,
         Self::OpenAiCompat,
         Self::OpenAiCompatLiteLlm,
         Self::Gemini,
@@ -24,6 +26,7 @@ impl AdapterKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OfficialOpenAi => "official_openai",
+            Self::OpenAiResponses => "openai_responses",
             Self::OpenAiCompat => "openai_compat",
             Self::OpenAiCompatLiteLlm => "openai_compat_litellm",
             Self::Gemini => "gemini",
@@ -101,6 +104,7 @@ pub fn resolve_configured_adapter_kind(
     match adapter_kind {
         "openai" => resolve_adapter_kind("openai", base_url, openai_compat_litellm_enabled),
         "openai_compat" => Ok(AdapterKind::OpenAiCompat),
+        "openai_responses" => Ok(AdapterKind::OpenAiResponses),
         "openai_compat_litellm" => Ok(AdapterKind::OpenAiCompatLiteLlm),
         "gemini" => Ok(AdapterKind::Gemini),
         "claude" => Ok(AdapterKind::Claude),

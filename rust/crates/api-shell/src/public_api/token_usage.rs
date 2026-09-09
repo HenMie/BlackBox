@@ -48,6 +48,7 @@ pub struct TokenUsageEntry {
     pub completion_tokens: i32,
     pub total_tokens: i32,
     pub estimated_cost: f64,
+    pub effective_config: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
 
@@ -136,7 +137,7 @@ pub async fn token_history(
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(
         "SELECT id, conversation_id, provider, model, task_type, prompt_tokens, \
          cache_write_prompt_tokens, cache_read_prompt_tokens, completion_tokens, \
-         total_tokens, estimated_cost, created_at \
+         total_tokens, estimated_cost, effective_config, created_at \
          FROM token_usage_ledger WHERE user_id = ",
     );
     builder.push_bind(user.id);
@@ -180,6 +181,7 @@ pub async fn token_history(
                 completion_tokens: row.get("completion_tokens"),
                 total_tokens: row.get("total_tokens"),
                 estimated_cost: row.get("estimated_cost"),
+                effective_config: row.get("effective_config"),
                 created_at: row.get("created_at"),
             })
             .collect(),
@@ -611,6 +613,7 @@ mod tests {
             completion_tokens: 6,
             total_tokens: 21,
             estimated_cost: 0.0042,
+            effective_config: serde_json::json!({}),
             created_at: Utc::now(),
         };
         let body = serde_json::to_value(Json(vec![entry]).0).expect("entry serializes");

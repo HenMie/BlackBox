@@ -30,9 +30,13 @@ fn encryption_key(state: &AppState) -> Result<&str, ApiError> {
 
 fn validate_adapter(adapter_kind: &str) -> Result<(), ApiError> {
     match adapter_kind {
-        "openai" | "openai_compat" | "openai_compat_litellm" | "gemini" | "claude" | "novelai" => {
-            Ok(())
-        }
+        "openai"
+        | "openai_responses"
+        | "openai_compat"
+        | "openai_compat_litellm"
+        | "gemini"
+        | "claude"
+        | "novelai" => Ok(()),
         _ => Err(ApiError::unprocessable(format!(
             "unsupported adapter_kind {adapter_kind:?}"
         ))),
@@ -105,6 +109,8 @@ pub struct ModelEntryResponse {
     pub preset_type: String,
     pub max_output_tokens: i32,
     pub capabilities: Value,
+    pub catalog_metadata: Option<Value>,
+    pub metadata_overrides: Value,
     pub is_enabled: bool,
     pub is_valid: bool,
     pub catalog_available: bool,
@@ -128,18 +134,57 @@ pub struct ModelEntryCreateRequest {
     pub capabilities: Option<Value>,
     #[serde(default)]
     pub is_enabled: bool,
-    #[serde(default)]
-    pub input_price_per_million: f64,
-    #[serde(default)]
-    pub cache_write_input_price_per_million: f64,
-    #[serde(default)]
-    pub cache_read_input_price_per_million: f64,
-    #[serde(default)]
-    pub output_price_per_million: f64,
+    pub input_price_per_million: Option<f64>,
+    pub cache_write_input_price_per_million: Option<f64>,
+    pub cache_read_input_price_per_million: Option<f64>,
+    pub output_price_per_million: Option<f64>,
 }
 
 fn default_model_type() -> String {
     "text".to_owned()
+}
+
+fn merge_capabilities(base: Option<&Value>, overrides: Option<&Value>) -> Result<Value, ApiError> {
+    let mut merged = serde_json::Map::new();
+    for value in [base, overrides].into_iter().flatten() {
+        let object = value
+            .as_object()
+            .ok_or_else(|| ApiError::unprocessable("capabilities must be an object"))?;
+        merged.extend(object.clone());
+    }
+    Ok(Value::Object(merged))
+}
+
+fn record_metadata_overrides(
+    current: &Value,
+    capabilities: Option<&Value>,
+    max_output: Option<i32>,
+    prices: &[(&str, Option<f64>)],
+) -> Result<Value, ApiError> {
+    let mut next = current.clone();
+    if let Some(capabilities) = capabilities {
+        next["capabilities"] = merge_capabilities(current.get("capabilities"), Some(capabilities))?;
+    }
+    if let Some(max_output) = max_output {
+        if next.get("limit").is_none() {
+            next["limit"] = json!({});
+        }
+        next["limit"]["output"] = json!(max_output);
+    }
+    for &(name, price) in prices {
+        if let Some(price) = price {
+            if !price.is_finite() || price < 0.0 {
+                return Err(ApiError::unprocessable(format!(
+                    "cost.{name} must be a non-negative finite price in USD / million tokens"
+                )));
+            }
+            if next.get("cost").is_none() {
+                next["cost"] = json!({});
+            }
+            next["cost"][name] = json!(price);
+        }
+    }
+    Ok(next)
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -158,8 +203,8 @@ pub struct ModelEntryUpdateRequest {
 
 const PROVIDER_LIST_QUERY: &str = "SELECT p.id, p.provider_key, p.display_name, p.adapter_kind, p.base_url, p.key_hint, p.is_enabled, p.is_valid, p.catalog_provider_id, p.created_at, p.updated_at, COUNT(m.id)::BIGINT AS model_count FROM model_provider_configs p LEFT JOIN model_presets m ON m.provider_config_id = p.id WHERE m.user_id IS NULL OR m.id IS NULL GROUP BY p.id ORDER BY p.display_name, p.id";
 
-const MODEL_LIST_QUERY: &str = "SELECT m.id, m.provider_config_id, p.provider_key, p.display_name AS provider_display_name, m.name, m.model_name, m.catalog_provider_id, m.catalog_model_id, m.preset_type, m.max_output_tokens, m.capabilities, m.is_enabled, m.is_valid, (m.catalog_provider_id IS NULL OR EXISTS (SELECT 1 FROM model_catalog_models c WHERE c.provider_id = m.catalog_provider_id AND c.model_id = m.catalog_model_id AND c.available = TRUE)) AS catalog_available, m.input_price_per_million, m.cache_write_input_price_per_million, m.cache_read_input_price_per_million, m.output_price_per_million, m.created_at, m.updated_at FROM model_presets m JOIN model_provider_configs p ON p.id = m.provider_config_id WHERE m.id = $1 AND m.user_id IS NULL";
-const MODEL_LIST_FOR_PROVIDER_QUERY: &str = "SELECT m.id, m.provider_config_id, p.provider_key, p.display_name AS provider_display_name, m.name, m.model_name, m.catalog_provider_id, m.catalog_model_id, m.preset_type, m.max_output_tokens, m.capabilities, m.is_enabled, m.is_valid, (m.catalog_provider_id IS NULL OR EXISTS (SELECT 1 FROM model_catalog_models c WHERE c.provider_id = m.catalog_provider_id AND c.model_id = m.catalog_model_id AND c.available = TRUE)) AS catalog_available, m.input_price_per_million, m.cache_write_input_price_per_million, m.cache_read_input_price_per_million, m.output_price_per_million, m.created_at, m.updated_at FROM model_presets m JOIN model_provider_configs p ON p.id = m.provider_config_id WHERE m.provider_config_id = $1 AND m.user_id IS NULL ORDER BY m.name, m.model_name";
+const MODEL_LIST_QUERY: &str = "SELECT m.id, m.provider_config_id, p.provider_key, p.display_name AS provider_display_name, m.name, m.model_name, m.catalog_provider_id, m.catalog_model_id, m.preset_type, m.max_output_tokens, m.capabilities, m.catalog_metadata, m.metadata_overrides, m.is_enabled, m.is_valid, (m.catalog_provider_id IS NULL OR EXISTS (SELECT 1 FROM model_catalog_models c WHERE c.provider_id = m.catalog_provider_id AND c.model_id = m.catalog_model_id AND c.available = TRUE)) AS catalog_available, m.input_price_per_million, m.cache_write_input_price_per_million, m.cache_read_input_price_per_million, m.output_price_per_million, m.created_at, m.updated_at FROM model_presets m JOIN model_provider_configs p ON p.id = m.provider_config_id WHERE m.id = $1 AND m.user_id IS NULL";
+const MODEL_LIST_FOR_PROVIDER_QUERY: &str = "SELECT m.id, m.provider_config_id, p.provider_key, p.display_name AS provider_display_name, m.name, m.model_name, m.catalog_provider_id, m.catalog_model_id, m.preset_type, m.max_output_tokens, m.capabilities, m.catalog_metadata, m.metadata_overrides, m.is_enabled, m.is_valid, (m.catalog_provider_id IS NULL OR EXISTS (SELECT 1 FROM model_catalog_models c WHERE c.provider_id = m.catalog_provider_id AND c.model_id = m.catalog_model_id AND c.available = TRUE)) AS catalog_available, m.input_price_per_million, m.cache_write_input_price_per_million, m.cache_read_input_price_per_million, m.output_price_per_million, m.created_at, m.updated_at FROM model_presets m JOIN model_provider_configs p ON p.id = m.provider_config_id WHERE m.provider_config_id = $1 AND m.user_id IS NULL ORDER BY m.name, m.model_name";
 
 fn provider_from_row(row: &sqlx::postgres::PgRow) -> ProviderConfigResponse {
     ProviderConfigResponse {
@@ -191,6 +236,8 @@ fn model_from_row(row: sqlx::postgres::PgRow) -> ModelEntryResponse {
         preset_type: row.get("preset_type"),
         max_output_tokens: row.get("max_output_tokens"),
         capabilities: row.get("capabilities"),
+        catalog_metadata: row.get("catalog_metadata"),
+        metadata_overrides: row.get("metadata_overrides"),
         is_enabled: row.get("is_enabled"),
         is_valid: row.get("is_valid"),
         catalog_available: row.get("catalog_available"),
@@ -449,19 +496,62 @@ pub async fn create_model_entry(
             "catalog_provider_id and catalog_model_id must be provided together",
         ));
     }
-    let capabilities = body.capabilities.clone().unwrap_or_else(|| json!({}));
-    if !capabilities.is_object() {
-        return Err(ApiError::unprocessable("capabilities must be an object"));
-    }
-    let max_output = body.max_output_tokens.unwrap_or(65535);
+    let catalog_metadata: Option<Value> = if let (Some(catalog_provider), Some(catalog_model)) =
+        (&body.catalog_provider_id, &body.catalog_model_id)
+    {
+        let row = sqlx::query("SELECT metadata FROM model_catalog_models WHERE provider_id = $1 AND model_id = $2 AND available = TRUE")
+            .bind(catalog_provider).bind(catalog_model).fetch_optional(pool).await?
+            .ok_or_else(|| ApiError::unprocessable("Catalog model is unavailable"))?;
+        Some(row.get::<Option<Value>, _>("metadata").ok_or_else(|| {
+            ApiError::unprocessable(
+                "Catalog model has no validated metadata; sync the model catalog before importing",
+            )
+        })?)
+    } else {
+        None
+    };
+    let base = catalog_metadata.as_ref();
+    let capabilities = merge_capabilities(
+        base.and_then(|m| m.get("capabilities")),
+        body.capabilities.as_ref(),
+    )?;
+    let max_output = body
+        .max_output_tokens
+        .or_else(|| {
+            base.and_then(|m| m.pointer("/limit/output"))
+                .and_then(Value::as_i64)
+                .and_then(|n| i32::try_from(n).ok())
+        })
+        .unwrap_or(65535);
     if max_output <= 0 {
         return Err(ApiError::unprocessable(
             "max_output_tokens must be positive",
         ));
     }
+    let prices = [
+        ("input", body.input_price_per_million),
+        ("cache_write", body.cache_write_input_price_per_million),
+        ("cache_read", body.cache_read_input_price_per_million),
+        ("output", body.output_price_per_million),
+    ];
+    let metadata_overrides = record_metadata_overrides(
+        &json!({}),
+        body.capabilities.as_ref(),
+        body.max_output_tokens,
+        &prices,
+    )?;
+    let resolved_prices = prices.map(|(name, explicit)| {
+        explicit
+            .or_else(|| {
+                base.and_then(|m| m.get("cost"))
+                    .and_then(|m| m.get(name))
+                    .and_then(Value::as_f64)
+            })
+            .unwrap_or(0.0)
+    });
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO model_presets (id,user_id,name,provider,base_url,encrypted_key,key_hint,model_name,catalog_provider_id,catalog_model_id,max_output_tokens,capabilities,is_enabled,preset_type,input_price_per_million,cache_write_input_price_per_million,cache_read_input_price_per_million,output_price_per_million,is_valid,provider_config_id) VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)")
-        .bind(id).bind(&name).bind(provider.get::<String,_>("provider_key")).bind(provider.get::<Option<String>,_>("base_url")).bind(provider.get::<String,_>("encrypted_api_key")).bind(provider.get::<Option<String>,_>("key_hint")).bind(&model_id).bind(&body.catalog_provider_id).bind(&body.catalog_model_id).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&body.preset_type).bind(body.input_price_per_million).bind(body.cache_write_input_price_per_million).bind(body.cache_read_input_price_per_million).bind(body.output_price_per_million).bind(provider.get::<bool,_>("is_valid")).bind(provider_id)
+    sqlx::query("INSERT INTO model_presets (id,user_id,name,provider,base_url,encrypted_key,key_hint,model_name,catalog_provider_id,catalog_model_id,max_output_tokens,capabilities,is_enabled,preset_type,input_price_per_million,cache_write_input_price_per_million,cache_read_input_price_per_million,output_price_per_million,is_valid,provider_config_id,catalog_metadata,metadata_overrides) VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)")
+        .bind(id).bind(&name).bind(provider.get::<String,_>("provider_key")).bind(provider.get::<Option<String>,_>("base_url")).bind(provider.get::<String,_>("encrypted_api_key")).bind(provider.get::<Option<String>,_>("key_hint")).bind(&model_id).bind(&body.catalog_provider_id).bind(&body.catalog_model_id).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&body.preset_type).bind(resolved_prices[0]).bind(resolved_prices[1]).bind(resolved_prices[2]).bind(resolved_prices[3]).bind(provider.get::<bool,_>("is_valid")).bind(provider_id).bind(&catalog_metadata).bind(&metadata_overrides)
         .execute(pool).await.map_err(|_| ApiError::internal("Failed to create model entry"))?;
     let row = sqlx::query(MODEL_LIST_QUERY)
         .bind(id)
@@ -472,7 +562,7 @@ pub async fn create_model_entry(
 }
 
 pub async fn update_model_entry(
-    Path((_provider_id, model_id)): Path<(Uuid, Uuid)>,
+    Path((provider_id, model_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
     _admin: AdminUser,
     Json(body): Json<ModelEntryUpdateRequest>,
@@ -484,6 +574,9 @@ pub async fn update_model_entry(
         .await
         .map_err(|_| ApiError::internal("Failed to load model entry"))?
         .ok_or_else(|| ApiError::not_found("Model entry not found"))?;
+    if current.get::<Uuid, _>("provider_config_id") != provider_id {
+        return Err(ApiError::not_found("Model entry not found"));
+    }
     let name = body
         .name
         .as_deref()
@@ -515,15 +608,23 @@ pub async fn update_model_entry(
             "max_output_tokens must be positive",
         ));
     }
-    let capabilities = body
-        .capabilities
-        .clone()
-        .unwrap_or_else(|| current.get("capabilities"));
-    if !capabilities.is_object() {
-        return Err(ApiError::unprocessable("capabilities must be an object"));
-    }
-    sqlx::query("UPDATE model_presets SET name=$1, model_name=$2, catalog_provider_id=CASE WHEN $3 THEN NULL ELSE catalog_provider_id END, catalog_model_id=CASE WHEN $3 THEN NULL ELSE catalog_model_id END, max_output_tokens=$4, capabilities=$5, is_enabled=COALESCE($6,is_enabled), preset_type=$7, input_price_per_million=COALESCE($8,input_price_per_million), cache_write_input_price_per_million=COALESCE($9,cache_write_input_price_per_million), cache_read_input_price_per_million=COALESCE($10,cache_read_input_price_per_million), output_price_per_million=COALESCE($11,output_price_per_million), updated_at=NOW() WHERE id=$12 AND provider_config_id=$13")
-        .bind(&name).bind(&next_model).bind(clear_catalog).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&preset_type).bind(body.input_price_per_million).bind(body.cache_write_input_price_per_million).bind(body.cache_read_input_price_per_million).bind(body.output_price_per_million).bind(model_id).bind(current.get::<Uuid,_>("provider_config_id"))
+    let capabilities = merge_capabilities(
+        Some(&current.get::<Value, _>("capabilities")),
+        body.capabilities.as_ref(),
+    )?;
+    let metadata_overrides = record_metadata_overrides(
+        &current.get::<Value, _>("metadata_overrides"),
+        body.capabilities.as_ref(),
+        body.max_output_tokens,
+        &[
+            ("input", body.input_price_per_million),
+            ("cache_write", body.cache_write_input_price_per_million),
+            ("cache_read", body.cache_read_input_price_per_million),
+            ("output", body.output_price_per_million),
+        ],
+    )?;
+    sqlx::query("UPDATE model_presets SET name=$1, model_name=$2, catalog_provider_id=CASE WHEN $3 THEN NULL ELSE catalog_provider_id END, catalog_model_id=CASE WHEN $3 THEN NULL ELSE catalog_model_id END, max_output_tokens=$4, capabilities=$5, is_enabled=COALESCE($6,is_enabled), preset_type=$7, input_price_per_million=COALESCE($8,input_price_per_million), cache_write_input_price_per_million=COALESCE($9,cache_write_input_price_per_million), cache_read_input_price_per_million=COALESCE($10,cache_read_input_price_per_million), output_price_per_million=COALESCE($11,output_price_per_million), catalog_metadata=CASE WHEN $3 THEN NULL ELSE catalog_metadata END, metadata_overrides=$14, updated_at=NOW() WHERE id=$12 AND provider_config_id=$13")
+        .bind(&name).bind(&next_model).bind(clear_catalog).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&preset_type).bind(body.input_price_per_million).bind(body.cache_write_input_price_per_million).bind(body.cache_read_input_price_per_million).bind(body.output_price_per_million).bind(model_id).bind(current.get::<Uuid,_>("provider_config_id")).bind(&metadata_overrides)
         .execute(pool).await.map_err(|_| ApiError::internal("Failed to update model entry"))?;
     let row = sqlx::query(MODEL_LIST_QUERY)
         .bind(model_id)

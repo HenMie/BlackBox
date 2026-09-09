@@ -166,6 +166,7 @@ impl ProviderStreamDecoder {
         }
         match self.adapter {
             AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => self.openai(value),
+            AdapterKind::OpenAiResponses => self.responses(value),
             AdapterKind::Claude => self.claude(value),
             AdapterKind::Gemini => self.gemini(value),
             other => Err(TextRuntimeError::UnsupportedAdapter(other.as_str())),
@@ -197,6 +198,33 @@ impl ProviderStreamDecoder {
                 completion_tokens: usage.completion_tokens,
                 total_tokens: usage.total_tokens,
             });
+        }
+        Ok(events)
+    }
+    fn responses(&mut self, value: Value) -> Result<Vec<TextStreamEvent>, TextRuntimeError> {
+        let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
+        let mut events = Vec::new();
+        if kind == "response.output_text.delta" {
+            self.push_text(
+                &mut events,
+                value
+                    .get("delta")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            );
+        }
+        if kind == "response.completed" {
+            self.finish_reason = Some("stop".into());
+            if let Some(u) = value.pointer("/response/usage") {
+                self.usage = Some(TextRuntimeUsage {
+                    prompt_tokens: u["input_tokens"].as_u64().unwrap_or(0) as u32,
+                    cache_write_prompt_tokens: 0,
+                    cache_read_prompt_tokens: 0,
+                    completion_tokens: u["output_tokens"].as_u64().unwrap_or(0) as u32,
+                    total_tokens: u["total_tokens"].as_u64().unwrap_or(0) as u32,
+                });
+            }
+            events.extend(self.finish_events()?);
         }
         Ok(events)
     }

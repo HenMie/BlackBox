@@ -178,6 +178,7 @@ struct TokenUsageLedgerWrite {
     completion_tokens: u32,
     total_tokens: u32,
     estimated_cost: f64,
+    effective_config: serde_json::Value,
 }
 
 fn default_locale() -> String {
@@ -436,6 +437,9 @@ fn token_usage_from_text_execution(
         completion_tokens: execution.response.completion_tokens,
         total_tokens: execution.response.total_tokens,
         estimated_cost,
+        effective_config: serde_json::json!({
+            "task_type": "vision", "provider": execution.response.provider, "model": execution.response.model
+        }),
     }
 }
 
@@ -444,8 +448,8 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
         "INSERT INTO token_usage_ledger \
          (id, user_id, conversation_id, model_preset_id, provider, model, task_type, \
           prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens, \
-          completion_tokens, total_tokens, estimated_cost, has_split_cache_tokens) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE)",
+          completion_tokens, total_tokens, estimated_cost, effective_config, has_split_cache_tokens) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, TRUE)",
     )
     .bind(Uuid::new_v4())
     .bind(usage.user_id)
@@ -466,6 +470,7 @@ async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Res
     .bind(token_i32(usage.completion_tokens, "completion_tokens")?)
     .bind(token_i32(usage.total_tokens, "total_tokens")?)
     .bind(usage.estimated_cost)
+    .bind(&usage.effective_config)
     .execute(pool)
     .await
     .map(|_| ())
@@ -909,6 +914,15 @@ pub async fn auto_tag(
             max_tokens: 200,
             temperature: Some(0.3),
             top_p: None,
+            presence_penalty: None,
+            frequency_penalty: None,
+            seed: None,
+            top_k: None,
+            reasoning_budget: None,
+            reasoning_enabled: None,
+            response_format: None,
+            parallel_tool_calls: None,
+            interleaved_field: None,
             reasoning_effort: None,
             thinking_mode: "auto",
         },

@@ -24,6 +24,31 @@ fn openai_end() -> String {
     event(json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]})) + "data: [DONE]\n\n"
 }
 
+#[tokio::test]
+async fn responses_stream_decodes_text_and_usage() {
+    let input = event(json!({"type":"response.output_text.delta","delta":"Hello"}))
+        + &event(json!({"type":"response.output_text.delta","delta":" world"}))
+        + &event(
+            json!({"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":12,"output_tokens":7,"total_tokens":19}}}),
+        );
+    let events = fixture(AdapterKind::OpenAiResponses, input)
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap();
+    assert!(events.contains(&TextStreamEvent::ContentDelta("Hello".into())));
+    assert!(events.contains(&TextStreamEvent::ContentDelta(" world".into())));
+    assert!(events.contains(&TextStreamEvent::Usage(TextRuntimeUsage {
+        prompt_tokens: 12,
+        cache_write_prompt_tokens: 0,
+        cache_read_prompt_tokens: 0,
+        completion_tokens: 7,
+        total_tokens: 19
+    })));
+    assert!(events.contains(&TextStreamEvent::Finished {
+        reason: "stop".into()
+    }));
+}
+
 fn fixture(
     adapter: AdapterKind,
     text: String,
@@ -58,6 +83,15 @@ fn options() -> TextRuntimeGenerationOptions<'static> {
         max_tokens: 512,
         temperature: Some(0.7),
         top_p: Some(0.9),
+        presence_penalty: None,
+        frequency_penalty: None,
+        seed: None,
+        top_k: None,
+        reasoning_budget: None,
+        reasoning_enabled: None,
+        response_format: None,
+        parallel_tool_calls: None,
+        interleaved_field: None,
         reasoning_effort: None,
         thinking_mode: "auto",
     }

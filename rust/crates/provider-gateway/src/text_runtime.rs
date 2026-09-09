@@ -75,7 +75,16 @@ pub struct TextRuntimeGenerationOptions<'a> {
     pub max_tokens: u32,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub frequency_penalty: Option<f64>,
+    pub seed: Option<u64>,
+    pub top_k: Option<u32>,
     pub reasoning_effort: Option<&'a str>,
+    pub reasoning_budget: Option<u32>,
+    pub reasoning_enabled: Option<bool>,
+    pub response_format: Option<&'a serde_json::Value>,
+    pub parallel_tool_calls: Option<bool>,
+    pub interleaved_field: Option<&'a str>,
     pub thinking_mode: &'a str,
 }
 
@@ -89,6 +98,11 @@ pub enum TextRuntimeError {
     InvalidReasoningEffort(String),
     #[error("invalid thinking_mode '{0}'; expected auto, enabled, or disabled")]
     InvalidThinkingMode(String),
+    #[error("generation parameter '{parameter}' is not supported by adapter {adapter}")]
+    UnsupportedGenerationParameter {
+        parameter: &'static str,
+        adapter: &'static str,
+    },
     #[error("http request failed: {0}")]
     Http(#[from] reqwest::Error),
     #[error("text generation request failed with HTTP {status}: {body}")]
@@ -377,6 +391,22 @@ struct OpenAiGenerateResponse {
     #[serde(default)]
     usage: OpenAiUsage,
 }
+#[derive(Debug, Deserialize)]
+struct OpenAiResponsesResponse {
+    #[serde(default)]
+    output_text: String,
+    #[serde(default)]
+    usage: OpenAiResponsesUsage,
+}
+#[derive(Debug, Default, Deserialize)]
+struct OpenAiResponsesUsage {
+    #[serde(default)]
+    input_tokens: u32,
+    #[serde(default)]
+    output_tokens: u32,
+    #[serde(default)]
+    total_tokens: u32,
+}
 
 #[derive(Debug, Deserialize)]
 struct GeminiPart {
@@ -458,6 +488,14 @@ fn openai_generate_url(base_url: Option<&str>) -> String {
         base_url
             .unwrap_or(DEFAULT_OPENAI_BASE_URL)
             .trim_end_matches('/'),
+    )
+}
+fn openai_responses_url(base_url: Option<&str>) -> String {
+    format!(
+        "{}/responses",
+        base_url
+            .unwrap_or(DEFAULT_OPENAI_BASE_URL)
+            .trim_end_matches('/')
     )
 }
 
@@ -558,6 +596,31 @@ fn openai_generate_payload(
     if let Some(top_p) = options.top_p {
         payload["top_p"] = serde_json::json!(top_p);
     }
+    if let Some(value) = options.presence_penalty {
+        payload["presence_penalty"] = serde_json::json!(value);
+    }
+    if let Some(value) = options.frequency_penalty {
+        payload["frequency_penalty"] = serde_json::json!(value);
+    }
+    if let Some(value) = options.seed {
+        payload["seed"] = serde_json::json!(value);
+    }
+    if let Some(response_format) = options.response_format {
+        payload["response_format"] = response_format.clone();
+    }
+    if let Some(parallel_tool_calls) = options.parallel_tool_calls {
+        payload["parallel_tool_calls"] = serde_json::json!(parallel_tool_calls);
+    }
+    if options.top_k.is_some() || options.reasoning_budget.is_some() {
+        return Err(TextRuntimeError::UnsupportedGenerationParameter {
+            parameter: if options.top_k.is_some() {
+                "top_k"
+            } else {
+                "reasoning_budget"
+            },
+            adapter: resolved.adapter_kind.as_str(),
+        });
+    }
     if resolved.adapter_kind == AdapterKind::OfficialOpenAi {
         payload["max_completion_tokens"] = serde_json::json!(options.max_tokens);
     } else {
@@ -571,6 +634,30 @@ fn openai_generate_payload(
         payload["reasoning_effort"] = serde_json::json!(reasoning_effort);
     }
     Ok(payload)
+}
+fn openai_responses_payload(
+    resolved: &ResolvedTextRuntime,
+    prompt: &str,
+    options: TextRuntimeGenerationOptions<'_>,
+) -> Result<serde_json::Value, TextRuntimeError> {
+    if options.top_p.is_some()
+        || options.top_k.is_some()
+        || options.response_format.is_some()
+        || options.parallel_tool_calls.is_some()
+    {
+        return Err(TextRuntimeError::UnsupportedGenerationParameter {
+            parameter: "generation_option",
+            adapter: resolved.adapter_kind.as_str(),
+        });
+    }
+    let mut p = serde_json::json!({"model": resolved.model, "input": prompt, "max_output_tokens": options.max_tokens});
+    if let Some(t) = options.temperature {
+        p["temperature"] = serde_json::json!(t);
+    }
+    if let Some(e) = options.reasoning_effort {
+        p["reasoning"] = serde_json::json!({"effort": e});
+    }
+    Ok(p)
 }
 
 fn gemini_parts_payload(prompt: &str, images: &[TextRuntimeImage]) -> serde_json::Value {
@@ -672,6 +759,25 @@ pub(crate) fn text_generation_request(
             options.thinking_mode.to_string(),
         ));
     }
+    let thinking_mode = match options.reasoning_enabled {
+        Some(true) if options.thinking_mode == "disabled" => {
+            return Err(TextRuntimeError::InvalidThinkingMode(
+                "reasoning_enabled=true conflicts with thinking_mode=disabled".to_string(),
+            ));
+        }
+        Some(false) if options.thinking_mode == "enabled" => {
+            return Err(TextRuntimeError::InvalidThinkingMode(
+                "reasoning_enabled=false conflicts with thinking_mode=enabled".to_string(),
+            ));
+        }
+        Some(true) => "enabled",
+        Some(false) => "disabled",
+        None => options.thinking_mode,
+    };
+    let options = TextRuntimeGenerationOptions {
+        thinking_mode,
+        ..options
+    };
     let streaming = matches!(mode, TextResponseMode::Stream);
     match resolved.adapter_kind {
         AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
@@ -685,6 +791,16 @@ pub(crate) fn text_generation_request(
                 .bearer_auth(&resolved.api_key)
                 .json(&payload))
         }
+        AdapterKind::OpenAiResponses => {
+            let mut payload = openai_responses_payload(resolved, prompt, options)?;
+            if streaming {
+                payload["stream"] = serde_json::json!(true);
+            }
+            Ok(client
+                .post(openai_responses_url(resolved.base_url.as_deref()))
+                .bearer_auth(&resolved.api_key)
+                .json(&payload))
+        }
         AdapterKind::Gemini => {
             let mut generation_config = serde_json::json!({
                 "maxOutputTokens": options.max_tokens,
@@ -695,10 +811,19 @@ pub(crate) fn text_generation_request(
             if let Some(top_p) = options.top_p {
                 generation_config["topP"] = serde_json::json!(top_p);
             }
-            if options.reasoning_effort.is_some() || options.thinking_mode != "auto" {
+            if let Some(top_k) = options.top_k {
+                generation_config["topK"] = serde_json::json!(top_k);
+            }
+            if options.reasoning_effort.is_some()
+                || options.reasoning_budget.is_some()
+                || options.thinking_mode != "auto"
+            {
                 let mut thinking_config = serde_json::json!({});
                 if let Some(reasoning_effort) = options.reasoning_effort {
                     thinking_config["thinkingLevel"] = serde_json::json!(reasoning_effort);
+                }
+                if let Some(reasoning_budget) = options.reasoning_budget {
+                    thinking_config["thinkingBudget"] = serde_json::json!(reasoning_budget);
                 }
                 if options.thinking_mode == "enabled" {
                     thinking_config["thinkingBudget"] = serde_json::json!(-1);
@@ -740,6 +865,24 @@ pub(crate) fn text_generation_request(
             }
             if let Some(top_p) = options.top_p {
                 payload["top_p"] = serde_json::json!(top_p);
+            }
+            if options.top_k.is_some()
+                || options.response_format.is_some()
+                || options.parallel_tool_calls.is_some()
+                || options.reasoning_budget.is_some()
+            {
+                return Err(TextRuntimeError::UnsupportedGenerationParameter {
+                    parameter: if options.top_k.is_some() {
+                        "top_k"
+                    } else if options.reasoning_budget.is_some() {
+                        "reasoning_budget"
+                    } else if options.response_format.is_some() {
+                        "response_format"
+                    } else {
+                        "parallel_tool_calls"
+                    },
+                    adapter: resolved.adapter_kind.as_str(),
+                });
             }
             if let Some(reasoning_effort) = options.reasoning_effort {
                 payload["output_config"] = serde_json::json!({"effort": reasoning_effort});
@@ -811,6 +954,20 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
             return Err(
                 TextRuntimeError::UnsupportedAdapter(resolved.adapter_kind.as_str()).into(),
             );
+        }
+        AdapterKind::OpenAiResponses => {
+            let payload: OpenAiResponsesResponse =
+                response.json().await.map_err(TextRuntimeError::from)?;
+            TextRuntimeResponse {
+                provider: resolved.provider.clone(),
+                model: resolved.model.clone(),
+                content: payload.output_text,
+                prompt_tokens: payload.usage.input_tokens,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 0,
+                completion_tokens: payload.usage.output_tokens,
+                total_tokens: payload.usage.total_tokens,
+            }
         }
         AdapterKind::Gemini => {
             let payload: GeminiGenerateResponse =
@@ -892,9 +1049,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        TextRuntimeGenerationOptions, TextRuntimeImage, TextRuntimePricing, TextRuntimeRequest,
-        claude_messages_payload, gemini_parts_payload, openai_generate_payload,
-        openai_messages_payload, resolve_openai_reasoning_effort, resolve_text_runtime_request,
+        TextResponseMode, TextRuntimeError, TextRuntimeGenerationOptions, TextRuntimeImage,
+        TextRuntimePricing, TextRuntimeRequest, claude_messages_payload, gemini_parts_payload,
+        openai_generate_payload, openai_messages_payload, resolve_openai_reasoning_effort,
+        resolve_text_runtime_request, text_generation_request,
     };
     use crate::model_policy::AdapterKind;
 
@@ -1025,6 +1183,15 @@ mod tests {
                 max_tokens: 128,
                 temperature: Some(0.7),
                 top_p: Some(0.9),
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                top_k: None,
+                reasoning_budget: None,
+                reasoning_enabled: None,
+                response_format: None,
+                parallel_tool_calls: None,
+                interleaved_field: None,
                 reasoning_effort: Some("high"),
                 thinking_mode: "auto",
             },
@@ -1035,6 +1202,125 @@ mod tests {
         assert_eq!(payload["max_tokens"], 128);
         assert_eq!(payload["top_p"], 0.9);
         assert_eq!(payload["reasoning_effort"], "high");
+    }
+
+    #[test]
+    fn openai_payload_forwards_response_format_and_parallel_tools() {
+        let resolved = resolve_text_runtime_request(
+            sample_request("openai", "gpt-4o", "main_chat", Some("https://example.com")),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            false,
+        )
+        .unwrap();
+        let format = serde_json::json!({"type": "json_schema", "json_schema": {"name": "answer"}});
+        let payload = openai_generate_payload(
+            &resolved,
+            "Reply",
+            &[],
+            TextRuntimeGenerationOptions {
+                max_tokens: 64,
+                temperature: None,
+                top_p: None,
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                top_k: None,
+                reasoning_effort: None,
+                reasoning_budget: None,
+                reasoning_enabled: None,
+                response_format: Some(&format),
+                parallel_tool_calls: Some(false),
+                interleaved_field: None,
+                thinking_mode: "auto",
+            },
+        )
+        .unwrap();
+        assert_eq!(payload["response_format"], format);
+        assert_eq!(payload["parallel_tool_calls"], false);
+    }
+
+    #[test]
+    fn gemini_payload_maps_top_k_and_reasoning_budget() {
+        let resolved = resolve_text_runtime_request(
+            sample_request("gemini", "gemini-2.5-flash", "main_chat", None),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            false,
+        )
+        .unwrap();
+        let request = text_generation_request(
+            &reqwest::Client::new(),
+            &resolved,
+            "Reply",
+            &[],
+            TextRuntimeGenerationOptions {
+                max_tokens: 64,
+                temperature: None,
+                top_p: None,
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                top_k: Some(40),
+                reasoning_effort: None,
+                reasoning_budget: Some(1024),
+                reasoning_enabled: None,
+                response_format: None,
+                parallel_tool_calls: None,
+                interleaved_field: None,
+                thinking_mode: "auto",
+            },
+            TextResponseMode::Complete,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let payload: serde_json::Value =
+            serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(payload["generationConfig"]["topK"], 40);
+        assert_eq!(
+            payload["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+            1024
+        );
+    }
+
+    #[test]
+    fn claude_rejects_generation_parameters_without_a_silent_drop() {
+        let resolved = resolve_text_runtime_request(
+            sample_request("claude", "claude-3-7-sonnet", "main_chat", None),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            false,
+        )
+        .unwrap();
+        let error = text_generation_request(
+            &reqwest::Client::new(),
+            &resolved,
+            "Reply",
+            &[],
+            TextRuntimeGenerationOptions {
+                max_tokens: 64,
+                temperature: None,
+                top_p: None,
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                top_k: Some(1),
+                reasoning_effort: None,
+                reasoning_budget: None,
+                reasoning_enabled: None,
+                response_format: None,
+                parallel_tool_calls: None,
+                interleaved_field: None,
+                thinking_mode: "auto",
+            },
+            TextResponseMode::Complete,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            TextRuntimeError::UnsupportedGenerationParameter {
+                parameter: "top_k",
+                ..
+            }
+        ));
     }
 
     #[test]

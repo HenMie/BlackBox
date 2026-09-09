@@ -102,8 +102,24 @@ pub struct ConversationUpdateRequest {
 pub struct GenerationConfigRequest {
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
+    #[serde(default)]
+    pub presence_penalty: Option<f64>,
+    #[serde(default)]
+    pub frequency_penalty: Option<f64>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    #[serde(default)]
+    pub top_k: Option<u32>,
     pub max_tokens: i32,
     pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub reasoning_budget: Option<u32>,
+    #[serde(default)]
+    pub reasoning_enabled: Option<bool>,
+    #[serde(default)]
+    pub response_format: Option<Value>,
+    #[serde(default)]
+    pub parallel_tool_calls: Option<bool>,
     pub thinking_mode: String,
 }
 
@@ -224,6 +240,14 @@ struct ConversationRow {
     top_p: Option<f64>,
     max_tokens: i32,
     reasoning_effort: Option<String>,
+    top_k: Option<i32>,
+    presence_penalty: Option<f64>,
+    frequency_penalty: Option<f64>,
+    seed: Option<i64>,
+    reasoning_budget: Option<i32>,
+    reasoning_enabled: Option<bool>,
+    response_format: Option<Value>,
+    parallel_tool_calls: Option<bool>,
     thinking_mode: String,
     model_configuration_invalidated_at: Option<DateTime<Utc>>,
     model_available: bool,
@@ -253,6 +277,14 @@ struct ConversationStreamContext {
     generation_top_p: Option<f64>,
     generation_max_tokens: i32,
     reasoning_effort: Option<String>,
+    generation_top_k: Option<i32>,
+    generation_presence_penalty: Option<f64>,
+    generation_frequency_penalty: Option<f64>,
+    generation_seed: Option<i64>,
+    generation_reasoning_budget: Option<i32>,
+    generation_reasoning_enabled: Option<bool>,
+    generation_response_format: Option<Value>,
+    generation_parallel_tool_calls: Option<bool>,
     thinking_mode: String,
     user_timezone: String,
     chat_scheme_id: Option<Uuid>,
@@ -343,7 +375,7 @@ fn list_conversations_base_query() -> String {
      LEFT(active_stats.last_message_content, 100) AS last_message_content, \
      COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
      c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
-     c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
+     c.temperature, c.top_p, c.top_k, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
      c.model_configuration_invalidated_at, \
      COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
        SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -362,7 +394,7 @@ fn conversation_detail_query() -> String {
      c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
      COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
      c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
-     c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
+     c.temperature, c.top_p, c.top_k, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
      c.model_configuration_invalidated_at, \
      COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
        SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -378,13 +410,13 @@ fn conversation_detail_query() -> String {
 fn create_conversation_query() -> &'static str {
     "WITH inserted AS ( \
        INSERT INTO conversations (id, user_id, character_id, title, status, user_profile_id, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
+         model_preset_id, temperature, top_p, top_k, presence_penalty, frequency_penalty, seed, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
          model_configuration_invalidated_at) \
        SELECT $1, $2, character.id, $4, 'active', $5, \
          mp.id, \
-         ump.temperature, ump.top_p, \
+         ump.temperature, ump.top_p, ump.top_k, ump.presence_penalty, ump.frequency_penalty, ump.seed, \
          COALESCE(ump.max_tokens, LEAST(mp.max_output_tokens, 65535), 65535), \
-         ump.reasoning_effort, COALESCE(ump.thinking_mode, 'auto'), \
+         ump.reasoning_effort, ump.reasoning_budget, ump.reasoning_enabled, ump.response_format, ump.parallel_tool_calls, COALESCE(ump.thinking_mode, 'auto'), \
          CASE WHEN mp.id IS NULL THEN NOW() ELSE NULL END \
        FROM ai_characters character \
        LEFT JOIN user_model_profiles ump ON ump.user_id = $2 AND ump.task_type = 'main_chat' \
@@ -410,14 +442,14 @@ fn create_conversation_query() -> &'static str {
          ELSE admin_mp.id END \
        WHERE character.id = $3 AND character.user_id = $2 \
        RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
+         model_preset_id, temperature, top_p, top_k, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
          model_configuration_invalidated_at \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
        0::BIGINT AS message_count, c.model_preset_id, mp.name AS preset_name, \
-       mp.provider, mp.model_name AS model, c.temperature, c.top_p, c.max_tokens, \
-       c.reasoning_effort, c.thinking_mode, c.model_configuration_invalidated_at, \
+       mp.provider, mp.model_name AS model, c.temperature, c.top_p, c.top_k, c.presence_penalty, c.frequency_penalty, c.seed, c.max_tokens, \
+       c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, c.model_configuration_invalidated_at, \
        COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
            AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
@@ -429,14 +461,14 @@ fn create_conversation_query() -> &'static str {
 fn update_conversation_returning_select_suffix() -> String {
     format!(
         " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
-         model_preset_id, temperature, top_p, max_tokens, reasoning_effort, thinking_mode, \
+         model_preset_id, temperature, top_p, top_k, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
          model_configuration_invalidated_at, active_message_id \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
        COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
        c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
-       c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
+       c.temperature, c.top_p, c.top_k, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
        c.model_configuration_invalidated_at, \
        COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -477,8 +509,8 @@ fn conversation_stream_context_query() -> &'static str {
        ch.name AS character_name, COALESCE(up.username, 'Unknown profile') AS user_profile_name, \
        COALESCE(ch.memory_enabled, FALSE) AS memory_enabled, \
        mp.id AS model_preset_id, c.temperature AS generation_temperature, \
-       c.top_p AS generation_top_p, c.max_tokens AS generation_max_tokens, \
-       c.reasoning_effort AS reasoning_effort, c.thinking_mode, \
+       c.top_p AS generation_top_p, c.top_k AS generation_top_k, c.max_tokens AS generation_max_tokens, \
+       c.reasoning_effort AS reasoning_effort, c.presence_penalty AS generation_presence_penalty, c.frequency_penalty AS generation_frequency_penalty, c.seed AS generation_seed, c.reasoning_budget AS generation_reasoning_budget, c.reasoning_enabled AS generation_reasoning_enabled, c.response_format AS generation_response_format, c.parallel_tool_calls AS generation_parallel_tool_calls, c.thinking_mode, \
        u.timezone AS user_timezone, \
        ch.chat_scheme_id, ch.prompt_template_id \
      FROM conversations c \
@@ -1195,8 +1227,16 @@ fn conversation_row_from_pg(row: sqlx::postgres::PgRow) -> ConversationRow {
         model: row.get("model"),
         temperature: row.get("temperature"),
         top_p: row.get("top_p"),
+        top_k: row.get("top_k"),
+        presence_penalty: row.get("presence_penalty"),
+        frequency_penalty: row.get("frequency_penalty"),
+        seed: row.get::<Option<i64>, _>("seed"),
         max_tokens: row.get("max_tokens"),
         reasoning_effort: row.get("reasoning_effort"),
+        reasoning_budget: row.get("reasoning_budget"),
+        reasoning_enabled: row.get("reasoning_enabled"),
+        response_format: row.get("response_format"),
+        parallel_tool_calls: row.get("parallel_tool_calls"),
         thinking_mode: row.get("thinking_mode"),
         model_configuration_invalidated_at: row.get("model_configuration_invalidated_at"),
         model_available: row.get("model_available"),
@@ -1227,8 +1267,16 @@ fn response_from_conversation_row(row: ConversationRow) -> Result<ConversationRe
         generation_config: GenerationConfigRequest {
             temperature: row.temperature,
             top_p: row.top_p,
+            top_k: row.top_k.map(|value| value as u32),
+            presence_penalty: row.presence_penalty,
+            frequency_penalty: row.frequency_penalty,
+            seed: row.seed.map(|value| value as u64),
             max_tokens: row.max_tokens,
             reasoning_effort: row.reasoning_effort,
+            reasoning_budget: row.reasoning_budget.map(|value| value as u32),
+            reasoning_enabled: row.reasoning_enabled,
+            response_format: row.response_format,
+            parallel_tool_calls: row.parallel_tool_calls,
             thinking_mode: row.thinking_mode,
         },
         model_configuration_invalidated_at: row.model_configuration_invalidated_at,
@@ -1264,6 +1312,9 @@ fn validate_generation_config(config: &GenerationConfigRequest) -> Result<(), Ap
     }
     if config.max_tokens <= 0 {
         return Err(ApiError::bad_request("max_tokens must be positive"));
+    }
+    if config.top_k.is_some_and(|value| value == 0) {
+        return Err(ApiError::bad_request("top_k must be positive"));
     }
     if !matches!(
         config.thinking_mode.as_str(),
@@ -1318,6 +1369,31 @@ async fn validate_generation_config_for_preset(
     if config.top_p.is_some() && !capability("top_p") {
         return Err(ApiError::bad_request(
             "Selected model does not support top_p overrides",
+        ));
+    }
+    if config.top_k.is_some() && !capability("top_k") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support top_k overrides",
+        ));
+    }
+    if config.reasoning_budget.is_some() && !capability("reasoning") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support reasoning budget overrides",
+        ));
+    }
+    if config.reasoning_enabled.is_some() && !capability("reasoning") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support reasoning toggles",
+        ));
+    }
+    if config.response_format.is_some() && !capability("structured_output") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support structured response formats",
+        ));
+    }
+    if config.parallel_tool_calls.is_some() && !capability("tool_call") {
+        return Err(ApiError::bad_request(
+            "Selected model does not support tool calls",
         ));
     }
     if let Some(effort) = config.reasoning_effort.as_deref() {
@@ -1646,8 +1722,18 @@ pub async fn create_conversation(
             &GenerationConfigRequest {
                 temperature: row.get("temperature"),
                 top_p: row.get("top_p"),
+                top_k: row.get::<Option<i32>, _>("top_k").map(|value| value as u32),
+                presence_penalty: row.get("presence_penalty"),
+                frequency_penalty: row.get("frequency_penalty"),
+                seed: row.get::<Option<i64>, _>("seed").map(|value| value as u64),
                 max_tokens: row.get("max_tokens"),
                 reasoning_effort: row.get("reasoning_effort"),
+                reasoning_budget: row
+                    .get::<Option<i32>, _>("reasoning_budget")
+                    .map(|value| value as u32),
+                reasoning_enabled: row.get("reasoning_enabled"),
+                response_format: row.get("response_format"),
+                parallel_tool_calls: row.get("parallel_tool_calls"),
                 thinking_mode: row.get("thinking_mode"),
             },
         )
@@ -1833,11 +1919,35 @@ pub async fn update_conversation(
             .push("top_p = ")
             .push_bind_unseparated(config.top_p);
         separated
+            .push("top_k = ")
+            .push_bind_unseparated(config.top_k.map(|value| value as i32));
+        separated
+            .push("presence_penalty = ")
+            .push_bind_unseparated(config.presence_penalty);
+        separated
+            .push("frequency_penalty = ")
+            .push_bind_unseparated(config.frequency_penalty);
+        separated
+            .push("seed = ")
+            .push_bind_unseparated(config.seed.map(|value| value as i64));
+        separated
             .push("max_tokens = ")
             .push_bind_unseparated(config.max_tokens);
         separated
             .push("reasoning_effort = ")
             .push_bind_unseparated(&config.reasoning_effort);
+        separated
+            .push("reasoning_budget = ")
+            .push_bind_unseparated(config.reasoning_budget.map(|value| value as i32));
+        separated
+            .push("reasoning_enabled = ")
+            .push_bind_unseparated(config.reasoning_enabled);
+        separated
+            .push("response_format = ")
+            .push_bind_unseparated(&config.response_format);
+        separated
+            .push("parallel_tool_calls = ")
+            .push_bind_unseparated(config.parallel_tool_calls);
         separated
             .push("thinking_mode = ")
             .push_bind_unseparated(&config.thinking_mode);
@@ -1969,8 +2079,16 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         model_preset_id: row.get("model_preset_id"),
         generation_temperature: row.get("generation_temperature"),
         generation_top_p: row.get("generation_top_p"),
+        generation_top_k: row.get("generation_top_k"),
+        generation_presence_penalty: row.get("generation_presence_penalty"),
+        generation_frequency_penalty: row.get("generation_frequency_penalty"),
+        generation_seed: row.get("generation_seed"),
         generation_max_tokens: row.get("generation_max_tokens"),
         reasoning_effort: row.get("reasoning_effort"),
+        generation_reasoning_budget: row.get("generation_reasoning_budget"),
+        generation_reasoning_enabled: row.get("generation_reasoning_enabled"),
+        generation_response_format: row.get("generation_response_format"),
+        generation_parallel_tool_calls: row.get("generation_parallel_tool_calls"),
         thinking_mode: row.get("thinking_mode"),
         user_timezone: row.get("user_timezone"),
         chat_scheme_id: row.get("chat_scheme_id"),
@@ -2576,8 +2694,16 @@ async fn replace_hindsight_conversation_document_with_operation_id(
         model_preset_id: None,
         generation_temperature: None,
         generation_top_p: None,
+        generation_top_k: None,
+        generation_presence_penalty: None,
+        generation_frequency_penalty: None,
+        generation_seed: None,
         generation_max_tokens: 1,
         reasoning_effort: None,
+        generation_reasoning_budget: None,
+        generation_reasoning_enabled: None,
+        generation_response_format: None,
+        generation_parallel_tool_calls: None,
         thinking_mode: "auto".to_string(),
         // Prompt-template binding fields are unused on the memory-document
         // replacement path; it never composes a generation prompt.
@@ -3141,6 +3267,16 @@ async fn produce_chat_sse(
         max_tokens,
         temperature: context.generation_temperature,
         top_p: context.generation_top_p,
+        top_k: context.generation_top_k.map(|value| value as u32),
+        presence_penalty: context.generation_presence_penalty,
+        frequency_penalty: context.generation_frequency_penalty,
+        seed: context.generation_seed.map(|value| value as u64),
+        reasoning_budget: context
+            .generation_reasoning_budget
+            .map(|value| value as u32),
+        reasoning_enabled: context.generation_reasoning_enabled,
+        response_format: context.generation_response_format.clone(),
+        parallel_tool_calls: context.generation_parallel_tool_calls,
         reasoning_effort: context.reasoning_effort.clone(),
         thinking_mode: context.thinking_mode.clone(),
     };
@@ -3576,8 +3712,16 @@ mod tests {
             model_preset_id: Some(Uuid::new_v4()),
             generation_temperature: Some(0.0),
             generation_top_p: None,
+            generation_top_k: None,
+            generation_presence_penalty: None,
+            generation_frequency_penalty: None,
+            generation_seed: None,
             generation_max_tokens: 128,
             reasoning_effort: None,
+            generation_reasoning_budget: None,
+            generation_reasoning_enabled: None,
+            generation_response_format: None,
+            generation_parallel_tool_calls: None,
             thinking_mode: "auto".to_string(),
             user_timezone: "UTC".to_string(),
             chat_scheme_id: None,
@@ -3788,8 +3932,16 @@ mod tests {
             model: Some("gpt-4o-mini".to_string()),
             temperature: None,
             top_p: None,
+            top_k: None,
+            presence_penalty: None,
+            frequency_penalty: None,
+            seed: None,
             max_tokens: 4096,
             reasoning_effort: None,
+            reasoning_budget: None,
+            reasoning_enabled: None,
+            response_format: None,
+            parallel_tool_calls: None,
             thinking_mode: "auto".to_string(),
             model_configuration_invalidated_at: None,
             model_available: true,

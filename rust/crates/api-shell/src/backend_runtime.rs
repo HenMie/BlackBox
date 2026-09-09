@@ -396,7 +396,23 @@ pub struct BackendTextGenerateRequest {
     #[serde(default)]
     pub top_p: Option<f64>,
     #[serde(default)]
+    pub presence_penalty: Option<f64>,
+    #[serde(default)]
+    pub frequency_penalty: Option<f64>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    #[serde(default)]
+    pub top_k: Option<u32>,
+    #[serde(default)]
     pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub reasoning_budget: Option<u32>,
+    #[serde(default)]
+    pub reasoning_enabled: Option<bool>,
+    #[serde(default)]
+    pub response_format: Option<serde_json::Value>,
+    #[serde(default)]
+    pub parallel_tool_calls: Option<bool>,
     #[serde(default)]
     pub thinking_mode: String,
 }
@@ -927,6 +943,15 @@ impl BackendTextGateway for LiveRuntimeTextGateway {
                 max_tokens: request.max_tokens,
                 temperature: request.temperature,
                 top_p: request.top_p,
+                presence_penalty: request.presence_penalty,
+                frequency_penalty: request.frequency_penalty,
+                seed: request.seed,
+                top_k: request.top_k,
+                reasoning_budget: request.reasoning_budget,
+                reasoning_enabled: request.reasoning_enabled,
+                response_format: request.response_format.as_ref(),
+                parallel_tool_calls: request.parallel_tool_calls,
+                interleaved_field: None,
                 reasoning_effort: request.reasoning_effort.as_deref(),
                 thinking_mode: &request.thinking_mode,
             },
@@ -1826,12 +1851,13 @@ where
     let row = sqlx::query(
         "INSERT INTO token_usage_ledger
              (id, user_id, conversation_id, model_preset_id, provider, model, task_type,
-              prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens,
-              completion_tokens, total_tokens, estimated_cost, has_split_cache_tokens)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE)
+             prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens,
+              completion_tokens, total_tokens, estimated_cost, effective_config, has_split_cache_tokens)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                     $14, TRUE)
              RETURNING id, conversation_id, provider, model, task_type,
                        prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens,
-                       completion_tokens, total_tokens, has_split_cache_tokens",
+                       completion_tokens, total_tokens, effective_config, has_split_cache_tokens",
     )
     .bind(Uuid::new_v4())
     .bind(usage.user_id)
@@ -1846,6 +1872,7 @@ where
     .bind(token_count_i32(usage.completion_tokens)?)
     .bind(token_count_i32(usage.total_tokens)?)
     .bind(usage.estimated_cost)
+    .bind(&usage.effective_config)
     .fetch_one(executor)
     .await?;
 

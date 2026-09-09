@@ -48,6 +48,11 @@ pub struct ModelCatalogModelResponse {
     pub context_window: Option<i32>,
     pub max_output_tokens: Option<i32>,
     pub pricing: Value,
+    pub reasoning_options: Value,
+    pub interleaved: Value,
+    pub input_limit: Option<i32>,
+    pub metadata: Option<Value>,
+    pub raw: Value,
     pub available: bool,
     pub last_seen_at: DateTime<Utc>,
 }
@@ -127,7 +132,7 @@ pub async fn list_models(
     let mut sql = QueryBuilder::<Postgres>::new(
         "SELECT m.provider_id, p.name AS provider_name, p.api_url AS provider_api_url, \
          m.model_id, m.name, m.family, m.capabilities, m.modalities, m.context_window, \
-         m.max_output_tokens, m.pricing, m.available, m.last_seen_at \
+         m.max_output_tokens, m.pricing, m.metadata, m.raw, m.available, m.last_seen_at \
          FROM model_catalog_models m JOIN model_catalog_providers p ON p.provider_id = m.provider_id \
          WHERE TRUE",
     );
@@ -162,6 +167,23 @@ pub async fn list_models(
                 context_window: row.get("context_window"),
                 max_output_tokens: row.get("max_output_tokens"),
                 pricing: row.get("pricing"),
+                reasoning_options: row
+                    .get::<Value, _>("raw")
+                    .get("reasoning_options")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(Vec::new())),
+                interleaved: row
+                    .get::<Value, _>("raw")
+                    .get("interleaved")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                input_limit: row
+                    .get::<Value, _>("raw")
+                    .pointer("/limit/input")
+                    .and_then(Value::as_i64)
+                    .and_then(|n| i32::try_from(n).ok()),
+                metadata: row.get("metadata"),
+                raw: row.get("raw"),
                 available: row.get("available"),
                 last_seen_at: row.get("last_seen_at"),
             })

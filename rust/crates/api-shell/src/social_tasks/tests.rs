@@ -1225,6 +1225,7 @@ impl SocialTextModel for TextModel {
                 completion_tokens: 10,
                 total_tokens: 30,
                 estimated_cost: 0.0,
+                effective_config: serde_json::json!({}),
             }),
         })
     }

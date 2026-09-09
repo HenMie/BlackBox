@@ -45,6 +45,7 @@ pub struct TokenUsageLedgerWrite {
     pub completion_tokens: u32,
     pub total_tokens: u32,
     pub estimated_cost: f64,
+    pub effective_config: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,6 +83,7 @@ mod tests {
             completion_tokens: 34,
             total_tokens: 46,
             estimated_cost: 0.42,
+            effective_config: serde_json::json!({}),
         }
     }
 

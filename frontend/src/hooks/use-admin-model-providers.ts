@@ -30,6 +30,8 @@ export type ModelEntry = Readonly<{
   preset_type: string;
   max_output_tokens: number;
   capabilities: Record<string, unknown>;
+  catalog_metadata: Record<string, unknown> | null;
+  metadata_overrides: Record<string, unknown>;
   is_enabled: boolean;
   is_valid: boolean;
   catalog_available: boolean;

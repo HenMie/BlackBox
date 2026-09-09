@@ -94,6 +94,7 @@ fn usage(identity: &RunIdentity) -> TokenUsageLedgerWrite {
         completion_tokens: 5,
         total_tokens: 15,
         estimated_cost: 0.001,
+        effective_config: serde_json::json!({}),
     }
 }
 
