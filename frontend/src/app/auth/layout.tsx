@@ -34,9 +34,7 @@ export default async function AuthLayout({
                 <div>
                   <p className="text-sm font-medium text-foreground/82">{appName}</p>
                   <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
-                    {locale === "zh-CN"
-                      ? "登录或注册后继续进入黑匣子。"
-                      : "Sign in or register to enter BlackBox."}
+                    {locale === "zh-CN" ? "管理员登录后进入管理面板。" : "Sign in as an administrator to manage BlackBox."}
                   </h1>
                 </div>
               </div>

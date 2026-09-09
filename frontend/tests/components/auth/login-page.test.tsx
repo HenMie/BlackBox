@@ -13,10 +13,7 @@ const mocks = vi.hoisted(() => ({
     loading: false,
   },
   setTokens: vi.fn(),
-}));
-
-vi.mock("@/hooks/use-registration-status", () => ({
-  useRegistrationStatus: () => mocks.registrationStatus,
+  getUserRole: vi.fn(() => "admin"),
 }));
 
 vi.mock("@/lib/api", async () => {
@@ -29,43 +26,29 @@ vi.mock("@/lib/api", async () => {
 
 vi.mock("@/lib/auth", () => ({
   setTokens: (...args: unknown[]) => mocks.setTokens(...args),
+  getUserRole: () => mocks.getUserRole(),
 }));
 
 describe("LoginPage", () => {
   beforeEach(() => {
     mocks.api.mockReset();
-    mocks.registrationStatus = {
-      allowPublicRegistration: false,
-      error: "",
-      loading: false,
-    };
     mocks.setTokens.mockReset();
+    mocks.getUserRole.mockReturnValue("admin");
   });
 
-  it("hides the register link when public registration is disabled", () => {
+  it("does not expose a web registration entry", () => {
     render(<LoginPage />);
 
     expect(
       screen.queryByRole("link", { name: "register" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("registrationClosedNotice")).toBeInTheDocument();
+    expect(screen.getByText("adminOnlyNotice")).toBeInTheDocument();
   });
 
-  it("shows an explicit status error instead of guessing registration availability", () => {
-    mocks.registrationStatus = {
-      allowPublicRegistration: null,
-      error: "Request failed",
-      loading: false,
-    };
-
+  it("uses the administrator-only login copy", () => {
     render(<LoginPage />);
 
-    expect(
-      screen.queryByRole("link", { name: "register" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("registrationStatusUnavailableNotice"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("loginDesc")).toBeInTheDocument();
   });
 
   it("titles the password visibility toggle as its state changes", async () => {

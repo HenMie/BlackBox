@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { LayoutDashboard, Users, FileText, ArrowLeft, Bot, AlertTriangle, NotebookPen } from "lucide-react";
+import { LayoutDashboard, Users, FileText, LogOut, Bot, AlertTriangle, NotebookPen } from "lucide-react";
 import { useAdminGuard } from "@/hooks/use-admin-guard";
+import { clearTokens } from "@/lib/auth";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,14 @@ const NAV_ITEMS = [
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const isAdmin = useAdminGuard();
   const pathname = usePathname();
+  const router = useRouter();
   const t = useTranslations("admin");
+  const tn = useTranslations("nav");
+
+  const handleLogout = () => {
+    clearTokens();
+    router.replace("/auth/login");
+  };
 
   if (!isAdmin) return null;
 
@@ -78,13 +86,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
 
         <div className="paper-divider mt-5 border-t border-paper-border/60 pt-4">
-          <Link
-            href="/"
+          <button
+            type="button"
+            onClick={handleLogout}
             className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start gap-2 rounded-[1.1rem] text-muted-foreground")}
           >
-            <ArrowLeft className="size-4" />
-            {t("backToApp")}
-          </Link>
+            <LogOut className="size-4" />
+            {tn("logout")}
+          </button>
         </div>
       </aside>
 
@@ -92,9 +101,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <header className="paper-divider border-b border-paper-border/70 bg-surface-header/86 px-4 py-3 backdrop-blur-xl md:hidden">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-            <Link href="/" className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9 rounded-full")}>
-              <ArrowLeft className="size-5" />
-            </Link>
+            <button type="button" onClick={handleLogout} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9 rounded-full")} aria-label={tn("logout")} title={tn("logout")}>
+              <LogOut className="size-5" />
+            </button>
             <span className="text-sm font-semibold">{t("title")}</span>
             </div>
           </div>

@@ -16,7 +16,7 @@ describe("NotFound", () => {
       screen.getByText("若这是站内链接跳转结果，建议稍后刷新或从导航重新进入。"),
     ).toBeInTheDocument();
 
-    const homeLink = screen.getByRole("link", { name: "返回首页" });
-    expect(homeLink).toHaveAttribute("href", "/");
+    const adminLink = screen.getByRole("link", { name: "返回管理面板" });
+    expect(adminLink).toHaveAttribute("href", "/admin");
   });
 });

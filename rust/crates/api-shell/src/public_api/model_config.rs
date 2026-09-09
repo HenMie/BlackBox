@@ -30,6 +30,7 @@ pub async fn resolve_task_generation_config(
          LEFT JOIN model_presets user_mp ON user_mp.id = ump.model_preset_id \
            AND user_mp.user_id IS NULL AND user_mp.preset_type = 'text' \
            AND user_mp.is_enabled = TRUE AND user_mp.is_valid = TRUE \
+           AND (user_mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs pc WHERE pc.id = user_mp.provider_config_id AND pc.is_enabled = TRUE AND pc.is_valid = TRUE)) \
            AND (user_mp.catalog_provider_id IS NULL OR EXISTS ( \
              SELECT 1 FROM model_catalog_models catalog \
              WHERE catalog.provider_id = user_mp.catalog_provider_id \
@@ -38,6 +39,7 @@ pub async fn resolve_task_generation_config(
          LEFT JOIN model_presets admin_mp ON admin_mp.id = amd.model_preset_id \
            AND admin_mp.user_id IS NULL AND admin_mp.preset_type = 'text' \
            AND admin_mp.is_enabled = TRUE AND admin_mp.is_valid = TRUE \
+           AND (admin_mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs pc WHERE pc.id = admin_mp.provider_config_id AND pc.is_enabled = TRUE AND pc.is_valid = TRUE)) \
            AND (admin_mp.catalog_provider_id IS NULL OR EXISTS ( \
              SELECT 1 FROM model_catalog_models catalog \
              WHERE catalog.provider_id = admin_mp.catalog_provider_id \

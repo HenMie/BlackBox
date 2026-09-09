@@ -3,11 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,19 +19,13 @@ import {
 } from "@/components/ui/card";
 import { MOTION_DURATION, MOTION_EASE, collapseVariants } from "@/components/motion";
 import { api, ApiError } from "@/lib/api";
-import { setTokens } from "@/lib/auth";
-import { useRegistrationStatus } from "@/hooks/use-registration-status";
+import { getUserRole, setTokens } from "@/lib/auth";
 import { resolveLoginErrorKey } from "@/lib/login-error";
 import { AuthInlineAlert } from "@/components/auth-inline-alert";
 
 export default function LoginPage() {
   const router = useRouter();
   const t = useTranslations("auth");
-  const {
-    allowPublicRegistration,
-    loading: registrationStatusLoading,
-    error: registrationStatusError,
-  } = useRegistrationStatus();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -56,7 +48,7 @@ export default function LoginPage() {
       });
 
       setTokens(data.access_token, data.refresh_token);
-      router.push("/");
+      router.push(getUserRole() === "admin" ? "/admin" : "/forbidden");
     } catch (err) {
       if (err instanceof ApiError) {
         setError(t(resolveLoginErrorKey(err)));
@@ -68,17 +60,6 @@ export default function LoginPage() {
     }
   }
 
-  const registrationState = registrationStatusLoading
-    ? { label: t("authStatusUnavailable"), tone: "outline" as const, body: t("loginDesc") }
-    : registrationStatusError
-      ? {
-          label: t("authStatusUnavailable"),
-          tone: "destructive" as const,
-          body: t("loginDesc"),
-        }
-      : allowPublicRegistration
-        ? { label: t("authStatusOpen"), tone: "default" as const, body: t("loginDesc") }
-        : { label: t("authStatusClosed"), tone: "secondary" as const, body: t("loginDesc") };
   const passwordToggleLabel = showPassword ? t("hidePassword") : t("showPassword");
 
   return (
@@ -91,12 +72,9 @@ export default function LoginPage() {
         <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/92 shadow-none">
           <CardHeader className="space-y-3 pb-4 text-left">
             <div className="space-y-3">
-              <Badge variant={registrationState.tone} className="w-fit">
-                {registrationState.label}
-              </Badge>
               <div className="space-y-2">
                 <CardTitle className="text-[1.75rem] font-semibold tracking-[0.01em]">{t("login")}</CardTitle>
-                <CardDescription className="max-w-sm leading-6">{registrationState.body}</CardDescription>
+                <CardDescription className="max-w-sm leading-6">{t("loginDesc")}</CardDescription>
               </div>
             </div>
           </CardHeader>
@@ -172,26 +150,7 @@ export default function LoginPage() {
               >
                 {loading ? t("signingIn") : t("signIn")}
               </Button>
-              {!registrationStatusLoading ? (
-                registrationStatusError ? (
-                  <div className="space-y-1 text-sm leading-6 text-muted-foreground">
-                    <p>{t("loginDesc")}</p>
-                    <p>{t("registrationStatusUnavailableNotice")}</p>
-                  </div>
-                ) : allowPublicRegistration ? (
-                  <p className="text-sm leading-6 text-muted-foreground">
-                    {t("noAccount")}{" "}
-                    <Link href="/auth/register" className="font-medium text-primary hover:underline">
-                      {t("register")}
-                    </Link>
-                  </p>
-                ) : (
-                  <div className="space-y-1 text-sm leading-6 text-muted-foreground">
-                    <p>{t("loginDesc")}</p>
-                    <p>{t("registrationClosedNotice")}</p>
-                  </div>
-                )
-              ) : null}
+              <p className="text-sm leading-6 text-muted-foreground">{t("adminOnlyNotice")}</p>
             </CardFooter>
           </form>
         </Card>

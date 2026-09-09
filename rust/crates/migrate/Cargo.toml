@@ -6,5 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+blackbox-auth = { path = "../auth" }
+chrono.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
+uuid.workspace = true

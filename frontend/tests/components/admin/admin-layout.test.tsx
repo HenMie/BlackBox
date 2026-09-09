@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const pathnameMock = vi.fn();
 const guardMock = vi.fn();
+const replaceMock = vi.fn();
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
@@ -13,6 +14,7 @@ vi.mock("next/navigation", async () => {
   return {
     ...actual,
     usePathname: () => pathnameMock(),
+    useRouter: () => ({ replace: replaceMock }),
   };
 });
 
@@ -26,6 +28,7 @@ describe("AdminLayout", () => {
   beforeEach(() => {
     pathnameMock.mockReset().mockReturnValue("/admin/logs");
     guardMock.mockReset().mockReturnValue(true);
+    replaceMock.mockReset();
   });
 
   it("renders scrapbook shell navigation with the active section highlighted", () => {
@@ -37,7 +40,7 @@ describe("AdminLayout", () => {
 
     expect(screen.getByText("admin-body")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "admin.auditLogs" })[0]).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "admin.backToApp" })).toHaveAttribute("href", "/");
+    expect(screen.getAllByRole("button", { name: "nav.logout" })).toHaveLength(2);
     expect(screen.getAllByRole("link", { name: "admin.dashboard" })[0]).not.toHaveAttribute("aria-current");
   });
 
@@ -52,5 +55,12 @@ describe("AdminLayout", () => {
 
     expect(container).toBeEmptyDOMElement();
     expect(screen.queryByText("hidden-body")).not.toBeInTheDocument();
+  });
+
+  it("clears the session and returns to administrator login", async () => {
+    render(<AdminLayout><div>admin-body</div></AdminLayout>);
+    const logout = screen.getAllByRole("button", { name: "nav.logout" })[0];
+    logout.click();
+    expect(replaceMock).toHaveBeenCalledWith("/auth/login");
   });
 });

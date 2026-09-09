@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { AdminOnlyRedirect } from "@/components/admin-only-redirect";
 
-export default function UserProfilesRedirectPage() {
-  redirect("/settings?panel=profile");
+export default function LegacyUserRoute() {
+  return <AdminOnlyRedirect />;
 }

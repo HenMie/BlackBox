@@ -311,8 +311,11 @@ dependencies = [
 name = "blackbox-migrate"
 version = "0.1.0"
 dependencies = [
+ "blackbox-auth",
+ "chrono",
  "sqlx",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

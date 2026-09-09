@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod admin_model_providers;
 pub mod auth;
 pub mod backup;
 pub mod calendar;
@@ -345,6 +346,34 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/admin/model-presets",
             get(admin::read_admin_model_presets).post(admin::create_admin_model_preset),
+        )
+        .route(
+            "/api/v1/admin/model-providers",
+            get(admin_model_providers::list_provider_configs)
+                .post(admin_model_providers::create_provider_config),
+        )
+        .route(
+            "/api/v1/admin/model-providers/{config_id}",
+            patch(admin_model_providers::update_provider_config)
+                .delete(admin_model_providers::delete_provider_config),
+        )
+        .route(
+            "/api/v1/admin/model-providers/{config_id}/validate",
+            post(admin_model_providers::validate_provider_config),
+        )
+        .route(
+            "/api/v1/admin/model-providers/{config_id}/decrypt",
+            post(admin_model_providers::decrypt_provider_config),
+        )
+        .route(
+            "/api/v1/admin/model-providers/{config_id}/models",
+            get(admin_model_providers::list_model_entries)
+                .post(admin_model_providers::create_model_entry),
+        )
+        .route(
+            "/api/v1/admin/model-providers/{config_id}/models/{model_id}",
+            patch(admin_model_providers::update_model_entry)
+                .delete(admin_model_providers::delete_model_entry),
         )
         .route(
             "/api/v1/admin/model-presets/{preset_id}",

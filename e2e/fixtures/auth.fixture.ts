@@ -264,6 +264,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
 
 type AuthFixtures = {
   authenticatedPage: Page;
+  adminPage: Page;
   authToken: string;
   adminToken: string;
   testCharacterId: string;
@@ -285,6 +286,20 @@ export const test = base.extend<AuthFixtures>({
     );
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await use(page);
+  },
+
+  adminPage: async ({ page, baseURL }, use) => {
+    const seeded = await bootstrap(baseURL!);
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(
+      ({ access, refresh }) => {
+        localStorage.setItem('blackbox_access_token', access);
+        localStorage.setItem('blackbox_refresh_token', refresh);
+      },
+      { access: seeded.adminToken, refresh: seeded.tokens.refresh },
+    );
+    await page.goto('/admin', { waitUntil: 'domcontentloaded' });
     await use(page);
   },
 

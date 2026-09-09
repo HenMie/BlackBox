@@ -89,6 +89,26 @@ pub fn resolve_adapter_kind(
     Ok(adapter)
 }
 
+pub fn resolve_configured_adapter_kind(
+    provider: &str,
+    adapter_kind: Option<&str>,
+    base_url: Option<&str>,
+    openai_compat_litellm_enabled: bool,
+) -> Result<AdapterKind, ModelPolicyError> {
+    let Some(adapter_kind) = adapter_kind else {
+        return resolve_adapter_kind(provider, base_url, openai_compat_litellm_enabled);
+    };
+    match adapter_kind {
+        "openai" => resolve_adapter_kind("openai", base_url, openai_compat_litellm_enabled),
+        "openai_compat" => Ok(AdapterKind::OpenAiCompat),
+        "openai_compat_litellm" => Ok(AdapterKind::OpenAiCompatLiteLlm),
+        "gemini" => Ok(AdapterKind::Gemini),
+        "claude" => Ok(AdapterKind::Claude),
+        "novelai" => Ok(AdapterKind::NovelAi),
+        other => Err(DomainError::UnsupportedProvider(other.to_string()).into()),
+    }
+}
+
 pub fn ensure_task_capability(provider: &str, task_type: &str) -> Result<(), ModelPolicyError> {
     if IMAGE_ONLY_PROVIDERS.contains(&provider) && task_type != "image_generation" {
         return Err(DomainError::InvalidInput(format!(

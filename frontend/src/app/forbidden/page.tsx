@@ -27,10 +27,10 @@ export default function ForbiddenPage() {
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground">
-              你可以先返回首页，继续浏览其余 scrapbook 页面内容。
+              请使用管理员账号登录后再访问管理面板。
             </p>
             <Button asChild variant="outline" className="min-w-32 rounded-full">
-              <Link href="/">返回首页</Link>
+              <Link href="/auth/login">返回管理员登录</Link>
             </Button>
           </div>
         </div>

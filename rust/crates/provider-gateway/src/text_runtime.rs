@@ -9,7 +9,7 @@ use blackbox_auth::{AuthCryptoError, decrypt_api_key};
 
 use crate::model_policy::{
     AdapterKind, ModelPolicyError, Pricing, ensure_task_capability, normalize_base_url,
-    resolve_adapter_kind,
+    resolve_configured_adapter_kind,
 };
 
 const PRESET_TYPE_TEXT: &str = "text";
@@ -29,6 +29,7 @@ pub struct TextRuntimeRequest {
     pub user_id: Uuid,
     pub task_type: String,
     pub provider: String,
+    pub adapter_kind: Option<String>,
     pub model: String,
     pub base_url: Option<String>,
     pub encrypted_api_key: String,
@@ -125,6 +126,7 @@ pub enum TextRuntimeServiceError {
 struct ModelPresetRuntimeRow {
     id: Uuid,
     provider: String,
+    adapter_kind: Option<String>,
     base_url: Option<String>,
     encrypted_key: String,
     model_name: String,
@@ -155,6 +157,7 @@ fn build_request_from_preset(
         user_id,
         task_type: task_type.to_string(),
         provider: preset.provider,
+        adapter_kind: preset.adapter_kind,
         model: preset.model_name,
         base_url: preset.base_url,
         encrypted_api_key: preset.encrypted_key,
@@ -199,18 +202,25 @@ impl SqlxTextRuntimeResolver {
         preset_id: Uuid,
     ) -> Result<ModelPresetRuntimeRow, TextRuntimeServiceError> {
         let row = sqlx::query(
-            "SELECT id, provider, base_url, encrypted_key, model_name, preset_type,
+            "SELECT mp.id,
+                    pc.adapter_kind,
+                    COALESCE(pc.provider_key, mp.provider) AS provider,
+                    COALESCE(pc.base_url, mp.base_url) AS base_url,
+                    COALESCE(pc.encrypted_api_key, mp.encrypted_key) AS encrypted_key,
+                    mp.model_name, mp.preset_type,
                     input_price_per_million, cache_write_input_price_per_million,
                     cache_read_input_price_per_million, output_price_per_million
-             FROM model_presets
-             WHERE id = $1
-               AND user_id IS NULL
-               AND is_enabled = TRUE
-               AND is_valid = TRUE
-               AND (catalog_provider_id IS NULL OR EXISTS (
+             FROM model_presets mp
+             LEFT JOIN model_provider_configs pc ON pc.id = mp.provider_config_id
+             WHERE mp.id = $1
+               AND mp.user_id IS NULL
+               AND mp.is_enabled = TRUE
+               AND mp.is_valid = TRUE
+               AND (mp.provider_config_id IS NULL OR (pc.is_enabled = TRUE AND pc.is_valid = TRUE))
+               AND (mp.catalog_provider_id IS NULL OR EXISTS (
                  SELECT 1 FROM model_catalog_models catalog
-                 WHERE catalog.provider_id = model_presets.catalog_provider_id
-                   AND catalog.model_id = model_presets.catalog_model_id
+                 WHERE catalog.provider_id = mp.catalog_provider_id
+                   AND catalog.model_id = mp.catalog_model_id
                    AND catalog.available = TRUE
                ))
              LIMIT 1",
@@ -223,6 +233,7 @@ impl SqlxTextRuntimeResolver {
         Ok(ModelPresetRuntimeRow {
             id: row.get("id"),
             provider: row.get("provider"),
+            adapter_kind: row.get("adapter_kind"),
             base_url: row.get("base_url"),
             encrypted_key: row.get("encrypted_key"),
             model_name: row.get("model_name"),
@@ -314,8 +325,9 @@ pub fn resolve_text_runtime_request(
 ) -> Result<ResolvedTextRuntime, TextRuntimeServiceError> {
     ensure_task_capability(&request.provider, &request.task_type)?;
     let normalized_base_url = normalize_base_url(&request.provider, request.base_url.as_deref());
-    let adapter_kind = resolve_adapter_kind(
+    let adapter_kind = resolve_configured_adapter_kind(
         &request.provider,
+        request.adapter_kind.as_deref(),
         normalized_base_url.as_deref(),
         openai_compat_litellm_enabled,
     )?;
@@ -896,6 +908,7 @@ mod tests {
             user_id: Uuid::new_v4(),
             task_type: task_type.to_string(),
             provider: provider.to_string(),
+            adapter_kind: None,
             model: model.to_string(),
             base_url: base_url.map(str::to_owned),
             encrypted_api_key: blackbox_auth::encrypt_api_key(

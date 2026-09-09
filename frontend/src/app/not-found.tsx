@@ -30,7 +30,7 @@ export default function NotFound() {
               若这是站内链接跳转结果，建议稍后刷新或从导航重新进入。
             </p>
             <Button asChild variant="outline" className="min-w-32 rounded-full">
-              <Link href="/">返回首页</Link>
+              <Link href="/admin">返回管理面板</Link>
             </Button>
           </div>
         </div>

@@ -1,0 +1,146 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+export type ProviderConfig = Readonly<{
+  id: string;
+  provider_key: string;
+  display_name: string;
+  adapter_kind: string;
+  base_url: string | null;
+  key_hint: string | null;
+  is_enabled: boolean;
+  is_valid: boolean;
+  catalog_provider_id: string | null;
+  model_count: number;
+  created_at: string;
+  updated_at: string;
+}>;
+
+export type ModelEntry = Readonly<{
+  id: string;
+  provider_config_id: string;
+  provider_key: string;
+  provider_display_name: string;
+  name: string;
+  model_name: string;
+  catalog_provider_id: string | null;
+  catalog_model_id: string | null;
+  preset_type: string;
+  max_output_tokens: number;
+  capabilities: Record<string, unknown>;
+  is_enabled: boolean;
+  is_valid: boolean;
+  catalog_available: boolean;
+  input_price_per_million: number;
+  cache_write_input_price_per_million: number;
+  cache_read_input_price_per_million: number;
+  output_price_per_million: number;
+  created_at: string;
+  updated_at: string;
+}>;
+
+const PROVIDERS_PATH = "/v1/admin/model-providers";
+
+export type ProviderConfigCreate = {
+  provider_key: string;
+  display_name: string;
+  adapter_kind: string;
+  base_url?: string;
+  api_key: string;
+  is_enabled?: boolean;
+  catalog_provider_id?: string;
+};
+
+export type ProviderConfigUpdate = Partial<Omit<ProviderConfigCreate, "api_key">> & {
+  api_key?: string;
+};
+
+export type ModelEntryCreate = {
+  name: string;
+  model_id: string;
+  preset_type?: string;
+  catalog_provider_id?: string;
+  catalog_model_id?: string;
+  max_output_tokens?: number;
+  capabilities?: Record<string, unknown>;
+  is_enabled?: boolean;
+  input_price_per_million?: number;
+  cache_write_input_price_per_million?: number;
+  cache_read_input_price_per_million?: number;
+  output_price_per_million?: number;
+};
+
+export type ModelEntryUpdate = Partial<ModelEntryCreate>;
+
+export function useAdminModelProviders() {
+  const [providers, setProviders] = useState<ProviderConfig[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setProviders(await api<ProviderConfig[]>(PROVIDERS_PATH));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Failed to load model providers");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  return { providers, loading, error, refresh };
+}
+
+export function useAdminModelEntries(providerId: string | null) {
+  const [models, setModels] = useState<ModelEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!providerId) { setModels([]); return; }
+    setLoading(true);
+    setError(null);
+    try {
+      setModels(await api<ModelEntry[]>(`${PROVIDERS_PATH}/${providerId}/models`));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Failed to load model entries");
+    } finally {
+      setLoading(false);
+    }
+  }, [providerId]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+  return { models, loading, error, refresh };
+}
+
+export function createAdminModelProvider(body: ProviderConfigCreate) {
+  return api<ProviderConfig>(PROVIDERS_PATH, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updateAdminModelProvider(id: string, body: ProviderConfigUpdate) {
+  return api<ProviderConfig>(`${PROVIDERS_PATH}/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export function deleteAdminModelProvider(id: string) {
+  return api(`${PROVIDERS_PATH}/${id}`, { method: "DELETE" });
+}
+
+export function validateAdminModelProvider(id: string) {
+  return api<{ id: string; is_valid: boolean; message: string }>(`${PROVIDERS_PATH}/${id}/validate`, { method: "POST" });
+}
+
+export function createAdminModelEntry(providerId: string, body: ModelEntryCreate) {
+  return api<ModelEntry>(`${PROVIDERS_PATH}/${providerId}/models`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updateAdminModelEntry(providerId: string, id: string, body: ModelEntryUpdate) {
+  return api<ModelEntry>(`${PROVIDERS_PATH}/${providerId}/models/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export function deleteAdminModelEntry(providerId: string, id: string) {
+  return api(`${PROVIDERS_PATH}/${providerId}/models/${id}`, { method: "DELETE" });
+}

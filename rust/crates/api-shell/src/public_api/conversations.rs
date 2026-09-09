@@ -345,7 +345,7 @@ fn list_conversations_base_query() -> String {
      c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
      c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
      c.model_configuration_invalidated_at, \
-     COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+     COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
        SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
          AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM conversations c \
@@ -364,7 +364,7 @@ fn conversation_detail_query() -> String {
      c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
      c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
      c.model_configuration_invalidated_at, \
-     COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+     COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
        SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
          AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM conversations c \
@@ -390,6 +390,7 @@ fn create_conversation_query() -> &'static str {
        LEFT JOIN user_model_profiles ump ON ump.user_id = $2 AND ump.task_type = 'main_chat' \
        LEFT JOIN model_presets user_mp ON user_mp.id = ump.model_preset_id \
          AND user_mp.user_id IS NULL AND user_mp.is_enabled = TRUE AND user_mp.is_valid = TRUE \
+         AND (user_mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs pc WHERE pc.id = user_mp.provider_config_id AND pc.is_enabled = TRUE AND pc.is_valid = TRUE)) \
          AND (user_mp.catalog_provider_id IS NULL OR EXISTS ( \
            SELECT 1 FROM model_catalog_models catalog \
            WHERE catalog.provider_id = user_mp.catalog_provider_id \
@@ -397,6 +398,7 @@ fn create_conversation_query() -> &'static str {
        LEFT JOIN admin_model_task_defaults amd ON amd.task_type = 'main_chat' \
        LEFT JOIN model_presets admin_mp ON admin_mp.id = amd.model_preset_id \
          AND admin_mp.user_id IS NULL AND admin_mp.is_enabled = TRUE AND admin_mp.is_valid = TRUE \
+         AND (admin_mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs pc WHERE pc.id = admin_mp.provider_config_id AND pc.is_enabled = TRUE AND pc.is_valid = TRUE)) \
          AND (admin_mp.catalog_provider_id IS NULL OR EXISTS ( \
            SELECT 1 FROM model_catalog_models catalog \
            WHERE catalog.provider_id = admin_mp.catalog_provider_id \
@@ -416,7 +418,7 @@ fn create_conversation_query() -> &'static str {
        0::BIGINT AS message_count, c.model_preset_id, mp.name AS preset_name, \
        mp.provider, mp.model_name AS model, c.temperature, c.top_p, c.max_tokens, \
        c.reasoning_effort, c.thinking_mode, c.model_configuration_invalidated_at, \
-       COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+       COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
            AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM inserted c \
@@ -436,7 +438,7 @@ fn update_conversation_returning_select_suffix() -> String {
        c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
        c.temperature, c.top_p, c.max_tokens, c.reasoning_effort, c.thinking_mode, \
        c.model_configuration_invalidated_at, \
-       COALESCE(mp.is_enabled AND mp.is_valid AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
+       COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
            AND catalog.model_id = mp.catalog_model_id AND catalog.available = TRUE)), FALSE) AS model_available \
      FROM updated c \
@@ -485,6 +487,7 @@ fn conversation_stream_context_query() -> &'static str {
      LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
      LEFT JOIN model_presets mp ON mp.id = c.model_preset_id \
        AND mp.user_id IS NULL AND mp.is_enabled = TRUE AND mp.is_valid = TRUE \
+       AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) \
        AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog \
          WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -1282,6 +1285,7 @@ async fn validate_generation_config_for_preset(
         "SELECT max_output_tokens, capabilities FROM model_presets \
          WHERE id = $1 AND user_id IS NULL AND preset_type = 'text' \
            AND is_enabled = TRUE AND is_valid = TRUE \
+           AND (provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = model_presets.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) \
            AND (catalog_provider_id IS NULL OR EXISTS ( \
              SELECT 1 FROM model_catalog_models catalog \
              WHERE catalog.provider_id = model_presets.catalog_provider_id \

@@ -26,6 +26,7 @@ export interface ModelCatalogModel {
   context_window: number | null;
   max_output_tokens: number | null;
   pricing: Record<string, unknown>;
+  reasoning_options?: unknown[];
   available: boolean;
   last_seen_at: string;
 }

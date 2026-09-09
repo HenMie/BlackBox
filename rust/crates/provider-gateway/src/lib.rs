@@ -5,6 +5,7 @@ pub mod validation;
 
 pub use model_policy::{
     AdapterKind, ModelPolicyError, Pricing, normalize_base_url, resolve_adapter_kind,
+    resolve_configured_adapter_kind,
 };
 pub use text_runtime::{
     ExecutedTextRuntime, ResolvedTextRuntime, SqlxTextRuntimeResolver,
