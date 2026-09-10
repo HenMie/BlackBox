@@ -82,27 +82,32 @@ struct ChatView: View {
                     .padding(.bottom, 4)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
                 }
-                ChatInputBar(text: $draft) { image in
-                    previewImage = image
-                } onSend: {
-                    store.send(text: draft)
-                    draft = ""
-                    sendHaptic += 1
-                } onSticker: {
-                    showStickerPicker = true
-                } accessory: {
-                    // A5 模型选择器:功能排左侧的药丸(按会话切换)。
-                    if let modelSelector {
-                        ModelSelectorPill(
-                            title: modelSelector.pillTitle,
-                            isDisabled: modelSelector.isSelectionDisabled
-                        ) {
-                            showModelPicker = true
-                        }
+            } else {
+                // store 在 .task 里创建;首帧先给同一套骨架,
+                // 免得整页(连着输入栏)晚一拍才出现。
+                skeletonBubbles
+            }
+            // 输入栏从首帧起就在位:点击输入框立刻能聚焦,不必等 store 就绪。
+            ChatInputBar(text: $draft) { image in
+                previewImage = image
+            } onSend: {
+                // store 未就绪时不吞草稿。
+                guard let store else { return }
+                store.send(text: draft)
+                draft = ""
+                sendHaptic += 1
+            } onSticker: {
+                showStickerPicker = true
+            } accessory: {
+                // A5 模型选择器:功能排左侧的药丸(按会话切换)。
+                if let modelSelector {
+                    ModelSelectorPill(
+                        title: modelSelector.pillTitle,
+                        isDisabled: modelSelector.isSelectionDisabled
+                    ) {
+                        showModelPicker = true
                     }
                 }
-            } else {
-                Spacer()
             }
         }
         .bbPaperBackdrop()

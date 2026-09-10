@@ -16,6 +16,8 @@ struct ChatInputBar<Accessory: View>: View {
     @ViewBuilder var accessory: () -> Accessory
 
     @State private var pickedItem: PhotosPickerItem?
+    /// 输入框焦点(点击输入区任意位置都聚焦,不用瞄准文字那一行)。
+    @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canSend: Bool {
@@ -25,11 +27,20 @@ struct ChatInputBar<Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             // 上半:输入区。
+            // 留白也算输入区命中范围:此前只有文字那一行可点,点在上下/左右留白上
+            // 什么都不发生(用户看到的就是“点了输入框等半天才出光标”)。
             TextField("和 TA 说点什么…", text: $text, axis: .vertical)
+                .focused($isFocused)
                 .font(.bbMessage)
                 .lineLimit(1 ... 5)
                 .padding(.horizontal, 14)
                 .padding(.top, 10)
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { isFocused = true }
+                        .accessibilityHidden(true)
+                }
 
             // 下半:功能排(图片 / 贴纸 / 模型药丸 … 发送)。
             HStack(spacing: 4) {
