@@ -246,7 +246,12 @@ data: <单行 JSON>
 
 - `GET /usage/tokens/history`：明细流水，**offset 分页**（见 §4），按
   `created_at` 降序；可按 `from_date`/`to_date`（YYYY-MM-DD，闭区间）与
-  `task_type`（如 `main_chat`、`diary`、`moment`）过滤。
+  `task_type`（如 `main_chat`、`diary`、`moment`）过滤。每条
+  `TokenUsageEntry` 带 `effective_config`：该次调用实际生效配置的任选
+  JSON 快照（schema 未约束）。文本生成路径给的是 `provider`/`model` +
+  `max_output_tokens`/`temperature`/`top_p`/`top_k`/`reasoning_*`/
+  `response_format`/`parallel_tool_calls`/`thinking_mode`（未设置的参数为
+  `null`）；视觉（贴纸打标）路径只给 `task_type="vision"`/`provider`/`model`。
 - `GET /usage/tokens/summary`：按 日 × task_type 的汇总（`TokenUsageSummary`
   数组，按日期降序），合并每日聚合表与尚未聚合的当日流水，无需客户端去重。
 - `POST /usage/tokens/aggregate?target_date=`：手动触发当前用户的每日聚合
@@ -313,9 +318,18 @@ data: <单行 JSON>
 - 响应含定价（`*_price_per_million`）、`context_window`、`capabilities`
   （自由 JSON）等，供选择器展示与估算；不含任何密钥明文（只有 `key_hint`）。
 - 按会话切换模型：`PATCH /conversations/{id}`，body 带 `model_preset_id`
-  + `generation_config`（改 preset 时必须同请求携带；客户端从
-  `GET /conversations/{id}` 响应的 `generation_config` 原样回带即可）。
+  + `generation_config`（改 preset 时必须同请求携带）。
   会话当前模型读 `ConversationResponse.model_preset_id` / `preset_name`。
+- **切换时不要回带会话旧配置**：`generation_config` 服务端会按**目标 preset**
+  的能力与 `max_output_tokens` 逐项校验（`top_k`/`presence_penalty`/
+  `frequency_penalty`/`seed`/`reasoning_budget`/`reasoning_enabled`/
+  `response_format`/`parallel_tool_calls` 只在对应 capability 为真时接受）；
+  旧配置里属于上一个模型的 `temperature`/`top_p`/`max_tokens`/`thinking_mode`
+  会直接 400。正确做法是按目标 preset 重置：`temperature`/`top_p`/
+  `reasoning_effort` 省略（`null`）、`thinking_mode="auto"`、`max_tokens`
+  取该 preset 的输出上限内（前端 `defaultGenerationConfig`、iOS
+  `ModelSelectorStore.defaultGenerationConfig` 同此语义）。校验不过返回 400；
+  参数超出 preset 上限时错误文案会带上限值。
 
 ## 14. Conversations：幂等创建与删除清理
 

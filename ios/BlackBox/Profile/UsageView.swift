@@ -1,5 +1,6 @@
 import SwiftUI
 import Networking
+import OpenAPIRuntime
 import DesignSystem
 
 /// A2 用量统计页(二期,总览):本月 tokens 消耗 + 估算费用(summary 端点聚合),
@@ -374,11 +375,18 @@ final class UsageStore {
 
 private extension Components.Schemas.TokenUsageEntry {
     static func preview(taskType: String, model: String, totalTokens: Int32, cost: Double) -> Self {
-        .init(
+        // effective_config 是服务端记录的实际生效配置(provider / model + 本次请求的
+        // 参数快照,见 backend_runtime text_streaming);预览按同一形状给一份。
+        let effectiveConfig = (try? JSONDecoder().decode(
+            OpenAPIValueContainer.self,
+            from: Data(#"{"provider":"openai","model":"\#(model)","max_output_tokens":4096,"thinking_mode":"auto"}"#.utf8)
+        )) ?? nil
+        return .init(
             cacheReadPromptTokens: 0,
             cacheWritePromptTokens: 0,
             completionTokens: totalTokens / 2,
             createdAt: .now,
+            effectiveConfig: effectiveConfig,
             estimatedCost: cost,
             id: UUID().uuidString,
             model: model,
