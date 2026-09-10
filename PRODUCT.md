@@ -103,7 +103,8 @@ UX.
 - `tmp/design-preview-apricot.html` — palette preview page used for visual
   confirmation of the 杏茶 direction.
 - `ios/Contracts/openapi.json` — vendored API snapshot;
-  `docs/ios/archive-gate.md` — archive gate reference.
+  `docs/ios/archive-gate.md` — archive gate reference;
+  `docs/ios/appicon.md` — App Icon concept, prompts, and落库 tooling.
 
 Absences future work must not fabricate: no committed AppIcon, no real
 production API URL in the repo, no testimonials, press, or usage metrics.

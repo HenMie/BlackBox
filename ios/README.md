@@ -54,7 +54,7 @@ ios/
     App/AppConfiguration.swift
     Info-Dev.plist
     Info-Prod.plist
-    Assets.xcassets/AppIcon.appiconset/
+    Assets.xcassets/AppIcon.appiconset/   # 见 docs/ios/appicon.md
   BlackBoxTests/
   Packages/
     DesignSystem/
@@ -173,6 +173,9 @@ CI 固定 Xcode 26.6 和 XcodeGen 2.46.0，并校验 XcodeGen 发布包的 SHA-2
 当前 AppIcon 尚未提交，因此 CI 只运行契约检查和 iPhone/iPad 测试；图标落库
 后再启用完整 archive job，并使用保留域名 `https://archive.invalid` 验证配置
 注入。仓库不保存真实生产地址，也不会用占位图绕过归档门禁。
+
+AppIcon 的几何规范、三套变体（default / dark / tinted）、提示词、生图落库工具
+（`scripts/ios-appicon.py`）与验收清单见 `docs/ios/appicon.md`。
 
 ## 契约同步
 
