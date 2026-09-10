@@ -28,6 +28,12 @@ make ios-archive-gate \
 | AppIcon | 1024x1024、无 alpha，并编译进 archive |
 | Signing | 无 `_CodeSignature`、provisioning profile、identity 或 Team |
 
+`AppIcon` 的几何规范、三套变体与落库流程见 `docs/ios/appicon.md`。
+
+`Signing` 一项以 `_CodeSignature` / `embedded.mobileprovision` / `codesign --verify`
+为准；归档元数据里的 `ApplicationProperties.SigningIdentity` / `Team` 在 Xcode 26
+的 `CODE_SIGNING_ALLOWED=NO` 下会以**空串**存在，空值视为“无签名身份”，不判违规。
+
 ## 门禁组成
 
 - `make check-ios-contract`：临时运行 Rust `dump-openapi`，以 JSON 结构比较

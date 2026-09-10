@@ -115,9 +115,14 @@ if [[ -e "$app_path/_CodeSignature" || -e "$app_path/embedded.mobileprovision" ]
 fi
 
 archive_info="$archive_path/Info.plist"
+# Xcode 26 在 CODE_SIGNING_ALLOWED=NO 下仍会写入这两个键,但**值为空串**——
+# 空值表示"没有签名身份",不违规。所以只在键存在且非空时才判定违规
+# (上面的 _CodeSignature / embedded.mobileprovision / codesign --verify 才是
+#  判断是否真的未签名的实质检查)。
 for signing_key in SigningIdentity Team; do
-  if /usr/libexec/PlistBuddy -c "Print :ApplicationProperties:$signing_key" "$archive_info" >/dev/null 2>&1; then
-    echo "Archive metadata unexpectedly contains ApplicationProperties.$signing_key." >&2
+  signing_value="$(/usr/libexec/PlistBuddy -c "Print :ApplicationProperties:$signing_key" "$archive_info" 2>/dev/null || true)"
+  if [[ -n "${signing_value//[[:space:]]/}" ]]; then
+    echo "Archive metadata unexpectedly contains ApplicationProperties.$signing_key: $signing_value" >&2
     exit 1
   fi
 done
