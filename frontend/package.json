@@ -19,6 +19,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@streamdown/cjk": "^1.0.2",
     "@streamdown/code": "^1.0.2",
+    "@swc/helpers": "0.5.23",
     "@tanstack/react-virtual": "^3.13.18",
     "assistant-stream": "0.3.37",
     "class-variance-authority": "^0.7.1",
