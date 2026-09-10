@@ -4,7 +4,6 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { DisplayPreferencesProvider } from "@/components/settings/display-preferences-provider";
 import { ThemeProvider } from "@/components/theme-provider";
-import { ServiceWorkerRegistrar } from "@/components/sw-registrar";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { Toaster } from "sonner";
@@ -32,13 +31,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     title: appName,
-    description: isZh ? "拥有长期记忆的 AI 陪伴应用" : "AI companion with long-term memory",
-    manifest: "/manifest.json",
-    appleWebApp: {
-      capable: true,
-      statusBarStyle: "default",
-      title: appName,
-    },
+    description: isZh
+      ? "拥有长期记忆的 AI 陪伴应用"
+      : "AI companion with long-term memory",
   };
 }
 
@@ -69,7 +64,6 @@ export default async function RootLayout({
           <SessionResetBoundary>
             <DisplayPreferencesProvider>
               <ThemeProvider>
-                <ServiceWorkerRegistrar />
                 <ErrorBoundary>
                   <div className="relative min-h-dvh">
                     <div className="theme-root-ambient-surface pointer-events-none absolute inset-0" />
@@ -81,7 +75,8 @@ export default async function RootLayout({
                   position="top-center"
                   toastOptions={{
                     classNames: {
-                      toast: "ui-paper-card theme-toast-surface text-foreground",
+                      toast:
+                        "ui-paper-card theme-toast-surface text-foreground",
                       description: "text-muted-foreground",
                       actionButton: "ui-paper-button text-primary-foreground",
                       cancelButton: "ui-paper-button-outline",
