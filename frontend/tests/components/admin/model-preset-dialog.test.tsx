@@ -22,7 +22,7 @@ const preset = {
   provider: "openai",
   base_url: "https://api.openai.com/v1",
   key_hint: "sk-...1234",
-  model_name: "gpt-4o-mini",
+  model_name: "gpt-5.6-terra",
   preset_type: "text",
   input_price_per_million: 1.25,
   cache_write_input_price_per_million: 0.15,
@@ -96,7 +96,7 @@ describe("ModelPresetDialog", () => {
       expect(mocks.update).toHaveBeenCalledWith("preset-1", {
         name: "Primary",
         provider: "openai",
-        model_name: "gpt-4o-mini",
+        model_name: "gpt-5.6-terra",
         preset_type: "text",
         input_price_per_million: 1.25,
         cache_write_input_price_per_million: 0.15,
@@ -349,7 +349,7 @@ describe("ModelPresetDialog", () => {
     );
     expect(screen.getByLabelText("apiKey")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "modelName" })).toHaveValue(
-      "gpt-4o-mini",
+      "gpt-5.6-terra",
     );
     expect(screen.getByRole("spinbutton", { name: "inputPrice" })).toHaveValue(1.25);
     expect(

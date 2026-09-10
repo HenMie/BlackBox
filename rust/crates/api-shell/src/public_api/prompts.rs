@@ -4476,7 +4476,7 @@ mod tests {
     fn model_preset_row(user_id: Option<Uuid>, preset_type: &str) -> ModelPresetRow {
         let (provider, model_name) = match preset_type {
             "image" | "image_generation" => ("novelai", "nai-diffusion-4-5-full"),
-            _ => ("openai", "gpt-4o-mini"),
+            _ => ("openai", "gpt-5.6-terra"),
         };
         ModelPresetRow {
             id: Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
@@ -4511,7 +4511,7 @@ mod tests {
             base_url: None,
             encrypted_key: "old-encrypted-key".to_string(),
             key_hint: Some("sk-o...lddd".to_string()),
-            model_name: "gpt-4o-mini".to_string(),
+            model_name: "gpt-5.6-terra".to_string(),
             preset_type: "text".to_string(),
             input_price_per_million: 1.0,
             cache_write_input_price_per_million: 2.0,
@@ -4798,7 +4798,7 @@ mod tests {
             provider: "openai".to_string(),
             base_url: None,
             api_key: "sk-test".to_string(),
-            model_name: "gpt-4o-mini".to_string(),
+            model_name: "gpt-5.6-terra".to_string(),
             preset_type: "text".to_string(),
             input_price_per_million: 0.0,
             cache_write_input_price_per_million: 0.0,
@@ -4899,7 +4899,7 @@ mod tests {
                 provider: "openai".to_string(),
                 base_url: None,
                 api_key: "sk-test".to_string(),
-                model_name: "gpt-4o-mini".to_string(),
+                model_name: "gpt-5.6-terra".to_string(),
                 preset_type: "text".to_string(),
                 input_price_per_million: 0.0,
                 cache_write_input_price_per_million: 0.0,
@@ -4985,7 +4985,7 @@ mod tests {
 
         assert_eq!(response.assignment_mode, "custom");
         assert_eq!(response.provider.as_deref(), Some("openai"));
-        assert_eq!(response.model.as_deref(), Some("gpt-4o-mini"));
+        assert_eq!(response.model.as_deref(), Some("gpt-5.6-terra"));
         assert_eq!(response.effective_preset_name.as_deref(), Some("My Preset"));
     }
 
@@ -5046,13 +5046,13 @@ mod tests {
         assert_eq!(super::SETTINGS_MODEL_TASK_TYPES.len(), 3);
         let mut chat_preset = model_preset_row(None, "text");
         chat_preset.provider = "openai".to_string();
-        chat_preset.model_name = "gpt-4o-mini".to_string();
+        chat_preset.model_name = "gpt-5.6-terra".to_string();
         validate_settings_model_preset_matches_task("main_chat", &chat_preset)
             .expect("main chat task accepts text preset");
 
         let mut text_preset = model_preset_row(None, "text");
         text_preset.provider = "openai".to_string();
-        text_preset.model_name = "gpt-4o-mini".to_string();
+        text_preset.model_name = "gpt-5.6-terra".to_string();
         let err = validate_settings_model_preset_matches_task("image_generation", &text_preset)
             .expect_err("image_generation task rejects text preset");
         assert_eq!(

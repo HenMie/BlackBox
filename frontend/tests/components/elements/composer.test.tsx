@@ -11,11 +11,11 @@ describe("assistant-ui Composer elements", () => {
   it("renders the library model trigger and selected model item", () => {
     const { container } = render(
       <>
-        <ComposerModelTrigger model="GPT-5" open aria-label="selectModel" />
+        <ComposerModelTrigger model="GPT-5.6 Terra" open aria-label="selectModel" />
         <ComposerModelItem
-          entry={{ name: "GPT-5", meta: "400K ctx" }}
+          entry={{ name: "GPT-5.6 Terra", meta: "400K ctx" }}
           selected
-          aria-label="GPT-5"
+          aria-label="GPT-5.6 Terra"
         />
       </>,
     );

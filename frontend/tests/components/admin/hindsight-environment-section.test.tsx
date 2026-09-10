@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     llm: {
       enabled: true,
       provider: "openai",
-      model: "gpt-4o-mini",
+      model: "gpt-5.6-terra",
       base_url: "https://api.openai.com/v1",
       credential_status: "configured" as const,
     },
@@ -62,7 +62,7 @@ describe("HindsightEnvironmentSection", () => {
     render(<HindsightEnvironmentSection />);
 
     expect(screen.getByText("hindsightTitle")).toBeInTheDocument();
-    expect(screen.getByText("gpt-4o-mini")).toBeInTheDocument();
+    expect(screen.getByText("gpt-5.6-terra")).toBeInTheDocument();
     expect(screen.getByText("text-embedding-3-small")).toBeInTheDocument();
     expect(screen.getByText("rerank-multilingual-v3.0")).toBeInTheDocument();
     expect(screen.getAllByText("hindsightCredentialConfigured")).toHaveLength(3);

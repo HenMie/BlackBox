@@ -10,7 +10,7 @@ const modelProfile: ModelProfile = {
   task_type: "main_chat",
   assignment_mode: "custom",
   provider: "openai",
-  model: "gpt-4o-mini",
+  model: "gpt-5.6-terra",
   effective_preset_id: "preset-1",
   effective_preset_name: "Chat preset",
   admin_preset_id: null,

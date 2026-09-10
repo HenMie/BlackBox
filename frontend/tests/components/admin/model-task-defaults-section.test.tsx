@@ -56,7 +56,7 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function textPreset(id: string, name: string, modelName = "gpt-4o-mini") {
+function textPreset(id: string, name: string, modelName = "gpt-5.6-terra") {
   return {
     id,
     name,
@@ -134,7 +134,7 @@ describe("ModelTaskDefaultsSection", () => {
     mocks.save.mockReturnValueOnce(saveRequest.promise);
     const presets = [
       textPreset("preset-chat", "Chat Default"),
-      textPreset("preset-chat-backup", "Chat Backup", "gpt-4.1-mini"),
+      textPreset("preset-chat-backup", "Chat Backup", "gpt-5.6-terra"),
     ];
     const { rerender } = render(
       <ModelTaskDefaultsSection presets={presets} presetsVersion={0} />,
@@ -173,7 +173,7 @@ describe("ModelTaskDefaultsSection", () => {
         model_preset_id: "preset-chat",
         preset_name: "Chat Default",
         provider: "openai",
-        model_name: "gpt-4o-mini",
+        model_name: "gpt-5.6-terra",
         preset_type: "text",
         is_configured: true,
         created_at: "2026-01-01T00:00:00Z",

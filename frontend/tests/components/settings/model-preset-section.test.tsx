@@ -12,7 +12,7 @@ const preset: ModelPreset = {
   provider: "openai",
   base_url: null,
   key_hint: null,
-  model_name: "gpt-4o-mini",
+  model_name: "gpt-5.6-terra",
   preset_type: "text",
   input_price_per_million: 1,
   cache_write_input_price_per_million: 1,
@@ -27,7 +27,7 @@ const backupPreset: ModelPreset = {
   ...preset,
   id: "preset-2",
   name: "Backup Chat",
-  model_name: "gpt-4.1-mini",
+  model_name: "gpt-5.6-terra",
 };
 
 function createDeferred<T>() {

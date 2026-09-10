@@ -31,7 +31,7 @@ function buildEntry(id: string): TokenUsageEntry {
     id,
     conversation_id: null,
     provider: "openai",
-    model: "gpt-4o-mini",
+    model: "gpt-5.6-terra",
     task_type: "main_chat",
     prompt_tokens: 10,
     completion_tokens: 5,

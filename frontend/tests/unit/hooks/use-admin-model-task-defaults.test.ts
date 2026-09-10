@@ -17,7 +17,7 @@ function createDefault(id: string): AdminModelTaskDefault {
     model_preset_id: `${id}-preset`,
     preset_name: id,
     provider: "openai",
-    model_name: "gpt-4o-mini",
+    model_name: "gpt-5.6-terra",
     preset_type: "text",
     is_configured: true,
     created_at: "2026-01-01T00:00:00Z",

@@ -605,7 +605,7 @@ mod tests {
             id: Uuid::parse_str("00000000-0000-0000-0000-000000000333").expect("uuid should parse"),
             conversation_id: None,
             provider: "openai".to_string(),
-            model: "gpt-4o-mini".to_string(),
+            model: "gpt-5.6-terra".to_string(),
             task_type: "main_chat".to_string(),
             prompt_tokens: 12,
             cache_write_prompt_tokens: 1,

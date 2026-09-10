@@ -8,7 +8,7 @@ const entry: TokenUsageEntry = {
   id: "usage-1",
   conversation_id: "conversation-1",
   provider: "openai",
-  model: "gpt-5-mini",
+  model: "gpt-5.6-terra",
   task_type: "main_chat",
   prompt_tokens: 100,
   cache_write_prompt_tokens: 20,
@@ -65,7 +65,7 @@ describe("TokenLedgerTable", () => {
     expect(screen.getByRole("table", { name: "title" })).toBeInTheDocument();
     expect(screen.getByText("caption")).toHaveClass("sr-only");
     expect(screen.getByText("openai")).toBeInTheDocument();
-    expect(screen.getByText("gpt-5-mini")).toBeInTheDocument();
+    expect(screen.getByText("gpt-5.6-terra")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: "rowLabel" })).toBeInTheDocument();
 
     expect(screen.getByRole("navigation", { name: "paginationLabel" })).toBeInTheDocument();

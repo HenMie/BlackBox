@@ -31,7 +31,7 @@ async function createAdminPreset(
       name: 'E2E Admin Preset ' + suffix,
       provider: 'openai',
       api_key: apiKey,
-      model_name: 'gpt-4o-mini',
+      model_name: 'gpt-5.6-terra',
       base_url: 'https://api.openai.com/v1',
       preset_type: 'text',
     },
@@ -169,7 +169,7 @@ test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
         name: 'Should Fail',
         provider: 'openai',
         api_key: 'sk-fail',
-        model_name: 'gpt-4o-mini',
+        model_name: 'gpt-5.6-terra',
       },
     });
     expect(createResp.status()).toBe(201);

@@ -314,7 +314,7 @@ private struct ModelSelectorStatePlaceholder: View {
 
 #Preview("药丸 · 浅色") {
     VStack(spacing: 12) {
-        ModelSelectorPill(title: "GPT-5.2") {}
+        ModelSelectorPill(title: "GPT-5.6 Terra") {}
         ModelSelectorPill(title: "默认") {}
         ModelSelectorPill(title: "未配置", isDisabled: true) {}
     }
@@ -326,7 +326,7 @@ private struct ModelSelectorStatePlaceholder: View {
 
 #Preview("药丸 · 深色") {
     VStack(spacing: 12) {
-        ModelSelectorPill(title: "GPT-5.2") {}
+        ModelSelectorPill(title: "GPT-5.6 Terra") {}
         ModelSelectorPill(title: "默认") {}
         ModelSelectorPill(title: "未配置", isDisabled: true) {}
     }
@@ -338,7 +338,7 @@ private struct ModelSelectorStatePlaceholder: View {
 
 #Preview("列表 · 浅色") {
     ModelPresetList(items: [
-        ModelPresetItem(id: "1", name: "GPT-5.2", subtitle: "openai · gpt-5.2", isCurrent: true),
+        ModelPresetItem(id: "1", name: "GPT-5.6 Terra", subtitle: "openai · gpt-5.6-terra", isCurrent: true),
         ModelPresetItem(id: "2", name: "Claude Sonnet", subtitle: "anthropic · claude-sonnet-4", isCurrent: false),
         ModelPresetItem(id: "3", name: "DeepSeek", subtitle: "deepseek · deepseek-chat", isCurrent: false),
     ]) { _ in }
@@ -348,7 +348,7 @@ private struct ModelSelectorStatePlaceholder: View {
 
 #Preview("列表 · 深色") {
     ModelPresetList(items: [
-        ModelPresetItem(id: "1", name: "GPT-5.2", subtitle: "openai · gpt-5.2", isCurrent: true),
+        ModelPresetItem(id: "1", name: "GPT-5.6 Terra", subtitle: "openai · gpt-5.6-terra", isCurrent: true),
         ModelPresetItem(id: "2", name: "Claude Sonnet", subtitle: "anthropic · claude-sonnet-4", isCurrent: false),
         ModelPresetItem(id: "3", name: "DeepSeek", subtitle: "deepseek · deepseek-chat", isCurrent: false),
     ]) { _ in }

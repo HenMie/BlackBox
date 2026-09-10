@@ -16,6 +16,9 @@ const CHAT_REASONING_EFFORT = (
 ).trim();
 const NOVELAI_API_KEY =
   (process.env.E2E_NOVELAI_API_KEY || process.env.NOVELAI_API_KEY || "").trim();
+const NOVELAI_IMAGE_MODEL = (
+  process.env.E2E_NOVELAI_MODEL || process.env.NOVELAI_MODEL || ""
+).trim();
 const MISSING_LLM_KEY_REASON = "Missing E2E_LLM_API_KEY (or LLM_API_KEY)";
 const MISSING_LLM_BASE_URL_REASON =
   "Missing E2E_LLM_BASE_URL (or LLM_BASE_URL)";
@@ -25,6 +28,8 @@ const MISSING_LLM_REASONING_REASON =
 const VALID_REASONING_EFFORTS = new Set(["low", "medium", "high"]);
 const MISSING_NOVELAI_KEY_REASON =
   "Missing E2E_NOVELAI_API_KEY (or NOVELAI_API_KEY)";
+const MISSING_NOVELAI_MODEL_REASON =
+  "Missing E2E_NOVELAI_MODEL (or NOVELAI_MODEL)";
 const CHAT_PROVIDER = "openai";
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -299,7 +304,10 @@ test.describe.serial("Full-Flow Simulation", () => {
   });
 
   test("should configure image_generation model profile", async ({ page }) => {
-    test.skip(!NOVELAI_API_KEY, MISSING_NOVELAI_KEY_REASON);
+    test.skip(
+      !NOVELAI_API_KEY || !NOVELAI_IMAGE_MODEL,
+      `${MISSING_NOVELAI_KEY_REASON}; ${MISSING_NOVELAI_MODEL_REASON}`,
+    );
 
     const presetResp = await page.request.post("/api/v1/model-presets", {
       headers: {
@@ -310,7 +318,7 @@ test.describe.serial("Full-Flow Simulation", () => {
         name: `E2E Image Preset ${uniqueSuffix()}`,
         provider: "novelai",
         api_key: NOVELAI_API_KEY,
-        model_name: "nai-diffusion-4-curated-preview",
+        model_name: NOVELAI_IMAGE_MODEL,
         preset_type: "image_generation",
       },
     });

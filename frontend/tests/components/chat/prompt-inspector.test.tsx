@@ -28,7 +28,7 @@ function buildInspectData(): PromptInspectData {
   return {
     model_info: {
       provider: "openai",
-      model: "gpt-5-mini",
+      model: "gpt-5.6-terra",
       base_url: "https://api.example.com/v1",
       temperature: 0.7,
       max_tokens: 4096,

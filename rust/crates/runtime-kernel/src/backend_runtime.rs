@@ -75,7 +75,7 @@ mod tests {
             conversation_id: Some(uuid!("00000000-0000-0000-0000-000000000002")),
             model_preset_id: Some(uuid!("00000000-0000-0000-0000-000000000008")),
             provider: "openai".to_string(),
-            model: "gpt-5.4".to_string(),
+            model: "gpt-5.6-terra".to_string(),
             task_type: "main_chat".to_string(),
             prompt_tokens: 12,
             cache_write_prompt_tokens: 0,

@@ -3929,7 +3929,7 @@ mod tests {
             model_preset_id: Some(Uuid::new_v4()),
             preset_name: Some("Default Chat".to_string()),
             provider: Some("openai".to_string()),
-            model: Some("gpt-4o-mini".to_string()),
+            model: Some("gpt-5.6-terra".to_string()),
             temperature: None,
             top_p: None,
             top_k: None,

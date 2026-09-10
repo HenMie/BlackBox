@@ -332,7 +332,7 @@ final class UsageStore {
             VStack(alignment: .leading, spacing: 20) {
                 UsageSummaryCard(totalTokens: 128_540, promptTokens: 96_300, completionTokens: 32_240, estimatedCost: 1.0823)
                 BBSectionHeader(title: "消耗明细")
-                UsageHistoryRow(entry: .preview(taskType: "main_chat", model: "gpt-5.2", totalTokens: 1234, cost: 0.0123))
+                UsageHistoryRow(entry: .preview(taskType: "main_chat", model: "gpt-5.6-terra", totalTokens: 1234, cost: 0.0123))
                 UsageHistoryRow(entry: .preview(taskType: "diary", model: "claude-sonnet-4", totalTokens: 860, cost: 0.004))
             }
             .padding(.horizontal, 16)
@@ -351,7 +351,7 @@ final class UsageStore {
             VStack(alignment: .leading, spacing: 20) {
                 UsageSummaryCard(totalTokens: 128_540, promptTokens: 96_300, completionTokens: 32_240, estimatedCost: 1.0823)
                 BBSectionHeader(title: "消耗明细")
-                UsageHistoryRow(entry: .preview(taskType: "main_chat", model: "gpt-5.2", totalTokens: 1234, cost: 0.0123))
+                UsageHistoryRow(entry: .preview(taskType: "main_chat", model: "gpt-5.6-terra", totalTokens: 1234, cost: 0.0123))
                 UsageHistoryRow(entry: .preview(taskType: "diary", model: "claude-sonnet-4", totalTokens: 860, cost: 0.004))
             }
             .padding(.horizontal, 16)

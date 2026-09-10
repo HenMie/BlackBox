@@ -280,7 +280,7 @@ struct MemoryRecallSheet: View {
 #Preview("浅色") {
     MessageDetailSheet(
         isMine: false,
-        promptInspect: PromptInspectSummary(provider: "openai", model: "gpt-5.2", baseURL: nil, totalTokenEstimate: 1024),
+        promptInspect: PromptInspectSummary(provider: "openai", model: "gpt-5.6-terra", baseURL: nil, totalTokenEstimate: 1024),
         tokenUsage: (prompt: 980, completion: 128)
     )
     .preferredColorScheme(.light)

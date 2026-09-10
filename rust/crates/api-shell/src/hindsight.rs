@@ -656,7 +656,7 @@ mod tests {
     fn deployment_config_reads_provider_specific_values_without_exposing_secrets() {
         let values = HashMap::from([
             ("HINDSIGHT_API_LLM_API_KEY", "llm-secret"),
-            ("HINDSIGHT_API_LLM_MODEL", "gpt-5.1-mini"),
+            ("HINDSIGHT_API_LLM_MODEL", "gpt-5.6-terra"),
             (
                 "HINDSIGHT_API_LLM_BASE_URL",
                 "https://user:password@example.com/v1/",
@@ -685,7 +685,7 @@ mod tests {
         })
         .expect("config should parse");
 
-        assert_eq!(config.llm.model.as_deref(), Some("gpt-5.1-mini"));
+        assert_eq!(config.llm.model.as_deref(), Some("gpt-5.6-terra"));
         assert_eq!(
             config.llm.base_url.as_deref(),
             Some("https://example.com/v1")

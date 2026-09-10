@@ -49,7 +49,7 @@ const PRESET_TYPES = [
 ] as const;
 
 const PROVIDER_MODELS: Record<string, string[]> = {
-  openai: ["gpt-5.3", "gpt-5.2"],
+  openai: ["gpt-5.3"],
   gemini: [
     "gemini-3.1-pro-preview",
     "gemini-3-pro-preview",

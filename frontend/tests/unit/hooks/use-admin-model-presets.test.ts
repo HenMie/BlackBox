@@ -12,7 +12,7 @@ const preset: ModelPreset = {
   provider: "openai",
   base_url: null,
   key_hint: "sk-...123",
-  model_name: "gpt-4o-mini",
+  model_name: "gpt-5.6-terra",
   preset_type: "text",
   input_price_per_million: 1,
   cache_write_input_price_per_million: 1,
