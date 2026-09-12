@@ -114,6 +114,13 @@ jobs:
       - name: Check iOS contract
         run: make check-ios-contract
 
+      - name: Verify unsigned IPA packaging and version helpers
+        run: |
+          ./scripts/package-ios-ipa.sh --self-test
+          # 发布流程据 project.yml 断言 tag 与产物版本;取值必须唯一可解析。
+          test -n "$(./scripts/ios-project-version.sh marketing)"
+          test -n "$(./scripts/ios-project-version.sh build)"
+
       - name: Run iOS tests
         run: make test-ios
 

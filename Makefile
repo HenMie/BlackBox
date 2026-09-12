@@ -1,4 +1,4 @@
-.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios archive-ios ios-archive-gate
+.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios archive-ios package-ios-ipa ios-archive-gate
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yml
 BLACKBOX_ENV_FILE ?= .env
@@ -7,6 +7,10 @@ IOS_SCHEME_DEV := BlackBox-Dev
 IOS_PHONE_DESTINATION ?= platform=iOS Simulator,name=iPhone 17,OS=latest
 IOS_TABLET_DESTINATION ?= platform=iOS Simulator,name=iPad Pro 13-inch (M5),OS=latest
 IOS_ARCHIVE_PATH ?= build/ios/BlackBox.xcarchive
+IOS_IPA_PATH ?= build/ios/BlackBox.ipa
+# 发布流程用 tag 推导的版本覆盖这两个值;留空则由 ios/project.yml 提供。
+IOS_EXPECTED_MARKETING_VERSION ?=
+IOS_EXPECTED_BUILD_VERSION ?=
 
 help: ## Show this help
 	@echo ""
@@ -24,6 +28,8 @@ help: ## Show this help
 	@echo "  make test-frontend   Run frontend unit tests"
 	@echo "  make test-e2e        Run Playwright E2E tests"
 	@echo "  make test-ios        Run deterministic Networking and app tests"
+	@echo "  make archive-ios     Produce and validate an unsigned Prod archive"
+	@echo "  make package-ios-ipa Package that archive into an unsigned IPA + checksum"
 	@echo "  make ios-archive-gate IOS_API_BASE_URL=https://host"
 	@echo ""
 	@echo "Prerequisites: Rust 1.90+, Docker Desktop, GNU Make; Xcode 26.6+ and XcodeGen 2.46.0 for iOS"
@@ -116,6 +122,15 @@ test-ios: ios-generate ## Run deterministic iOS package and app tests
 
 archive-ios: ios-generate ## Produce and validate an unsigned Prod archive
 	IOS_API_BASE_URL='$(IOS_API_BASE_URL)' IOS_ARCHIVE_PATH='$(IOS_ARCHIVE_PATH)' \
+	IOS_EXPECTED_MARKETING_VERSION='$(IOS_EXPECTED_MARKETING_VERSION)' \
+	IOS_EXPECTED_BUILD_VERSION='$(IOS_EXPECTED_BUILD_VERSION)' \
 		./scripts/archive-ios.sh
+
+package-ios-ipa: ## Package the unsigned archive into an unsigned IPA + sha256
+	IOS_ARCHIVE_PATH='$(IOS_ARCHIVE_PATH)' IOS_IPA_PATH='$(IOS_IPA_PATH)' \
+	IOS_API_BASE_URL='$(IOS_API_BASE_URL)' \
+	IOS_EXPECTED_MARKETING_VERSION='$(IOS_EXPECTED_MARKETING_VERSION)' \
+	IOS_EXPECTED_BUILD_VERSION='$(IOS_EXPECTED_BUILD_VERSION)' \
+		./scripts/package-ios-ipa.sh
 
 ios-archive-gate: check-ios-contract test-ios archive-ios ## Run the complete unsigned iOS archive gate

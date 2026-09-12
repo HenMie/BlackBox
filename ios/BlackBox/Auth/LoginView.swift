@@ -14,8 +14,10 @@ struct LoginView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var showRegister = false
-    /// DEBUG 自定义服务器地址弹层。
+    /// 服务器地址弹层(Dev 真机联调改地址;Prod 里日常入口在设置页)。
     @State private var showServerSheet = false
+    /// 登录页改服务器地址前的已保存值(弹层预填用,与 RootView 同一存储键)。
+    @AppStorage(ServerEndpointStore.lane.savedURLKey) private var savedServerURL: String?
     /// 区块错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
     @State private var appeared = false
 
@@ -82,8 +84,7 @@ struct LoginView: View {
                         .disabled(isLoading)
                         .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
 
-                    #if DEBUG
-                    // 自定义服务器地址(真机联调):显示当前生效地址,点按修改。
+                    // 自定义服务器地址:显示当前生效地址,点按修改(保存后重建 AppState 即时生效)。
                     Button { showServerSheet = true } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "server.rack")
@@ -99,7 +100,6 @@ struct LoginView: View {
                     .padding(.top, 4)
                     .bbStaggeredEntrance(appeared: appeared, order: 5, reduceMotion: reduceMotion)
                     .accessibilityLabel("自定义服务器地址,点按修改")
-                    #endif
                 }
                 .padding(24)
             }
@@ -109,11 +109,12 @@ struct LoginView: View {
             .navigationDestination(isPresented: $showRegister) {
                 RegisterView()
             }
-            #if DEBUG
             .sheet(isPresented: $showServerSheet) {
-                ServerAddressSheet(currentCustom: appState.client.baseURL)
+                ServerAddressSheet(
+                    defaultURL: AppConfiguration.defaultEndpoint().url,
+                    savedRaw: savedServerURL
+                )
             }
-            #endif
         }
     }
 
@@ -141,87 +142,6 @@ struct LoginView: View {
         }
     }
 }
-
-#if DEBUG
-/// 自定义服务器地址弹层(DEBUG 真机联调):输入 / 校验 / 保存;
-/// 保存后 RootView 监听 storageKey 重建 AppState,新地址即时生效。
-private struct ServerAddressSheet: View {
-    /// 当前已保存的自定义地址(预填用;无则留空)。
-    let currentCustom: URL?
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var address: String
-    @State private var errorMessage: String?
-
-    init(currentCustom: URL?) {
-        self.currentCustom = currentCustom
-        _address = State(initialValue: currentCustom?.absoluteString ?? "")
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("https://mac.xxx.ts.net", text: $address)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("服务器地址")
-                } header: {
-                    Text("服务器地址")
-                } footer: {
-                    Text("真机联调时填 Mac 的可达地址:https 任意(如 tailscale serve 的 https://mac.xxx.ts.net),http 仅限局域网 IP / Tailscale 地址 / .local。清空保存即恢复默认。")
-                }
-
-                if let errorMessage {
-                    Section {
-                        Text(errorMessage)
-                            .font(.bbCaption)
-                            .foregroundStyle(Color.bbDanger)
-                    }
-                }
-
-                Section {
-                    Button("恢复默认") {
-                        CustomServerStore.clear()
-                        dismiss()
-                    }
-                    .disabled(currentCustom == nil)
-                }
-            }
-            .navigationTitle("服务器地址")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-
-    private func save() {
-        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 空输入 = 恢复默认(清除自定义地址)。
-        if trimmed.isEmpty {
-            CustomServerStore.clear()
-            dismiss()
-            return
-        }
-        do {
-            let url = try CustomServerStore.validate(trimmed)
-            CustomServerStore.save(url)
-            dismiss()
-        } catch {
-            errorMessage = "地址不合法:支持 https 任意地址;http 仅限回环 / 私网地址(如 http://192.168.x.x:8080)"
-        }
-    }
-}
-#endif
 
 #Preview("浅色") {
     LoginView(sessionExpired: false)

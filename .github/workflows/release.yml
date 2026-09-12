@@ -1,4 +1,4 @@
-name: Release & Publish Docker
+name: Release, Publish Docker & iOS IPA
 
 on:
   push:
@@ -93,3 +93,169 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # ─────────────────────────────────────────────
+  # Job 3: Build unsigned iOS IPA & attach to Release
+  # 仓库变量 IOS_API_BASE_URL 可选:设置时注入 Prod API 地址(公开地址,非凭据);
+  # 未设置时打包"无内置地址"的 IPA,首次启动进入独立服务器设置页由用户填写。
+  # 唯一需要的 secret 是 Docker Hub 的两个,本 job 不读取任何 Apple 凭据。
+  # ─────────────────────────────────────────────
+  ios-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-26
+    needs: release
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      IOS_ARCHIVE_PATH: build/ios/BlackBox.xcarchive
+      IOS_IPA_PATH: build/ios/BlackBox.ipa
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install XcodeGen 2.46.0
+        env:
+          XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+        run: |
+          curl --fail --location --retry 3 \
+            --output "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Apple toolchain
+        run: |
+          xcodebuild -version
+          test "$(xcodegen --version)" = "Version: 2.46.0"
+
+      - name: Resolve release version and Prod API base URL
+        env:
+          # 可选仓库变量(公开地址);未设置时构建不内置地址。
+          IOS_API_BASE_URL: ${{ vars.IOS_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+
+          # tag v0.5.0 / v0.5.0-rc1 -> 0.5.0;必须与 project.yml 的 MARKETING_VERSION 一致。
+          tag_version="${GITHUB_REF_NAME#v}"
+          tag_version="${tag_version%%-*}"
+          if [[ ! "$tag_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag ${GITHUB_REF_NAME} must look like v<major>.<minor>.<patch>(-suffix)."
+            exit 1
+          fi
+
+          project_version="$(./scripts/ios-project-version.sh marketing)"
+          if [[ "$tag_version" != "$project_version" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} implies ${tag_version}, but ios/project.yml declares ${project_version}."
+            exit 1
+          fi
+
+          # 可选:未设置 = 不内置地址(首次启动进服务器设置页)。设置时必须合法。
+          if [[ -n "${IOS_API_BASE_URL:-}" ]]; then
+            case "$IOS_API_BASE_URL" in
+              https://*) ;;
+              *)
+                echo "::error::Repository variable IOS_API_BASE_URL must be an absolute HTTPS URL when set."
+                exit 1
+                ;;
+            esac
+          else
+            echo "::notice::Repository variable IOS_API_BASE_URL is empty; the unsigned IPA bakes no API address and asks for one on first launch."
+          fi
+
+          {
+            echo "IOS_EXPECTED_MARKETING_VERSION=$tag_version"
+            echo "IOS_EXPECTED_BUILD_VERSION=$(./scripts/ios-project-version.sh build)"
+            echo "IOS_API_BASE_URL=$IOS_API_BASE_URL"
+            echo "RELEASE_ASSET_BASE=BlackBox-${GITHUB_REF_NAME#v}-unsigned"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and validate unsigned Prod archive
+        run: |
+          make archive-ios \
+            IOS_API_BASE_URL="$IOS_API_BASE_URL" \
+            IOS_ARCHIVE_PATH="$IOS_ARCHIVE_PATH" \
+            IOS_EXPECTED_MARKETING_VERSION="$IOS_EXPECTED_MARKETING_VERSION" \
+            IOS_EXPECTED_BUILD_VERSION="$IOS_EXPECTED_BUILD_VERSION"
+
+      - name: Package and validate unsigned IPA
+        run: |
+          make package-ios-ipa \
+            IOS_ARCHIVE_PATH="$IOS_ARCHIVE_PATH" \
+            IOS_IPA_PATH="$IOS_IPA_PATH" \
+            IOS_API_BASE_URL="$IOS_API_BASE_URL" \
+            IOS_EXPECTED_MARKETING_VERSION="$IOS_EXPECTED_MARKETING_VERSION" \
+            IOS_EXPECTED_BUILD_VERSION="$IOS_EXPECTED_BUILD_VERSION"
+
+      - name: Stage release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "$IOS_IPA_PATH" "dist/${RELEASE_ASSET_BASE}.ipa"
+          ( cd dist && shasum -a 256 "${RELEASE_ASSET_BASE}.ipa" > "${RELEASE_ASSET_BASE}.ipa.sha256" )
+          ls -l dist
+
+      - name: Upload IPA assets to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" \
+            "dist/${RELEASE_ASSET_BASE}.ipa" \
+            "dist/${RELEASE_ASSET_BASE}.ipa.sha256" \
+            --clobber
+
+      - name: Verify the uploaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p verify
+          gh release download "$GITHUB_REF_NAME" --pattern "${RELEASE_ASSET_BASE}.ipa*" --dir verify
+          ( cd verify && shasum -a 256 -c "${RELEASE_ASSET_BASE}.ipa.sha256" )
+          local_hash="$(shasum -a 256 "dist/${RELEASE_ASSET_BASE}.ipa" | awk '{ print $1 }')"
+          remote_hash="$(shasum -a 256 "verify/${RELEASE_ASSET_BASE}.ipa" | awk '{ print $1 }')"
+          if [[ "$local_hash" != "$remote_hash" ]]; then
+            echo "::error::Downloaded release asset hash differs from the built IPA."
+            exit 1
+          fi
+
+      - name: Document the unsigned IPA limits on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          marker="<!-- unsigned-ipa -->"
+          notes="$RUNNER_TEMP/release-notes.md"
+          # 读取失败必须显式失败:静默用空文件继续会把 Release 正文清空。
+          if ! gh release view "$GITHUB_REF_NAME" --json body -q .body > "$notes"; then
+            echo "::error::Cannot read the release body of ${GITHUB_REF_NAME}; refusing to overwrite release notes."
+            exit 1
+          fi
+          if grep -qF "$marker" "$notes"; then
+            echo "Unsigned IPA note already present; skipping."
+            exit 0
+          fi
+          if [[ -n "${IOS_API_BASE_URL:-}" ]]; then
+            api_note="Prod API 地址已固化在 Info.plist 中。"
+          else
+            api_note="未内置 API 地址:首次启动会进入独立服务器设置页,由用户填写服务器地址。"
+          fi
+          printf '%s\n' \
+            "" \
+            "$marker" \
+            "### Unsigned iOS IPA" \
+            "" \
+            "\`${RELEASE_ASSET_BASE}.ipa\` 是无签名 iOS 构建(${IOS_EXPECTED_MARKETING_VERSION} (${IOS_EXPECTED_BUILD_VERSION})),${api_note}" \
+            "" \
+            "- 未签名的 IPA 不能直接安装:非越狱设备需要用你自己的 Apple 开发者证书或免费 Apple ID 重新签名(例如 Xcode、Sideloadly、AltStore)。" \
+            "- 它不是 TestFlight / App Store 包,也没有 provisioning profile、App Store 收据或推送 entitlement。" \
+            "- 下载后用 \`${RELEASE_ASSET_BASE}.ipa.sha256\` 校验完整性:\`shasum -a 256 -c ${RELEASE_ASSET_BASE}.ipa.sha256\`。" \
+            "" \
+            "细节与限制见 \`docs/ios/unsigned-ipa-release.md\`。" \
+            >> "$notes"
+          gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"

@@ -1,8 +1,9 @@
 # BlackBox iOS
 
 BlackBox 的原生 SwiftUI 客户端，最低系统为 iOS 26，当前应用版本为
-`0.5.0 (1)`，Bundle ID 为 `com.henmie.blackbox`。当前发布工程目标是可重复
-验证的无签名 Prod archive；Apple 签名、IPA 导出和 TestFlight 不在本阶段内。
+`0.5.0 (1)`，Bundle ID 为 `com.henmie.blackbox`。当前发布工程目标是可重复验证的
+**无签名** Prod archive 与由它打包的无签名 IPA；Apple 签名、签名导出、TestFlight
+与 App Store 分发不在本阶段内。
 
 ## 环境要求
 
@@ -18,7 +19,7 @@ BlackBox 的原生 SwiftUI 客户端，最低系统为 iOS 26，当前应用版�
 | 配置 | Info.plist | API 地址 | 网络策略 |
 | --- | --- | --- | --- |
 | Dev | `BlackBox/Info-Dev.plist` | `Configs/Dev.xcconfig` 中的 `http://127.0.0.1:8080` | 仅允许显式本地网络访问 |
-| Prod | `BlackBox/Info-Prod.plist` | 归档时通过 `IOS_API_BASE_URL` 注入 | 仅接受绝对 HTTPS URL，不含 ATS 豁免 |
+| Prod | `BlackBox/Info-Prod.plist` | 归档时通过可选的 `IOS_API_BASE_URL` 注入；未设置则留空 | 仅接受绝对 HTTPS URL，不含 ATS 豁免 |
 
 `AppConfiguration` 使用 `URLComponents` 解析 `API_BASE_URL`，拒绝未展开的构建
 变量、嵌入凭据、query、fragment 和非法协议。HTTP 仅可在 Dev plist 明确允许
@@ -32,7 +33,8 @@ iPhone 只声明竖屏；iPad 声明四个方向。两个配置都从构建设�
 Dev 构建（`DEBUG`）的登录页底部有「服务器：…」入口，可输入自定义 API
 地址，保存后立即生效（重建 App 级状态），「恢复默认」回到 Info.plist 注入值。
 校验规则：https 任意地址；http 仅限回环 / 私网（局域网 IP、Tailscale
-CGNAT 段 100.64.0.0/10、`.local`）。Prod 构建无此入口。
+CGNAT 段 100.64.0.0/10、`.local`）。Prod 构建首次启动也会先显示独立的服务器设置页，
+之后可在「设置 › 服务器」中修改。
 
 两种典型用法：
 
@@ -139,7 +141,7 @@ node scripts/social-ui-fixtures.cjs
 
 该用例以 `templates=1` 启动夹具时，还会分别选择日记与动态模板并通过服务端返回的模板 ID 验证绑定；Picker 选择后需按系统导航返回设置页再保存。
 
-## 无签名归档门禁
+## 无签名归档与 IPA 门禁
 
 ```sh
 make ios-archive-gate \
@@ -147,8 +149,34 @@ make ios-archive-gate \
   IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive
 ```
 
-`IOS_API_BASE_URL` 必填。`IOS_ARCHIVE_PATH` 可省略，默认值如上；路径已存在时
-命令会明确失败，不会自动删除。归档使用 `CODE_SIGNING_ALLOWED=NO`。
+`IOS_API_BASE_URL` 可选：省略时归档不内置 API 地址，App 首次启动进入独立服务器
+设置页；提供时必须是绝对 HTTPS 地址。`IOS_ARCHIVE_PATH` 可省略，默认值如上；
+路径已存在时命令会明确失败，不会自动删除。归档使用 `CODE_SIGNING_ALLOWED=NO`。
+
+归档后可以打成无签名 IPA（`Payload/BlackBox.app` 结构 + `.sha256`）：
+
+```sh
+make package-ios-ipa \
+  IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive \
+  IOS_IPA_PATH=build/ios/BlackBox.ipa
+```
+
+打包脚本不看“看起来像未签名”，而是双向断言：无 `_CodeSignature`、无
+`embedded.mobileprovision`、`codesign --verify` 必须失败，并校验 `Payload` 结构、
+符号链接未被展开、可执行位、Bundle ID、版本、API 地址与 ATS。推送 `v*` tag 时
+`.github/workflows/release.yml` 的 `ios-ipa` job 会构建并把该 IPA 上传为 GitHub
+Release asset（除既有 Docker Hub 两个 secret 外不需要其他 secret；Prod API 地址来自
+可选的 Repository **variable** `IOS_API_BASE_URL`，未设置时打包不内置地址的 IPA，
+首次启动进入独立服务器设置页）。
+
+**无签名 IPA 不能直接安装**：非越狱设备必须用你自己的证书重新签名。完整限制、
+GitHub 配置与产物契约见 [无签名 IPA 发布](../docs/ios/unsigned-ipa-release.md)。
+
+打包逻辑可以离线自测（CI 也跑这一条）：
+
+```sh
+./scripts/package-ios-ipa.sh --self-test
+```
 
 门禁依次执行：
 
@@ -167,12 +195,15 @@ make ios-archive-gate \
 make check-ios-contract
 make test-ios
 make archive-ios IOS_API_BASE_URL=https://api.example.com
+make package-ios-ipa
 ```
 
+归档与打包期望的版本默认取自 `ios/project.yml`（`scripts/ios-project-version.sh`）；
+发布流程用 tag 推导值覆盖，tag 与 `project.yml` 不一致时发布会直接失败。
+
 CI 固定 Xcode 26.6 和 XcodeGen 2.46.0，并校验 XcodeGen 发布包的 SHA-256。
-当前 AppIcon 尚未提交，因此 CI 只运行契约检查和 iPhone/iPad 测试；图标落库
-后再启用完整 archive job，并使用保留域名 `https://archive.invalid` 验证配置
-注入。仓库不保存真实生产地址，也不会用占位图绕过归档门禁。
+AppIcon 资产集（`Assets.xcassets/AppIcon.appiconset/`，1024x1024、无 alpha）是归档
+的硬性前提，缺失时归档脚本会直接失败，不会用占位图降级。
 
 AppIcon 的几何规范、三套变体（default / dark / tinted）、提示词、生图落库工具
 （`scripts/ios-appicon.py`）与验收清单见 `docs/ios/appicon.md`。
@@ -236,11 +267,12 @@ Networking 的 token 生命周期、401 串行刷新、幂等写入与 SSE 重�
 
 ## 下一阶段
 
-以下内容不属于 `0.5.0` 无签名归档门禁：
+以下内容不属于当前无签名归档 / IPA 门禁：
 
-- Apple Developer Team、证书、Provisioning Profile、IPA 与 TestFlight
-- Privacy Manifest 与 App Store 元数据
+- Apple Developer Team、证书、Provisioning Profile、签名导出、TestFlight
+- Privacy Manifest 与 App Store Connect 元数据
 - APNs、动态图片、服务端 token 吊销
 - 日记/Hindsight 强化、空态插画与贴纸推荐 UI
 
-签名接入前应先保持本门禁稳定通过，再单独增加签名与分发验证。
+签名接入前应先保持本门禁稳定通过；届时再单独增加签名与分发验证，不能通过放宽
+当前失败语义混入。

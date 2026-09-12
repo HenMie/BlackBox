@@ -39,12 +39,50 @@ struct AppConfiguration: Equatable, Sendable {
         }
         let allowsInsecureLocalAPI = infoDictionary["ALLOW_INSECURE_LOCAL_API"] as? Bool == true
         // Info.plist 注入的地址不允许私网 HTTP(只有回环);
-        // 私网 HTTP 只放行 DEBUG 自定义服务器入口(CustomServerStore)。
+        // 私网 HTTP 只放行 DEBUG 自定义服务器入口(ServerAddressPolicy)。
         apiBaseURL = try Self.validatedBaseURL(
             rawValue,
             allowsInsecureLocalAPI: allowsInsecureLocalAPI,
             allowsPrivateNetworkHTTP: false
         )
+    }
+
+    /// 构建配置里的默认服务器地址。
+    ///
+    /// 缺失 / 未展开的构建变量 / 非法地址都不抛错,只记下原因:启动分流据此转独立
+    /// 设置页(Prod 没有可用默认地址时必须让用户填),绝不静默回退到 localhost。
+    struct DefaultEndpoint: Equatable, Sendable {
+        /// 可沿用的默认地址;nil = 构建没给出可用地址。
+        let url: URL?
+        /// Info.plist 的 `ALLOW_INSECURE_LOCAL_API`(用户输入地址的放行范围用)。
+        let allowsInsecureLocalAPI: Bool
+        /// 无法沿用时的原因。
+        let issue: ConfigurationError?
+    }
+
+    static func defaultEndpoint(infoDictionary: [String: Any]) -> DefaultEndpoint {
+        let allowsInsecureLocalAPI = infoDictionary["ALLOW_INSECURE_LOCAL_API"] as? Bool == true
+        do {
+            let configuration = try Self(infoDictionary: infoDictionary)
+            return DefaultEndpoint(
+                url: configuration.apiBaseURL,
+                allowsInsecureLocalAPI: allowsInsecureLocalAPI,
+                issue: nil
+            )
+        } catch let error as ConfigurationError {
+            return DefaultEndpoint(url: nil, allowsInsecureLocalAPI: allowsInsecureLocalAPI, issue: error)
+        } catch {
+            return DefaultEndpoint(url: nil, allowsInsecureLocalAPI: allowsInsecureLocalAPI, issue: .missingAPIBaseURL)
+        }
+    }
+
+    static func defaultEndpoint(bundle: Bundle = .main) -> DefaultEndpoint {
+        defaultEndpoint(infoDictionary: bundle.infoDictionary ?? [:])
+    }
+
+    /// Info.plist 是否显式允许本地(回环)HTTP 地址。
+    static func allowsInsecureLocalAPI(bundle: Bundle = .main) -> Bool {
+        bundle.infoDictionary?["ALLOW_INSECURE_LOCAL_API"] as? Bool == true
     }
 
     /// 校验一个 API 地址:绝对 http(s)、无嵌入凭据/query/fragment;

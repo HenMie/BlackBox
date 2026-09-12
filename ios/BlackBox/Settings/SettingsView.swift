@@ -23,6 +23,7 @@ struct SettingsView: View {
     @State private var showFeedback = false
     @State private var showDebug = false
     @State private var showBarkSettings = false
+    @State private var showServerSheet = false
     @State private var modelTask: SocialModelTask?
     @State private var showTimezonePicker = false
     @State private var showLogoutConfirm = false
@@ -81,6 +82,12 @@ struct SettingsView: View {
         }
         .sheet(item: $modelTask) { task in
             TaskModelView(task: task, client: appState.client, onSessionExpired: { appState.noteSessionExpired() })
+        }
+        .sheet(isPresented: $showServerSheet) {
+            ServerAddressSheet(
+                defaultURL: AppConfiguration.defaultEndpoint().url,
+                savedRaw: UserDefaults.standard.string(forKey: ServerEndpointStore.lane.savedURLKey)
+            )
         }
         .alert("退出登录?", isPresented: $showLogoutConfirm) {
             Button("退出登录", role: .destructive) {
@@ -228,6 +235,18 @@ struct SettingsView: View {
                 rowLabel("Bark 推送", systemImage: "bell", value: "通知", showsChevron: true)
             }
             .buttonStyle(.plain)
+
+            // 服务器地址:切换即重建 AppState(缓存与登录状态按服务器隔离)。
+            Button { showServerSheet = true } label: {
+                rowLabel(
+                    "服务器",
+                    systemImage: "server.rack",
+                    value: appState.client.baseURL.host() ?? appState.client.baseURL.absoluteString,
+                    showsChevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("换服务器后需要重新登录,本地缓存按服务器分开保存")
         }
     }
 

@@ -105,7 +105,7 @@ final class SocialAcceptanceTests: XCTestCase {
         let error = app.staticTexts["服务器配置无效"]
         try require(error, in: app)
         XCTAssertTrue(app.staticTexts["HTTP API_BASE_URL is allowed only for an explicitly enabled loopback host"].exists)
-        XCTAssertTrue(app.buttons["恢复默认服务器"].exists)
+        XCTAssertTrue(app.buttons["重新设置服务器地址"].exists)
         XCTAssertFalse(app.textFields["邮箱"].exists)
         capture(app, "invalid-server-configuration")
         app.terminate()
