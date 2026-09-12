@@ -322,17 +322,45 @@ pub async fn execute_task(
     let Some(claim) = social_tasks::claim_task(pool, id, Utc::now(), lease).await? else {
         return Ok(());
     };
-    let operation = execute_claim(state, pool, model, &claim);
-    tokio::pin!(operation);
     let renewal = (lease / 3)
         .to_std()
         .map_err(|_| ApiError::internal("Invalid task lease"))?;
+    // The renewal loop must be its own future. Awaiting `renew_claim` inside a
+    // select branch body stops polling the operation for as long as the UPDATE
+    // waits on the row the operation's own open transaction holds; the
+    // operation then never reaches its commit, the row lock is never released
+    // and the renewal waits forever (self-deadlock, observed as an idle-in-
+    // transaction finish with a blocked renew_claim UPDATE). As a concurrent
+    // branch, the operation keeps being polled while the renewal waits.
+    let renew = renew_claim_loop(pool, &claim, lease, renewal);
+    let operation = execute_claim(state, pool, model, &claim);
+    tokio::pin!(renew);
+    tokio::pin!(operation);
+    tokio::select! {
+        // Prefer the operation's own outcome when both settle in the same poll:
+        // a finished transaction already fenced itself on the claim, so a
+        // renewal unblocked by its commit must not report a lost claim for a
+        // task that just completed. A lease lost earlier still aborts here.
+        biased;
+        result=&mut operation=>result,
+        result=&mut renew=>result,
+    }
+}
+
+/// Renews the claim every `renewal` until the lease is lost.
+///
+/// Only returns on failure; the caller cancels the loop by dropping the future
+/// once the operation settles.
+async fn renew_claim_loop(
+    pool: &PgPool,
+    claim: &TaskClaim,
+    lease: Duration,
+    renewal: std::time::Duration,
+) -> Result<(), ApiError> {
     let mut interval = tokio::time::interval(renewal);
     loop {
-        tokio::select! {
-            result=&mut operation=>return result,
-            _=interval.tick()=>social_tasks::renew_claim(pool,&claim,Utc::now(),lease).await?,
-        }
+        interval.tick().await;
+        social_tasks::renew_claim(pool, claim, Utc::now(), lease).await?;
     }
 }
 

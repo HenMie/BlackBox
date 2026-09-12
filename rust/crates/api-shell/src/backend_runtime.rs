@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use blackbox_provider_gateway::{
     ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeGenerationOptions,
@@ -5655,10 +5655,12 @@ async fn run_moments_diary_domain_worker(
 ) -> Result<(), BackendRuntimeError> {
     let plan = build_moments_diary_worker_runtime_plan_from_env()?;
     let state = crate::app::build_app_state_from_config(config)?;
+    let mut cadence =
+        crate::social_worker::WorkerCadence::new(Duration::from_millis(plan.interval_ms));
     let mut iteration = 0usize;
     loop {
         iteration += 1;
-        crate::social_worker::run_once(config, &state, social_kind)
+        let consumed = crate::social_worker::run_once(config, &state, social_kind, &mut cadence)
             .await
             .map_err(|error| {
                 BackendRuntimeError::Worker(format!(
@@ -5672,7 +5674,9 @@ async fn run_moments_diary_domain_worker(
         {
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_millis(plan.interval_ms)).await;
+        if !consumed {
+            tokio::time::sleep(cadence.idle_wait(Instant::now())).await;
+        }
     }
 }
 

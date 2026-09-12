@@ -375,7 +375,7 @@ fn list_conversations_base_query() -> String {
      LEFT(active_stats.last_message_content, 100) AS last_message_content, \
      COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
      c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
-     c.temperature, c.top_p, c.top_k, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
+     c.temperature, c.top_p, c.top_k, c.presence_penalty, c.frequency_penalty, c.seed, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
      c.model_configuration_invalidated_at, \
      COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
        SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -394,7 +394,7 @@ fn conversation_detail_query() -> String {
      c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
      COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
      c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
-     c.temperature, c.top_p, c.top_k, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
+     c.temperature, c.top_p, c.top_k, c.presence_penalty, c.frequency_penalty, c.seed, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
      c.model_configuration_invalidated_at, \
      COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
        SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -442,7 +442,7 @@ fn create_conversation_query() -> &'static str {
          ELSE admin_mp.id END \
        WHERE character.id = $3 AND character.user_id = $2 \
        RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
-         model_preset_id, temperature, top_p, top_k, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
+         model_preset_id, temperature, top_p, top_k, presence_penalty, frequency_penalty, seed, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
          model_configuration_invalidated_at \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
@@ -461,14 +461,14 @@ fn create_conversation_query() -> &'static str {
 fn update_conversation_returning_select_suffix() -> String {
     format!(
         " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id, \
-         model_preset_id, temperature, top_p, top_k, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
+         model_preset_id, temperature, top_p, top_k, presence_penalty, frequency_penalty, seed, max_tokens, reasoning_effort, reasoning_budget, reasoning_enabled, response_format, parallel_tool_calls, thinking_mode, \
          model_configuration_invalidated_at, active_message_id \
      ) \
      SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
        c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
        COALESCE(active_stats.message_count, 0)::BIGINT AS message_count, \
        c.model_preset_id, mp.name AS preset_name, mp.provider, mp.model_name AS model, \
-       c.temperature, c.top_p, c.top_k, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
+       c.temperature, c.top_p, c.top_k, c.presence_penalty, c.frequency_penalty, c.seed, c.max_tokens, c.reasoning_effort, c.reasoning_budget, c.reasoning_enabled, c.response_format, c.parallel_tool_calls, c.thinking_mode, \
        c.model_configuration_invalidated_at, \
        COALESCE(mp.is_enabled AND mp.is_valid AND (mp.provider_config_id IS NULL OR EXISTS (SELECT 1 FROM model_provider_configs provider_config WHERE provider_config.id = mp.provider_config_id AND provider_config.is_enabled = TRUE AND provider_config.is_valid = TRUE)) AND (mp.catalog_provider_id IS NULL OR EXISTS ( \
          SELECT 1 FROM model_catalog_models catalog WHERE catalog.provider_id = mp.catalog_provider_id \
@@ -3567,15 +3567,15 @@ mod tests {
         chat_import_update_head_query, chat_import_update_parent_query, chat_memory_recall_request,
         chat_prompt_template_resolution_query, chat_template_sections_from_rendered,
         chat_template_variable_context, compose_chat_generation_prompt, conversation_create_fields,
-        conversation_delete_inventory_query, conversation_detail_query, conversation_update_fields,
-        create_conversation, create_conversation_query, delete_conversation,
-        delete_conversation_query, delete_relationship_mental_model, expected_import_extension,
-        get_conversation, list_conversations, list_conversations_base_query,
-        message_history_prompt_rows_query, normalized_import_format, nullable_string_value,
-        nullable_uuid_value, owned_conversation_lock_query, parse_import_datetime,
-        parse_lobehub_import, parse_sillytavern_import, plan_chat_import_merge,
-        relationship_mental_model_request, response_from_conversation_row, update_conversation,
-        update_conversation_returning_select_suffix,
+        conversation_delete_inventory_query, conversation_detail_query, conversation_row_from_pg,
+        conversation_update_fields, create_conversation, create_conversation_query,
+        delete_conversation, delete_conversation_query, delete_relationship_mental_model,
+        expected_import_extension, get_conversation, list_conversations,
+        list_conversations_base_query, message_history_prompt_rows_query, normalized_import_format,
+        nullable_string_value, nullable_uuid_value, owned_conversation_lock_query,
+        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
+        plan_chat_import_merge, relationship_mental_model_request, response_from_conversation_row,
+        update_conversation, update_conversation_returning_select_suffix,
     };
     use crate::{
         app::AppState,
@@ -4134,6 +4134,187 @@ mod tests {
         assert!(!joined.contains("UPDATE messages"));
         assert!(!joined.contains("branches/switch"));
         assert!(!joined.contains("regenerate"));
+    }
+
+    #[test]
+    fn conversation_sampling_projection_keeps_columns_decoded_by_conversation_row_from_pg() {
+        // Regression guard for the 0.5.0 create-conversation 500: migration 0014 added
+        // presence_penalty/frequency_penalty/seed, but projections silently dropped them and
+        // `conversation_row_from_pg` panicked on the missing column. Every query that feeds
+        // that decoder must project all three.
+        for query in [
+            list_conversations_base_query(),
+            conversation_detail_query(),
+            create_conversation_query().to_string(),
+            update_conversation_returning_select_suffix(),
+        ] {
+            for column in ["presence_penalty", "frequency_penalty", "seed"] {
+                assert!(
+                    query.contains(column),
+                    "conversation projection must include {column}: {query}"
+                );
+            }
+        }
+    }
+
+    /// Database URL for the conversation sampling regression test.
+    ///
+    /// `DATABASE_URL` is read first because that is the variable CI exports for
+    /// the isolated `blackbox_test` database; `BLACKBOX_TEST_DATABASE_URL` stays
+    /// as the explicit override the other database-backed tests document. There
+    /// is deliberately no hardcoded fallback and no skip path: a missing or
+    /// unreachable database has to fail the test instead of reporting success
+    /// for a test that never ran.
+    fn conversation_sampling_test_database_url() -> String {
+        std::env::var("DATABASE_URL")
+            .or_else(|_| std::env::var("BLACKBOX_TEST_DATABASE_URL"))
+            .expect(
+                "conversation sampling test requires DATABASE_URL or BLACKBOX_TEST_DATABASE_URL",
+            )
+    }
+
+    async fn conversation_sampling_test_pool() -> sqlx::PgPool {
+        let url = conversation_sampling_test_database_url();
+        sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .expect("conversation sampling test database must be reachable")
+    }
+
+    async fn insert_conversation_sampling_fixture(pool: &sqlx::PgPool) -> (Uuid, Uuid, Uuid) {
+        let user_id = Uuid::new_v4();
+        let character_id = Uuid::new_v4();
+        let profile_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, username, timezone, status) \
+             VALUES ($1, $2, 'x', $3, 'UTC', 'active')",
+        )
+        .bind(user_id)
+        .bind(format!("conversation-sampling-{user_id}@example.com"))
+        .bind(format!("conversation-sampling-{user_id}"))
+        .execute(pool)
+        .await
+        .expect("test user should insert");
+        sqlx::query(
+            "INSERT INTO ai_characters (id, user_id, name, is_default) \
+             VALUES ($1, $2, 'Sampling Regression', FALSE)",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("test character should insert");
+        sqlx::query(
+            "INSERT INTO user_profiles (id, user_id, username, is_default) \
+             VALUES ($1, $2, 'Sampling Profile', FALSE)",
+        )
+        .bind(profile_id)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("test user profile should insert");
+        // Create copies the per-task sampling defaults into the conversation row.
+        sqlx::query(
+            "INSERT INTO user_model_profiles \
+             (id, user_id, task_type, model_preset_id, temperature, top_p, top_k, \
+              presence_penalty, frequency_penalty, seed, max_tokens) \
+             VALUES ($1, $2, 'main_chat', NULL, 0.7, 0.9, 40, 0.25, 0.5, 12345, 512)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("test user model profile should insert");
+        (user_id, character_id, profile_id)
+    }
+
+    async fn cleanup_conversation_sampling_user(pool: &sqlx::PgPool, user_id: Uuid) {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(pool)
+            .await
+            .expect("test user cleanup should succeed");
+    }
+
+    #[tokio::test]
+    async fn conversation_sampling_columns_survive_create_list_detail_and_update_sql() {
+        let pool = conversation_sampling_test_pool().await;
+        let (user_id, character_id, profile_id) = insert_conversation_sampling_fixture(&pool).await;
+        let conversation_id = Uuid::new_v4();
+
+        let created = sqlx::query(create_conversation_query())
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(character_id)
+            .bind(Option::<String>::None)
+            .bind(profile_id)
+            .fetch_optional(&pool)
+            .await
+            .expect("create conversation SQL must execute against the migrated schema")
+            .expect("create conversation must return the inserted row");
+        let created = response_from_conversation_row(conversation_row_from_pg(created))
+            .expect("created conversation row must decode");
+        assert_eq!(created.generation_config.presence_penalty, Some(0.25));
+        assert_eq!(created.generation_config.frequency_penalty, Some(0.5));
+        assert_eq!(created.generation_config.seed, Some(12345));
+
+        let detail = sqlx::query(&conversation_detail_query())
+            .bind(conversation_id)
+            .bind(user_id)
+            .fetch_optional(&pool)
+            .await
+            .expect("conversation detail SQL must execute")
+            .expect("conversation detail must return the conversation");
+        let detail = response_from_conversation_row(conversation_row_from_pg(detail))
+            .expect("detail conversation row must decode");
+        assert_eq!(detail.generation_config.presence_penalty, Some(0.25));
+        assert_eq!(detail.generation_config.frequency_penalty, Some(0.5));
+        assert_eq!(detail.generation_config.seed, Some(12345));
+
+        let list_sql = format!(
+            "{} $1 ORDER BY c.updated_at DESC, c.id DESC LIMIT 50",
+            list_conversations_base_query()
+        );
+        let listed = sqlx::query(&list_sql)
+            .bind(user_id)
+            .fetch_all(&pool)
+            .await
+            .expect("list conversations SQL must execute");
+        let listed = listed
+            .into_iter()
+            .map(conversation_row_from_pg)
+            .find(|row| row.id == conversation_id)
+            .expect("listed conversations must include the created row");
+        let listed =
+            response_from_conversation_row(listed).expect("listed conversation row must decode");
+        assert_eq!(listed.generation_config.presence_penalty, Some(0.25));
+        assert_eq!(listed.generation_config.frequency_penalty, Some(0.5));
+        assert_eq!(listed.generation_config.seed, Some(12345));
+
+        let update_sql = format!(
+            "WITH updated AS ( UPDATE conversations SET presence_penalty = $3, \
+             frequency_penalty = $4, seed = $5, updated_at = NOW() \
+             WHERE id = $1 AND user_id = $2{}",
+            update_conversation_returning_select_suffix()
+        );
+        let updated = sqlx::query(&update_sql)
+            .bind(conversation_id)
+            .bind(user_id)
+            .bind(0.75_f64)
+            .bind(-0.5_f64)
+            .bind(99_i64)
+            .fetch_optional(&pool)
+            .await
+            .expect("update conversation SQL must execute")
+            .expect("update conversation must return the updated row");
+        let updated = response_from_conversation_row(conversation_row_from_pg(updated))
+            .expect("updated conversation row must decode");
+        assert_eq!(updated.generation_config.presence_penalty, Some(0.75));
+        assert_eq!(updated.generation_config.frequency_penalty, Some(-0.5));
+        assert_eq!(updated.generation_config.seed, Some(99));
+
+        cleanup_conversation_sampling_user(&pool, user_id).await;
     }
 
     #[test]

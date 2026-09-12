@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use blackbox_provider_gateway::SqlxTextRuntimeResolver;
 use chrono::{Duration, Utc};
 use redis::AsyncCommands;
+use std::time::{Duration as StdDuration, Instant};
 use uuid::Uuid;
 
 use crate::{
@@ -11,6 +12,25 @@ use crate::{
     social_generation::{GatewaySocialTextModel, execute_task},
     social_tasks::{self, QueuePublishError, SocialTaskKind, SocialTaskQueue},
 };
+
+/// Publishes one id-only notification unless the same id is already waiting in
+/// the list.
+///
+/// The durable outbox legitimately re-dispatches a notification for a task whose
+/// earlier notification is still queued (the outbox row is only cleared after a
+/// successful publish), and the worker recovers claims through the database, not
+/// through the list. A bare `LPUSH` therefore grew one duplicate per retry, which
+/// is how a list ends up holding millions of ids for a few thousand queued rows.
+/// Checking and pushing inside one script keeps two publishers from both seeing
+/// "absent", while `receive` keeps draining with `RPOP`, so a lost notification
+/// is still restored by the next outbox dispatch.
+const PUBLISH_UNIQUE_NOTIFICATION_SCRIPT: &str = r#"
+if redis.call("LPOS", KEYS[1], ARGV[1]) then
+    return 0
+end
+redis.call("LPUSH", KEYS[1], ARGV[1])
+return 1
+"#;
 
 /// Versioned notifications contain only task ids. Database claims own recovery;
 /// a lost Redis notification is re-published from the durable outbox.
@@ -55,31 +75,90 @@ impl SocialTaskQueue for RedisSocialTaskQueue {
             .get_multiplexed_async_connection()
             .await
             .map_err(|_| QueuePublishError)?;
-        let _: i64 = connection
-            .lpush(self.name(kind), id.to_string())
+        // A duplicate publish is not an error: the id is already queued, which
+        // is exactly the state the caller wanted to reach.
+        let _: i64 = redis::Script::new(PUBLISH_UNIQUE_NOTIFICATION_SCRIPT)
+            .key(self.name(kind))
+            .arg(id.to_string())
+            .invoke_async(&mut connection)
             .await
             .map_err(|_| QueuePublishError)?;
         Ok(())
     }
 }
 
-pub async fn run_once(
+fn build_queue(
     config: &BackendRuntimeConfig,
     state: &AppState,
-    kind: SocialTaskKind,
-) -> Result<(), ApiError> {
-    let pool = state
-        .db_pool
-        .as_ref()
-        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
-    let queue = RedisSocialTaskQueue {
+) -> Result<RedisSocialTaskQueue, ApiError> {
+    Ok(RedisSocialTaskQueue {
         client: state
             .redis_client
             .clone()
             .ok_or_else(|| ApiError::internal("redis not configured"))?,
         moments_queue: format!("{}:tasks-v1", config.moments_queue_name),
         diary_queue: format!("{}:tasks-v1", config.diary_queue_name),
-    };
+    })
+}
+
+/// Separates the two rates a social worker runs at.
+///
+/// The maintenance pass is what turns a queued task into a Redis notification,
+/// so it stays on the configured interval and is shared by both kinds. Draining
+/// a queue, however, must keep up with whatever the queue already holds: a
+/// queue holding millions of notifications is consumed once per interval when
+/// the loop sleeps unconditionally, which is slower than the rate at which a
+/// backlog is announced. The rule is therefore one line long: run maintenance
+/// only when it is due, keep consuming while work is found, and sleep only when
+/// a consume came back empty.
+pub struct WorkerCadence {
+    interval: StdDuration,
+    last_maintenance: Option<Instant>,
+}
+
+impl WorkerCadence {
+    pub fn new(interval: StdDuration) -> Self {
+        Self {
+            interval,
+            last_maintenance: None,
+        }
+    }
+
+    /// Reports whether the periodic maintenance pass is due, recording this run
+    /// so the next one is a full interval away.
+    pub fn maintenance_due(&mut self, now: Instant) -> bool {
+        if self
+            .last_maintenance
+            .is_none_or(|last| now.duration_since(last) >= self.interval)
+        {
+            self.last_maintenance = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// How long an idle worker sleeps before its next iteration. It never
+    /// outlasts the next maintenance pass, so work announced by maintenance is
+    /// picked up without an extra interval of latency.
+    pub fn idle_wait(&self, now: Instant) -> StdDuration {
+        self.last_maintenance
+            .map(|last| self.interval.saturating_sub(now.duration_since(last)))
+            .unwrap_or(self.interval)
+    }
+}
+
+/// Global side work shared by both kinds; runs on the poll interval rather than
+/// once per consumed task.
+pub async fn run_maintenance(
+    config: &BackendRuntimeConfig,
+    state: &AppState,
+) -> Result<(), ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let queue = build_queue(config, state)?;
     social_tasks::recover_expired_claims(pool, Utc::now()).await?;
     let notification_client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -103,8 +182,24 @@ pub async fn run_once(
             dispatch.failed
         );
     }
+    Ok(())
+}
+
+/// Receives and executes at most one notification. Returns whether one was
+/// consumed, which is what lets the caller keep draining instead of parking on
+/// a non-empty queue.
+pub async fn consume_once(
+    config: &BackendRuntimeConfig,
+    state: &AppState,
+    kind: SocialTaskKind,
+) -> Result<bool, ApiError> {
+    let pool = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let queue = build_queue(config, state)?;
     let Some(id) = queue.receive(kind).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let resolver = SqlxTextRuntimeResolver::new(pool.clone());
     let client = reqwest::Client::new();
@@ -119,5 +214,28 @@ pub async fn run_once(
         encryption_key,
         openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
     };
-    execute_task(state, pool, &model, id, Duration::seconds(60)).await
+    execute_task(state, pool, &model, id, Duration::seconds(60)).await?;
+    Ok(true)
 }
+
+/// One worker iteration: the periodic maintenance pass when it is due, then at
+/// most one consumed task. Returns whether a task was consumed, so the caller
+/// keeps draining instead of parking on a non-empty queue.
+///
+/// Maintenance runs first, so the task it just announced is the one this
+/// iteration can pick up; `Ok(false)` therefore means the queue was empty at
+/// the moment it was polled.
+pub async fn run_once(
+    config: &BackendRuntimeConfig,
+    state: &AppState,
+    kind: SocialTaskKind,
+    cadence: &mut WorkerCadence,
+) -> Result<bool, ApiError> {
+    if cadence.maintenance_due(Instant::now()) {
+        run_maintenance(config, state).await?;
+    }
+    consume_once(config, state, kind).await
+}
+
+#[cfg(test)]
+mod tests;

@@ -2,6 +2,8 @@ use super::*;
 use crate::social_generation::{
     GeneratedSocialText, PreparedSocialModel, SocialTextModel, execute_task,
 };
+use std::sync::Arc;
+use tokio::sync::Notify;
 
 fn scheduler_time(value: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(value)
@@ -1761,5 +1763,145 @@ async fn confirmed_failure_can_retry_without_duplicating_outbox() {
             .await
             .unwrap();
     assert_eq!(count, 1);
+    cleanup(pool, request.user_id).await;
+}
+
+/// Holds the task's row lock from an open transaction while `generate` is in
+/// flight, so `renew_claim` can only finish after the operation itself commits
+/// or rolls back. Releasing that lock requires the operation future to be
+/// polled again.
+struct RowLockModel {
+    pool: PgPool,
+    locked: Arc<Notify>,
+    release: Arc<Notify>,
+    renewed: Arc<Notify>,
+}
+
+#[async_trait]
+impl SocialTextModel for RowLockModel {
+    async fn prepare(
+        &self,
+        user_id: Uuid,
+        kind: SocialTaskKind,
+    ) -> Result<PreparedSocialModel, ApiError> {
+        TextModel {
+            prompts: Default::default(),
+            fail: false,
+        }
+        .prepare(user_id, kind)
+        .await
+    }
+
+    async fn generate(
+        &self,
+        claim: &TaskClaim,
+        _: PreparedSocialModel,
+        _: &str,
+    ) -> Result<GeneratedSocialText, ApiError> {
+        // Mirrors the production shape: the operation owns an open transaction
+        // that holds this task's row while the renewal tries to update it.
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM social_generation_tasks WHERE job_id=$1 FOR UPDATE")
+            .bind(claim.task.id)
+            .fetch_one(tx.as_mut())
+            .await?;
+        self.locked.notify_one();
+        self.release.notified().await;
+        tx.rollback().await?;
+        // Stay in flight until the blocked renewal has actually completed, so
+        // the assertion below observes real progress from both futures.
+        self.renewed.notified().await;
+        Ok(GeneratedSocialText {
+            content: "租约锁竞争下的日记".into(),
+            usage: None,
+        })
+    }
+}
+
+async fn lease_expires_at(pool: &PgPool, task: Uuid) -> Option<DateTime<Utc>> {
+    sqlx::query_scalar("SELECT lease_expires_at FROM social_generation_tasks WHERE job_id=$1")
+        .bind(task)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// True while a backend of this database waits on a row lock for the renewal
+/// UPDATE, i.e. `renew_claim` is blocked by a transaction this worker holds.
+async fn renewal_waits_for_row_lock(pool: &PgPool) -> bool {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() \
+         AND wait_event_type='Lock' AND query LIKE '%lease_expires_at%')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn wait_for_renewal_row_lock(pool: &PgPool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if renewal_waits_for_row_lock(pool).await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("renew_claim never waited on the row lock held by the operation");
+}
+
+async fn wait_for_lease_extension(pool: &PgPool, task: Uuid, claimed: DateTime<Utc>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if lease_expires_at(pool, task)
+            .await
+            .is_some_and(|lease| lease > claimed)
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("renew_claim never extended the lease while the operation was in flight");
+}
+
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL; set BLACKBOX_SOCIAL_TEST_DATABASE_URL"]
+async fn renewal_blocked_on_the_operation_row_still_lets_the_operation_finish() {
+    let (pool, mut request) = fixture().await;
+    request.kind = SocialTaskKind::Moment;
+    request.target_date = None;
+    request.input = json!({"character_id":request.character_id,"trigger_type":"manual"});
+    let task = submit(&pool, &request, "renewal-lock").await;
+    let mut state = crate::app::AppState::test_stub();
+    state.db_pool = Some(pool.clone());
+    let model = RowLockModel {
+        pool: pool.clone(),
+        locked: Arc::new(Notify::new()),
+        release: Arc::new(Notify::new()),
+        renewed: Arc::new(Notify::new()),
+    };
+    let lease = Duration::seconds(3);
+    let execute = execute_task(&state, &pool, &model, task.id, lease);
+    let drive = async {
+        model.locked.notified().await;
+        let claimed = lease_expires_at(&pool, task.id)
+            .await
+            .expect("a claimed task holds a lease");
+        wait_for_renewal_row_lock(&pool).await;
+        // The renewal is blocked on this worker's own row. Only continuing to
+        // poll the operation can release it: the mocked generate is still
+        // suspended here holding the lock.
+        model.release.notify_one();
+        wait_for_lease_extension(&pool, task.id, claimed).await;
+        model.renewed.notify_one();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(execute, drive)
+    })
+    .await
+    .expect("execute_task must keep polling the operation while renew_claim waits on its row");
+    result.unwrap();
+    let finished = get_task(&pool, request.user_id, task.id).await.unwrap();
+    assert_eq!(finished.status, SocialTaskStatus::Completed);
+    assert!(lease_expires_at(&pool, task.id).await.is_none());
     cleanup(pool, request.user_id).await;
 }

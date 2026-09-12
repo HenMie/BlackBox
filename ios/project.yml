@@ -55,6 +55,9 @@ targets:
         Prod:
           INFOPLIST_FILE: BlackBox/Info-Prod.plist
           SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+          # 发布 archive 必须关闭 testability。`make test-ios-prod` 只在测试调用里用
+          # 命令行覆盖 ENABLE_TESTABILITY=YES,不污染 Prod 归档构建。
+          ENABLE_TESTABILITY: NO
     dependencies:
       - package: DesignSystem
       - package: Networking

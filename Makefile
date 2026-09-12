@@ -1,9 +1,10 @@
-.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios archive-ios package-ios-ipa ios-archive-gate
+.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios test-ios-prod archive-ios package-ios-ipa ios-archive-gate
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yml
 BLACKBOX_ENV_FILE ?= .env
 RUST_MANIFEST := rust/Cargo.toml
 IOS_SCHEME_DEV := BlackBox-Dev
+IOS_SCHEME_PROD := BlackBox-Prod
 IOS_PHONE_DESTINATION ?= platform=iOS Simulator,name=iPhone 17,OS=latest
 IOS_TABLET_DESTINATION ?= platform=iOS Simulator,name=iPad Pro 13-inch (M5),OS=latest
 IOS_ARCHIVE_PATH ?= build/ios/BlackBox.xcarchive
@@ -28,6 +29,7 @@ help: ## Show this help
 	@echo "  make test-frontend   Run frontend unit tests"
 	@echo "  make test-e2e        Run Playwright E2E tests"
 	@echo "  make test-ios        Run deterministic Networking and app tests"
+	@echo "  make test-ios-prod   Run Prod-config app unit tests (iPhone + iPad)"
 	@echo "  make archive-ios     Produce and validate an unsigned Prod archive"
 	@echo "  make package-ios-ipa Package that archive into an unsigned IPA + checksum"
 	@echo "  make ios-archive-gate IOS_API_BASE_URL=https://host"
@@ -119,6 +121,16 @@ test-ios: ios-generate ## Run deterministic iOS package and app tests
 	cd ios && xcodebuild -project BlackBox.xcodeproj -scheme $(IOS_SCHEME_DEV) \
 		-destination '$(IOS_PHONE_DESTINATION)' \
 		-destination '$(IOS_TABLET_DESTINATION)' test
+
+test-ios-prod: ios-generate ## Run Prod-config app unit tests (iPhone + iPad)
+	# Prod 归档必须关闭 testability;ENABLE_TESTABILITY=YES 只作为本调用命令行覆盖,
+	# 不写入 ios/project.yml 的 Prod 配置,因此 archive-ios 产物不受影响。
+	cd ios && xcodebuild -project BlackBox.xcodeproj -scheme $(IOS_SCHEME_PROD) \
+		-destination '$(IOS_PHONE_DESTINATION)' \
+		-destination '$(IOS_TABLET_DESTINATION)' \
+		ENABLE_TESTABILITY=YES \
+		-only-testing:BlackBoxTests \
+		test
 
 archive-ios: ios-generate ## Produce and validate an unsigned Prod archive
 	IOS_API_BASE_URL='$(IOS_API_BASE_URL)' IOS_ARCHIVE_PATH='$(IOS_ARCHIVE_PATH)' \
