@@ -230,7 +230,7 @@ private struct AboutView: View {
                     Text("✦")
                         .font(.system(size: 26))
                         .foregroundStyle(Color.bbAccent.opacity(0.18))
-                    Text("BlackBox")
+                    Text("黑匣子")
                         .font(.bbListTitle)
                         .foregroundStyle(Color.bbInk)
                     Text("版本 \(AppVersion.display)")
