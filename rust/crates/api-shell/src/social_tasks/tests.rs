@@ -25,6 +25,7 @@ impl crate::social_notifications::BarkDeliveryPort for BarkFixture {
         _: &str,
         _: &str,
         _: &str,
+        _: Option<&str>,
     ) -> crate::social_notifications::DeliveryOutcome {
         use crate::social_notifications::DeliveryOutcome;
         use std::sync::atomic::Ordering;

@@ -7,11 +7,25 @@ import DesignSystem
 /// 多伙伴弹选择 sheet)。后续新功能(贴纸 / 日历 / 相册等)也落这里。
 /// 入口图标一律 SF Symbols,不用 emoji 当文案。
 struct DiscoverView: View {
+    private struct DiaryDestination: Identifiable, Hashable {
+        let character: CharacterSummary
+        let initialDate: String?
+
+        var id: String { "\(character.id)|\(initialDate ?? "")" }
+    }
+
+    private struct MomentsDestination: Identifiable, Hashable {
+        let token = UUID()
+        let highlightedMomentId: String?
+
+        var id: UUID { token }
+    }
+
     @Environment(AppState.self) private var appState
     @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 28
 
-    @State private var showMoments = false
-    @State private var diaryTarget: CharacterSummary?
+    @State private var momentsDestination: MomentsDestination?
+    @State private var diaryTarget: DiaryDestination?
     @State private var showCharacterPicker = false
     @State private var calendarTarget: CharacterSummary?
     @State private var showCalendarPicker = false
@@ -39,7 +53,7 @@ struct DiscoverView: View {
                             systemImage: "newspaper",
                             showDot: appState.momentsHasNew
                         ) {
-                            showMoments = true
+                            momentsDestination = MomentsDestination(highlightedMomentId: nil)
                         }
                         Divider()
                             .overlay(Color.bbSeparator)
@@ -92,11 +106,11 @@ struct DiscoverView: View {
             .refreshable { await store?.load() }
             .bbPaperBackdrop()
             .navigationTitle("发现")
-            .navigationDestination(isPresented: $showMoments) {
-                MomentsFeedView(hidesTabBar: true)
+            .navigationDestination(item: $momentsDestination) { target in
+                MomentsFeedView(hidesTabBar: true, highlightedMomentId: target.highlightedMomentId)
             }
-            .navigationDestination(item: $diaryTarget) { character in
-                DiaryListView(character: character)
+            .navigationDestination(item: $diaryTarget) { target in
+                DiaryListView(character: target.character, initialDate: target.initialDate)
             }
             .navigationDestination(item: $calendarTarget) { character in
                 CalendarMonthView(character: character)
@@ -104,7 +118,7 @@ struct DiscoverView: View {
             .sheet(isPresented: $showCharacterPicker) {
                 CharacterPickerSheet(title: "看谁的日记", characters: store?.characters ?? []) { character in
                     showCharacterPicker = false
-                    diaryTarget = character
+                    diaryTarget = DiaryDestination(character: character, initialDate: nil)
                 }
             }
             .sheet(isPresented: $showCalendarPicker) {
@@ -116,6 +130,9 @@ struct DiscoverView: View {
             .bbToast($toast)
         }
         .task { await loadCharacters() }
+        .task(id: appState.pendingDeepLink) {
+            await consumeDiscoverDeepLinkIfNeeded()
+        }
     }
 
     // MARK: - 入口行
@@ -172,7 +189,7 @@ struct DiscoverView: View {
         case 0:
             toast = BBToastMessage("还没有伙伴，先去伙伴页创建一个吧")
         case 1:
-            diaryTarget = characters[0]
+            diaryTarget = DiaryDestination(character: characters[0], initialDate: nil)
         default:
             showCharacterPicker = true
         }
@@ -203,6 +220,36 @@ struct DiscoverView: View {
             await store?.load()
         } else if store?.phase == .loaded, store?.characters.isEmpty == true {
             await store?.refreshSilently()
+        }
+    }
+
+    private func consumeDiscoverDeepLinkIfNeeded() async {
+        guard let link = appState.pendingDeepLink else { return }
+        switch link {
+        case let .moments(_, momentId):
+            appState.pendingDeepLink = nil
+            diaryTarget = nil
+            calendarTarget = nil
+            momentsDestination = MomentsDestination(highlightedMomentId: momentId)
+        case let .diary(characterId, date):
+            appState.pendingDeepLink = nil
+            momentsDestination = nil
+            calendarTarget = nil
+            if store == nil || store?.characters.isEmpty == true {
+                await loadCharacters()
+            }
+            if let character = store?.characters.first(where: { $0.id.lowercased() == characterId.lowercased() }) {
+                diaryTarget = DiaryDestination(character: character, initialDate: date)
+            } else {
+                await store?.load()
+                if let character = store?.characters.first(where: { $0.id.lowercased() == characterId.lowercased() }) {
+                    diaryTarget = DiaryDestination(character: character, initialDate: date)
+                } else {
+                    toast = BBToastMessage("未找到对应伙伴的日记")
+                }
+            }
+        case .chat, .settings:
+            break
         }
     }
 }

@@ -13,6 +13,8 @@ struct MomentsFeedView: View {
     /// 伙伴主页推入时的二级页语义(隐藏 Tab 栏);Tab 场景保持 Tab 栏。
     var hidesTabBar = false
     var title = "动态"
+    /// Deep Link 指定高亮定位的动态 ID，首屏加载完成后自动滚动到对应卡片。
+    var highlightedMomentId: String? = nil
 
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,6 +35,7 @@ struct MomentsFeedView: View {
     @State private var isGeneratingMoment = false
     @State private var generationTask: Task<Void, Never>?
     @State private var toast: BBToastMessage?
+    @State private var scrolledToMomentId: String?
 
     private var availableCharacters: [CharacterSummary] {
         guard let store else { return [] }
@@ -190,70 +193,104 @@ struct MomentsFeedView: View {
     }
 
     private var feedList: some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                if isGeneratingMoment {
-                    generatingPill
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                }
-                ForEach(Array(store!.items.enumerated()), id: \.element.id) { index, card in
-                    let cardCharacter = character(for: card)
-                    MomentCardView(
-                        card: card,
-                        character: cardCharacter,
-                        showsIdentityUI: appState.identity.showsIdentityUI,
-                        isLiking: store?.likingIds.contains(card.id) == true,
-                        onLike: { await store?.toggleLike(card) },
-                        draftStore: commentScope(for: card).flatMap { drafts[$0.key] },
-                        replyTasks: store?.replyTasks ?? [:],
-                        replyErrors: store?.replyErrors ?? [:],
-                        retryingReplyIds: store?.retryingReplyIds ?? [],
-                        onRetryReply: { await store?.retryReply(id: $0) },
-                        onRefreshReply: { store?.refreshReplyStatus() },
-                        memoryError: store?.memoryErrors[card.id],
-                        isSyncingMemory: store?.syncingMemoryIds.contains(card.id) == true,
-                        onRetryMemory: { await store?.retryMemorySync(momentId: card.id) },
-                        onRefreshMemory: { store?.refreshMemoryStatus() },
-                        onOpenCharacter: characterFilter == nil
-                            ? cardCharacter.map { target in { characterDetailTarget = target } }
-                            : nil
-                    )
-                    .task(id: commentScope(for: card)?.key) { prepareDraft(for: card) }
-                    .task(id: ReplyObservationKey(active: scenePhase == .active,
-                        ids: card.memorySyncStatus == "completed" && card.memorySyncError == nil ? [] : [card.id],
-                        revision: store?.memoryObservationRevision ?? 0)) {
-                        guard scenePhase == .active else { return }
-                        guard card.memorySyncStatus != "completed" || card.memorySyncError != nil else { return }
-                        await store?.observeMemory(momentId: card.id)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if isGeneratingMoment {
+                        generatingPill
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
-                    .task(id: ReplyObservationKey(active: scenePhase == .active,
-                        ids: card.comments.compactMap(\.replyTaskId), revision: store?.replyObservationRevision ?? 0)) {
-                        guard scenePhase == .active else { return }
-                        guard card.comments.contains(where: { $0.replyTaskId != nil }) else { return }
-                        await store?.observeReplies(momentId: card.id)
-                    }
-                    // 首屏错落入场：appeared 只置真一次，后续刷新/分页插入的卡片不播。
-                    .bbStaggeredEntrance(appeared: appeared, order: min(index, 6), reduceMotion: reduceMotion)
-                    .onAppear {
-                        // 滚到最后一卡预取下一页。
-                        if index == store!.items.count - 1 {
-                            Task { await store?.loadMoreIfAvailable() }
+                    ForEach(Array(store!.items.enumerated()), id: \.element.id) { index, card in
+                        let cardCharacter = character(for: card)
+                        let isHighlighted = highlightedMomentId?.lowercased() == card.id.lowercased()
+                        MomentCardView(
+                            card: card,
+                            character: cardCharacter,
+                            showsIdentityUI: appState.identity.showsIdentityUI,
+                            isLiking: store?.likingIds.contains(card.id) == true,
+                            onLike: { await store?.toggleLike(card) },
+                            draftStore: commentScope(for: card).flatMap { drafts[$0.key] },
+                            replyTasks: store?.replyTasks ?? [:],
+                            replyErrors: store?.replyErrors ?? [:],
+                            retryingReplyIds: store?.retryingReplyIds ?? [],
+                            onRetryReply: { await store?.retryReply(id: $0) },
+                            onRefreshReply: { store?.refreshReplyStatus() },
+                            memoryError: store?.memoryErrors[card.id],
+                            isSyncingMemory: store?.syncingMemoryIds.contains(card.id) == true,
+                            onRetryMemory: { await store?.retryMemorySync(momentId: card.id) },
+                            onRefreshMemory: { store?.refreshMemoryStatus() },
+                            onOpenCharacter: characterFilter == nil
+                                ? cardCharacter.map { target in { characterDetailTarget = target } }
+                                : nil
+                        )
+                        .overlay {
+                            if isHighlighted {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(Color.bbAccent.opacity(0.45), lineWidth: 1.5)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .id(card.id.lowercased())
+                        .task(id: commentScope(for: card)?.key) { prepareDraft(for: card) }
+                        .task(id: ReplyObservationKey(active: scenePhase == .active,
+                            ids: card.memorySyncStatus == "completed" && card.memorySyncError == nil ? [] : [card.id],
+                            revision: store?.memoryObservationRevision ?? 0)) {
+                            guard scenePhase == .active else { return }
+                            guard card.memorySyncStatus != "completed" || card.memorySyncError != nil else { return }
+                            await store?.observeMemory(momentId: card.id)
+                        }
+                        .task(id: ReplyObservationKey(active: scenePhase == .active,
+                            ids: card.comments.compactMap(\.replyTaskId), revision: store?.replyObservationRevision ?? 0)) {
+                            guard scenePhase == .active else { return }
+                            guard card.comments.contains(where: { $0.replyTaskId != nil }) else { return }
+                            await store?.observeReplies(momentId: card.id)
+                        }
+                        // 首屏错落入场：appeared 只置真一次，后续刷新/分页插入的卡片不播。
+                        .bbStaggeredEntrance(appeared: appeared, order: min(index, 6), reduceMotion: reduceMotion)
+                        .onAppear {
+                            // 滚到最后一卡预取下一页。
+                            if index == store!.items.count - 1 {
+                                Task { await store?.loadMoreIfAvailable() }
+                            }
                         }
                     }
+                    if store?.isLoadingMore == true {
+                        ProgressView()
+                            .controlSize(.small)
+                            .padding(.vertical, 8)
+                    }
                 }
-                if store?.isLoadingMore == true {
-                    ProgressView()
-                        .controlSize(.small)
-                        .padding(.vertical, 8)
-                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isGeneratingMoment)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 20)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isGeneratingMoment)
+            .onAppear {
+                appeared = true
+                scrollToHighlightedMomentIfNeeded(using: proxy)
+            }
+            .onChange(of: store?.items.count) { _, _ in
+                scrollToHighlightedMomentIfNeeded(using: proxy)
+            }
         }
-        .onAppear { appeared = true }
+    }
+
+    private func scrollToHighlightedMomentIfNeeded(using proxy: ScrollViewProxy) {
+        guard let rawTarget = highlightedMomentId?.lowercased(),
+              scrolledToMomentId != rawTarget,
+              let items = store?.items,
+              items.contains(where: { $0.id.lowercased() == rawTarget }) else {
+            return
+        }
+        scrolledToMomentId = rawTarget
+        if reduceMotion {
+            proxy.scrollTo(rawTarget, anchor: .top)
+        } else {
+            withAnimation(.easeOut(duration: 0.25)) {
+                proxy.scrollTo(rawTarget, anchor: .top)
+            }
+        }
     }
 
     private func triggerGenerateMoment() {

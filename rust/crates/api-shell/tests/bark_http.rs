@@ -45,8 +45,9 @@ async fn bark_https_preserves_payload_and_distinguishes_acceptance_rejection_and
             .json(&json!({"device_key":"accepted"})).send().await.expect("fixture TLS must connect");
         assert_eq!(probe.status(), reqwest::StatusCode::OK);
         lines.next_line().await.unwrap().unwrap();
+        let deep_link = "blackbox://diary/11111111-2222-3333-4444-555555555555/2026-12-07";
         for mode in ["accepted", "rejected", "mismatch", "gateway", "bad-json", "wrong-success", "redirect", "disconnect", "timeout"] {
-            let outcome = delivery.deliver(&format!("https://bark-test.example.com:{port}/{mode}"), "小禾的日记", "已经保存的内容").await;
+            let outcome = delivery.deliver(&format!("https://bark-test.example.com:{port}/{mode}"), "小禾的日记", "已经保存的内容", Some(deep_link)).await;
             match (mode, outcome) {
                 ("accepted", DeliveryOutcome::Accepted) => {},
                 ("rejected", DeliveryOutcome::Rejected { code: "bark_rejected", .. }) => {},
@@ -57,11 +58,11 @@ async fn bark_https_preserves_payload_and_distinguishes_acceptance_rejection_and
             let raw = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await.unwrap().unwrap().unwrap();
             let request: Value = serde_json::from_str(&raw).unwrap();
             assert_eq!(request, json!({"method":"POST","path":"/push","body":{
-                "device_key":mode,"title":"小禾的日记","body":"已经保存的内容","group":"BlackBox"
+                "device_key":mode,"title":"小禾的日记","body":"已经保存的内容","group":"BlackBox","url":deep_link
             }}));
         }
         for invalid in ["http://bark-test.example.com/key", "https://127.0.0.1/key", "https://name:secret@bark-test.example.com/key"] {
-            assert!(matches!(delivery.deliver(invalid,"title","body").await,
+            assert!(matches!(delivery.deliver(invalid,"title","body",None).await,
                 DeliveryOutcome::Rejected { code:"bark_configuration_invalid", .. }));
         }
         assert!(tokio::time::timeout(Duration::from_millis(100), lines.next_line()).await.is_err(),

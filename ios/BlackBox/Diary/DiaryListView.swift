@@ -5,12 +5,15 @@ import DesignSystem
 /// 按月份阅读日记，加载状态与错误归属到当前月份。
 struct DiaryListView: View {
     let character: CharacterSummary
+    /// Deep Link 传入的指定日期（`YYYY-MM-DD`），首次进入自动定位该月并打开详情。
+    var initialDate: String? = nil
 
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: DiaryStore?
     @State private var detailTarget: DiaryEntrySummary?
+    @State private var hasConsumedInitialDate = false
     @State private var showAutomation = false
     @State private var showDateSelection = false
     @State private var pickerYear = Calendar(identifier: .gregorian).component(.year, from: .now)
@@ -383,6 +386,19 @@ struct DiaryListView: View {
                 memoryEnabled: character.memoryEnabled,
                 onSessionExpired: { appState.noteSessionExpired() }
             )
+        }
+        if let initialDate, !hasConsumedInitialDate {
+            hasConsumedInitialDate = true
+            await reloadMonth(for: initialDate)
+            if let loaded = store?.entries.first(where: { $0.date == initialDate }) {
+                detailTarget = loaded
+            } else if let fetched = try? await appState.client.diaryEntry(
+                characterId: character.id,
+                date: initialDate
+            ) {
+                detailTarget = DiaryEntrySummary(fetched)
+            }
+            return
         }
         await store?.load(timeZone: appState.timezoneSelection.timeZone)
     }

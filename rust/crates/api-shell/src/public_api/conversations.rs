@@ -3411,6 +3411,7 @@ pub(super) async fn run_structured_chat(
         content: row.get("content"),
     };
     let character_name = context.character_name.clone();
+    let conversation_id = request.conversation_id;
     let user_id = request.user_id;
     let assistant_id = request.assistant_message_id;
     let task = ChatSseTask {
@@ -3461,6 +3462,7 @@ pub(super) async fn run_structured_chat(
                 crate::notify::spawn_notify_chat_reply(
                     &pool,
                     user_id,
+                    conversation_id,
                     &character_name,
                     &emitter.content,
                 );

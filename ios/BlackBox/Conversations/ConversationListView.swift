@@ -63,6 +63,9 @@ struct ConversationListView: View {
                     chatTarget = pending
                     Task { await store?.refresh() }
                 }
+                .task(id: appState.pendingDeepLink) {
+                    await consumeChatDeepLinkIfNeeded()
+                }
                 .sheet(isPresented: $showCreateSheet, onDismiss: openPendingChat) {
                     NavigationStack {
                         CharacterFormView(mode: .create) { character, conversationId in
@@ -320,6 +323,53 @@ struct ConversationListView: View {
         chatTarget = pendingChatTarget
         self.pendingChatTarget = nil
         Task { await store?.refresh() }
+    }
+
+    private func consumeChatDeepLinkIfNeeded() async {
+        guard case let .chat(conversationId) = appState.pendingDeepLink else { return }
+        appState.pendingDeepLink = nil
+        if store == nil {
+            await prepareAndLoad()
+        }
+        if let existing = store?.items.first(where: { $0.id.lowercased() == conversationId.lowercased() }) {
+            chatTarget = ChatTarget(
+                conversationId: existing.id,
+                characterId: existing.characterId,
+                characterName: existing.displayName,
+                characterAvatarUrl: existing.characterAvatarUrl,
+                messageCount: existing.messageCount
+            )
+            return
+        }
+        do {
+            let conversation = try await appState.client.getConversation(id: conversationId)
+            let characters = (try? await appState.client.listCharacters()) ?? []
+            let matchedCharacter = characters.first { $0.id.lowercased() == conversation.characterId.lowercased() }
+            let target = ChatTarget(
+                conversationId: conversation.id,
+                characterId: conversation.characterId,
+                characterName: matchedCharacter?.name ?? conversation.title ?? "伙伴",
+                characterAvatarUrl: matchedCharacter?.avatarUrl,
+                messageCount: Int(conversation.messageCount)
+            )
+            if let currentId = appState.identity.current?.id,
+               currentId.lowercased() != conversation.userProfileId.lowercased(),
+               let matchingIdentity = appState.identity.identities.first(where: {
+                   $0.id.lowercased() == conversation.userProfileId.lowercased()
+               }) {
+                appState.identity.switchTo(matchingIdentity)
+                appState.pendingChatOpen = target
+            } else {
+                chatTarget = target
+                Task { await store?.refresh() }
+            }
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch APIError.http(let status, _, _, _) where status == 404 {
+            store?.toast = BBToastMessage("找不到这段对话，可能已被删除")
+        } catch {
+            store?.toast = BBToastMessage("暂时无法打开这段对话，请稍后再试", isError: true)
+        }
     }
 }
 

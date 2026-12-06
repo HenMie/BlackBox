@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -35,7 +35,13 @@ pub enum DeliveryOutcome {
 
 #[async_trait]
 pub trait BarkDeliveryPort: Send + Sync {
-    async fn deliver(&self, url: &str, title: &str, body: &str) -> DeliveryOutcome;
+    async fn deliver(
+        &self,
+        url: &str,
+        title: &str,
+        body: &str,
+        deep_link: Option<&str>,
+    ) -> DeliveryOutcome;
 }
 
 pub struct HttpBarkDelivery<'a> {
@@ -44,7 +50,13 @@ pub struct HttpBarkDelivery<'a> {
 
 #[async_trait]
 impl BarkDeliveryPort for HttpBarkDelivery<'_> {
-    async fn deliver(&self, url: &str, title: &str, body: &str) -> DeliveryOutcome {
+    async fn deliver(
+        &self,
+        url: &str,
+        title: &str,
+        body: &str,
+        deep_link: Option<&str>,
+    ) -> DeliveryOutcome {
         let Ok((base, key)) = crate::notify::split_bark_url(url) else {
             return DeliveryOutcome::Rejected {
                 code: "bark_configuration_invalid",
@@ -54,7 +66,9 @@ impl BarkDeliveryPort for HttpBarkDelivery<'_> {
         let result = self
             .client
             .post(format!("{base}/push"))
-            .json(&crate::notify::bark_push_payload(&key, title, body))
+            .json(&crate::notify::bark_push_payload(
+                &key, title, body, deep_link,
+            ))
             .send()
             .await;
         let response = match result {
@@ -129,6 +143,27 @@ pub async fn enqueue(
     Ok(())
 }
 
+pub(crate) fn deep_link_for_delivery(
+    kind: &str,
+    character_id: Uuid,
+    result_id: Uuid,
+    target_date: Option<NaiveDate>,
+    reply_moment_id: Option<Uuid>,
+) -> Option<String> {
+    match kind {
+        "diary" => Some(crate::notify::diary_deep_link(character_id, target_date)),
+        "moment" => Some(crate::notify::moment_deep_link(
+            character_id,
+            Some(result_id),
+        )),
+        "moment_reply" => Some(crate::notify::moment_deep_link(
+            character_id,
+            reply_moment_id,
+        )),
+        _ => None,
+    }
+}
+
 pub async fn run_once(
     pool: &PgPool,
     port: &dyn BarkDeliveryPort,
@@ -138,8 +173,21 @@ pub async fn run_once(
         .bind(now).execute(pool).await?;
     let token = Uuid::new_v4();
     let mut tx = pool.begin().await?;
-    let row = sqlx::query("SELECT n.id,n.title,n.body,u.bark_url,u.bark_enabled,u.status AS user_status FROM bark_notification_deliveries n JOIN users u ON u.id=n.user_id WHERE n.status='pending' ORDER BY n.created_at,n.id FOR UPDATE OF n SKIP LOCKED LIMIT 1")
-        .fetch_optional(tx.as_mut()).await?;
+    let row = sqlx::query(
+        "SELECT n.id,n.character_id,n.result_id,n.kind,n.title,n.body,
+                t.target_date,i.moment_id AS reply_moment_id,
+                u.bark_url,u.bark_enabled,u.status AS user_status
+         FROM bark_notification_deliveries n
+         JOIN users u ON u.id=n.user_id
+         LEFT JOIN social_generation_tasks t ON t.id=n.task_id
+         LEFT JOIN ai_moment_interactions i ON n.kind='moment_reply' AND i.id=n.result_id
+         WHERE n.status='pending'
+         ORDER BY n.created_at,n.id
+         FOR UPDATE OF n SKIP LOCKED
+         LIMIT 1",
+    )
+    .fetch_optional(tx.as_mut())
+    .await?;
     let Some(row) = row else {
         tx.commit().await?;
         return Ok(());
@@ -166,7 +214,14 @@ pub async fn run_once(
     let url = url.ok_or_else(|| ApiError::internal("Notification address missing"))?;
     let title: String = row.try_get("title")?;
     let body: String = row.try_get("body")?;
-    let sending = port.deliver(&url, &title, &body);
+    let character_id: Uuid = row.try_get("character_id")?;
+    let result_id: Uuid = row.try_get("result_id")?;
+    let kind: String = row.try_get("kind")?;
+    let target_date: Option<NaiveDate> = row.try_get("target_date")?;
+    let reply_moment_id: Option<Uuid> = row.try_get("reply_moment_id")?;
+    let deep_link =
+        deep_link_for_delivery(&kind, character_id, result_id, target_date, reply_moment_id);
+    let sending = port.deliver(&url, &title, &body, deep_link.as_deref());
     tokio::pin!(sending);
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(20));
     let outcome = loop {
@@ -240,4 +295,56 @@ pub async fn retry(
         return Err(ApiError::conflict("Notification is not retryable"));
     }
     Ok(current)
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use uuid::Uuid;
+
+    use super::deep_link_for_delivery;
+
+    #[test]
+    fn deep_link_for_delivery_maps_each_social_kind() {
+        let character_id = Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap();
+        let result_id = Uuid::parse_str("66666666-7777-8888-9999-aaaaaaaaaaaa").unwrap();
+        let moment_id = Uuid::parse_str("bbbbbbbb-cccc-dddd-eeee-ffffffffffff").unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+
+        assert_eq!(
+            deep_link_for_delivery("diary", character_id, result_id, Some(date), None).as_deref(),
+            Some("blackbox://diary/11111111-2222-3333-4444-555555555555/2026-12-07")
+        );
+        assert_eq!(
+            deep_link_for_delivery("diary", character_id, result_id, None, None).as_deref(),
+            Some("blackbox://diary/11111111-2222-3333-4444-555555555555")
+        );
+        assert_eq!(
+            deep_link_for_delivery("moment", character_id, result_id, None, None).as_deref(),
+            Some(
+                "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555&moment_id=66666666-7777-8888-9999-aaaaaaaaaaaa"
+            )
+        );
+        assert_eq!(
+            deep_link_for_delivery(
+                "moment_reply",
+                character_id,
+                result_id,
+                None,
+                Some(moment_id)
+            )
+            .as_deref(),
+            Some(
+                "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555&moment_id=bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+            )
+        );
+        assert_eq!(
+            deep_link_for_delivery("moment_reply", character_id, result_id, None, None).as_deref(),
+            Some("blackbox://moments?character_id=11111111-2222-3333-4444-555555555555")
+        );
+        assert_eq!(
+            deep_link_for_delivery("unknown", character_id, result_id, None, None),
+            None
+        );
+    }
 }

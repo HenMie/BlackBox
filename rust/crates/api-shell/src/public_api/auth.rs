@@ -1008,7 +1008,8 @@ pub async fn test_bark(
     let payload = crate::notify::bark_push_payload(
         &device_key,
         "BlackBox 测试推送",
-        "推送配置成功,事件触发时你会在这里收到通知",
+        "推送配置成功，点按通知可直达黑匣子设置页",
+        Some(crate::notify::SETTINGS_DEEP_LINK),
     );
     let response = reqwest::Client::new()
         .post(format!("{base}/push"))

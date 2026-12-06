@@ -10,11 +10,39 @@
 //! - 后续购入 APNs 证书:在此加 `send_apns` 分支与 users.device_token
 //!   列即可,调用方(事件便捷函数)签名不变。
 
+use chrono::NaiveDate;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 /// Bark 地址长度上限(与 auth 侧校验一致)。
 pub(crate) const BARK_URL_MAX_LEN: usize = 500;
+
+/// 点击通知跳回 BlackBox 设置页的 Deep Link（用于测试推送）。
+pub(crate) const SETTINGS_DEEP_LINK: &str = "blackbox://settings";
+
+/// 生成聊天回复推送的 Deep Link：`blackbox://chat/{conversation_id}`。
+pub(crate) fn chat_deep_link(conversation_id: Uuid) -> String {
+    format!("blackbox://chat/{conversation_id}")
+}
+
+/// 生成日记推送的 Deep Link：`blackbox://diary/{character_id}[/{YYYY-MM-DD}]`。
+pub(crate) fn diary_deep_link(character_id: Uuid, target_date: Option<NaiveDate>) -> String {
+    match target_date {
+        Some(date) => format!("blackbox://diary/{character_id}/{date}"),
+        None => format!("blackbox://diary/{character_id}"),
+    }
+}
+
+/// 生成动态 / 动态回复推送的 Deep Link：
+/// `blackbox://moments?character_id={character_id}[&moment_id={moment_id}]`。
+pub(crate) fn moment_deep_link(character_id: Uuid, moment_id: Option<Uuid>) -> String {
+    match moment_id {
+        Some(moment_id) => {
+            format!("blackbox://moments?character_id={character_id}&moment_id={moment_id}")
+        }
+        None => format!("blackbox://moments?character_id={character_id}"),
+    }
+}
 
 /// 拆分并校验 bark_url:必须是 `https://host[:port]/<device_key>` 形式,
 /// host 拒绝 localhost / 回环 / 私网段。返回 (base_url, device_key),
@@ -52,13 +80,28 @@ pub(crate) fn split_bark_url(url: &str) -> Result<(String, String), String> {
 }
 
 /// POST {base}/push 的请求体(Bark 官方 JSON 接口)。
-pub(crate) fn bark_push_payload(device_key: &str, title: &str, body: &str) -> serde_json::Value {
-    serde_json::json!({
+/// 当提供非空 `deep_link` 时写入 `"url"` 字段，点击 Bark 推送可直接唤起 BlackBox 对应页面。
+pub(crate) fn bark_push_payload(
+    device_key: &str,
+    title: &str,
+    body: &str,
+    deep_link: Option<&str>,
+) -> serde_json::Value {
+    let mut payload = serde_json::json!({
         "device_key": device_key,
         "title": title,
         "body": body,
         "group": "BlackBox",
-    })
+    });
+    if let Some(url) = deep_link.map(str::trim).filter(|value| !value.is_empty())
+        && let Some(object) = payload.as_object_mut()
+    {
+        object.insert(
+            "url".to_string(),
+            serde_json::Value::String(url.to_string()),
+        );
+    }
+    payload
 }
 
 /// 正文摘录:去空白后取前 60 个字符(用户拍板:带伙伴名 + 前 60 字)。
@@ -90,7 +133,13 @@ async fn load_bark(pool: &PgPool, user_id: Uuid) -> Option<(String, bool, bool)>
 }
 
 /// 尽力而为发送(bark 未启用 / URL 未配置直接返回;网络失败仅打日志)。
-pub(crate) async fn send_bark_best_effort(pool: &PgPool, user_id: Uuid, title: &str, body: &str) {
+pub(crate) async fn send_bark_best_effort(
+    pool: &PgPool,
+    user_id: Uuid,
+    title: &str,
+    body: &str,
+    deep_link: Option<&str>,
+) {
     let Some((url, enabled, _)) = load_bark(pool, user_id).await else {
         return;
     };
@@ -104,7 +153,7 @@ pub(crate) async fn send_bark_best_effort(pool: &PgPool, user_id: Uuid, title: &
             return;
         }
     };
-    let payload = bark_push_payload(&device_key, title, body);
+    let payload = bark_push_payload(&device_key, title, body, deep_link);
     let result = reqwest::Client::new()
         .post(format!("{base}/push"))
         .json(&payload)
@@ -128,12 +177,14 @@ pub(crate) async fn send_bark_best_effort(pool: &PgPool, user_id: Uuid, title: &
 pub(crate) fn spawn_notify_chat_reply(
     pool: &PgPool,
     user_id: Uuid,
+    conversation_id: Uuid,
     character_name: &str,
     content: &str,
 ) {
     let pool = pool.clone();
     let character_name = character_name.to_string();
     let content = content.to_string();
+    let deep_link = chat_deep_link(conversation_id);
     tokio::spawn(async move {
         let Some((_, enabled, notify_chat)) = load_bark(&pool, user_id).await else {
             return;
@@ -146,6 +197,7 @@ pub(crate) fn spawn_notify_chat_reply(
             user_id,
             &format!("{character_name} 回复了你"),
             &excerpt(&content, 60),
+            Some(&deep_link),
         )
         .await;
     });
@@ -153,7 +205,13 @@ pub(crate) fn spawn_notify_chat_reply(
 
 #[cfg(test)]
 mod tests {
-    use super::{BARK_URL_MAX_LEN, bark_push_payload, excerpt, split_bark_url};
+    use chrono::NaiveDate;
+    use uuid::Uuid;
+
+    use super::{
+        BARK_URL_MAX_LEN, bark_push_payload, chat_deep_link, diary_deep_link, excerpt,
+        moment_deep_link, split_bark_url,
+    };
 
     #[test]
     fn split_accepts_public_https_with_key() {
@@ -219,11 +277,49 @@ mod tests {
 
     #[test]
     fn payload_carries_group_and_key() {
-        let payload = bark_push_payload("k1", "标题", "正文");
+        let payload = bark_push_payload("k1", "标题", "正文", None);
         assert_eq!(payload["device_key"], "k1");
         assert_eq!(payload["title"], "标题");
         assert_eq!(payload["body"], "正文");
         assert_eq!(payload["group"], "BlackBox");
+        assert!(payload.get("url").is_none());
+    }
+
+    #[test]
+    fn payload_includes_non_blank_deep_link_url() {
+        let with_url = bark_push_payload("k1", "标题", "正文", Some(" blackbox://settings "));
+        assert_eq!(with_url["url"], "blackbox://settings");
+
+        let blank_url = bark_push_payload("k1", "标题", "正文", Some("   "));
+        assert!(blank_url.get("url").is_none());
+    }
+
+    #[test]
+    fn deep_link_builders_format_expected_routes() {
+        let cid = Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap();
+        let mid = Uuid::parse_str("66666666-7777-8888-9999-aaaaaaaaaaaa").unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+
+        assert_eq!(
+            chat_deep_link(cid),
+            "blackbox://chat/11111111-2222-3333-4444-555555555555"
+        );
+        assert_eq!(
+            diary_deep_link(cid, Some(date)),
+            "blackbox://diary/11111111-2222-3333-4444-555555555555/2026-12-07"
+        );
+        assert_eq!(
+            diary_deep_link(cid, None),
+            "blackbox://diary/11111111-2222-3333-4444-555555555555"
+        );
+        assert_eq!(
+            moment_deep_link(cid, Some(mid)),
+            "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555&moment_id=66666666-7777-8888-9999-aaaaaaaaaaaa"
+        );
+        assert_eq!(
+            moment_deep_link(cid, None),
+            "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555"
+        );
     }
 
     #[test]

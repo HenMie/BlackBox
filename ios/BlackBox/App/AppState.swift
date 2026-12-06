@@ -63,6 +63,8 @@ final class AppState {
     var selectedTab: MainTab = .conversations
     /// 「换个身份聊」落点:身份切换 + 会话找/建完成后,由对话 Tab 捡起并推进聊天页。
     var pendingChatOpen: ChatTarget?
+    /// 外部链接（如 Bark 推送通知）落点:由对应 Tab 消费后清零;切号/登出同步清空。
+    var pendingDeepLink: BlackBoxDeepLink?
     /// 动态新内容红点(轻量已读标记,不做精确未读数):feed 最新发布时间
     /// 晚于本地 last_seen 时亮;进发现页 / 打开 feed 即清除。按 user id 隔离。
     private(set) var momentsHasNew = false
@@ -170,6 +172,9 @@ final class AppState {
             return
         }
         authState = .authenticated
+        if let pendingDeepLink {
+            selectedTab = pendingDeepLink.targetTab
+        }
         await checkMomentsUnread()
         guard generation == lifecycleGeneration, !Task.isCancelled else { return }
         await syncTimezoneIfNeeded()
@@ -181,7 +186,22 @@ final class AppState {
         modelContainer = nil
         momentsHasNew = false
         pendingChatOpen = nil
+        pendingDeepLink = nil
         selectedTab = .conversations
+    }
+
+    /// 接收外部 URL（如 Bark 通知点击唤起的 `blackbox://...`）；非法链接静默忽略。
+    func handleIncomingURL(_ url: URL) {
+        guard let link = BlackBoxDeepLink.parse(url) else { return }
+        enqueueDeepLink(link)
+    }
+
+    /// 注入待处理 Deep Link；已认证时立即切到目标 Tab，冷启动待认证完成再落地。
+    func enqueueDeepLink(_ link: BlackBoxDeepLink) {
+        pendingDeepLink = link
+        if authState == .authenticated {
+            selectedTab = link.targetTab
+        }
     }
 
     /// 保存并同步时区。网络失败时本地选择立即生效，并保留待同步状态。

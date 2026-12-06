@@ -27,6 +27,16 @@ struct MainTabView: View {
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(Color.bbAccent)
+        .onChange(of: appState.pendingDeepLink) { _, link in
+            if let link {
+                appState.selectedTab = link.targetTab
+            }
+        }
+        .onAppear {
+            if let link = appState.pendingDeepLink {
+                appState.selectedTab = link.targetTab
+            }
+        }
     }
 }
 

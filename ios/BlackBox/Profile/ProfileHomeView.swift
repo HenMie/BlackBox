@@ -31,6 +31,9 @@ struct ProfileHomeView: View {
                 .bbPaperBackdrop()
                 .navigationTitle("我的")
                 .task { await prepareAndLoad() }
+                .task(id: appState.pendingDeepLink) {
+                    await consumeProfileDeepLinkIfNeeded()
+                }
                 .refreshable {
                     await store?.load()
                     await appState.identity.load()
@@ -313,6 +316,15 @@ struct ProfileHomeView: View {
             )
         }
         await store?.load()
+    }
+
+    private func consumeProfileDeepLinkIfNeeded() async {
+        guard case .settings = appState.pendingDeepLink else { return }
+        appState.pendingDeepLink = nil
+        if store == nil {
+            await prepareAndLoad()
+        }
+        destination = .settings
     }
 }
 

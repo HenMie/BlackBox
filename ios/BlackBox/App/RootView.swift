@@ -12,6 +12,8 @@ struct RootView: View {
     /// 已确认的服务器地址;变即重建 AppState(地址切换按服务器隔离会话与缓存)。
     @State private var resolvedServer: URL?
     @State private var showServerSheet = false
+    /// 冷启动时 `.onOpenURL` 可能先于 `AppState` 创建触发，暂存待 `start` 后移交。
+    @State private var queuedExternalURL: URL?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
     /// 用户保存的服务器地址(Prod 用独立键;Dev 沿用 bb.customApiBaseURL)。
@@ -26,6 +28,9 @@ struct RootView: View {
             .task(id: launchRouteID) { resolveLaunchRoute() }
             .onChange(of: scenePhase) { _, phase in
                 appState?.handleScenePhase(phase)
+            }
+            .onOpenURL { url in
+                handleIncomingURL(url)
             }
             .sheet(isPresented: $showServerSheet) {
                 ServerAddressSheet(
@@ -77,10 +82,22 @@ struct RootView: View {
         resolvedServer = baseURL
         appState = nil
         let state = AppState(client: .init(baseURL: baseURL))
+        if let queued = queuedExternalURL {
+            queuedExternalURL = nil
+            state.handleIncomingURL(queued)
+        }
         appState = state
         Task {
             guard resolvedServer == baseURL else { return }
             await state.start()
+        }
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        if let appState {
+            appState.handleIncomingURL(url)
+        } else {
+            queuedExternalURL = url
         }
     }
 
