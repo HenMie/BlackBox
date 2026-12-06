@@ -12,10 +12,12 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use super::{
+    calendar::{CalendarPromptContext, load_calendar_prompt_context, parse_local_date_from_system},
     error::{ApiError, ErrorBody},
     idempotency,
     middleware::AuthUser,
     prompts::{
+        blocks_reference_calendar_variables, build_preview_system_context,
         build_scope_generation_variable_context, load_scope_template_blocks,
         render_preview_prep_response, rendered_template_sections, resolve_scope_prompt_template_id,
     },
@@ -370,8 +372,9 @@ fn validate_comment_content(content: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+#[cfg(test)]
 fn build_moment_generation_prompt(memory_text: &str) -> String {
-    compose_moment_generation_prompt(memory_text, None)
+    compose_moment_generation_prompt(memory_text, None, None)
 }
 
 /// prompt 拼接的纯逻辑(可单测):模板 system 块非空时接管前导,否则保留
@@ -379,11 +382,19 @@ fn build_moment_generation_prompt(memory_text: &str) -> String {
 fn compose_moment_generation_prompt(
     memory_text: &str,
     sections: Option<&crate::public_api::prompts::RenderedTemplateSections>,
+    calendar_reminder: Option<&str>,
 ) -> String {
-    let system = sections
+    let mut system = sections
         .filter(|sections| !sections.system.is_empty())
         .map(|sections| sections.system.join("\n\n"))
         .unwrap_or_else(|| DEFAULT_MOMENT_PROMPT.to_string());
+    if let Some(reminder) = calendar_reminder
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        system.push_str("\n\n");
+        system.push_str(reminder);
+    }
     let mut user_prompt = if memory_text.trim().is_empty() {
         "（没有特别的记忆记录，发一条日常的朋友圈）".to_string()
     } else {
@@ -415,7 +426,21 @@ pub(crate) async fn build_moment_generation_prompt_with_template(
     timezone: &str,
     memory_text: &str,
 ) -> Result<String, ApiError> {
-    let fallback = || Ok(build_moment_generation_prompt(memory_text));
+    let local_date = build_preview_system_context(pool, timezone)
+        .await
+        .ok()
+        .and_then(|system| parse_local_date_from_system(&system));
+    let calendar_context = match local_date {
+        Some(date) => load_calendar_prompt_context(pool, user_id, character_id, date).await,
+        None => CalendarPromptContext::default(),
+    };
+    let fallback = || {
+        Ok(compose_moment_generation_prompt(
+            memory_text,
+            None,
+            calendar_context.gentle_reminder_block().as_deref(),
+        ))
+    };
     let Some(binding) = sqlx::query(moment_template_binding_query())
         .bind(character_id)
         .bind(user_id)
@@ -435,6 +460,7 @@ pub(crate) async fn build_moment_generation_prompt_with_template(
         return fallback();
     };
     let blocks = load_scope_template_blocks(pool, template_id).await?;
+    let references_calendar = blocks_reference_calendar_variables(&blocks);
     let context = build_scope_generation_variable_context(
         pool,
         user_id,
@@ -442,13 +468,18 @@ pub(crate) async fn build_moment_generation_prompt_with_template(
         &character_name,
         timezone,
         memory_text,
+        Some(&calendar_context),
     )
     .await;
     let rendered = render_preview_prep_response(blocks, context, &HashMap::new());
     let sections = rendered_template_sections(rendered.rendered_blocks);
+    let auto_reminder = (!references_calendar)
+        .then(|| calendar_context.gentle_reminder_block())
+        .flatten();
     Ok(compose_moment_generation_prompt(
         memory_text,
         Some(&sections),
+        auto_reminder.as_deref(),
     ))
 }
 
@@ -1564,7 +1595,7 @@ mod tests {
             system: vec!["你是在为 Alice 记录日常的伙伴。".to_string()],
             role_blocks: vec![("user".to_string(), "口吻：轻快、简短".to_string())],
         };
-        let prompt = compose_moment_generation_prompt("- 一起喝了茶", Some(&sections));
+        let prompt = compose_moment_generation_prompt("- 一起喝了茶", Some(&sections), None);
         assert!(prompt.starts_with("系统：你是在为 Alice 记录日常的伙伴。"));
         assert!(
             !prompt.contains(DEFAULT_MOMENT_PROMPT),
@@ -1581,12 +1612,20 @@ mod tests {
     }
 
     #[test]
+    fn moments_generation_prompt_appends_calendar_reminder_when_provided() {
+        let reminder = "【重要日期提醒】\n即将到来：明天（05月10日）：生日";
+        let prompt = compose_moment_generation_prompt("", None, Some(reminder));
+        assert!(prompt.contains(DEFAULT_MOMENT_PROMPT));
+        assert!(prompt.contains(reminder));
+    }
+
+    #[test]
     fn moments_generation_prompt_keeps_hardcoded_lead_without_system_blocks() {
         let sections = crate::public_api::prompts::RenderedTemplateSections {
             system: vec![],
             role_blocks: vec![("user".to_string(), "补充段".to_string())],
         };
-        let prompt = compose_moment_generation_prompt("", Some(&sections));
+        let prompt = compose_moment_generation_prompt("", Some(&sections), None);
         assert!(
             prompt.contains(DEFAULT_MOMENT_PROMPT),
             "无 system 块时保留硬编码前导"

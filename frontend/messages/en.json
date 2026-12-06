@@ -2113,7 +2113,8 @@
       "user": "User Info",
       "api": "API / Model",
       "memory": "Memory Context",
-      "chat": "Chat Context"
+      "chat": "Chat Context",
+      "calendar": "Calendar & Anniversaries"
     },
     "system": {
       "date": "Current date (YYYY-MM-DD)",
@@ -2139,6 +2140,10 @@
       "recentMessages": "Recent chat messages",
       "currentInput": "Current input",
       "recentSummary": "Recent conversation summary"
+    },
+    "calendar": {
+      "todayAnniversaries": "Today's anniversaries and festivals",
+      "upcomingAnniversaries": "Upcoming anniversaries and festivals in the next 3 days"
     },
     "params": {
       "maxTokens": "Max tokens",

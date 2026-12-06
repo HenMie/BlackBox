@@ -20,15 +20,18 @@ use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::calendar::{
+    CalendarPromptContext, load_calendar_prompt_context, parse_local_date_from_system,
+};
 use super::cursor::{TimestampCursor, decode as decode_cursor, encode as encode_cursor, page_size};
 use super::idempotency::{
     Claim as IdempotencyClaim, claim as claim_idempotency, complete as complete_idempotency,
     request_hash, required_key,
 };
 use super::prompts::{
-    RenderPreviewBlock, RenderPreviewInputBlock, build_preview_system_context,
-    chat_recent_messages_count, load_profile_user_context, render_preview_input_block_from_pg,
-    render_preview_prep_response,
+    RenderPreviewBlock, RenderPreviewInputBlock, blocks_reference_calendar_variables,
+    build_preview_system_context, chat_recent_messages_count, load_profile_user_context,
+    render_preview_input_block_from_pg, render_preview_prep_response,
 };
 use super::{
     error::{ApiError, ErrorBody},
@@ -2142,10 +2145,11 @@ fn compose_chat_generation_prompt(
     recall_context: Option<&str>,
     latest_user_sent_media: bool,
     template: Option<&ChatTemplateSections>,
+    calendar_reminder: Option<&str>,
 ) -> ChatGenerationPrompt {
     // With no resolved template the hardcoded preamble is kept verbatim so
     // unbound users see zero behavior change.
-    let system = template
+    let mut system = template
         .filter(|template| !template.system.is_empty())
         .map(|template| template.system.join("\n\n"))
         .unwrap_or_else(|| {
@@ -2155,6 +2159,13 @@ fn compose_chat_generation_prompt(
             ]
             .join("\n")
         });
+    if let Some(reminder) = calendar_reminder
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        system.push_str("\n\n");
+        system.push_str(reminder);
+    }
     let mut messages = Vec::new();
     if let Some(recall_context) = recall_context
         .map(str::trim)
@@ -2258,6 +2269,7 @@ fn seed_chat_scope_variables() -> HashMap<String, HashMap<String, String>> {
 /// variables. `chat.recent_messages` is built from the already-loaded history
 /// (whose tail is the current user message), honoring the template's
 /// `count` parameter; `memory.chat_hits` carries the recall result.
+#[allow(clippy::too_many_arguments)]
 fn chat_template_variable_context(
     character_name: &str,
     system: HashMap<String, String>,
@@ -2266,6 +2278,7 @@ fn chat_template_variable_context(
     history: &[MessagePromptRow],
     current_input: &str,
     recall_context: Option<&str>,
+    calendar: Option<&CalendarPromptContext>,
 ) -> HashMap<String, HashMap<String, String>> {
     let mut context = seed_chat_scope_variables();
     let system_values = context.entry("system".to_string()).or_default();
@@ -2295,19 +2308,27 @@ fn chat_template_variable_context(
             .or_default()
             .insert("chat_hits".to_string(), recall_context.to_string());
     }
+    if let Some(calendar) = calendar {
+        context
+            .entry("calendar".to_string())
+            .or_default()
+            .extend(calendar.to_variable_map());
+    }
     context
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn build_chat_template_context(
     pool: &PgPool,
     user_id: Uuid,
     context: &ConversationStreamContext,
+    system: HashMap<String, String>,
     blocks: &[RenderPreviewInputBlock],
     history: &[MessagePromptRow],
     parent_message: &ChatGenerationMessage,
     recall_context: Option<&str>,
+    calendar: &CalendarPromptContext,
 ) -> Result<HashMap<String, HashMap<String, String>>, ApiError> {
-    let system = build_preview_system_context(pool, &context.user_timezone).await?;
     // `user.*` must follow the identity bound to the conversation, not the
     // account default profile.
     let user = load_profile_user_context(pool, user_id, context.user_profile_id).await?;
@@ -2320,6 +2341,7 @@ async fn build_chat_template_context(
         history,
         current_input,
         recall_context,
+        Some(calendar),
     ))
 }
 
@@ -2386,34 +2408,56 @@ async fn build_chat_generation_prompt(
     let latest_user_sent_media =
         parent_content.is_empty() && count_message_media(pool, parent_message.id).await? > 0;
 
-    let template = match resolve_chat_prompt_template_id(pool, user_id, context).await? {
-        Some(template_id) => {
-            let blocks = load_chat_template_blocks(pool, template_id).await?;
-            let variable_context = build_chat_template_context(
-                pool,
-                user_id,
-                context,
-                &blocks,
-                &history,
-                parent_message,
-                recall_context,
-            )
-            .await?;
-            // Reuse the preview renderer so runtime substitution stays in
-            // lockstep with what the template editor shows.
-            let rendered = render_preview_prep_response(blocks, variable_context, &HashMap::new());
-            Some(chat_template_sections_from_rendered(
-                rendered.rendered_blocks,
-            ))
+    let system_context = build_preview_system_context(pool, &context.user_timezone)
+        .await
+        .unwrap_or_default();
+    let calendar_context = match parse_local_date_from_system(&system_context) {
+        Some(local_date) => {
+            load_calendar_prompt_context(pool, user_id, context.character_id, local_date).await
         }
-        None => None,
+        None => CalendarPromptContext::default(),
     };
+
+    let (template, template_references_calendar) =
+        match resolve_chat_prompt_template_id(pool, user_id, context).await? {
+            Some(template_id) => {
+                let blocks = load_chat_template_blocks(pool, template_id).await?;
+                let references_calendar = blocks_reference_calendar_variables(&blocks);
+                let variable_context = build_chat_template_context(
+                    pool,
+                    user_id,
+                    context,
+                    system_context,
+                    &blocks,
+                    &history,
+                    parent_message,
+                    recall_context,
+                    &calendar_context,
+                )
+                .await?;
+                // Reuse the preview renderer so runtime substitution stays in
+                // lockstep with what the template editor shows.
+                let rendered =
+                    render_preview_prep_response(blocks, variable_context, &HashMap::new());
+                (
+                    Some(chat_template_sections_from_rendered(
+                        rendered.rendered_blocks,
+                    )),
+                    references_calendar,
+                )
+            }
+            None => (None, false),
+        };
+    let auto_calendar_reminder = (!template_references_calendar)
+        .then(|| calendar_context.gentle_reminder_block())
+        .flatten();
 
     Ok(compose_chat_generation_prompt(
         &history,
         recall_context,
         latest_user_sent_media,
         template.as_ref(),
+        auto_calendar_reminder.as_deref(),
     ))
 }
 
@@ -3673,6 +3717,7 @@ mod tests {
             Some("Alice likes tea"),
             true,
             None,
+            None,
         );
 
         assert_eq!(
@@ -3781,6 +3826,7 @@ mod tests {
             &history,
             "how are you?",
             Some("Alice likes tea"),
+            None,
         );
         let rendered = render_preview_prep_response(
             blocks,
@@ -3794,6 +3840,7 @@ mod tests {
             Some("Alice likes tea"),
             false,
             Some(&sections),
+            None,
         );
 
         assert_eq!(
@@ -3828,6 +3875,7 @@ mod tests {
             &history,
             "hi",
             None,
+            None,
         );
         let rendered = render_preview_prep_response(
             blocks,
@@ -3836,7 +3884,7 @@ mod tests {
         );
         let sections = chat_template_sections_from_rendered(rendered.rendered_blocks);
 
-        let prompt = compose_chat_generation_prompt(&history, None, false, Some(&sections));
+        let prompt = compose_chat_generation_prompt(&history, None, false, Some(&sections), None);
 
         assert!(
             prompt.rendered.starts_with(
@@ -3877,6 +3925,7 @@ mod tests {
             &history,
             "three",
             Some("Alice likes tea"),
+            None,
         );
 
         assert_eq!(context["system"]["character_name"], "Magi");
@@ -3892,6 +3941,89 @@ mod tests {
         // they render as "" instead of leaking raw placeholders.
         assert_eq!(context["memory"]["structured_hits"], "");
         assert_eq!(context["chat"]["recent_summary"], "");
+        assert_eq!(context["calendar"]["today_anniversaries"], "");
+        assert_eq!(context["calendar"]["upcoming_anniversaries"], "");
+    }
+
+    #[test]
+    fn chat_prompt_supports_dual_mode_calendar_injection_without_duplication() {
+        let history = [MessagePromptRow {
+            role: "user".to_string(),
+            content: "早安".to_string(),
+        }];
+        let calendar = super::CalendarPromptContext {
+            today_anniversaries: "相识纪念日（第 2 周年）".to_string(),
+            upcoming_anniversaries: "后天（01月01日）：元旦".to_string(),
+        };
+
+        // 1. 模板未显式引用 calendar.*：自动在 system 末尾附加温和提醒
+        let plain_blocks = vec![template_block(
+            "system",
+            "你是{{system.character_name}}。",
+            true,
+            0,
+        )];
+        assert!(!super::blocks_reference_calendar_variables(&plain_blocks));
+        let plain_ctx = chat_template_variable_context(
+            "小满",
+            std::collections::HashMap::new(),
+            std::collections::HashMap::new(),
+            &plain_blocks,
+            &history,
+            "早安",
+            None,
+            Some(&calendar),
+        );
+        let plain_rendered = render_preview_prep_response(
+            plain_blocks,
+            plain_ctx,
+            &std::collections::HashMap::new(),
+        );
+        let plain_sections = chat_template_sections_from_rendered(plain_rendered.rendered_blocks);
+        let auto_reminder = calendar.gentle_reminder_block();
+        let auto_prompt = compose_chat_generation_prompt(
+            &history,
+            None,
+            false,
+            Some(&plain_sections),
+            auto_reminder.as_deref(),
+        );
+        assert!(auto_prompt.rendered.contains("【重要日期提醒】"));
+        assert!(auto_prompt.rendered.contains("相识纪念日（第 2 周年）"));
+        assert!(auto_prompt.rendered.contains("后天（01月01日）：元旦"));
+
+        // 2. 模板已显式引用 {{calendar.today_anniversaries}}：按模板位置渲染，不重复注入兜底段
+        let custom_blocks = vec![template_block(
+            "system",
+            "你是{{system.character_name}}。今天纪念日：{{calendar.today_anniversaries}}",
+            true,
+            0,
+        )];
+        assert!(super::blocks_reference_calendar_variables(&custom_blocks));
+        let custom_ctx = chat_template_variable_context(
+            "小满",
+            std::collections::HashMap::new(),
+            std::collections::HashMap::new(),
+            &custom_blocks,
+            &history,
+            "早安",
+            None,
+            Some(&calendar),
+        );
+        let custom_rendered = render_preview_prep_response(
+            custom_blocks,
+            custom_ctx,
+            &std::collections::HashMap::new(),
+        );
+        let custom_sections = chat_template_sections_from_rendered(custom_rendered.rendered_blocks);
+        let custom_prompt =
+            compose_chat_generation_prompt(&history, None, false, Some(&custom_sections), None);
+        assert!(
+            custom_prompt
+                .rendered
+                .contains("今天纪念日：相识纪念日（第 2 周年）")
+        );
+        assert!(!custom_prompt.rendered.contains("【重要日期提醒】"));
     }
 
     #[test]

@@ -86,6 +86,9 @@ final class PromptTemplateLogicTests: XCTestCase {
 
     func testVariablePlaceholder() {
         XCTAssertEqual(PromptTemplateLogic.variablePlaceholder(fullKey: "character.name"), "{{character.name}}")
+        XCTAssertEqual(PromptTemplateLogic.namespaceDisplayName("calendar"), "日历与纪念日")
+        XCTAssertEqual(PromptTemplateLogic.variableDisplayName("calendar.today_anniversaries"), "今天的纪念日")
+        XCTAssertEqual(PromptTemplateLogic.variableDisplayName("calendar.upcoming_anniversaries"), "即将到来的纪念日")
     }
 
     // MARK: - 块摘要

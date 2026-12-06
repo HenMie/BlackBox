@@ -177,6 +177,26 @@ pub fn prompt_variable_catalog_contracts() -> PromptVariableCatalogContracts {
                         key: "recent_summary".to_string(),
                         full_key: "chat.recent_summary".to_string(),
                         description_key: "variables.chat.recentSummary".to_string(),
+                        scopes: unified_scopes.clone(),
+                        parameters: None,
+                    },
+                ],
+            },
+            PromptVariableNamespaceContract {
+                namespace: "calendar".to_string(),
+                description_key: "variables.ns.calendar".to_string(),
+                variables: vec![
+                    PromptVariableContract {
+                        key: "today_anniversaries".to_string(),
+                        full_key: "calendar.today_anniversaries".to_string(),
+                        description_key: "variables.calendar.todayAnniversaries".to_string(),
+                        scopes: unified_scopes.clone(),
+                        parameters: None,
+                    },
+                    PromptVariableContract {
+                        key: "upcoming_anniversaries".to_string(),
+                        full_key: "calendar.upcoming_anniversaries".to_string(),
+                        description_key: "variables.calendar.upcomingAnniversaries".to_string(),
                         scopes: unified_scopes,
                         parameters: None,
                     },

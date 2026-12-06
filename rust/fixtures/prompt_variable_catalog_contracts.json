@@ -143,6 +143,26 @@
           "parameters": null
         }
       ]
+    },
+    {
+      "namespace": "calendar",
+      "description_key": "variables.ns.calendar",
+      "variables": [
+        {
+          "key": "today_anniversaries",
+          "full_key": "calendar.today_anniversaries",
+          "description_key": "variables.calendar.todayAnniversaries",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "upcoming_anniversaries",
+          "full_key": "calendar.upcoming_anniversaries",
+          "description_key": "variables.calendar.upcomingAnniversaries",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        }
+      ]
     }
   ]
 }

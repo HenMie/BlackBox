@@ -179,6 +179,7 @@ enum PromptTemplateLogic {
         case "social": "动态与日记"
         case "diary": "日记"
         case "moment": "动态"
+        case "calendar": "日历与纪念日"
         case "api": "模型信息"
         default: namespace
         }
@@ -201,6 +202,8 @@ enum PromptTemplateLogic {
         case "chat.recent_messages": "最近对话"
         case "chat.current_input": "最新消息"
         case "chat.recent_summary": "近期对话摘要"
+        case "calendar.today_anniversaries": "今天的纪念日"
+        case "calendar.upcoming_anniversaries": "即将到来的纪念日"
         case "api.model": "当前模型"
         case "api.provider": "模型服务商"
         default: fullKey

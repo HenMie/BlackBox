@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -611,6 +613,189 @@ fn sort_calendar_items(items: &mut [CalendarItemResponse]) {
             .then_with(|| left.item_type.cmp(&right.item_type))
             .then_with(|| left.title.cmp(&right.title))
     });
+}
+
+/// 即将到来纪念日/节日的提前提醒窗口（天）。
+pub(crate) const UPCOMING_WINDOW_DAYS: i64 = 3;
+
+/// 用于聊天、日记、动态上下文的纪念日与节日摘要。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CalendarPromptContext {
+    pub today_anniversaries: String,
+    pub upcoming_anniversaries: String,
+}
+
+impl CalendarPromptContext {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.today_anniversaries.is_empty() && self.upcoming_anniversaries.is_empty()
+    }
+
+    pub(crate) fn to_variable_map(&self) -> HashMap<String, String> {
+        HashMap::from([
+            (
+                "today_anniversaries".to_string(),
+                self.today_anniversaries.clone(),
+            ),
+            (
+                "upcoming_anniversaries".to_string(),
+                self.upcoming_anniversaries.clone(),
+            ),
+        ])
+    }
+
+    /// 模板未显式引用 `{{calendar.*}}` 变量时的温和自然提醒段落；无重要日期时返回 `None`。
+    pub(crate) fn gentle_reminder_block(&self) -> Option<String> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut lines = vec!["【重要日期提醒】".to_string()];
+        if !self.today_anniversaries.is_empty() {
+            lines.push(format!("今天：{}", self.today_anniversaries));
+        }
+        if !self.upcoming_anniversaries.is_empty() {
+            lines.push(format!("即将到来：{}", self.upcoming_anniversaries));
+        }
+        lines.push("（仅在自然贴合当前话题或氛围时顺带提起，不必刻意打卡或生硬复述）".to_string());
+        Some(lines.join("\n"))
+    }
+}
+
+/// 从 `build_preview_system_context` 产出的 `system.date` (`YYYY-MM-DD`) 解析用户当地日期。
+pub(crate) fn parse_local_date_from_system(system: &HashMap<String, String>) -> Option<NaiveDate> {
+    let raw = system.get("date")?.trim();
+    NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()
+}
+
+fn format_anniversary_entry(
+    title: &str,
+    source_date: NaiveDate,
+    occurrence_date: NaiveDate,
+    note: Option<&str>,
+) -> String {
+    let title = title.trim();
+    let years = occurrence_date.year() - source_date.year();
+    let mut entry = if years > 0 {
+        format!("{title}（第 {years} 周年）")
+    } else {
+        title.to_string()
+    };
+    if let Some(note) = note.map(str::trim).filter(|value| !value.is_empty()) {
+        entry.push('：');
+        entry.push_str(note);
+    }
+    entry
+}
+
+fn format_upcoming_countdown(days_until: i64, occurrence_date: NaiveDate) -> String {
+    let label = match days_until {
+        1 => "明天".to_string(),
+        2 => "后天".to_string(),
+        days => format!("{days} 天后"),
+    };
+    format!(
+        "{label}（{:02}月{:02}日）",
+        occurrence_date.month(),
+        occurrence_date.day()
+    )
+}
+
+/// 纯函数：根据参考日期、角色纪念日列表与节日开关，提取「今天」与「未来 3 天」的重要日期。
+fn build_calendar_prompt_context(
+    reference_date: NaiveDate,
+    anniversaries: &[AnniversaryEventRow],
+    festivals_enabled: bool,
+) -> CalendarPromptContext {
+    let mut today_items: Vec<String> = Vec::new();
+    let mut upcoming_items: Vec<(i64, String, String)> = Vec::new();
+
+    for event in anniversaries {
+        let Some(source_date) = anniversary_date_from_event(event) else {
+            continue;
+        };
+        for target_year in [reference_date.year(), reference_date.year() + 1] {
+            let Some(occurrence) = resolve_anniversary_occurrence_date(source_date, target_year)
+            else {
+                continue;
+            };
+            let delta = (occurrence - reference_date).num_days();
+            if delta == 0 {
+                today_items.push(format_anniversary_entry(
+                    &event.title,
+                    source_date,
+                    occurrence,
+                    event.note.as_deref(),
+                ));
+                break;
+            }
+            if (1..=UPCOMING_WINDOW_DAYS).contains(&delta) {
+                let entry = format_anniversary_entry(
+                    &event.title,
+                    source_date,
+                    occurrence,
+                    event.note.as_deref(),
+                );
+                let label = format_upcoming_countdown(delta, occurrence);
+                upcoming_items.push((delta, event.title.clone(), format!("{label}：{entry}")));
+                break;
+            }
+        }
+    }
+
+    if festivals_enabled {
+        let end_date = reference_date + Duration::days(UPCOMING_WINDOW_DAYS);
+        let mut months = vec![(reference_date.year(), reference_date.month())];
+        let end_ym = (end_date.year(), end_date.month());
+        if !months.contains(&end_ym) {
+            months.push(end_ym);
+        }
+        let mut seen = HashSet::new();
+        for (year, month) in months {
+            for festival in get_festivals_for_month(year, month) {
+                if !seen.insert((festival.date, festival.code)) {
+                    continue;
+                }
+                let delta = (festival.date - reference_date).num_days();
+                if delta == 0 {
+                    today_items.push(festival.title.to_string());
+                } else if (1..=UPCOMING_WINDOW_DAYS).contains(&delta) {
+                    let label = format_upcoming_countdown(delta, festival.date);
+                    upcoming_items.push((
+                        delta,
+                        festival.title.to_string(),
+                        format!("{label}：{}", festival.title),
+                    ));
+                }
+            }
+        }
+    }
+
+    upcoming_items.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+
+    CalendarPromptContext {
+        today_anniversaries: today_items.join("；"),
+        upcoming_anniversaries: upcoming_items
+            .into_iter()
+            .map(|(_, _, formatted)| formatted)
+            .collect::<Vec<_>>()
+            .join("；"),
+    }
+}
+
+/// 加载指定伙伴在 `reference_date` 当天与未来 3 天的纪念日/节日上下文；
+/// 任何数据库或归属异常均优雅降级为空，绝不阻断聊天、日记或动态生成。
+pub(crate) async fn load_calendar_prompt_context(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    reference_date: NaiveDate,
+) -> CalendarPromptContext {
+    let Ok(character) = get_owned_character_row(pool, character_id, user_id).await else {
+        return CalendarPromptContext::default();
+    };
+    let Ok(anniversaries) = load_anniversary_events(pool, user_id, character_id).await else {
+        return CalendarPromptContext::default();
+    };
+    build_calendar_prompt_context(reference_date, &anniversaries, character.festivals_enabled)
 }
 
 async fn get_owned_character_row(
@@ -1433,5 +1618,107 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    fn sample_anniversary(
+        title: &str,
+        event_date: NaiveDate,
+        note: Option<&str>,
+    ) -> super::AnniversaryEventRow {
+        let now = Utc::now();
+        super::AnniversaryEventRow {
+            id: Uuid::new_v4(),
+            created_at: now,
+            updated_at: now,
+            title: title.to_string(),
+            event_date,
+            note: note.map(ToString::to_string),
+            memory_sync_status: "completed".to_string(),
+            memory_operation_id: None,
+            memory_sync_error: None,
+        }
+    }
+
+    #[test]
+    fn calendar_prompt_context_formats_today_upcoming_year_boundary_and_leap_day() {
+        let events = vec![
+            sample_anniversary(
+                "相识纪念日",
+                NaiveDate::from_ymd_opt(2024, 12, 30).unwrap(),
+                Some("一起跨年看海"),
+            ),
+            sample_anniversary(
+                "新年约定",
+                NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+                None,
+            ),
+            sample_anniversary(
+                "太远的事件",
+                NaiveDate::from_ymd_opt(2025, 1, 10).unwrap(),
+                None,
+            ),
+        ];
+
+        // 2026-12-30: 相识纪念日(第 2 周年)为今天，新年约定(2027-01-01，第 2 周年)为后天，元旦节日亦为后天
+        let reference = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+        let ctx = super::build_calendar_prompt_context(reference, &events, true);
+        assert_eq!(
+            ctx.today_anniversaries,
+            "相识纪念日（第 2 周年）：一起跨年看海"
+        );
+        assert!(
+            ctx.upcoming_anniversaries
+                .contains("后天（01月01日）：新年约定（第 2 周年）")
+        );
+        assert!(
+            ctx.upcoming_anniversaries
+                .contains("后天（01月01日）：元旦")
+        );
+        assert!(!ctx.upcoming_anniversaries.contains("太远的事件"));
+
+        let reminder = ctx
+            .gentle_reminder_block()
+            .expect("non-empty context should produce gentle reminder");
+        assert!(reminder.contains("【重要日期提醒】"));
+        assert!(reminder.contains("今天：相识纪念日（第 2 周年）：一起跨年看海"));
+        assert!(reminder.contains("即将到来："));
+
+        // 关闭节日开关时不包含元旦
+        let without_festivals = super::build_calendar_prompt_context(reference, &events, false);
+        assert!(!without_festivals.upcoming_anniversaries.contains("元旦"));
+        assert!(
+            without_festivals
+                .upcoming_anniversaries
+                .contains("新年约定")
+        );
+
+        // 2 月 29 日纪念日在非闰年应落在 2 月 28 日
+        let leap_events = vec![sample_anniversary(
+            "闰日约定",
+            NaiveDate::from_ymd_opt(2024, 2, 29).unwrap(),
+            None,
+        )];
+        let leap_ctx = super::build_calendar_prompt_context(
+            NaiveDate::from_ymd_opt(2026, 2, 28).unwrap(),
+            &leap_events,
+            false,
+        );
+        assert_eq!(leap_ctx.today_anniversaries, "闰日约定（第 2 周年）");
+    }
+
+    #[test]
+    fn calendar_prompt_context_is_empty_on_ordinary_days() {
+        let events = vec![sample_anniversary(
+            "周年日",
+            NaiveDate::from_ymd_opt(2024, 5, 10).unwrap(),
+            None,
+        )];
+        let ctx = super::build_calendar_prompt_context(
+            NaiveDate::from_ymd_opt(2026, 3, 15).unwrap(),
+            &events,
+            false,
+        );
+        assert!(ctx.is_empty());
+        assert!(ctx.gentle_reminder_block().is_none());
     }
 }

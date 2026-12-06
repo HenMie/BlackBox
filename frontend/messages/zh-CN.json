@@ -2113,7 +2113,8 @@
       "user": "用户信息",
       "api": "API / 模型",
       "memory": "记忆上下文",
-      "chat": "聊天上下文"
+      "chat": "聊天上下文",
+      "calendar": "日历与纪念日"
     },
     "system": {
       "date": "当前日期（YYYY-MM-DD）",
@@ -2139,6 +2140,10 @@
       "recentMessages": "最近聊天消息",
       "currentInput": "当前输入",
       "recentSummary": "近期对话摘要"
+    },
+    "calendar": {
+      "todayAnniversaries": "今天的纪念日与节日",
+      "upcomingAnniversaries": "未来 3 天即将到来的纪念日与节日"
     },
     "params": {
       "maxTokens": "最大 Token 数",

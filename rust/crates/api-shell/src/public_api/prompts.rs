@@ -2030,6 +2030,7 @@ async fn build_preview_context(
 ) -> Result<HashMap<String, HashMap<String, String>>, ApiError> {
     let mut system = build_preview_system_context(pool, &user.timezone).await?;
     let effective_character_id = request_character_id.or(template.character_id);
+    let mut calendar = super::calendar::CalendarPromptContext::default();
     if let Some(character_id) = effective_character_id {
         let character_name: Option<String> = sqlx::query_scalar(
             "SELECT name FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1",
@@ -2042,6 +2043,15 @@ async fn build_preview_context(
         if let Some(character_name) = character_name {
             system.insert("character_name".to_string(), character_name);
         }
+        if let Some(local_date) = super::calendar::parse_local_date_from_system(&system) {
+            calendar = super::calendar::load_calendar_prompt_context(
+                pool,
+                user.id,
+                character_id,
+                local_date,
+            )
+            .await;
+        }
     }
 
     Ok(HashMap::from([
@@ -2050,6 +2060,7 @@ async fn build_preview_context(
             "user".to_string(),
             load_preview_user_context(pool, user).await?,
         ),
+        ("calendar".to_string(), calendar.to_variable_map()),
     ]))
 }
 
@@ -2197,6 +2208,33 @@ pub(crate) fn chat_recent_messages_count(blocks: &[RenderPreviewInputBlock]) -> 
         }
     }
     count.clamp(1, MAX_RECENT_MESSAGES_COUNT)
+}
+
+/// 检测启用的模板块是否已显式引用 `{{calendar.today_anniversaries}}` 或
+/// `{{calendar.upcoming_anniversaries}}`。当已显式引用时，调用方不再自动附加
+/// 兜底提醒段落，避免内容重复。
+pub(crate) fn blocks_reference_calendar_variables(blocks: &[RenderPreviewInputBlock]) -> bool {
+    for block in blocks.iter().filter(|block| block.enabled) {
+        let mut search_at = 0;
+        while let Some(relative_start) = block.content[search_at..].find("{{") {
+            let start = search_at + relative_start;
+            match parse_preview_variable_placeholder(&block.content, start) {
+                Some((end, namespace, key, _)) => {
+                    if namespace == "calendar"
+                        && matches!(
+                            key.as_str(),
+                            "today_anniversaries" | "upcoming_anniversaries"
+                        )
+                    {
+                        return true;
+                    }
+                    search_at = end;
+                }
+                None => search_at = start + 2,
+            }
+        }
+    }
+    false
 }
 
 fn render_preview_segments(
@@ -2400,6 +2438,7 @@ pub(crate) async fn build_scope_generation_variable_context(
     character_name: &str,
     timezone: &str,
     memory_text: &str,
+    calendar: Option<&super::calendar::CalendarPromptContext>,
 ) -> HashMap<String, HashMap<String, String>> {
     let mut context = seed_scope_variables(scope);
     let system = build_preview_system_context(pool, timezone)
@@ -2415,6 +2454,12 @@ pub(crate) async fn build_scope_generation_variable_context(
             .entry("memory".to_string())
             .or_default()
             .insert("chat_hits".to_string(), memory_text.to_string());
+    }
+    if let Some(calendar) = calendar {
+        context
+            .entry("calendar".to_string())
+            .or_default()
+            .extend(calendar.to_variable_map());
     }
     context
 }
@@ -5723,5 +5768,43 @@ mod tests {
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[test]
+    fn blocks_reference_calendar_variables_respects_enabled_and_exact_keys() {
+        let make_block = |content: &str, enabled: bool| RenderPreviewInputBlock {
+            block_id: Uuid::new_v4(),
+            role: "system".to_string(),
+            title: "t".to_string(),
+            content: content.to_string(),
+            enabled,
+            order_no: 0,
+        };
+
+        assert!(!super::blocks_reference_calendar_variables(&[make_block(
+            "今天是 {{system.date}}",
+            true
+        )]));
+        assert!(!super::blocks_reference_calendar_variables(&[make_block(
+            "已禁用 {{calendar.today_anniversaries}}",
+            false
+        )]));
+        assert!(!super::blocks_reference_calendar_variables(&[make_block(
+            "未知字段 {{calendar.other_key}}",
+            true
+        )]));
+        assert!(super::blocks_reference_calendar_variables(&[make_block(
+            "今日纪念日：{{calendar.today_anniversaries}}",
+            true
+        )]));
+        assert!(super::blocks_reference_calendar_variables(&[make_block(
+            "即将到来：{{calendar.upcoming_anniversaries}}",
+            true
+        )]));
+        // 含空格的非法占位符不会被渲染器替换，因此不应误判为已显式引用
+        assert!(!super::blocks_reference_calendar_variables(&[make_block(
+            "即将到来：{{ calendar.upcoming_anniversaries }}",
+            true
+        )]));
     }
 }
