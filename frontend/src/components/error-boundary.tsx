@@ -62,20 +62,29 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      const isEn =
+        typeof document !== "undefined" &&
+        document.documentElement.lang.toLowerCase().startsWith("en");
+      const title = isEn ? "Something went wrong" : "页面出现异常";
+      const fallbackMessage = isEn
+        ? "An unexpected error occurred. Please try again."
+        : "发生了意外错误，请重试。";
+      const retryLabel = isEn ? "Try again" : "重试";
+
       return (
         this.props.fallback || (
-          <div className="flex items-center justify-center min-h-screen p-8">
-            <div className="text-center space-y-4">
-              <h2 className="text-xl font-semibold">Something went wrong</h2>
-              <p className="text-muted-foreground">
-                {this.state.error?.message || "An unexpected error occurred."}
+          <div className="flex min-h-screen items-center justify-center p-8">
+            <div className="max-w-md space-y-4 text-center">
+              <h2 className="text-xl font-semibold">{title}</h2>
+              <p className="text-sm text-muted-foreground">
+                {this.state.error?.message || fallbackMessage}
               </p>
               <button
                 type="button"
-                className="px-4 py-2 bg-primary text-primary-foreground rounded-md"
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                 onClick={() => this.setState({ hasError: false })}
               >
-                Try again
+                {retryLabel}
               </button>
             </div>
           </div>

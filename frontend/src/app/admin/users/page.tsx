@@ -137,7 +137,7 @@ export default function AdminUsersPage() {
       setShowCreate(false);
       setCreateForm(EMPTY_CREATE_FORM);
       void refetch();
-      toast.success(tCommon("save"));
+      toast.success(tCommon("saved"));
     } catch (error) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
@@ -223,7 +223,7 @@ export default function AdminUsersPage() {
       await refetchSystemSettings();
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
-      toast.success(tCommon("save"));
+      toast.success(tCommon("saved"));
     } catch (error: unknown) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
@@ -243,41 +243,19 @@ export default function AdminUsersPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
       <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              用户与权限
-            </p>
-            <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("users")}</h1>
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              这里把注册开关、检索、角色和状态整理在同一页里，便于顺着用户生命周期一路看下去。
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("users")}</h1>
           <Button
             size="sm"
             onClick={() => {
               setCreateError("");
               setShowCreate(true);
             }}
-            className="gap-1.5 self-start lg:self-auto"
+            className="gap-1.5"
           >
             <Plus className="size-4" />
             {tUser("createUser")}
           </Button>
-        </div>
-      </section>
-
-      <section className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-foreground">本页适合做什么</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              先确认是否允许公开注册，再按角色、状态或关键词缩小用户列表，最后在单条记录上做角色与状态调整。
-            </p>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground sm:max-w-56">
-            如果只是核对近期异常用户，也可以先筛选再展开右侧操作菜单。
-          </p>
         </div>
       </section>
 
@@ -322,7 +300,7 @@ export default function AdminUsersPage() {
             <div className="py-12 text-center">
               <p className="text-sm font-medium text-foreground">{tUser("noUsers")}</p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                当前筛选条件下没有命中用户，可以调整角色、状态或搜索词后再试。
+                {tUser("noUsersHint")}
               </p>
             </div>
           ) : (

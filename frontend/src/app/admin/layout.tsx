@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { LayoutDashboard, Users, FileText, LogOut, Bot, AlertTriangle, NotebookPen } from "lucide-react";
+import { LayoutDashboard, Users, FileText, LogOut, Bot, AlertTriangle } from "lucide-react";
+import { LocaleSwitcher } from "@/components/locale-switcher";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { useAdminGuard } from "@/hooks/use-admin-guard";
 import { clearTokens } from "@/lib/auth";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,7 +14,7 @@ import { cn } from "@/lib/utils";
 const NAV_ITEMS = [
   { id: "dashboard", path: "/admin", icon: LayoutDashboard, labelKey: "dashboard" },
   { id: "users", path: "/admin/users", icon: Users, labelKey: "users" },
-  { id: "modelPresets", path: "/admin/model-presets", icon: Bot, labelKey: "modelPresets.nav" },
+  { id: "modelPresets", path: "/admin/model-presets", icon: Bot, labelKey: "modelProviders.title" },
   { id: "errors", path: "/admin/errors", icon: AlertTriangle, labelKey: "errorLogs" },
   { id: "logs", path: "/admin/logs", icon: FileText, labelKey: "auditLogs" },
 ] as const;
@@ -40,12 +42,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <aside className="paper-divider relative hidden w-64 shrink-0 flex-col border-r border-paper-border/45 bg-paper/80 px-4 py-5 backdrop-blur-xl md:flex">
         <div className="paper-divider mb-5 border-b border-paper-border/60 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
               <LayoutDashboard className="size-5" />
             </div>
-            <div className="space-y-1">
-              <p className="text-sm font-semibold tracking-[0.02em] text-foreground">{t("title")}</p>
-              <p className="text-xs leading-5 text-muted-foreground">把用户、日志与默认模型整理成一页页可翻阅的工作札记。</p>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold tracking-[0.02em] text-foreground">{t("title")}</p>
+              <p className="truncate text-xs text-muted-foreground">{t("brandName")}</p>
             </div>
           </div>
         </div>
@@ -72,20 +74,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="paper-note mb-4 rounded-[1.35rem] border-transparent px-3 py-3">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-[0.95rem] bg-paper-muted/75 text-primary">
-              <NotebookPen className="size-4" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-foreground">管理侧边札记</p>
-              <p className="text-xs leading-5 text-muted-foreground">先看总览，再按用户、方案、错误与日志逐页收束，不必来回切换。
-              </p>
-            </div>
+        <div className="paper-divider mt-5 space-y-3 border-t border-paper-border/60 pt-4">
+          <div className="flex items-center gap-2">
+            <LocaleSwitcher className="h-9 flex-1" />
+            <ThemeToggle />
           </div>
-        </div>
-
-        <div className="paper-divider mt-5 border-t border-paper-border/60 pt-4">
           <button
             type="button"
             onClick={handleLogout}
@@ -101,13 +94,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <header className="paper-divider border-b border-paper-border/70 bg-surface-header/86 px-4 py-3 backdrop-blur-xl md:hidden">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-            <button type="button" onClick={handleLogout} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9 rounded-full")} aria-label={tn("logout")} title={tn("logout")}>
-              <LogOut className="size-5" />
-            </button>
-            <span className="text-sm font-semibold">{t("title")}</span>
+              <button type="button" onClick={handleLogout} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9 rounded-full")} aria-label={tn("logout")} title={tn("logout")}>
+                <LogOut className="size-5" />
+              </button>
+              <span className="text-sm font-semibold">{t("title")}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <LocaleSwitcher className="h-9 w-[104px]" />
+              <ThemeToggle />
             </div>
           </div>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">把管理动作收成同一册，切页时也能保留上下文。</p>
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>

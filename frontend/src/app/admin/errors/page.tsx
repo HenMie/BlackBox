@@ -10,6 +10,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useAdminErrorLogs, useAdminErrorLogDetail, adminDeleteErrorLogs, adminCleanupErrorLogs, type ErrorLog } from "@/hooks/use-admin-error-logs";
 import { registerSessionReset } from "@/lib/session-reset";
 import { toast } from "sonner";
@@ -25,9 +35,23 @@ const LEVEL_COLORS: Record<string, string> = {
 const LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
 const SOURCES = ["backend", "frontend"] as const;
 
+const LEVEL_LABEL_KEYS: Record<string, string> = {
+  debug: "levelDebug",
+  info: "levelInfo",
+  warning: "levelWarning",
+  error: "levelError",
+  critical: "levelCritical",
+};
+
+const SOURCE_LABEL_KEYS: Record<string, string> = {
+  backend: "sourceBackend",
+  frontend: "sourceFrontend",
+};
+
 export default function AdminErrorLogsPage() {
   const t = useTranslations("admin");
   const tErr = useTranslations("admin.errorTable");
+  const tCommon = useTranslations("common");
   const tPag = useTranslations("admin.pagination");
 
   const [page, setPage] = useState(1);
@@ -37,7 +61,19 @@ export default function AdminErrorLogsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [cleanupDays, setCleanupDays] = useState(30);
+  const [cleanupConfirmOpen, setCleanupConfirmOpen] = useState(false);
+  const [cleaningUp, setCleaningUp] = useState(false);
   const sessionGenerationRef = useRef(0);
+
+  const formatLevelLabel = (level: string) => {
+    const key = LEVEL_LABEL_KEYS[level];
+    return key ? tErr(key as Parameters<typeof tErr>[0]) : level;
+  };
+
+  const formatSourceLabel = (source: string) => {
+    const key = SOURCE_LABEL_KEYS[source];
+    return key ? tErr(key as Parameters<typeof tErr>[0]) : source;
+  };
 
   const { data, loading, refetch } = useAdminErrorLogs({
     page,
@@ -61,6 +97,8 @@ export default function AdminErrorLogsPage() {
         setSelectedId(null);
         setSelectedIds(new Set());
         setCleanupDays(30);
+        setCleanupConfirmOpen(false);
+        setCleaningUp(false);
       }),
     [],
   );
@@ -81,43 +119,43 @@ export default function AdminErrorLogsPage() {
       const res = await adminDeleteErrorLogs({ ids: Array.from(selectedIds) });
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
-      toast.success(`${res.deleted} deleted`);
+      toast.success(tErr("deletedCount", { count: res.deleted }));
       setSelectedIds(new Set());
       void refetch();
     } catch (error) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
-      toast.error(resolveAdminErrorActionError(error, "Delete failed"));
+      toast.error(resolveAdminErrorActionError(error, tCommon("deleteFailed")));
     }
   };
 
   const handleCleanup = async () => {
     const sessionGeneration = sessionGenerationRef.current;
+    setCleaningUp(true);
     try {
       await adminCleanupErrorLogs(cleanupDays);
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
+      setCleanupConfirmOpen(false);
+      setSelectedIds(new Set());
       toast.success(tErr("cleanupSuccess"));
+      void refetch();
     } catch (error) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
-      toast.error(resolveAdminErrorActionError(error, "Cleanup failed"));
+      toast.error(resolveAdminErrorActionError(error, tErr("cleanupFailed")));
+    } finally {
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setCleaningUp(false);
+      }
     }
   };
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
       <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              异常记录
-            </p>
-            <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("errorLogs")}</h1>
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              先用级别、来源和路径缩小范围，再点开细节看完整上下文，让排错像翻阅整理好的故障册。
-            </p>
-          </div>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("errorLogs")}</h1>
           <div className="flex flex-wrap items-center gap-2">
             {selectedIds.size > 0 ? (
               <Button variant="destructive" size="sm" onClick={handleDeleteSelected}>
@@ -125,36 +163,35 @@ export default function AdminErrorLogsPage() {
                 {tErr("deleteSelected")} ({selectedIds.size})
               </Button>
             ) : null}
-            <div className="paper-note flex items-center gap-2 rounded-full border-transparent px-2 py-2">
+            <div className="paper-note flex items-center gap-2 rounded-full border-transparent px-3 py-1.5">
+              <label
+                htmlFor="error-cleanup-days"
+                className="text-xs whitespace-nowrap text-muted-foreground"
+              >
+                {tErr("cleanupRetention")}
+              </label>
               <Input
+                id="error-cleanup-days"
                 type="number"
                 min={1}
                 max={365}
                 value={cleanupDays}
-                onChange={(e) => setCleanupDays(Number(e.target.value) || 30)}
+                onChange={(e) => setCleanupDays(Math.max(1, Math.min(365, Number(e.target.value) || 30)))}
                 aria-label={tErr("cleanupRetention")}
-                className="h-8 w-20 text-xs"
+                className="h-8 w-16 text-xs tabular-nums"
               />
-              <Button variant="outline" size="sm" onClick={handleCleanup}>
+              <span className="text-xs text-muted-foreground">{tErr("cleanupDaysUnit")}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCleanupConfirmOpen(true)}
+                disabled={cleaningUp}
+              >
                 <Clock className="mr-1 size-4" />
                 {tErr("cleanup")}
               </Button>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-foreground">处理建议</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              先批量筛出同一路径或同一来源的错误，再决定是清理、删除还是进入明细继续看堆栈。
-            </p>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground sm:max-w-56">
-            适合和操作日志页一起对照，判断是单点报错还是某次管理动作引发连锁问题。
-          </p>
         </div>
       </section>
 
@@ -164,14 +201,14 @@ export default function AdminErrorLogsPage() {
             <SelectTrigger className="w-[160px]" aria-label={tErr("allLevels")}><SelectValue placeholder={tErr("allLevels")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tErr("allLevels")}</SelectItem>
-              {LEVELS.map((l) => <SelectItem key={l} value={l}>{tErr(`level${l.charAt(0).toUpperCase() + l.slice(1)}` as Parameters<typeof tErr>[0])}</SelectItem>)}
+              {LEVELS.map((l) => <SelectItem key={l} value={l}>{formatLevelLabel(l)}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={sourceFilter} onValueChange={(v) => { setSourceFilter(v === "all" ? "" : v); setPage(1); }}>
             <SelectTrigger className="w-[160px]" aria-label={tErr("allSources")}><SelectValue placeholder={tErr("allSources")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tErr("allSources")}</SelectItem>
-              {SOURCES.map((s) => <SelectItem key={s} value={s}>{tErr(`source${s.charAt(0).toUpperCase() + s.slice(1)}` as Parameters<typeof tErr>[0])}</SelectItem>)}
+              {SOURCES.map((s) => <SelectItem key={s} value={s}>{formatSourceLabel(s)}</SelectItem>)}
             </SelectContent>
           </Select>
           <Input
@@ -194,9 +231,6 @@ export default function AdminErrorLogsPage() {
                 <AlertTriangle className="size-8 text-muted-foreground/60" />
               </div>
               <p className="text-sm font-medium text-foreground">{tErr("noErrors")}</p>
-              <p className="max-w-sm text-center text-sm leading-6 text-muted-foreground">
-                目前没有新的异常条目，这一页会在出现问题时按时间顺序整理好来源、路径与详情入口。
-              </p>
             </div>
           ) : (
             <>
@@ -240,8 +274,8 @@ export default function AdminErrorLogsPage() {
                             />
                           </td>
                           <td className="px-4 py-4 text-xs text-muted-foreground whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
-                          <td className="px-4 py-4"><Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge></td>
-                          <td className="px-4 py-4 text-xs text-muted-foreground">{log.source}</td>
+                          <td className="px-4 py-4"><Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{formatLevelLabel(log.level)}</Badge></td>
+                          <td className="px-4 py-4 text-xs text-muted-foreground">{formatSourceLabel(log.source)}</td>
                           <td className="px-4 py-4 max-w-[180px] truncate font-mono text-xs text-muted-foreground">{log.path || "—"}</td>
                           <td className="px-4 py-4 max-w-[320px] truncate text-xs text-muted-foreground">{log.message}</td>
                           <td className="px-4 py-4 font-mono text-xs text-muted-foreground">{log.status_code ?? "—"}</td>
@@ -273,10 +307,10 @@ export default function AdminErrorLogsPage() {
                   return (
                     <div key={log.id} className="space-y-3 px-4 py-4 active:bg-paper-muted/35" role="listitem">
                       <div className="flex items-center justify-between gap-3">
-                        <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge>
+                        <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{formatLevelLabel(log.level)}</Badge>
                         <span className="rounded-full bg-paper-muted/55 px-2.5 py-1 text-[11px] text-muted-foreground">{new Date(log.created_at).toLocaleString()}</span>
                       </div>
-                      <p className="text-xs text-muted-foreground">{log.source} · {log.path || "—"}</p>
+                      <p className="text-xs text-muted-foreground">{formatSourceLabel(log.source)} · {log.path || "—"}</p>
                       <p className="text-sm">{log.message}</p>
                       <div className="flex items-center justify-between gap-3">
                         <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
@@ -357,9 +391,6 @@ export default function AdminErrorLogsPage() {
             </div>
           ) : detail ? (
             <div className="space-y-4 text-sm">
-              <div className="rounded-[1rem] bg-paper-muted/35 px-4 py-3 text-xs leading-6 text-muted-foreground">
-                先看消息与堆栈，再往下看完整 JSON，便于复制上下文给后端或排查脚本。
-              </div>
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground">{tErr("message")}</p>
                 <p>{detail.message}</p>
@@ -375,6 +406,37 @@ export default function AdminErrorLogsPage() {
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={cleanupConfirmOpen}
+        onOpenChange={(open) => {
+          if (!cleaningUp) {
+            setCleanupConfirmOpen(open);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tErr("cleanup")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tErr("cleanupConfirm", { days: cleanupDays })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={cleaningUp}>{tCommon("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleCleanup();
+              }}
+              disabled={cleaningUp}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {tCommon("confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

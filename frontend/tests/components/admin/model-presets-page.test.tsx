@@ -1,14 +1,29 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const refreshProviders = vi.fn();
 const refreshModels = vi.fn();
+const toastSuccess = vi.fn();
+const toastError = vi.fn();
+const createAdminModelEntryMock = vi.fn();
+const createAdminModelProviderMock = vi.fn();
+const deleteAdminModelEntryMock = vi.fn();
+const deleteAdminModelProviderMock = vi.fn();
+const updateAdminModelEntryMock = vi.fn();
+const updateAdminModelProviderMock = vi.fn();
+const validateAdminModelProviderMock = vi.fn();
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}.${Object.values(values).join(".")}` : key,
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: {
+    success: (...args: unknown[]) => toastSuccess(...args),
+    error: (...args: unknown[]) => toastError(...args),
+  },
+}));
 vi.mock("@/hooks/use-admin-model-providers", () => ({
   useAdminModelProviders: () => ({
     providers: [{ id: "provider-1", provider_key: "openai", display_name: "OpenAI", adapter_kind: "openai", base_url: "https://api.openai.com/v1", key_hint: "sk-...1234", is_enabled: true, is_valid: true, catalog_provider_id: "openai", model_count: 2, created_at: "2026-01-01", updated_at: "2026-01-01" }],
@@ -17,18 +32,18 @@ vi.mock("@/hooks/use-admin-model-providers", () => ({
     refresh: refreshProviders,
   }),
   useAdminModelEntries: () => ({
-    models: [{ id: "model-1", provider_config_id: "provider-1", provider_key: "openai", provider_display_name: "OpenAI", name: "GPT-5.6 Sol", model_name: "gpt-5.6-sol", catalog_provider_id: null, catalog_model_id: null, preset_type: "text", max_output_tokens: 65535, capabilities: { temperature: true }, is_enabled: true, is_valid: true, catalog_available: true, input_price_per_million: 4, cache_write_input_price_per_million: 0, cache_read_input_price_per_million: 0, output_price_per_million: 20, created_at: "2026-01-01", updated_at: "2026-01-01" }],
+    models: [{ id: "model-1", provider_config_id: "provider-1", provider_key: "openai", provider_display_name: "OpenAI", name: "GPT-5.6 Terra", model_name: "gpt-5.6-terra", catalog_provider_id: null, catalog_model_id: null, preset_type: "text", max_output_tokens: 65535, capabilities: { temperature: true }, is_enabled: true, is_valid: true, catalog_available: true, input_price_per_million: 4, cache_write_input_price_per_million: 0, cache_read_input_price_per_million: 0, output_price_per_million: 20, created_at: "2026-01-01", updated_at: "2026-01-01" }],
     loading: false,
     error: null,
     refresh: refreshModels,
   }),
-  createAdminModelEntry: vi.fn(),
-  createAdminModelProvider: vi.fn(),
-  deleteAdminModelEntry: vi.fn(),
-  deleteAdminModelProvider: vi.fn(),
-  updateAdminModelEntry: vi.fn(),
-  updateAdminModelProvider: vi.fn(),
-  validateAdminModelProvider: vi.fn(),
+  createAdminModelEntry: (...args: unknown[]) => createAdminModelEntryMock(...args),
+  createAdminModelProvider: (...args: unknown[]) => createAdminModelProviderMock(...args),
+  deleteAdminModelEntry: (...args: unknown[]) => deleteAdminModelEntryMock(...args),
+  deleteAdminModelProvider: (...args: unknown[]) => deleteAdminModelProviderMock(...args),
+  updateAdminModelEntry: (...args: unknown[]) => updateAdminModelEntryMock(...args),
+  updateAdminModelProvider: (...args: unknown[]) => updateAdminModelProviderMock(...args),
+  validateAdminModelProvider: (...args: unknown[]) => validateAdminModelProviderMock(...args),
 }));
 vi.mock("@/hooks/use-admin-model-catalog", () => ({ useAdminModelCatalog: () => ({ models: [{ provider_id: "openai", provider_name: "OpenAI", name: "Catalog model", model_id: "catalog-model" }], loading: false, error: null, refresh: vi.fn(), syncNow: vi.fn() }) }));
 vi.mock("@/hooks/use-admin-model-presets", () => ({ useAdminModelPresets: () => ({ presets: [], loading: false, error: null, refresh: vi.fn() }) }));
@@ -36,16 +51,35 @@ vi.mock("@/components/admin/hindsight-environment-section", () => ({ HindsightEn
 vi.mock("@/components/admin/model-task-defaults-section", () => ({ ModelTaskDefaultsSection: () => <div /> }));
 
 import AdminModelPresetsPage from "@/app/admin/model-presets/page";
-import { createAdminModelEntry } from "@/hooks/use-admin-model-providers";
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 describe("AdminModelPresetsPage", () => {
-  beforeEach(() => { refreshProviders.mockReset(); refreshModels.mockReset(); });
+  beforeEach(() => {
+    refreshProviders.mockReset().mockResolvedValue(undefined);
+    refreshModels.mockReset().mockResolvedValue(undefined);
+    toastSuccess.mockReset();
+    toastError.mockReset();
+    createAdminModelEntryMock.mockReset().mockResolvedValue({});
+    createAdminModelProviderMock.mockReset().mockResolvedValue({ id: "provider-2" });
+    deleteAdminModelEntryMock.mockReset().mockResolvedValue({});
+    deleteAdminModelProviderMock.mockReset().mockResolvedValue({});
+    updateAdminModelEntryMock.mockReset().mockResolvedValue({});
+    updateAdminModelProviderMock.mockReset().mockResolvedValue({ id: "provider-1" });
+    validateAdminModelProviderMock.mockReset();
+  });
 
   it("organizes provider credentials and models in one workspace", () => {
     render(<AdminModelPresetsPage />);
     expect(screen.getAllByText("OpenAI").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("GPT-5.6 Sol")).toBeInTheDocument();
-    expect(screen.getByText("gpt-5.6-sol")).toBeInTheDocument();
+    expect(screen.getByText("GPT-5.6 Terra")).toBeInTheDocument();
+    expect(screen.getByText("gpt-5.6-terra")).toBeInTheDocument();
     expect(document.querySelector('input[type="password"]')).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "addModel" })).toBeInTheDocument();
   });
@@ -53,8 +87,88 @@ describe("AdminModelPresetsPage", () => {
   it("imports by catalog identity so the server owns capability and price mapping", async () => {
     render(<AdminModelPresetsPage />);
     fireEvent.click(screen.getByRole("button", { name: "import" }));
-    await waitFor(() => expect(createAdminModelEntry).toHaveBeenCalledWith("provider-1", {
+    await waitFor(() => expect(createAdminModelEntryMock).toHaveBeenCalledWith("provider-1", {
       name: "Catalog model", model_id: "catalog-model", catalog_provider_id: "openai", catalog_model_id: "catalog-model", is_enabled: true,
     }));
+  });
+
+  it("uses AlertDialog instead of window.confirm when deleting providers and models", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm");
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "deleteProvider" }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(deleteAdminModelProviderMock).not.toHaveBeenCalled();
+
+    const providerDialog = await screen.findByRole("alertdialog");
+    expect(within(providerDialog).getByText("deleteConfirm.OpenAI")).toBeInTheDocument();
+    await user.click(within(providerDialog).getByRole("button", { name: "delete" }));
+    await waitFor(() => expect(deleteAdminModelProviderMock).toHaveBeenCalledWith("provider-1"));
+
+    await user.click(screen.getByRole("button", { name: "deleteModel.GPT-5.6 Terra" }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(deleteAdminModelEntryMock).not.toHaveBeenCalled();
+
+    const modelDialog = await screen.findByRole("alertdialog");
+    expect(within(modelDialog).getByText("modelDeleteConfirm.GPT-5.6 Terra")).toBeInTheDocument();
+    await user.click(within(modelDialog).getByRole("button", { name: "delete" }));
+    await waitFor(() => expect(deleteAdminModelEntryMock).toHaveBeenCalledWith("provider-1", "model-1"));
+
+    confirmSpy.mockRestore();
+  });
+
+  it("reports invalid extensions JSON without trapping the model save button in loading", async () => {
+    const user = userEvent.setup();
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "addModel" }));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByLabelText("topK")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("reasoningBudget")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("responseFormat")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("providerExtensionsJson")).toBeInTheDocument();
+    expect(within(dialog).getByText("parallelToolCalls")).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText("modelDisplayName"), "GPT-5.6 Terra");
+    await user.type(within(dialog).getByLabelText("modelId"), "gpt-5.6-terra");
+
+    const extensionsField = within(dialog).getByLabelText("providerExtensionsJson");
+    fireEvent.change(extensionsField, { target: { value: "{invalid json" } });
+
+    const saveButton = within(dialog).getByRole("button", { name: "save" });
+    await user.click(saveButton);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("invalidExtensionsJson");
+    expect(toastError).toHaveBeenCalledWith("invalidExtensionsJson");
+    expect(createAdminModelEntryMock).not.toHaveBeenCalled();
+    expect(saveButton).not.toBeDisabled();
+
+    fireEvent.change(extensionsField, { target: { value: "{\"tier\":\"fast\"}" } });
+    await user.click(saveButton);
+
+    await waitFor(() => expect(createAdminModelEntryMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("tracks savingProvider state during inline provider save", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<{ id: string }>();
+    updateAdminModelProviderMock.mockReturnValueOnce(saveRequest.promise);
+
+    render(<AdminModelPresetsPage />);
+
+    const saveButton = screen.getByRole("button", { name: "save" });
+    await user.click(saveButton);
+
+    await waitFor(() => expect(saveButton).toBeDisabled());
+
+    await act(async () => {
+      saveRequest.resolve({ id: "provider-1" });
+      await saveRequest.promise;
+    });
+
+    await waitFor(() => expect(saveButton).not.toBeDisabled());
+    expect(toastSuccess).toHaveBeenCalledWith("saved");
   });
 });

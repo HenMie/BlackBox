@@ -73,17 +73,9 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
-      <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-6 shadow-none">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              管理总览
-            </p>
-            <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("dashboard")}</h1>
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              先看今天的波动，再顺着最近活动往下翻，像翻一本按时间整理好的后台工作簿。
-            </p>
-          </div>
+      <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("dashboard")}</h1>
           <div className="grid gap-3 sm:grid-cols-2 lg:w-[24rem]">
             <Link href="/admin/errors" className="paper-note rounded-[1.3rem] border-transparent px-4 py-3 transition-colors hover:bg-paper-strong/90">
               <p className="text-xs text-muted-foreground">{t("errorLogs")}</p>
@@ -102,21 +94,6 @@ export default function AdminDashboardPage() {
               <p className="mt-2 text-xs text-muted-foreground">{t("recentActivity")}</p>
             </Link>
           </div>
-        </div>
-      </section>
-
-      <section className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)]">
-        <div className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
-          <p className="text-sm font-medium text-foreground">今日收束顺序</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            先看用户与活跃度，再核对错误和操作记录；如果某项数字跳动，下面的最近活动会给出上下文。
-          </p>
-        </div>
-        <div className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
-          <p className="text-sm font-medium text-foreground">本页适合做什么</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            适合用来判断是否需要继续打开用户、日志或模型方案页，不必在每一页之间来回猜测。
-          </p>
         </div>
       </section>
 

@@ -111,12 +111,9 @@ export default function LoginPage() {
                 />
               </div>
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
-                    {t("password")}
-                  </Label>
-                  <span className="text-xs text-muted-foreground">{passwordToggleLabel}</span>
-                </div>
+                <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
+                  {t("password")}
+                </Label>
                 <div className="relative">
                   <Input
                     id="password"

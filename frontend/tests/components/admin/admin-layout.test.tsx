@@ -7,6 +7,7 @@ const replaceMock = vi.fn();
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
+  useLocale: () => "zh-CN",
 }));
 
 vi.mock("next/navigation", async () => {
@@ -31,7 +32,7 @@ describe("AdminLayout", () => {
     replaceMock.mockReset();
   });
 
-  it("renders scrapbook shell navigation with the active section highlighted", () => {
+  it("renders shell navigation with theme and locale controls and consistent model nav label", () => {
     render(
       <AdminLayout>
         <div>admin-body</div>
@@ -40,8 +41,12 @@ describe("AdminLayout", () => {
 
     expect(screen.getByText("admin-body")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "admin.auditLogs" })[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: "admin.modelProviders.title" })[0]).toHaveAttribute("href", "/admin/model-presets");
     expect(screen.getAllByRole("button", { name: "nav.logout" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "common.switchToLightTheme" })).toHaveLength(2);
+    expect(screen.getAllByRole("combobox", { name: "settings.language" })).toHaveLength(2);
     expect(screen.getAllByRole("link", { name: "admin.dashboard" })[0]).not.toHaveAttribute("aria-current");
+    expect(screen.queryByText("管理侧边札记")).not.toBeInTheDocument();
   });
 
   it("returns nothing when admin guard blocks the shell", () => {

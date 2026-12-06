@@ -22,7 +22,7 @@ export default function NotFound() {
 
         <div className="space-y-5">
           <div className="paper-note rounded-[1.5rem] border border-border/40 bg-background/90 px-4 py-4 text-sm leading-6 text-muted-foreground sm:px-5">
-            你访问的地址可能已经移动、失效，或暂时不可用。返回首页后，可以继续从现有入口进入相关内容。
+            你访问的地址可能已移动、失效或暂不可用，请返回管理面板继续操作。
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

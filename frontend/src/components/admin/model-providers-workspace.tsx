@@ -22,10 +22,21 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,6 +73,28 @@ const ADAPTERS = [
   ["claude", "Claude"],
   ["novelai", "NovelAI"],
 ] as const;
+
+type ProviderForm = {
+  provider_key: string;
+  display_name: string;
+  adapter_kind: string;
+  base_url: string;
+  api_key: string;
+  is_enabled: boolean;
+};
+
+type PendingDeleteTarget =
+  | { kind: "provider"; id: string; name: string }
+  | { kind: "model"; providerId: string; id: string; name: string };
+
+const DEFAULT_PROVIDER_FORM: ProviderForm = {
+  provider_key: "openai",
+  display_name: "OpenAI",
+  adapter_kind: "openai",
+  base_url: "https://api.openai.com/v1",
+  api_key: "",
+  is_enabled: true,
+};
 
 type ModelForm = {
   name: string;
@@ -152,20 +185,24 @@ export default function ModelProvidersWorkspace() {
   const [savingProvider, setSavingProvider] = useState(false);
   const [validatingProvider, setValidatingProvider] = useState(false);
   const [deletingProvider, setDeletingProvider] = useState(false);
+  const [deletingModel, setDeletingModel] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
   const [savingModel, setSavingModel] = useState(false);
-  const [providerForm, setProviderForm] = useState({
-    provider_key: "openai",
-    display_name: "OpenAI",
-    adapter_kind: "openai",
-    base_url: "https://api.openai.com/v1",
-    api_key: "",
-    is_enabled: true,
-  });
+  const [extensionsError, setExtensionsError] = useState("");
+  const [providerForm, setProviderForm] = useState<ProviderForm>(DEFAULT_PROVIDER_FORM);
+  const [createProviderForm, setCreateProviderForm] = useState<ProviderForm>(DEFAULT_PROVIDER_FORM);
   const [providerSecretVisible, setProviderSecretVisible] = useState(false);
   const [modelForm, setModelForm] = useState<ModelForm>(EMPTY_MODEL);
   const selectedProvider =
     providers.find((provider) => provider.id === selectedId) ?? null;
   const entries = useAdminModelEntries(selectedId);
+  const selectedProviderId = selectedProvider?.id ?? null;
+  const selectedProviderKey = selectedProvider?.provider_key ?? "";
+  const selectedProviderDisplayName = selectedProvider?.display_name ?? "";
+  const selectedProviderAdapterKind = selectedProvider?.adapter_kind ?? "openai";
+  const selectedProviderBaseUrl = selectedProvider?.base_url ?? "";
+  const selectedProviderEnabled = selectedProvider?.is_enabled ?? true;
+  const deletingTarget = deletingProvider || deletingModel;
 
   useEffect(() => {
     if (!selectedId && providers[0]) setSelectedId(providers[0].id);
@@ -174,21 +211,22 @@ export default function ModelProvidersWorkspace() {
   }, [providers, selectedId]);
 
   useEffect(() => {
-    if (!selectedProvider) return;
+    if (!selectedProviderId) return;
     setProviderForm({
-      provider_key: selectedProvider.provider_key,
-      display_name: selectedProvider.display_name,
-      adapter_kind: selectedProvider.adapter_kind,
-      base_url: selectedProvider.base_url ?? "",
+      provider_key: selectedProviderKey,
+      display_name: selectedProviderDisplayName,
+      adapter_kind: selectedProviderAdapterKind,
+      base_url: selectedProviderBaseUrl,
       api_key: "",
-      is_enabled: selectedProvider.is_enabled,
+      is_enabled: selectedProviderEnabled,
     });
   }, [
-    selectedProvider?.adapter_kind,
-    selectedProvider?.base_url,
-    selectedProvider?.display_name,
-    selectedProvider?.is_enabled,
-    selectedProvider?.provider_key,
+    selectedProviderId,
+    selectedProviderKey,
+    selectedProviderDisplayName,
+    selectedProviderAdapterKind,
+    selectedProviderBaseUrl,
+    selectedProviderEnabled,
   ]);
 
   const visibleProviders = useMemo(
@@ -221,25 +259,32 @@ export default function ModelProvidersWorkspace() {
     [catalog.models, catalogQuery],
   );
 
-  async function saveProvider() {
+  async function saveProvider(mode: "create" | "update") {
+    const form = mode === "create" ? createProviderForm : providerForm;
     if (
-      !providerForm.display_name.trim() ||
-      !providerForm.provider_key.trim() ||
-      (!selectedProvider && !providerForm.api_key.trim())
+      !form.display_name.trim() ||
+      !form.provider_key.trim() ||
+      (mode === "create" && !form.api_key.trim()) ||
+      (mode === "update" && !selectedProvider)
     )
       return;
     setSavingProvider(true);
     try {
-      const next = selectedProvider
-        ? await updateAdminModelProvider(selectedProvider.id, {
-            ...providerForm,
-            api_key: providerForm.api_key || undefined,
-          })
-        : await createAdminModelProvider(providerForm);
+      const next =
+        mode === "update" && selectedProvider
+          ? await updateAdminModelProvider(selectedProvider.id, {
+              ...form,
+              api_key: form.api_key || undefined,
+            })
+          : await createAdminModelProvider(form);
       await refreshProviders();
-      setSelectedId(next.id);
-      setProviderDialogOpen(false);
-      setProviderForm((current) => ({ ...current, api_key: "" }));
+      if (mode === "create") {
+        setSelectedId(next.id);
+        setProviderDialogOpen(false);
+        setCreateProviderForm(DEFAULT_PROVIDER_FORM);
+      } else {
+        setProviderForm((current) => ({ ...current, api_key: "" }));
+      }
       toast.success(t("saved"));
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : t("saveFailed"));
@@ -263,29 +308,62 @@ export default function ModelProvidersWorkspace() {
     }
   }
 
-  async function removeProvider() {
-    if (
-      !selectedProvider ||
-      !window.confirm(
-        t("deleteConfirm", { name: selectedProvider.display_name }),
-      )
-    )
+  function requestDeleteProvider() {
+    if (!selectedProvider) return;
+    setPendingDelete({
+      kind: "provider",
+      id: selectedProvider.id,
+      name: selectedProvider.display_name,
+    });
+  }
+
+  function requestDeleteModel(model: ModelEntry) {
+    if (!selectedProvider) return;
+    setPendingDelete({
+      kind: "model",
+      providerId: selectedProvider.id,
+      id: model.id,
+      name: model.name,
+    });
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === "provider") {
+      setDeletingProvider(true);
+      try {
+        await deleteAdminModelProvider(pendingDelete.id);
+        await refreshProviders();
+        setPendingDelete(null);
+        toast.success(t("deleted"));
+      } catch (cause) {
+        toast.error(cause instanceof Error ? cause.message : t("deleteFailed"));
+      } finally {
+        setDeletingProvider(false);
+      }
       return;
-    setDeletingProvider(true);
+    }
+
+    setDeletingModel(true);
     try {
-      await deleteAdminModelProvider(selectedProvider.id);
+      await deleteAdminModelEntry(pendingDelete.providerId, pendingDelete.id);
+      await entries.refresh();
       await refreshProviders();
-      toast.success(t("deleted"));
+      setPendingDelete(null);
+      toast.success(t("modelDeleted"));
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : t("deleteFailed"));
+      toast.error(
+        cause instanceof Error ? cause.message : t("modelDeleteFailed"),
+      );
     } finally {
-      setDeletingProvider(false);
+      setDeletingModel(false);
     }
   }
 
   function openModelDialog(model?: ModelEntry) {
     setEditingModel(model ?? null);
     setModelForm(model ? modelFormFromEntry(model) : EMPTY_MODEL);
+    setExtensionsError("");
     setModelDialogOpen(true);
   }
 
@@ -296,31 +374,54 @@ export default function ModelProvidersWorkspace() {
       !modelForm.model_id.trim()
     )
       return;
+    setExtensionsError("");
     setSavingModel(true);
-    const body = {
-      name: modelForm.name.trim(),
-      model_id: modelForm.model_id.trim(),
-      preset_type: modelForm.preset_type,
-      max_output_tokens: numeric(modelForm.max_output_tokens, 65535),
-      capabilities: {
-        ...editingModel?.capabilities,
-        temperature: modelForm.temperature,
-        reasoning: modelForm.reasoning,
-        top_k: modelForm.topK.trim() ? numeric(modelForm.topK) : undefined,
-        reasoning_budget: modelForm.reasoningBudget.trim()
-          ? numeric(modelForm.reasoningBudget)
-          : undefined,
-        parallel_tool_calls: modelForm.parallelToolCalls,
-        response_format: modelForm.responseFormat.trim()
-          ? modelForm.responseFormat.trim()
-          : undefined,
-        provider_extensions: JSON.parse(modelForm.extensions || "{}"),
-      },
-      is_enabled: editingModel?.is_enabled ?? true,
-      input_price_per_million: numeric(modelForm.input_price_per_million),
-      output_price_per_million: numeric(modelForm.output_price_per_million),
-    };
     try {
+      let providerExtensions: unknown;
+      try {
+        providerExtensions = JSON.parse(modelForm.extensions.trim() || "{}");
+      } catch {
+        const message = t("invalidExtensionsJson");
+        setExtensionsError(message);
+        toast.error(message);
+        return;
+      }
+
+      if (
+        !providerExtensions ||
+        typeof providerExtensions !== "object" ||
+        Array.isArray(providerExtensions)
+      ) {
+        const message = t("invalidExtensionsJson");
+        setExtensionsError(message);
+        toast.error(message);
+        return;
+      }
+
+      const body = {
+        name: modelForm.name.trim(),
+        model_id: modelForm.model_id.trim(),
+        preset_type: modelForm.preset_type,
+        max_output_tokens: numeric(modelForm.max_output_tokens, 65535),
+        capabilities: {
+          ...editingModel?.capabilities,
+          temperature: modelForm.temperature,
+          reasoning: modelForm.reasoning,
+          top_k: modelForm.topK.trim() ? numeric(modelForm.topK) : undefined,
+          reasoning_budget: modelForm.reasoningBudget.trim()
+            ? numeric(modelForm.reasoningBudget)
+            : undefined,
+          parallel_tool_calls: modelForm.parallelToolCalls,
+          response_format: modelForm.responseFormat.trim()
+            ? modelForm.responseFormat.trim()
+            : undefined,
+          provider_extensions: providerExtensions as Record<string, unknown>,
+        },
+        is_enabled: editingModel?.is_enabled ?? true,
+        input_price_per_million: numeric(modelForm.input_price_per_million),
+        output_price_per_million: numeric(modelForm.output_price_per_million),
+      };
+
       if (editingModel)
         await updateAdminModelEntry(selectedProvider.id, editingModel.id, body);
       else await createAdminModelEntry(selectedProvider.id, body);
@@ -334,24 +435,6 @@ export default function ModelProvidersWorkspace() {
       );
     } finally {
       setSavingModel(false);
-    }
-  }
-
-  async function removeModel(model: ModelEntry) {
-    if (
-      !selectedProvider ||
-      !window.confirm(t("modelDeleteConfirm", { name: model.name }))
-    )
-      return;
-    try {
-      await deleteAdminModelEntry(selectedProvider.id, model.id);
-      await entries.refresh();
-      await refreshProviders();
-      toast.success(t("modelDeleted"));
-    } catch (cause) {
-      toast.error(
-        cause instanceof Error ? cause.message : t("modelDeleteFailed"),
-      );
     }
   }
 
@@ -378,27 +461,16 @@ export default function ModelProvidersWorkspace() {
   return (
     <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 md:px-6 md:py-6">
       <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              {t("eyebrow")}
-            </p>
-            <h1 className="mt-2 text-2xl font-semibold">{t("title")}</h1>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            <h1 className="text-2xl font-semibold">{t("title")}</h1>
+            <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
               {t("description")}
             </p>
           </div>
           <Button
             onClick={() => {
-              setSelectedId(null);
-              setProviderForm({
-                provider_key: "openai",
-                display_name: "OpenAI",
-                adapter_kind: "openai",
-                base_url: "https://api.openai.com/v1",
-                api_key: "",
-                is_enabled: true,
-              });
+              setCreateProviderForm(DEFAULT_PROVIDER_FORM);
               setProviderDialogOpen(true);
             }}
           >
@@ -511,7 +583,7 @@ export default function ModelProvidersWorkspace() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    onClick={removeProvider}
+                    onClick={requestDeleteProvider}
                     disabled={deletingProvider}
                     aria-label={t("deleteProvider")}
                     title={t("deleteProvider")}
@@ -636,33 +708,14 @@ export default function ModelProvidersWorkspace() {
                   {t("enabled")}
                 </label>
                 <Button
-                  onClick={() =>
-                    void (
-                      selectedProvider &&
-                      updateAdminModelProvider(selectedProvider.id, {
-                        ...providerForm,
-                        api_key: providerForm.api_key || undefined,
-                      })
-                        .then(() => refreshProviders())
-                        .then(() => {
-                          setProviderForm((current) => ({
-                            ...current,
-                            api_key: "",
-                          }));
-                          toast.success(t("saved"));
-                        })
-                        .catch((cause) =>
-                          toast.error(
-                            cause instanceof Error
-                              ? cause.message
-                              : t("saveFailed"),
-                          ),
-                        )
-                    )
-                  }
+                  onClick={() => void saveProvider("update")}
                   disabled={savingProvider}
                 >
-                  <Save className="size-4" />
+                  {savingProvider ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Save className="size-4" />
+                  )}
                   {t("save")}
                 </Button>
               </div>
@@ -732,7 +785,7 @@ export default function ModelProvidersWorkspace() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => void removeModel(model)}
+                            onClick={() => requestDeleteModel(model)}
                             aria-label={t("deleteModel", { name: model.name })}
                             title={t("deleteModel", { name: model.name })}
                           >
@@ -835,14 +888,17 @@ export default function ModelProvidersWorkspace() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("addProvider")}</DialogTitle>
+            <DialogDescription className="sr-only">
+              {t("description")}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>{t("displayName")}</Label>
               <Input
-                value={providerForm.display_name}
+                value={createProviderForm.display_name}
                 onChange={(event) =>
-                  setProviderForm((current) => ({
+                  setCreateProviderForm((current) => ({
                     ...current,
                     display_name: event.target.value,
                   }))
@@ -852,9 +908,9 @@ export default function ModelProvidersWorkspace() {
             <div className="space-y-1.5">
               <Label>{t("providerKey")}</Label>
               <Input
-                value={providerForm.provider_key}
+                value={createProviderForm.provider_key}
                 onChange={(event) =>
-                  setProviderForm((current) => ({
+                  setCreateProviderForm((current) => ({
                     ...current,
                     provider_key: event.target.value,
                   }))
@@ -864,9 +920,9 @@ export default function ModelProvidersWorkspace() {
             <div className="space-y-1.5">
               <Label>{t("adapter")}</Label>
               <Select
-                value={providerForm.adapter_kind}
+                value={createProviderForm.adapter_kind}
                 onValueChange={(value) =>
-                  setProviderForm((current) => ({
+                  setCreateProviderForm((current) => ({
                     ...current,
                     adapter_kind: value,
                   }))
@@ -887,9 +943,9 @@ export default function ModelProvidersWorkspace() {
             <div className="space-y-1.5">
               <Label>{t("baseUrl")}</Label>
               <Input
-                value={providerForm.base_url}
+                value={createProviderForm.base_url}
                 onChange={(event) =>
-                  setProviderForm((current) => ({
+                  setCreateProviderForm((current) => ({
                     ...current,
                     base_url: event.target.value,
                   }))
@@ -900,9 +956,9 @@ export default function ModelProvidersWorkspace() {
               <Label>{t("apiKey")}</Label>
               <Input
                 type="password"
-                value={providerForm.api_key}
+                value={createProviderForm.api_key}
                 onChange={(event) =>
-                  setProviderForm((current) => ({
+                  setCreateProviderForm((current) => ({
                     ...current,
                     api_key: event.target.value,
                   }))
@@ -914,12 +970,13 @@ export default function ModelProvidersWorkspace() {
             <Button
               variant="outline"
               onClick={() => setProviderDialogOpen(false)}
+              disabled={savingProvider}
             >
               {tc("cancel")}
             </Button>
             <Button
-              onClick={() => void saveProvider()}
-              disabled={savingProvider || !providerForm.api_key.trim()}
+              onClick={() => void saveProvider("create")}
+              disabled={savingProvider || !createProviderForm.api_key.trim()}
             >
               {savingProvider ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -932,17 +989,28 @@ export default function ModelProvidersWorkspace() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={modelDialogOpen} onOpenChange={setModelDialogOpen}>
+      <Dialog
+        open={modelDialogOpen}
+        onOpenChange={(open) => {
+          if (savingModel) return;
+          setModelDialogOpen(open);
+          if (!open) setExtensionsError("");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
               {editingModel ? t("editModelTitle") : t("addModel")}
             </DialogTitle>
+            <DialogDescription className="sr-only">
+              {t("modelsDescription")}
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label>{t("modelDisplayName")}</Label>
+              <Label htmlFor="model-display-name">{t("modelDisplayName")}</Label>
               <Input
+                id="model-display-name"
                 value={modelForm.name}
                 onChange={(event) =>
                   setModelForm((current) => ({
@@ -950,12 +1018,13 @@ export default function ModelProvidersWorkspace() {
                     name: event.target.value,
                   }))
                 }
-                placeholder="GPT-5.6 Sol"
+                placeholder="GPT-5.6 Terra"
               />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <Label>{t("modelId")}</Label>
+              <Label htmlFor="model-id-input">{t("modelId")}</Label>
               <Input
+                id="model-id-input"
                 value={modelForm.model_id}
                 onChange={(event) =>
                   setModelForm((current) => ({
@@ -963,7 +1032,7 @@ export default function ModelProvidersWorkspace() {
                     model_id: event.target.value,
                   }))
                 }
-                placeholder="gpt-5.6-sol"
+                placeholder="gpt-5.6-terra"
               />
             </div>
             <div className="space-y-1.5">
@@ -989,8 +1058,9 @@ export default function ModelProvidersWorkspace() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>{t("maxOutputTokens")}</Label>
+              <Label htmlFor="model-max-output-tokens">{t("maxOutputTokens")}</Label>
               <Input
+                id="model-max-output-tokens"
                 type="number"
                 min={1}
                 value={modelForm.max_output_tokens}
@@ -1003,11 +1073,85 @@ export default function ModelProvidersWorkspace() {
               />
             </div>
             <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
-              <div><Label>Top K</Label><Input type="number" min={1} value={modelForm.topK} onChange={(event) => setModelForm((current) => ({ ...current, topK: event.target.value }))} /></div>
-              <div><Label>Reasoning budget</Label><Input type="number" min={1} value={modelForm.reasoningBudget} onChange={(event) => setModelForm((current) => ({ ...current, reasoningBudget: event.target.value }))} /></div>
-              <label className="flex items-center gap-2 text-sm"><Checkbox checked={modelForm.parallelToolCalls} onCheckedChange={(checked) => setModelForm((current) => ({ ...current, parallelToolCalls: checked === true }))} />Parallel tool calls</label>
-              <div><Label>Response format</Label><Input value={modelForm.responseFormat} onChange={(event) => setModelForm((current) => ({ ...current, responseFormat: event.target.value }))} placeholder="json_object" /></div>
-              <div className="sm:col-span-2"><Label>Provider extensions JSON</Label><textarea className="min-h-20 w-full rounded-md border bg-background p-2 text-xs" value={modelForm.extensions} onChange={(event) => setModelForm((current) => ({ ...current, extensions: event.target.value }))} /></div>
+              <div className="space-y-1.5">
+                <Label htmlFor="model-top-k">{t("topK")}</Label>
+                <Input
+                  id="model-top-k"
+                  type="number"
+                  min={1}
+                  value={modelForm.topK}
+                  onChange={(event) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      topK: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="model-reasoning-budget">{t("reasoningBudget")}</Label>
+                <Input
+                  id="model-reasoning-budget"
+                  type="number"
+                  min={1}
+                  value={modelForm.reasoningBudget}
+                  onChange={(event) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      reasoningBudget: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={modelForm.parallelToolCalls}
+                  onCheckedChange={(checked) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      parallelToolCalls: checked === true,
+                    }))
+                  }
+                />
+                {t("parallelToolCalls")}
+              </label>
+              <div className="space-y-1.5">
+                <Label htmlFor="model-response-format">{t("responseFormat")}</Label>
+                <Input
+                  id="model-response-format"
+                  value={modelForm.responseFormat}
+                  onChange={(event) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      responseFormat: event.target.value,
+                    }))
+                  }
+                  placeholder="json_object"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="model-provider-extensions">
+                  {t("providerExtensionsJson")}
+                </Label>
+                <textarea
+                  id="model-provider-extensions"
+                  className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-xs"
+                  value={modelForm.extensions}
+                  aria-invalid={extensionsError ? "true" : undefined}
+                  onChange={(event) => {
+                    if (extensionsError) setExtensionsError("");
+                    setModelForm((current) => ({
+                      ...current,
+                      extensions: event.target.value,
+                    }));
+                  }}
+                />
+                {extensionsError ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {extensionsError}
+                  </p>
+                ) : null}
+              </div>
             </div>
             <div className="flex items-center gap-2 sm:col-span-2">
               <Checkbox
@@ -1063,7 +1207,11 @@ export default function ModelProvidersWorkspace() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setModelDialogOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setModelDialogOpen(false)}
+              disabled={savingModel}
+            >
               {tc("cancel")}
             </Button>
             <Button
@@ -1084,6 +1232,47 @@ export default function ModelProvidersWorkspace() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => {
+          if (!open && !deletingTarget) {
+            setPendingDelete(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingDelete?.kind === "provider"
+                ? t("deleteProvider")
+                : t("deleteModelTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete
+                ? pendingDelete.kind === "provider"
+                  ? t("deleteConfirm", { name: pendingDelete.name })
+                  : t("modelDeleteConfirm", { name: pendingDelete.name })
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingTarget}>
+              {tc("cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void confirmDelete();
+              }}
+              disabled={deletingTarget}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingTarget ? tc("deleting") : tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

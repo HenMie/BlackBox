@@ -55,6 +55,7 @@
     "collapseNavigation": "Collapse navigation"
   },
   "admin": {
+    "brandName": "BlackBox",
     "title": "Admin Panel",
     "dashboard": "Dashboard",
     "users": "User Management",
@@ -80,6 +81,7 @@
       "actionsFor": "Actions for {email}",
       "search": "Search users...",
       "noUsers": "No users found",
+      "noUsersHint": "Try adjusting the filters or search query.",
       "compactList": "Compact user list",
       "editRole": "Change Role",
       "disable": "Disable",
@@ -151,7 +153,7 @@
     },
     "errorLogs": "Error Logs",
     "modelProviders": {
-      "eyebrow": "Provider connections",
+      "eyebrow": "Model configuration",
       "title": "Providers & Models",
       "description": "Configure provider connections first, then manage their model entries and task defaults.",
       "addProvider": "Add provider",
@@ -215,7 +217,14 @@
       "modelSaveFailed": "Failed to save model",
       "modelDeleted": "Model deleted",
       "modelDeleteFailed": "Failed to delete model",
-      "modelDeleteConfirm": "Delete model {name}?"
+      "modelDeleteConfirm": "Delete model {name}?",
+      "deleteModelTitle": "Delete model",
+      "topK": "Top K",
+      "reasoningBudget": "Reasoning budget",
+      "parallelToolCalls": "Parallel tool calls",
+      "responseFormat": "Response format",
+      "providerExtensionsJson": "Provider extensions JSON",
+      "invalidExtensionsJson": "Provider extensions must be a valid JSON object"
     },
     "errorTable": {
       "time": "Time",
@@ -237,7 +246,10 @@
       "cleanup": "Cleanup",
       "cleanupConfirm": "Clean up error logs older than {days} days?",
       "cleanupSuccess": "Cleanup task submitted",
+      "cleanupFailed": "Cleanup failed",
       "cleanupRetention": "Retention days",
+      "cleanupDaysUnit": "days",
+      "deletedCount": "Deleted {count} error logs",
       "deleteSelected": "Delete Selected",
       "selectAll": "Select all error logs on this page",
       "selectRow": "Select error log: {message}",
@@ -254,7 +266,7 @@
       "levelCritical": "Critical"
     },
     "modelPresets": {
-      "nav": "Model Presets",
+      "nav": "Providers & Models",
       "title": "Model Preset Management",
       "description": "Manage global model presets for all users in read-only mode.",
       "add": "Add Preset",
@@ -341,8 +353,8 @@
     },
     "registrationControl": {
       "title": "Public Registration",
-      "description": "Control whether new users can create accounts from the public signup page.",
-      "impact": "Disabling this only blocks public signup. Admin-created users continue to work.",
+      "description": "Control whether new users can create accounts themselves from client apps.",
+      "impact": "Disabling this only blocks self-service client signup. Admin-created users continue to work.",
       "enabled": "Enabled",
       "disabled": "Disabled",
       "settingsLoadFailed": "Registration settings load failed",
@@ -390,7 +402,9 @@
     "authStatusOpen": "Open",
     "authStatusClosed": "Closed",
     "authStatusUnavailable": "Unavailable",
-    "authPanelHint": "The web frontend is for managing users, models, and operational logs."
+    "adminConsoleTitle": "BlackBox Admin Console",
+    "adminConsoleHeading": "Sign in as an administrator to manage BlackBox",
+    "authPanelHint": "The web console is for managing users, model providers, and operational logs."
   },
   "chat": {
     "inputPlaceholder": "Type a message...",

@@ -27,13 +27,13 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
   const isZh = locale === "zh-CN";
-  const appName = isZh ? "黑匣子" : "BlackBox";
+  const appName = isZh ? "黑匣子管理后台" : "BlackBox Admin Console";
 
   return {
     title: appName,
     description: isZh
-      ? "拥有长期记忆的 AI 陪伴应用"
-      : "AI companion with long-term memory",
+      ? "黑匣子管理后台，用于管理用户、服务商与模型及运行日志。"
+      : "BlackBox Admin Console for managing users, model providers, and operational logs.",
   };
 }
 

@@ -127,7 +127,8 @@ describe("AdminUsersPage", () => {
       });
     });
     expect(mocks.refetchSettings).toHaveBeenCalledTimes(1);
-    expect(mocks.toastSuccess).toHaveBeenCalledWith("save");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("saved");
+    expect(screen.queryByText("本页适合做什么")).not.toBeInTheDocument();
   });
 
   it("announces public registration saving state", async () => {
@@ -227,6 +228,7 @@ describe("AdminUsersPage", () => {
     await waitFor(() => {
       expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
     });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("saved");
   });
 
   it("clears an open create form, including its password, when the session changes", async () => {

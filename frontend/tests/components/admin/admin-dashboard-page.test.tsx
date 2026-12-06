@@ -88,7 +88,7 @@ describe("AdminDashboardPage", () => {
     formatAuditTargetMock.mockReturnValue("用户 Alice");
   });
 
-  it("renders scrapbook-aligned admin summary metrics and recent activity links", () => {
+  it("renders admin summary metrics and recent activity links without instructional callouts", () => {
     render(<AdminDashboardPage />);
 
     expect(screen.getByRole("heading", { name: "admin.dashboard" })).toBeInTheDocument();
@@ -98,6 +98,8 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByText("admin.errorTable.last24h")).toBeInTheDocument();
     expect(screen.getByText("创建用户")).toBeInTheDocument();
     expect(screen.getByText("用户 Alice")).toBeInTheDocument();
+    expect(screen.queryByText("今日收束顺序")).not.toBeInTheDocument();
+    expect(screen.queryByText("本页适合做什么")).not.toBeInTheDocument();
 
     expect(screen.getByRole("link", { name: /admin.errorLogs/i })).toHaveAttribute("href", "/admin/errors");
     expect(screen.getByRole("link", { name: /admin.viewAllLogs/i })).toHaveAttribute("href", "/admin/logs");

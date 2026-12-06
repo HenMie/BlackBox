@@ -28,6 +28,7 @@ const ACTION_TYPES = [
   "model_preset.delete",
   "model_task_default.update",
   "model_task_default.clear",
+  "system_settings.update",
 ] as const;
 
 const PRESET_TYPE_LABEL_KEYS = {
@@ -45,6 +46,7 @@ const ACTION_COLORS: Record<string, string> = {
   "model_preset.delete": "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
   "model_task_default.update": "border-paper-border/70 bg-paper text-foreground",
   "model_task_default.clear": "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
+  "system_settings.update": "border-paper-border/70 bg-paper text-foreground",
 };
 
 export default function AdminLogsPage() {
@@ -102,16 +104,8 @@ export default function AdminLogsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
       <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              操作记录
-            </p>
-            <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("auditLogs")}</h1>
-            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-              每条操作都按人、对象和变更细节整理，适合顺着时间往下翻查，而不是只看冷冰冰的事件名。
-            </p>
-          </div>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("auditLogs")}</h1>
           <Select value={actionFilter} onValueChange={(v) => { setActionFilter(v === "all" ? "" : v); setPage(1); }}>
             <SelectTrigger className="w-[220px]" aria-label={tLog("allActions")}><SelectValue placeholder={tLog("allActions")} /></SelectTrigger>
             <SelectContent>
@@ -119,20 +113,6 @@ export default function AdminLogsPage() {
               {ACTION_TYPES.map((action) => <SelectItem key={action} value={action}>{formatAuditActionLabel(action, actionMessages)}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
-      </section>
-
-      <section className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-foreground">阅读提示</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              如果只想看某类操作，先在右上角筛选；表格里保留目标、细节与 IP，方便把一次管理动作完整串起来。
-            </p>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground sm:max-w-56">
-            当前页偏向复盘与核对，适合和错误页对照着看。
-          </p>
         </div>
       </section>
 
@@ -146,9 +126,6 @@ export default function AdminLogsPage() {
                 <FileText className="size-8 text-muted-foreground/60" />
               </div>
               <p className="text-sm font-medium text-foreground">{tLog("noLogs")}</p>
-              <p className="max-w-sm text-center text-sm leading-6 text-muted-foreground">
-                这里会按时间排好最近的后台动作；如果暂时为空，说明这一段时间还没有新的管理记录。
-              </p>
             </div>
           ) : (
             <>

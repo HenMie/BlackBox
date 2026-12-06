@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
-import { getLocale } from "next-intl/server";
-import { MessageSquare } from "lucide-react";
+import { Shield } from "lucide-react";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export default async function AuthLayout({
@@ -8,8 +8,6 @@ export default async function AuthLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const locale = await getLocale();
-  const appName = locale === "zh-CN" ? "黑匣子" : "BlackBox";
   const t = await getTranslations("auth");
 
   return (
@@ -19,7 +17,8 @@ export default async function AuthLayout({
         <div className="absolute bottom-[8%] right-[8%] h-[320px] w-[320px] rounded-full bg-[radial-gradient(circle,oklch(0.9_0.02_55/0.26),transparent_70%)] blur-3xl" />
       </div>
 
-      <div className="relative z-10 flex items-center justify-end gap-3">
+      <div className="relative z-10 flex items-center justify-end gap-2">
+        <LocaleSwitcher className="h-9 w-[112px]" />
         <ThemeToggle />
       </div>
 
@@ -29,12 +28,14 @@ export default async function AuthLayout({
             <div className="max-w-xl space-y-5">
               <div className="flex items-center gap-4">
                 <div className="flex h-14 w-14 items-center justify-center rounded-[1.2rem] bg-primary/10 text-primary">
-                  <MessageSquare className="size-7" />
+                  <Shield className="size-7" />
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-foreground/82">{appName}</p>
+                  <p className="text-sm font-medium text-foreground/82">
+                    {t("adminConsoleTitle")}
+                  </p>
                   <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
-                    {locale === "zh-CN" ? "管理员登录后进入管理面板。" : "Sign in as an administrator to manage BlackBox."}
+                    {t("adminConsoleHeading")}
                   </h1>
                 </div>
               </div>

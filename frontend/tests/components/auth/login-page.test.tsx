@@ -51,13 +51,14 @@ describe("LoginPage", () => {
     expect(screen.getByText("loginDesc")).toBeInTheDocument();
   });
 
-  it("titles the password visibility toggle as its state changes", async () => {
+  it("titles the password visibility toggle without a duplicate static label", async () => {
     const user = userEvent.setup();
 
     render(<LoginPage />);
 
     const showButton = screen.getByRole("button", { name: "showPassword" });
     expect(showButton).toHaveAttribute("title", "showPassword");
+    expect(screen.queryByText("showPassword")).not.toBeInTheDocument();
 
     await user.click(showButton);
 
@@ -65,6 +66,7 @@ describe("LoginPage", () => {
       "title",
       "hidePassword",
     );
+    expect(screen.queryByText("hidePassword")).not.toBeInTheDocument();
   });
 
   it("names login failures and keeps the mapped reason as alert detail", async () => {

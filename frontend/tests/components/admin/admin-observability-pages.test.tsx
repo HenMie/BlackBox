@@ -11,6 +11,7 @@ const useAdminErrorLogsMock = vi.fn();
 const useAdminErrorLogDetailMock = vi.fn();
 const deleteErrorLogsMock = vi.fn();
 const cleanupErrorLogsMock = vi.fn();
+const refetchErrorLogsMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
 const formatAuditActionLabelMock = vi.fn();
@@ -58,9 +59,12 @@ describe("Admin observability pages", () => {
   beforeEach(() => {
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
+    refetchErrorLogsMock.mockReset();
     deleteErrorLogsMock.mockReset().mockResolvedValue({ deleted: 1 });
     cleanupErrorLogsMock.mockReset().mockResolvedValue({ status: "ok" });
-    formatAuditActionLabelMock.mockReturnValue("创建用户");
+    formatAuditActionLabelMock.mockImplementation((action: string) =>
+      action === "user.create" ? "创建用户" : action,
+    );
     formatAuditTargetMock.mockReturnValue("用户 Alice");
     formatAuditDetailMock.mockReturnValue("角色变更");
 
@@ -110,7 +114,7 @@ describe("Admin observability pages", () => {
         per_page: 20,
       },
       loading: false,
-      refetch: vi.fn(),
+      refetch: refetchErrorLogsMock,
     });
 
     useAdminErrorLogDetailMock.mockReturnValue({
@@ -134,16 +138,22 @@ describe("Admin observability pages", () => {
     });
   });
 
-  it("renders audit logs in lightweight list form", () => {
+  it("renders audit logs in lightweight list form and supports filtering system settings updates", async () => {
+    const user = userEvent.setup();
     render(<AdminLogsPage />);
 
     expect(screen.getByRole("heading", { name: "admin.auditLogs" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "admin.logTable.allActions" })).toBeInTheDocument();
+    expect(screen.queryByText("阅读提示")).not.toBeInTheDocument();
+    const actionSelect = screen.getByRole("combobox", { name: "admin.logTable.allActions" });
+    expect(actionSelect).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "admin.logTable.compactList" })).getByRole("listitem")).toBeInTheDocument();
     expect(screen.getAllByText("创建用户").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("用户 Alice").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("角色变更").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("127.0.0.1").length).toBeGreaterThanOrEqual(1);
+
+    await user.click(actionSelect);
+    expect(await screen.findByRole("option", { name: "system_settings.update" })).toBeInTheDocument();
   });
 
   it("names audit-log pagination controls", () => {
@@ -180,18 +190,24 @@ describe("Admin observability pages", () => {
     );
   });
 
-  it("shows error details and supports explicit cleanup actions", async () => {
+  it("shows localized error details and requires confirmation before cleanup", async () => {
     const user = userEvent.setup();
     render(<AdminErrorLogsPage />);
 
     expect(screen.getByRole("heading", { name: "admin.errorLogs" })).toBeInTheDocument();
+    expect(screen.queryByText("处理建议")).not.toBeInTheDocument();
     expect(screen.getByRole("spinbutton", { name: "admin.errorTable.cleanupRetention" })).toBeInTheDocument();
+    expect(screen.getByText("admin.errorTable.cleanupDaysUnit")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "admin.errorTable.allLevels" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "admin.errorTable.allSources" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "admin.errorTable.path" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "admin.errorTable.selectAll" })).toBeInTheDocument();
     const table = screen.getByRole("table");
     const compactList = screen.getByRole("list", { name: "admin.errorTable.compactList" });
+    expect(within(table).getByText("admin.errorTable.levelError")).toBeInTheDocument();
+    expect(within(table).getByText("admin.errorTable.sourceBackend")).toBeInTheDocument();
+    expect(within(table).queryByText("error")).not.toBeInTheDocument();
+    expect(within(table).queryByText("backend")).not.toBeInTheDocument();
     expect(within(table).getByRole("checkbox", { name: "admin.errorTable.selectRow" })).toHaveAttribute(
       "title",
       "admin.errorTable.selectRow",
@@ -216,13 +232,20 @@ describe("Admin observability pages", () => {
     await waitFor(() => {
       expect(deleteErrorLogsMock).toHaveBeenCalledWith({ ids: ["err-1"] });
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith("1 deleted");
+    expect(toastSuccessMock).toHaveBeenCalledWith("admin.errorTable.deletedCount");
+    expect(refetchErrorLogsMock).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: /admin.errorTable.cleanup/i }));
+    expect(cleanupErrorLogsMock).not.toHaveBeenCalled();
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(within(confirmDialog).getByText("admin.errorTable.cleanupConfirm")).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole("button", { name: "common.confirm" }));
+
     await waitFor(() => {
       expect(cleanupErrorLogsMock).toHaveBeenCalledWith(30);
     });
     expect(toastSuccessMock).toHaveBeenCalledWith("admin.errorTable.cleanupSuccess");
+    expect(refetchErrorLogsMock).toHaveBeenCalledTimes(2);
 
     await user.click(within(table).getByRole("button", { name: "admin.errorTable.viewDetail" }));
     expect(await screen.findByRole("heading", { name: "admin.errorTable.detail" })).toBeInTheDocument();
@@ -310,7 +333,7 @@ describe("Admin observability pages", () => {
         per_page: 20,
       },
       loading: false,
-      refetch: vi.fn(),
+      refetch: refetchErrorLogsMock,
     });
 
     render(<AdminErrorLogsPage />);
@@ -340,6 +363,8 @@ describe("Admin observability pages", () => {
     });
 
     await user.click(screen.getByRole("button", { name: /admin.errorTable.cleanup/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: "common.confirm" }));
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith("cleanup retention locked");
     });
