@@ -29,23 +29,29 @@ make bootstrap-admin ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='use-a-real-se
 
 - `frontend/`：Next.js 16 Web 客户端，单元测试由 Vitest 执行，浏览器流程在
   `e2e/` 中由 Playwright 执行。
-- `ios/`：iOS 26+ SwiftUI 客户端。Xcode 工程由 XcodeGen 2.46.0 根据
+- `ios/`：iOS 26+ SwiftUI 客户端（显示名「黑匣子」）。Xcode 工程由 XcodeGen 2.46.0 根据
   `ios/project.yml` 生成，应用版本为 `0.5.0 (1)`，Bundle ID 为
   `com.henmie.blackbox`。
 
 iOS 无签名归档门禁会校验 OpenAPI、在 iPhone 和 iPad 模拟器运行测试，并验证
-Prod archive 的配置、图标、网络策略和无签名状态：
+Prod archive 的配置、图标、网络策略和无签名状态；归档后可继续打包无签名 IPA：
 
 ```sh
 make ios-archive-gate \
   IOS_API_BASE_URL=https://api.example.com \
   IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive
+
+make package-ios-ipa \
+  IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive \
+  IOS_IPA_PATH=build/ios/BlackBox.ipa
 ```
 
-Prod 地址只接受构建时显式注入的绝对 HTTPS URL。门禁不会覆盖已有 archive；
-需要重新归档时应显式选择新路径或自行处理旧产物。详见
-[`ios/README.md`](ios/README.md) 和
-[`docs/ios/archive-gate.md`](docs/ios/archive-gate.md)。
+Prod 的 `IOS_API_BASE_URL` 可选：留空时不内置地址，App 首次启动进入独立服务器
+设置页；提供时只接受绝对 HTTPS URL。门禁与打包不会覆盖已有产物；需要重新归档或
+打包时应显式选择新路径或自行处理旧产物。详见
+[`ios/README.md`](ios/README.md)、
+[`docs/ios/archive-gate.md`](docs/ios/archive-gate.md) 和
+[`docs/ios/unsigned-ipa-release.md`](docs/ios/unsigned-ipa-release.md)。
 
 ## API 约定
 
@@ -64,6 +70,7 @@ rename，读取按用户权限校验。
 make test
 make check-ios-contract
 make test-ios
+make test-ios-prod
 ```
 
 Rust 的独立格式、lint 和测试命令仍可通过 `make fmt`、`make clippy` 和

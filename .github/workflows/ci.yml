@@ -85,7 +85,7 @@ jobs:
         run: npm test
 
   test-ios:
-    name: iOS Contract and Tests
+    name: iOS Contract, Tests, and Unsigned Archive
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -123,6 +123,28 @@ jobs:
 
       - name: Run iOS tests
         run: make test-ios
+
+      - name: Run iOS Prod unit tests
+        run: make test-ios-prod
+
+      - name: Build and verify unsigned Prod archive and IPA
+        run: |
+          make archive-ios \
+            IOS_API_BASE_URL=https://archive.invalid \
+            IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive
+          make package-ios-ipa \
+            IOS_API_BASE_URL=https://archive.invalid \
+            IOS_ARCHIVE_PATH=build/ios/BlackBox.xcarchive \
+            IOS_IPA_PATH=build/ios/BlackBox.ipa
+
+      - name: Upload unsigned verification IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: blackbox-ios-unsigned-ipa
+          path: |
+            build/ios/BlackBox.ipa
+            build/ios/BlackBox.ipa.sha256
+          retention-days: 7
 
   compose-worker-smoke:
     name: Compose Worker Smoke

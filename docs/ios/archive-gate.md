@@ -64,13 +64,15 @@ XcodeGen 2.46.0。发布 zip 的 SHA-256 固定为：
 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
 ```
 
-当前 AppIcon 尚未提交，CI 只运行契约检查和 iPhone/iPad 测试，以及打包逻辑自测
-（`./scripts/package-ios-ipa.sh --self-test`）；后者不需要 Xcode 工程。
+「匣 · 白文印章」AppIcon 三变体已落库，CI 现已完整执行：契约检查、无签名 IPA
+打包自测（`./scripts/package-ios-ipa.sh --self-test`）、Dev 与 Prod 配置的
+iPhone/iPad 模拟器单元测试，以及以保留域名 `https://archive.invalid` 注入配置的
+无签名 Prod archive + 无签名 IPA 结构校验，并上传 7 天有效期的校验产物；
+`https://archive.invalid` 只用于结构验证，不代表生产服务地址。仓库不保存真实生产地址。
 
 归档/打包期望的版本默认取自 `ios/project.yml`（由
 `scripts/ios-project-version.sh` 严格解析）；发布流程用 tag 推导值覆盖，tag 与
-`project.yml` 不一致时发布直接失败。归档仍可以 `https://archive.invalid` 注入配置
-做结构验证；该域名只用于校验，不代表生产服务地址。仓库不保存真实生产地址。
+`project.yml` 不一致时发布直接失败。
 
 ## 明确排除
 
@@ -79,6 +81,6 @@ XcodeGen 2.46.0。发布 zip 的 SHA-256 固定为：
   [无签名 IPA 发布](./unsigned-ipa-release.md)）
 - Privacy Manifest 与 App Store Connect 元数据
 - 依赖真实后端、provider 和模型服务的 Networking integration tests
-- APNs、动态图片、服务端 token 吊销和后续产品 backlog
+- APNs、动态图片和后续产品 backlog
 
 这些事项应在门禁持续稳定后进入独立里程碑，不能通过放宽当前失败语义来混入。

@@ -25,7 +25,7 @@ BlackBox 的原生 SwiftUI 客户端，最低系统为 iOS 26，当前应用版�
 变量、嵌入凭据、query、fragment 和非法协议。HTTP 仅可在 Dev plist 明确允许
 时用于 loopback 地址。配置错误会直接暴露，不会回退到 localhost。
 
-iPhone 只声明竖屏；iPad 声明四个方向。两个配置都从构建设置读取
+iPhone 声明竖屏与左右横屏；iPad 声明四个方向。两个配置都从构建设置读取
 `0.5.0 (1)`，并面向 iPhone 与 iPad 通用设备族。
 
 ## 真机联调（自定义服务器地址）
@@ -271,7 +271,7 @@ Networking 的 token 生命周期、401 串行刷新、幂等写入与 SSE 重�
 
 - Apple Developer Team、证书、Provisioning Profile、签名导出、TestFlight
 - Privacy Manifest 与 App Store Connect 元数据
-- APNs、动态图片、服务端 token 吊销
+- APNs、动态图片
 - 日记/Hindsight 强化、空态插画与贴纸推荐 UI
 
 签名接入前应先保持本门禁稳定通过；届时再单独增加签名与分发验证，不能通过放宽

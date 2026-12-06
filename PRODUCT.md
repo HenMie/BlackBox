@@ -41,10 +41,11 @@ chat tool with a settings page.
 ## Operating Context
 
 - Primary surface: the native SwiftUI app in `ios/` (iOS 26+, iPhone portrait
-  and iPad four orientations, version `0.5.0 (1)`, bundle ID
-  `com.henmie.blackbox`). The current release goal is a reproducibly
-  verifiable unsigned Prod archive; Apple signing, IPA export, and TestFlight
-  are out of scope for this stage.
+  and landscape left/right, iPad four orientations, display name「黑匣子」,
+  version `0.5.0 (1)`, bundle ID `com.henmie.blackbox`). The current release
+  goal is a reproducibly verifiable unsigned Prod archive and unsigned IPA
+  packaged from it; Apple signing, signed export, and TestFlight are out of
+  scope for this stage.
 - The web frontend (`frontend/`, Next.js 16) is the admin/management backend
   surface, not a second consumer client.
 - The Rust workspace (`rust/`) is the production backend; `backend/` is legacy
@@ -63,20 +64,22 @@ chat tool with a settings page.
   DesignSystem, Networking, Persistence; MarkdownUI for diary detail
   rendering.
 - Configuration model: Dev allows explicit loopback HTTP only; Prod accepts
-  absolute HTTPS URLs only, injected at archive time via `IOS_API_BASE_URL`,
-  with no ATS exemptions. Configuration errors surface directly and never fall
-  back to localhost.
+  optional `IOS_API_BASE_URL` injected at archive time (must be an absolute
+  HTTPS URL when set; empty means first launch opens the dedicated server setup
+  screen), with no ATS exemptions. Configuration errors surface directly and
+  never fall back to localhost.
 - Token lifecycle, serialized 401 refresh, idempotent writes, and SSE
   reconnect are covered by deterministic unit tests; integration tests are a
   manual channel that requires a real Rust backend and must not be treated as
   CI evidence.
-- AppIcon is not yet committed, so CI runs the contract check and iPhone/iPad
-  tests only; the full archive job stays disabled until the icon lands.
+- AppIcon（「匣 · 白文印章」light/dark/tinted 1024x1024, no alpha）is committed
+  under `ios/BlackBox/Assets.xcassets/AppIcon.appiconset/`, and CI runs the
+  contract check, IPA packaging self-test, Dev/Prod simulator unit tests, and
+  unsigned Prod archive + IPA verification with `https://archive.invalid`.
 
 Undecided / explicitly out of scope for now: Apple Developer Team,
-certificates, provisioning profiles, IPA and TestFlight, Privacy Manifest,
-App Store metadata, APNs, dynamic images, and server-side token revocation
-UX.
+certificates, provisioning profiles, signed IPA export and TestFlight, Privacy
+Manifest, App Store metadata, APNs, and dynamic images.
 
 ## Brand Commitments
 
@@ -93,21 +96,18 @@ UX.
 
 ## Evidence on Hand
 
-- `tmp/ios-app-design-language.md` — finalized (v1.0 定稿) design language:
-  杏茶 palette (primary `#C96F4A`), Liquid Glass material discipline, dark
-  mode included, `✦` brand signature, derived tokens (`bbDanger`,
-  `bbSeparator`, `bbOnAccent`).
-- `tmp/ios-app-ui-outline.md`, `tmp/ios-app-page-specs.md`,
-  `tmp/ios-app-phase2-plan.md`, `tmp/ios-app-phase3-roadmap.md` — UI outline
-  and delivery plans.
-- `tmp/design-preview-apricot.html` — palette preview page used for visual
-  confirmation of the 杏茶 direction.
+- `DESIGN.md` & `docs/ios/appicon.md` — finalized design language and
+  committed「匣 · 白文印章」AppIcon: 杏茶 palette (accessibility-calibrated
+  light primary `#A95536` / dark `#D98F6B`, dark background `#1C1A17`), Liquid
+  Glass material discipline, dark mode included, `✦` brand signature, derived
+  tokens (`bbDanger`, `bbSeparator`, `bbOnAccent`).
 - `ios/Contracts/openapi.json` — vendored API snapshot;
   `docs/ios/archive-gate.md` — archive gate reference;
-  `docs/ios/appicon.md` — App Icon concept, prompts, and落库 tooling.
+  `docs/ios/unsigned-ipa-release.md` — unsigned IPA release contract;
+  `docs/ios/appicon.md` — App Icon specification and landing tooling.
 
-Absences future work must not fabricate: no committed AppIcon, no real
-production API URL in the repo, no testimonials, press, or usage metrics.
+Absences future work must not fabricate: no real production API URL in the
+repo, no Apple signing credentials, no testimonials, press, or usage metrics.
 
 ## Product Principles
 
