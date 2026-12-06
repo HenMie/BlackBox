@@ -148,7 +148,7 @@ final class ChatStore {
     /// 覆盖同一 ChatStore 中已经开始的新 run。
     private var streamGeneration = 0
     /// 成功事件后的服务端历史对账期间，暂不允许新 run 覆盖本地消息窗口。
-    private var isReconcilingRun = false
+    private(set) var isReconcilingRun = false
     private var appIsActive = true
     private var networkIsReachable = true
     /// 最近一次权威历史页中的消息状态，用于确定 run 是否真的完成。
@@ -491,8 +491,8 @@ final class ChatStore {
         failedRunPayload = nil
 
         isReconcilingRun = true
+        defer { isReconcilingRun = false }
         let didReconcile = await refreshFromNetwork()
-        isReconcilingRun = false
         if didReconcile {
             removePendingRun(for: run)
             activeRun = nil
@@ -940,19 +940,25 @@ final class ChatStore {
             || (isEmptyCancelled && serverMessageStatusById[run.assistantMessageId] == nil) {
             removePendingRun(for: run)
         }
-        isReconcilingRun = false
-        guard canFinish else { return }
+        guard canFinish else {
+            isReconcilingRun = false
+            return
+        }
         if isCancelled {
             activeRun = nil
             if isEmptyCancelled {
                 toast = BBToastMessage("已停止回复")
             }
+            isReconcilingRun = false
         } else if error == nil {
             activeRun = nil
+            isReconcilingRun = false
             if !queue.isEmpty {
                 let next = queue.removeFirst()
                 await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
             }
+        } else {
+            isReconcilingRun = false
         }
     }
 

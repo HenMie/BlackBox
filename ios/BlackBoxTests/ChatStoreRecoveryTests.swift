@@ -195,7 +195,7 @@ final class ChatStoreRecoveryTests: XCTestCase {
         transport.cancelBehavior = .emitCancelledDone
 
         await store.stopStreaming()
-        await waitUntil { store.streamPhase == .idle && !store.isCancelling }
+        await waitUntil { store.streamPhase == .idle && !store.isCancelling && !store.isReconcilingRun }
 
         XCTAssertEqual(transport.cancelCalls, [call.assistantMessageId])
         let stopped = try XCTUnwrap(store.messages.first { $0.id == call.assistantMessageId })
@@ -224,7 +224,7 @@ final class ChatStoreRecoveryTests: XCTestCase {
         transport.cancelBehavior = .returnTerminal("cancelled")
 
         await store.stopStreaming()
-        await waitUntil { store.streamPhase == .idle && !store.isCancelling }
+        await waitUntil { store.streamPhase == .idle && !store.isCancelling && !store.isReconcilingRun }
 
         XCTAssertEqual(transport.cancelCalls, [call.assistantMessageId])
         XCTAssertFalse(store.messages.contains { $0.id == call.assistantMessageId })
