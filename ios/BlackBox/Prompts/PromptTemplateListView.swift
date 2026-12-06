@@ -2,16 +2,32 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// A4 第 3 层:模板列表页(入口 = 我的 → 人格模板;切换器内"管理模板"也到这里)。
-/// scope 分段(聊天/日记/动态,默认聊天);行 = 名字 + 默认标记 + 绑定伙伴数。
-/// 契约说明:list 响应不含块数,块数进详情页看;默认模板不可删(行内说明),
-/// 绑定中的模板删除前先告知后果(二次确认),被拒时行内给原因,不弹窗。
+/// A4 第 3 层：表达模板列表页（入口 = 我的 → 表达模板；切换器内「管理模板」也到这里）。
+/// scope 分段（聊天 / 日记 / 动态，默认聊天）；行 = 名字 + 默认标记 + 绑定伙伴数。
+/// 默认模板不可删；仍有伙伴在用的模板删除前会查询绑定伙伴并如实阻止删除。
 struct PromptTemplateListView: View {
     @State var store: PromptTemplateListStore
 
     @State private var showCreate = false
     @State private var detailTarget: PromptTemplateSummary?
     @State private var deleteTarget: PromptTemplateSummary?
+    @State private var blockedDeleteAlert: BlockedDeleteInfo?
+    @State private var checkingDeleteTemplateId: String?
+
+    private struct BlockedDeleteInfo: Equatable {
+        let templateName: String
+        let boundCount: Int
+        let characterNames: [String]
+
+        var message: String {
+            if characterNames.isEmpty {
+                return "「\(templateName)」正被 \(boundCount) 个伙伴使用，请先在伙伴编辑页更换其他模板后再删除。"
+            }
+            let displayed = characterNames.prefix(3).joined(separator: "、")
+            let suffix = characterNames.count > 3 ? " 等 \(characterNames.count) 个伙伴" : ""
+            return "「\(templateName)」正被 \(displayed)\(suffix) 使用，请先在伙伴编辑页更换其他模板后再删除。"
+        }
+    }
 
     private static let scopes = ["chat", "diary", "moment"]
 
@@ -28,11 +44,12 @@ struct PromptTemplateListView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
+            .bbReadableWidth(760)
 
             content
         }
         .bbPaperBackdrop()
-        .navigationTitle("人格模板")
+        .navigationTitle("表达模板")
         .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
         .toolbar(.hidden, for: .tabBar)
@@ -42,9 +59,9 @@ struct PromptTemplateListView: View {
                     showCreate = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(Color.bbAccent)
                 }
                 .accessibilityLabel("新建模板")
+                .keyboardShortcut("n", modifiers: .command)
             }
         }
         .task { await store.load() }
@@ -58,10 +75,18 @@ struct PromptTemplateListView: View {
             PromptTemplateDetailView(store: PromptTemplateDetailStore(
                 templateId: template.id,
                 client: store.client,
+                characterId: store.characterId,
+                characterName: store.characterName,
+                onAppliedToCharacter: store.onAppliedToCharacter,
                 onSessionExpired: store.onSessionExpired
             ))
         }
-        .alert("删除模板?", isPresented: Binding(
+        .onChange(of: detailTarget) { oldValue, newValue in
+            if oldValue != nil, newValue == nil {
+                Task { await store.load() }
+            }
+        }
+        .alert("删除模板？", isPresented: Binding(
             get: { deleteTarget != nil },
             set: { if !$0 { deleteTarget = nil } }
         )) {
@@ -73,11 +98,15 @@ struct PromptTemplateListView: View {
             }
             Button("取消", role: .cancel) { deleteTarget = nil }
         } message: {
-            if let deleteTarget, deleteTarget.boundCharacterCount > 0 {
-                Text("「\(deleteTarget.name)」正在被 \(deleteTarget.boundCharacterCount) 个伙伴使用;删除后这些伙伴恢复默认模板,且不可撤销。")
-            } else {
-                Text("「\(deleteTarget?.name ?? "")」删除后不可恢复。")
-            }
+            Text("「\(deleteTarget?.name ?? "")」删除后不可恢复。")
+        }
+        .alert("无法删除模板", isPresented: Binding(
+            get: { blockedDeleteAlert != nil },
+            set: { if !$0 { blockedDeleteAlert = nil } }
+        )) {
+            Button("知道了", role: .cancel) { blockedDeleteAlert = nil }
+        } message: {
+            Text(blockedDeleteAlert?.message ?? "")
         }
         .bbToast(Binding(
             get: { store.toast },
@@ -93,43 +122,57 @@ struct PromptTemplateListView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.bbSeparator)
                     .frame(height: 18)
+                    .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDisabled(true)
-            .accessibilityHidden(true)
+            .bbReadableWidth(760)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("正在加载模板")
         case .failed:
             VStack {
                 Spacer()
                 Button {
                     Task { await store.load() }
                 } label: {
-                    Label("没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                    Label("没加载出来，点这里重试", systemImage: "arrow.clockwise")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 Spacer()
             }
-            .frame(maxWidth: .infinity)
+            .bbReadableWidth(760)
         case .loaded:
             if store.items.isEmpty {
-                BBEmptyState(
-                    title: "还没有\(PromptTemplateLogic.scopeDisplayName(store.scope))模板",
-                    message: "新建一个,或从默认模板复制一份再改",
-                    actionTitle: "新建模板"
-                ) {
-                    showCreate = true
+                ScrollView {
+                    BBEmptyState(
+                        title: "还没有\(PromptTemplateLogic.scopeDisplayName(store.scope))模板",
+                        message: "新建一个，或从默认模板复制一份再改",
+                        actionTitle: "新建模板"
+                    ) {
+                        showCreate = true
+                    }
+                    .containerRelativeFrame(.vertical)
                 }
             } else {
                 List {
-                    ForEach(store.items) { template in
-                        row(template)
+                    Section {
+                        ForEach(store.items) { template in
+                            row(template)
+                        }
                     }
+                    .listRowBackground(Color.bbCard)
+                    .listRowSeparatorTint(Color.bbSeparator)
                 }
                 .listStyle(.insetGrouped)
-                .listRowSeparatorTint(Color.bbSeparator)
                 .scrollContentBackground(.hidden)
+                .bbReadableWidth(760)
             }
         }
     }
@@ -162,6 +205,7 @@ struct PromptTemplateListView: View {
                     Image(systemName: "chevron.right")
                         .font(.caption)
                         .foregroundStyle(Color.bbSubtext)
+                        .accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
@@ -175,7 +219,7 @@ struct PromptTemplateListView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !template.isDefault {
                 Button(role: .destructive) {
-                    deleteTarget = template
+                    requestDelete(template)
                 } label: {
                     Label("删除", systemImage: "trash")
                 }
@@ -188,18 +232,40 @@ struct PromptTemplateListView: View {
             .tint(Color.bbAccent)
         }
     }
+
+    private func requestDelete(_ template: PromptTemplateSummary) {
+        if template.boundCharacterCount > 0 {
+            guard checkingDeleteTemplateId == nil else { return }
+            checkingDeleteTemplateId = template.id
+            Task {
+                defer { checkingDeleteTemplateId = nil }
+                let names = await store.fetchBoundCharacterNames(for: template)
+                blockedDeleteAlert = BlockedDeleteInfo(
+                    templateName: template.name,
+                    boundCount: max(template.boundCharacterCount, names.count),
+                    characterNames: names
+                )
+            }
+        } else {
+            deleteTarget = template
+        }
+    }
 }
 
 /// 新建模板:名字 + scope(默认跟随列表当前分段)。
 private struct PromptTemplateCreateSheet: View {
     let initialScope: String
-    /// 返回创建结果(失败为 nil,store 已 toast)。
+    /// 返回创建结果(失败为 nil,由本页行内展示错误,不挡在 sheet 后面)。
     var onCreate: (String, String) async -> PromptTemplateSummary?
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var scope: String
     @State private var isSaving = false
+    @State private var errorMessage: String?
+    @State private var confirmingDiscard = false
+    @State private var createFeedbackCount = 0
+    @FocusState private var nameFocused: Bool
 
     init(initialScope: String, onCreate: @escaping (String, String) async -> PromptTemplateSummary?) {
         self.initialScope = initialScope
@@ -207,41 +273,101 @@ private struct PromptTemplateCreateSheet: View {
         _scope = State(initialValue: initialScope)
     }
 
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasUnsavedText: Bool {
+        !trimmedName.isEmpty
+    }
+
+    private var canCreate: Bool {
+        !trimmedName.isEmpty && !isSaving
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                TextField("模板名字", text: $name)
-                Picker("用途", selection: $scope) {
-                    ForEach(["chat", "diary", "moment"], id: \.self) { scope in
-                        Text(PromptTemplateLogic.scopeDisplayName(scope)).tag(scope)
+                Section {
+                    TextField("模板名字", text: $name)
+                        .focused($nameFocused)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if canCreate { Task { await submit() } }
+                        }
+                        .onChange(of: name) { _, _ in errorMessage = nil }
+                    Picker("用途", selection: $scope) {
+                        ForEach(["chat", "diary", "moment"], id: \.self) { scope in
+                            Text(PromptTemplateLogic.scopeDisplayName(scope)).tag(scope)
+                        }
                     }
                 }
+                .listRowBackground(Color.bbCard)
+                .listRowSeparatorTint(Color.bbSeparator)
+
+                if let errorMessage {
+                    Section {
+                        BBInlineError(errorMessage)
+                    }
+                    .listRowBackground(Color.clear)
+                }
             }
-            // 朴素表单:隐去系统 grouped 底,透出纸面。
             .scrollContentBackground(.hidden)
-            .bbPaperBackdrop()
+            .scrollDismissesKeyboard(.interactively)
+            .disabled(isSaving)
             .navigationTitle("新建模板")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("创建") {
-                        Task {
-                            isSaving = true
-                            defer { isSaving = false }
-                            if await onCreate(name.trimmingCharacters(in: .whitespacesAndNewlines), scope) != nil {
-                                dismiss()
-                            }
+                    Button(role: .close) {
+                        if hasUnsavedText {
+                            confirmingDiscard = true
+                        } else {
+                            dismiss()
                         }
                     }
-                    .foregroundStyle(Color.bbAccent)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
+                    .accessibilityLabel("取消")
+                    .disabled(isSaving)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await submit() }
+                    } label: {
+                        if isSaving {
+                            ProgressView()
+                                .accessibilityLabel("正在创建")
+                        } else {
+                            Text("创建").fontWeight(.semibold)
+                        }
+                    }
+                    .foregroundStyle(canCreate ? Color.bbAccent : Color.bbSubtext)
+                    .disabled(!canCreate)
                 }
             }
+            .confirmationDialog("放弃未保存的内容？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                Button("放弃", role: .destructive) { dismiss() }
+                Button("继续编辑", role: .cancel) {}
+            }
+            .sensoryFeedback(.success, trigger: createFeedbackCount)
         }
-        .presentationDetents([.medium])
+        .tint(Color.bbAccent)
+        .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
+        .interactiveDismissDisabled(hasUnsavedText || isSaving)
+    }
+
+    private func submit() async {
+        guard canCreate else { return }
+        nameFocused = false
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+        if await onCreate(trimmedName, scope) != nil {
+            createFeedbackCount += 1
+            dismiss()
+        } else {
+            errorMessage = "没创建成功，请稍后再试"
+        }
     }
 }
 

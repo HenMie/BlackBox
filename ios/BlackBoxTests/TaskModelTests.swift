@@ -50,7 +50,7 @@ final class TaskModelTests: XCTestCase {
         let invalid = await store.save()
         XCTAssertFalse(invalid)
         XCTAssertEqual(store.draft?.temperature, "0.7")
-        XCTAssertTrue(store.saveError?.contains("不支持温度") == true)
+        XCTAssertTrue(store.saveError?.contains("不支持创意度（温度）") == true)
         store.draft?.temperature = ""
         let saved = await store.save()
         XCTAssertTrue(saved)
@@ -112,6 +112,22 @@ final class TaskModelTests: XCTestCase {
         store.draft?.thinkingMode = "enabled"
         XCTAssertEqual(try store.configuration().reasoningEffort, "high")
         XCTAssertEqual(try store.configuration().thinkingMode, "enabled")
+    }
+
+    func testChatTaskModelIsEditable() async throws {
+        let client = TaskModelTestClient(response: response(), presets: [try preset(id: "model"), try preset(id: "chat-v2")])
+        let store = TaskModelStore(task: .chat, client: client, onSessionExpired: {})
+        await store.load()
+        XCTAssertEqual(SocialModelTask.chat.rawValue, "main_chat")
+        XCTAssertEqual(SocialModelTask.chat.title, "默认对话模型")
+        store.draft?.selection = .preset("chat-v2")
+        let saved = await store.save()
+        XCTAssertTrue(saved)
+        let savedRequest = await client.lastSaved()
+        let request = try XCTUnwrap(savedRequest)
+        XCTAssertEqual(request.task, "main_chat")
+        XCTAssertEqual(request.mode, "custom")
+        XCTAssertEqual(request.preset, "chat-v2")
     }
 }
 

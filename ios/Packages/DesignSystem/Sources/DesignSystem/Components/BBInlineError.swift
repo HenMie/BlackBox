@@ -25,14 +25,14 @@ public struct BBInlineError: View {
             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("错误:\(message)")
+        .accessibilityLabel("错误：\(message)")
     }
 }
 
 #Preview("浅色") {
     VStack(spacing: 12) {
         BBInlineError("邮箱或密码不对")
-        BBInlineError("网络好像断了,稍后再试。这是一条比较长的错误文案,用来验证多行折行表现。")
+        BBInlineError("网络好像断了，稍后再试。这是一条比较长的错误文案，用来验证多行折行表现。")
     }
     .padding()
     .background(Color.bbBackground)
@@ -42,7 +42,7 @@ public struct BBInlineError: View {
 #Preview("深色") {
     VStack(spacing: 12) {
         BBInlineError("邮箱或密码不对")
-        BBInlineError("网络好像断了,稍后再试。这是一条比较长的错误文案,用来验证多行折行表现。")
+        BBInlineError("网络好像断了，稍后再试。这是一条比较长的错误文案，用来验证多行折行表现。")
     }
     .padding()
     .background(Color.bbBackground)

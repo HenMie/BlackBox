@@ -104,7 +104,7 @@ final class SocialAcceptanceTests: XCTestCase {
         app.launch()
         let error = app.staticTexts["服务器配置无效"]
         try require(error, in: app)
-        XCTAssertTrue(app.staticTexts["HTTP API_BASE_URL is allowed only for an explicitly enabled loopback host"].exists)
+        XCTAssertTrue(app.staticTexts["普通网址请使用 https://，http:// 仅支持本机或局域网调试地址"].exists)
         XCTAssertTrue(app.buttons["重新设置服务器地址"].exists)
         XCTAssertFalse(app.textFields["邮箱"].exists)
         capture(app, "invalid-server-configuration")
@@ -177,13 +177,27 @@ final class SocialAcceptanceTests: XCTestCase {
         let partner = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", characterName ?? fixture.characterName)).firstMatch
         try require(partner, in: app)
         partner.tap()
-        try require(app.buttons["自动日记与动态"], in: app)
+        try require(app.buttons["编辑资料"], in: app)
     }
 
     private func openAutomation(in app: XCUIApplication) throws {
         try openPartner(in: app)
-        app.buttons["自动日记与动态"].tap()
+        app.buttons["编辑资料"].tap()
+        let automationButton = app.buttons["自动写日记与发动态"]
+        reveal(automationButton, in: app)
+        try require(automationButton, in: app)
+        automationButton.tap()
         try require(app.switches["自动写日记"], in: app)
+    }
+
+    private func triggerTodayDiary(in app: XCUIApplication) throws {
+        let write = app.buttons["让 TA 写日记"]
+        reveal(write, in: app)
+        try require(write, in: app)
+        write.tap()
+        let start = app.buttons["开始写"]
+        try require(start, in: app)
+        start.tap()
     }
 
     private func lifecycleState(for account: Fixture? = nil) async throws -> Lifecycle {
@@ -248,7 +262,7 @@ final class SocialAcceptanceTests: XCTestCase {
         XCTAssertTrue(initial.retryable)
         XCTAssertNil(initial.result_id)
         XCTAssertEqual(failed.usage, 0)
-        let retry = app.buttons["重试生成"]
+        let retry = app.buttons["再试一次"]
         try require(retry, in: app)
         reveal(retry, in: app)
         capture(app, "generation-preparation-failed")
@@ -269,15 +283,15 @@ final class SocialAcceptanceTests: XCTestCase {
         XCTAssertEqual(uncertain.tasks.first?.error_code, "provider_result_unknown")
         XCTAssertNil(uncertain.tasks.first?.result_id)
         XCTAssertEqual(uncertain.usage, 0)
-        try require(app.staticTexts["生成结果待核实"], in: app)
+        try require(app.staticTexts["结果暂未确认"], in: app)
         XCTAssertFalse(retry.exists)
         XCTAssertFalse(app.buttons["查看动态"].exists)
         capture(app, "generation-result-uncertain")
         app.terminate()
         app.launch()
         try openPartner(in: app)
-        reveal(app.staticTexts["生成结果待核实"], in: app)
-        try require(app.staticTexts["生成结果待核实"], in: app)
+        reveal(app.staticTexts["结果暂未确认"], in: app)
+        try require(app.staticTexts["结果暂未确认"], in: app)
         XCTAssertFalse(retry.exists)
         let restored = try await lifecycleState()
         XCTAssertEqual(restored.tasks.map(\.id), [initial.id])
@@ -329,7 +343,7 @@ final class SocialAcceptanceTests: XCTestCase {
     private func openCommentDraft(in app: XCUIApplication) throws -> XCUIElement {
         try selectTab("发现", in: app)
         app.buttons["动态"].firstMatch.tap()
-        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前")).firstMatch
+        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论，当前")).firstMatch
         try require(comments, in: app)
         comments.tap()
         let input = app.textFields["评论内容"]
@@ -359,7 +373,7 @@ final class SocialAcceptanceTests: XCTestCase {
         app.launch()
         try signIn(second, in: app)
         try openPartner(in: app, characterName: second.characterName)
-        XCTAssertFalse(app.staticTexts["TA 正在写"].exists)
+        XCTAssertFalse(app.staticTexts["TA 正在写…"].exists)
         XCTAssertFalse(app.staticTexts[first.characterName].exists)
         let otherState = try await lifecycleState(for: second)
         XCTAssertTrue(otherState.tasks.isEmpty)
@@ -383,7 +397,7 @@ final class SocialAcceptanceTests: XCTestCase {
         capture(app, "account-a-restored-own-draft")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         try openPartner(in: app)
-        let writing = app.staticTexts["TA 正在写"]
+        let writing = app.staticTexts["TA 正在写…"]
         reveal(writing, in: app)
         try require(writing, in: app)
         let restored = try await lifecycleState()
@@ -541,7 +555,7 @@ final class SocialAcceptanceTests: XCTestCase {
         generate.tap()
         let started = try await waitForLifecycle(kind: "moment", status: "running", calls: 1)
         let taskID = try XCTUnwrap(started.tasks.first?.id)
-        let retry = app.buttons["重试原请求"]
+        let retry = app.buttons["再试一次"]
         try require(retry, in: app)
         capture(app, "moment-response-lost")
         app.terminate()
@@ -557,7 +571,7 @@ final class SocialAcceptanceTests: XCTestCase {
         XCTAssertEqual(confirmed.provider.calls, 1)
 
         try await setNetwork("offline")
-        let refresh = app.buttons["任务状态未更新，请重试"]
+        let refresh = app.buttons["状态没刷出来，请重试"]
         try require(refresh, in: app)
         reveal(refresh, in: app)
         capture(app, "moment-offline-with-task")
@@ -571,7 +585,7 @@ final class SocialAcceptanceTests: XCTestCase {
         viewMoment.tap()
         try require(app.staticTexts["原生生命周期测试内容 1"], in: app)
 
-        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前")).firstMatch
+        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论，当前")).firstMatch
         comments.tap()
         let input = app.textFields["评论内容"]
         try require(input, in: app)
@@ -581,7 +595,7 @@ final class SocialAcceptanceTests: XCTestCase {
         app.buttons["发送评论"].tap()
         let replying = try await waitForLifecycle(kind: "moment_reply", status: "running", calls: 2)
         let sourceID = try XCTUnwrap(replying.moment?.interactions.first { $0.actor_type == "user" }?.id)
-        let retryComment = app.buttons["重试发送原评论"]
+        let retryComment = app.buttons["再试一次发送评论"]
         try require(retryComment, in: app)
         capture(app, "comment-response-lost")
         app.terminate()
@@ -644,21 +658,21 @@ final class SocialAcceptanceTests: XCTestCase {
         generate.tap()
         let started = try await waitForLifecycle(kind: "moment", status: "running", calls: 1)
         let momentTaskID = try XCTUnwrap(started.tasks.first?.id)
-        try require(app.staticTexts["TA 正在写"], in: app)
+        try require(app.staticTexts["TA 正在写…"], in: app)
         XCTAssertFalse(generate.isEnabled)
         capture(app, "moment-generating")
 
         app.navigationBars.buttons.element(boundBy: 0).tap()
         try selectTab("发现", in: app)
         try openPartner(in: app)
-        reveal(app.staticTexts["TA 正在写"], in: app)
-        try require(app.staticTexts["TA 正在写"], in: app)
+        reveal(app.staticTexts["TA 正在写…"], in: app)
+        try require(app.staticTexts["TA 正在写…"], in: app)
         try await checkBackgroundPollingStops(app)
         app.terminate()
         app.launch()
         try openPartner(in: app)
-        reveal(app.staticTexts["TA 正在写"], in: app)
-        try require(app.staticTexts["TA 正在写"], in: app)
+        reveal(app.staticTexts["TA 正在写…"], in: app)
+        try require(app.staticTexts["TA 正在写…"], in: app)
         let restored = try await lifecycleState()
         XCTAssertEqual(restored.tasks.map(\.id), [momentTaskID])
         XCTAssertEqual(restored.provider.calls, 1)
@@ -671,7 +685,7 @@ final class SocialAcceptanceTests: XCTestCase {
         reveal(viewMoment, in: app)
         viewMoment.tap()
         try require(app.staticTexts["原生生命周期测试内容 1"], in: app)
-        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前")).firstMatch
+        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论，当前")).firstMatch
         comments.tap()
         let input = app.textFields["评论内容"]
         try require(input, in: app)
@@ -715,13 +729,10 @@ final class SocialAcceptanceTests: XCTestCase {
     func testDiaryRecoversAndReopensSameResult() async throws {
         let app = try await launchFixture(darkLarge: false, lifecycle: true)
         try openPartner(in: app)
-        let write = app.buttons["写这一天"]
-        reveal(write, in: app)
-        try require(write, in: app)
-        write.tap()
+        try triggerTodayDiary(in: app)
         let started = try await waitForLifecycle(kind: "diary", status: "running", calls: 1)
         let taskID = try XCTUnwrap(started.tasks.first?.id)
-        let writing = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "TA 正在写")).firstMatch
+        let writing = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "TA 正在写…")).firstMatch
         try require(writing, in: app)
         try await checkBackgroundPollingStops(app)
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -745,8 +756,7 @@ final class SocialAcceptanceTests: XCTestCase {
         try require(app.staticTexts["原生生命周期测试内容 1"], in: app)
         capture(app, "diary-completed-result")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        reveal(write, in: app)
-        write.tap()
+        try triggerTodayDiary(in: app)
         try require(app.staticTexts["原生生命周期测试内容 1"], in: app)
         let reopened = try await lifecycleState()
         XCTAssertEqual(reopened.tasks.map(\.id), [taskID])
@@ -759,13 +769,11 @@ final class SocialAcceptanceTests: XCTestCase {
     func testDiaryResponseLossReusesOriginalTask() async throws {
         let app = try await launchFixture(darkLarge: false, lifecycle: true)
         try openPartner(in: app)
-        let write = app.buttons["写这一天"]
-        reveal(write, in: app)
         try await setNetwork("drop-writes")
-        write.tap()
+        try triggerTodayDiary(in: app)
         let started = try await waitForLifecycle(kind: "diary", status: "running", calls: 1)
         let taskID = try XCTUnwrap(started.tasks.first?.id)
-        let retry = app.buttons["重试原请求"]
+        let retry = app.buttons["再试一次"]
         try require(retry, in: app)
         capture(app, "diary-response-lost")
         app.terminate()
@@ -818,7 +826,7 @@ final class SocialAcceptanceTests: XCTestCase {
         try require(momentTemplate, in: app)
         momentTemplate.tap()
         app.navigationBars["表达模板"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.staticTexts["判定间隔：60 分钟"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "检查间隔")).firstMatch.exists)
         mode.tap()
         app.buttons["定时"].tap()
         try require(app.staticTexts["发布时间"], in: app)
@@ -828,11 +836,11 @@ final class SocialAcceptanceTests: XCTestCase {
         try require(app.staticTexts["开始时间"], in: app)
         reveal(app.staticTexts["结束时间"], in: app)
         try require(app.staticTexts["结束时间"], in: app)
-        XCTAssertTrue(app.staticTexts["每日期望条数：1"].exists)
+        XCTAssertTrue(app.staticTexts["每天最多发 1 条"].exists)
         mode.tap()
         app.buttons["概率"].tap()
         app.buttons["保存"].tap()
-        try require(app.buttons["自动日记与动态"], in: app)
+        try require(app.buttons["自动写日记与发动态"], in: app)
         let saved = try await savedSettings().character
         XCTAssertTrue(saved.diary_enabled)
         XCTAssertTrue(saved.moment_enabled)
@@ -853,10 +861,10 @@ final class SocialAcceptanceTests: XCTestCase {
         app.buttons["取消"].tap()
         try require(app.buttons["放弃修改"], in: app)
         app.buttons["放弃修改"].tap()
-        try require(app.buttons["自动日记与动态"], in: app)
+        try require(app.buttons["自动写日记与发动态"], in: app)
         let afterDiscard = try await savedSettings().character
         XCTAssertTrue(afterDiscard.diary_enabled)
-        app.buttons["自动日记与动态"].tap()
+        app.buttons["自动写日记与发动态"].tap()
         try require(app.switches["自动写日记"], in: app)
         XCTAssertEqual(app.switches["自动写日记"].value as? String, "1")
     }
@@ -867,7 +875,10 @@ final class SocialAcceptanceTests: XCTestCase {
         reveal(app.buttons[title], in: app)
         app.buttons[title].tap()
         try require(app.navigationBars[title], in: app)
-        try require(app.textFields["必填"], in: app)
+        let advanced = app.buttons["高级参数"]
+        try require(advanced, in: app)
+        advanced.tap()
+        try require(app.textFields["最大回复长度"], in: app)
     }
 
     func testTaskModelsPersistEffectiveSelection() async throws {
@@ -879,7 +890,7 @@ final class SocialAcceptanceTests: XCTestCase {
             let preset = app.buttons[try XCTUnwrap(fixture?.presetName)]
             try require(preset, in: app)
             preset.tap()
-            let tokens = app.textFields["必填"]
+            let tokens = app.textFields["最大回复长度"]
             try require(tokens, in: app)
             tokens.doubleTap()
             tokens.typeText("1024")
@@ -898,25 +909,24 @@ final class SocialAcceptanceTests: XCTestCase {
         app.terminate()
         app.launch()
         try openModel("日记模型", in: app)
-        XCTAssertEqual(app.textFields["必填"].value as? String, "1024")
-        XCTAssertTrue(app.staticTexts["配置来源, 个人设置"].exists)
-        XCTAssertTrue(app.staticTexts["已生效模型, \(try XCTUnwrap(fixture?.presetName))"].exists)
+        XCTAssertEqual(app.textFields["最大回复长度"].value as? String, "1024")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", try XCTUnwrap(fixture?.presetName))).firstMatch.exists)
         capture(app, "task-model-saved-after-restart")
     }
 
     func testTaskModelValidationIsVisibleAndKeepsInput() async throws {
         let app = try await launchFixture(darkLarge: false, settings: true)
         try openModel("日记模型", in: app)
-        app.buttons["使用模型"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "使用模型")).firstMatch.tap()
         let preset = app.buttons[try XCTUnwrap(fixture?.presetName)]
         try require(preset, in: app)
         preset.tap()
-        let tokens = app.textFields["必填"]
+        let tokens = app.textFields["最大回复长度"]
         tokens.doubleTap()
         tokens.typeText("99999")
         XCTAssertEqual(tokens.value as? String, "99999")
         app.buttons["保存"].tap()
-        let error = app.staticTexts["最大输出须为 1–4096 之间的整数"]
+        let error = app.staticTexts["最大回复长度须为 1–4096 之间的整数"]
         try require(error, in: app)
         capture(app, "task-model-invalid-output")
         XCTAssertTrue(error.isHittable)
@@ -1010,7 +1020,7 @@ final class SocialAcceptanceTests: XCTestCase {
         struct FeedEvidence: Codable { let count: Int; let cursors: [String] }
         let app = try await launchFixture(darkLarge: false, longList: true)
         app.buttons["动态"].firstMatch.tap()
-        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前"))
+        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论，当前"))
         try require(comments.firstMatch, in: app)
         capture(app, "thousand-moments-before-scroll")
         let options = XCTMeasureOptions()
@@ -1134,7 +1144,7 @@ final class SocialAcceptanceTests: XCTestCase {
         app.launch()
         try openModel("日记模型", in: app)
         try await setOrientation(.landscapeLeft, in: app, name: "dark-large-task-model-landscape")
-        let tokens = app.textFields["必填"]
+        let tokens = app.textFields["最大回复长度"]
         let formScroller = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
         for _ in 0..<7 where !tokens.isHittable { formScroller.swipeUp() }
         try require(tokens, in: app)
@@ -1175,7 +1185,7 @@ final class SocialAcceptanceTests: XCTestCase {
         try require(expand, in: app)
         XCTAssertEqual(content.frame.height, collapsedHeight, accuracy: 1)
 
-        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前")).firstMatch
+        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论，当前")).firstMatch
         try require(comments, in: app)
         comments.tap()
         try require(app.textFields["评论内容"], in: app)
@@ -1184,10 +1194,15 @@ final class SocialAcceptanceTests: XCTestCase {
 
         try openPartner(in: app)
         capture(app, "reduce-motion-partner-detail")
-        app.buttons["自动日记与动态"].tap()
+        app.buttons["编辑资料"].tap()
+        let automationButton = app.buttons["自动写日记与发动态"]
+        reveal(automationButton, in: app)
+        try require(automationButton, in: app)
+        automationButton.tap()
         try require(app.switches["自动写日记"], in: app)
         capture(app, "reduce-motion-automation")
         app.buttons["取消"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         let diary = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天的小事")).firstMatch
         reveal(diary, in: app)
         try require(diary, in: app)
@@ -1234,10 +1249,15 @@ final class SocialAcceptanceTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         try openPartner(in: app)
-        try await captureRotation(app, "partner", anchor: app.buttons["自动日记与动态"])
-        app.buttons["自动日记与动态"].tap()
+        try await captureRotation(app, "partner", anchor: app.buttons["编辑资料"])
+        app.buttons["编辑资料"].tap()
+        let automationButton = app.buttons["自动写日记与发动态"]
+        reveal(automationButton, in: app)
+        try require(automationButton, in: app)
+        automationButton.tap()
         try await captureRotation(app, "automation", anchor: app.switches["自动写日记"].firstMatch)
         app.buttons["取消"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let commentInput = try openCommentDraft(in: app)
@@ -1288,7 +1308,7 @@ final class SocialAcceptanceTests: XCTestCase {
         let fixture = try XCTUnwrap(fixture)
         try require(app.buttons["动态"].firstMatch, in: app)
         app.buttons["动态"].firstMatch.tap()
-        let comment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前")).firstMatch
+        let comment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论，当前")).firstMatch
         try require(comment, in: app)
         try inspectScreen(app, "moments")
         comment.tap()
@@ -1313,14 +1333,23 @@ final class SocialAcceptanceTests: XCTestCase {
         let partner = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", fixture.characterName)).firstMatch
         try require(partner, in: app)
         partner.tap()
-        try require(app.buttons["自动日记与动态"], in: app)
+        try require(app.buttons["编辑资料"], in: app)
         try inspectScreen(app, "partner")
-        app.buttons["自动日记与动态"].tap()
+        app.buttons["编辑资料"].tap()
+        let automationButton = app.buttons["自动写日记与发动态"]
+        reveal(automationButton, in: app)
+        try require(automationButton, in: app)
+        automationButton.tap()
         try require(app.switches["自动写日记"], in: app)
         try inspectScreen(app, "automation")
-        revealFully(app.staticTexts["暂无调度记录"], in: app)
+        let logsToggle = app.buttons["运行记录"]
+        reveal(logsToggle, in: app)
+        try require(logsToggle, in: app)
+        logsToggle.tap()
+        revealFully(app.staticTexts["暂无运行记录"], in: app)
         try inspectScreen(app, "automation-bottom")
         app.buttons["取消"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         let diary = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天的小事")).firstMatch
         reveal(diary, in: app)
         guard diary.isHittable else { capture(app, "diary-unavailable"); throw failure("Historical diary is not reachable") }

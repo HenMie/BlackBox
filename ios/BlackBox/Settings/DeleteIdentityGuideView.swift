@@ -2,9 +2,9 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// 身份删除引导(§7)里的一行:该身份绑定的一个会话窗口。
+/// 身份删除引导里的一行：该身份绑定的一段对话。
 struct BoundConversation: Identifiable, Equatable, Hashable {
-    let id: String // conversation id
+    let id: String
     let characterName: String
     let characterAvatarUrl: String?
     let messageCount: Int
@@ -12,9 +12,8 @@ struct BoundConversation: Identifiable, Equatable, Hashable {
     var displayName: String { characterName.isEmpty ? "伙伴" : characterName }
 }
 
-/// 删身份前置检查(§7:不级联,仍绑会话时后端 409,UI 引导逐个删)。
+/// 删身份前置检查：不级联，仍绑对话时后端 409，UI 引导清空后再删身份。
 enum IdentityDeletionFlow {
-    /// 该身份绑定的全部会话(不过滤 status,与后端 409 计数口径一致)。
     static func boundConversations(
         client: BlackBoxClient,
         profileId: String
@@ -37,7 +36,6 @@ enum IdentityDeletionFlow {
             }
     }
 
-    /// 拉全量会话(游标分页,封顶 10 页防御,与 ConversationListStore 同口径)。
     private static func fetchAllConversations(
         client: BlackBoxClient
     ) async throws -> [Components.Schemas.ConversationResponse] {
@@ -53,13 +51,10 @@ enum IdentityDeletionFlow {
     }
 }
 
-/// 删除身份引导页(§7):该身份下还有会话窗口时不让直接删,
-/// 逐条删窗口(文案「删除后,TA 会忘掉以 X 身份共度的这段经历」),
-/// 清空后出现「现在可以删除身份了」按钮。
+/// 删除身份引导页：支持一键清空全部关联对话（或逐条删除），清空后出现永久删除身份入口。
 struct DeleteIdentityGuideView: View {
     let identity: IdentityStore.Identity
     let initialConversations: [BoundConversation]
-    /// 身份删除成功:父级(身份管理页)弹 toast。
     var onDeleted: () -> Void
 
     @Environment(AppState.self) private var appState
@@ -67,8 +62,14 @@ struct DeleteIdentityGuideView: View {
 
     @State private var conversations: [BoundConversation]
     @State private var deleteTarget: BoundConversation?
+    @State private var showBatchDeleteConfirm = false
+    @State private var isBatchDeleting = false
+    @State private var batchDeletedCount = 0
+    @State private var batchTotalCount = 0
+    @State private var showFinalDeleteConfirm = false
     @State private var isDeletingIdentity = false
     @State private var toast: BBToastMessage?
+    @State private var warningHaptic = 0
 
     init(
         identity: IdentityStore.Identity,
@@ -87,40 +88,115 @@ struct DeleteIdentityGuideView: View {
             .navigationTitle("删除「\(identity.username)」")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
-            .alert("删除会话?", isPresented: Binding(
+            .alert("删除对话？", isPresented: Binding(
                 get: { deleteTarget != nil },
                 set: { if !$0 { deleteTarget = nil } }
             ), presenting: deleteTarget) { conversation in
                 Button("删除", role: .destructive) {
+                    warningHaptic += 1
                     Task { await deleteConversation(conversation) }
                     deleteTarget = nil
                 }
                 Button("取消", role: .cancel) { deleteTarget = nil }
             } message: { _ in
-                // §7 删除语义文案(定稿原文)。
-                Text("删除后,TA 会忘掉以 \(identity.username) 身份共度的这段经历")
+                Text("删除后，TA 会忘掉以「\(identity.username)」身份共度的这段经历。")
+            }
+            .alert("清空全部 \(conversations.count) 段对话？", isPresented: $showBatchDeleteConfirm) {
+                Button("全部删除", role: .destructive) {
+                    warningHaptic += 1
+                    Task { await deleteAllConversations() }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除后，TA 会忘掉以「\(identity.username)」身份共度的全部经历，操作不可撤销。")
+            }
+            .alert("确认删除身份？", isPresented: $showFinalDeleteConfirm) {
+                Button("永久删除身份", role: .destructive) {
+                    warningHaptic += 1
+                    Task { await deleteIdentity() }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除「\(identity.username)」后不可恢复。")
             }
             .bbToast($toast)
+            .sensoryFeedback(.warning, trigger: warningHaptic)
     }
 
     @ViewBuilder
     private var content: some View {
         if conversations.isEmpty {
-            // 窗口已清空:放行删除身份。
             VStack(spacing: 20) {
                 Spacer()
                 BBEmptyState(
                     title: "这段经历已经清空",
-                    message: "「\(identity.username)」下已经没有会话窗口"
+                    message: "「\(identity.username)」下已经没有对话"
                 )
-                BBPrimaryButton("现在可以删除身份了", isLoading: isDeletingIdentity) {
-                    Task { await deleteIdentity() }
+                Button(role: .destructive) {
+                    showFinalDeleteConfirm = true
+                } label: {
+                    ZStack {
+                        Text("永久删除这个身份")
+                            .font(.headline)
+                            .opacity(isDeletingIdentity ? 0 : 1)
+                        if isDeletingIdentity {
+                            ProgressView()
+                                .tint(Color.bbOnAccent)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 13)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(Color.bbOnAccent)
+                    .background(Color.bbDanger, in: Capsule())
                 }
-                .padding(.horizontal, 48)
+                .buttonStyle(.plain)
+                .disabled(isDeletingIdentity)
+                .padding(.horizontal, 24)
+                .bbReadableWidth(520)
                 Spacer()
             }
         } else {
             List {
+                Section {
+                    Button(role: .destructive) {
+                        showBatchDeleteConfirm = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            if isBatchDeleting {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(Color.bbDanger)
+                                Text("正在清空（\(batchDeletedCount)/\(batchTotalCount)）…")
+                                    .font(.bbListTitle)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.bbDanger)
+                            } else {
+                                Image(systemName: "trash")
+                                    .font(.body)
+                                    .foregroundStyle(Color.bbDanger)
+                                    .accessibilityHidden(true)
+                                Text("一键清空全部 \(conversations.count) 段对话")
+                                    .font(.bbListTitle)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.bbDanger)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBatchDeleting)
+                    .listRowBackground(Color.bbCard)
+                    .listRowSeparatorTint(Color.bbSeparator)
+                } header: {
+                    Text("「\(identity.username)」还有 \(conversations.count) 段对话，删除身份前需要先清空它们。")
+                        .font(.bbCaption)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.bbSubtext)
+                        .textCase(nil)
+                }
+
                 Section {
                     ForEach(conversations) { conversation in
                         HStack(spacing: 12) {
@@ -129,51 +205,95 @@ struct DeleteIdentityGuideView: View {
                                 avatarUrl: conversation.characterAvatarUrl,
                                 size: 40
                             )
+                            .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(conversation.displayName)
                                     .font(.bbListTitle)
                                     .foregroundStyle(Color.bbInk)
                                 Text("\(conversation.messageCount) 条消息")
                                     .font(.bbCaption)
+                                    .monospacedDigit()
                                     .foregroundStyle(Color.bbSubtext)
                             }
                             Spacer()
-                        }
-                        .padding(.vertical, 4)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { deleteTarget = conversation } label: {
-                                Label("删除", systemImage: "trash")
+                            Button(role: .destructive) {
+                                deleteTarget = conversation
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.body)
+                                    .foregroundStyle(isBatchDeleting ? Color.bbSubtext : Color.bbDanger)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .tint(Color.bbDanger)
+                            .buttonStyle(.plain)
+                            .disabled(isBatchDeleting)
+                            .accessibilityLabel("删除与 \(conversation.displayName) 的对话")
+                        }
+                        .padding(.vertical, 2)
+                        .listRowBackground(Color.bbCard)
+                        .listRowSeparatorTint(Color.bbSeparator)
+                        .swipeActions(edge: .trailing) {
+                            if !isBatchDeleting {
+                                Button(role: .destructive) { deleteTarget = conversation } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                                .tint(Color.bbDanger)
+                            }
                         }
                         .contextMenu {
-                            Button(role: .destructive) { deleteTarget = conversation } label: {
-                                Label("删除会话", systemImage: "trash")
+                            if !isBatchDeleting {
+                                Button(role: .destructive) { deleteTarget = conversation } label: {
+                                    Label("删除对话", systemImage: "trash")
+                                }
                             }
                         }
                     }
-                } header: {
-                    Text("「\(identity.username)」还有 \(conversations.count) 个会话窗口。删除身份前,需要逐个删掉它们:")
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbSubtext)
-                        .textCase(nil)
                 }
             }
             .listStyle(.insetGrouped)
-            .listRowBackground(Color.bbCard)
-            .listRowSeparatorTint(Color.bbSeparator)
             .scrollContentBackground(.hidden)
         }
     }
 
     private func deleteConversation(_ conversation: BoundConversation) async {
+        guard !isBatchDeleting else { return }
         do {
             try await appState.client.deleteConversation(id: conversation.id)
             conversations.removeAll { $0.id == conversation.id }
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，稍后再试", isError: true)
+        }
+    }
+
+    private func deleteAllConversations() async {
+        guard !isBatchDeleting, !conversations.isEmpty else { return }
+        let targets = conversations
+        isBatchDeleting = true
+        batchTotalCount = targets.count
+        batchDeletedCount = 0
+        defer {
+            isBatchDeleting = false
+            batchTotalCount = 0
+            batchDeletedCount = 0
+        }
+
+        var failedCount = 0
+        for conversation in targets {
+            do {
+                try await appState.client.deleteConversation(id: conversation.id)
+                conversations.removeAll { $0.id == conversation.id }
+                batchDeletedCount += 1
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+                return
+            } catch {
+                failedCount += 1
+            }
+        }
+        if failedCount > 0 {
+            toast = BBToastMessage("有 \(failedCount) 段对话没删掉，请重试", isError: true)
         }
     }
 
@@ -182,21 +302,19 @@ struct DeleteIdentityGuideView: View {
         isDeletingIdentity = true
         defer { isDeletingIdentity = false }
         do {
-            // 删的是当前身份时,IdentityStore 自动切回默认身份(回落逻辑)。
             try await appState.identity.deleteIdentity(id: identity.id)
             onDeleted()
             dismiss()
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch let error as APIError {
-            // 409 兜底:删除期间别的端又开了窗口;重新拉一遍让用户接着删。
             if case .http(409, _, _, _) = error {
                 await reloadBoundConversations()
             } else {
-                toast = BBToastMessage("没删掉,稍后再试", isError: true)
+                toast = BBToastMessage("没删掉，稍后再试", isError: true)
             }
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，稍后再试", isError: true)
         }
     }
 
@@ -207,12 +325,12 @@ struct DeleteIdentityGuideView: View {
                 profileId: identity.id
             )
             if !conversations.isEmpty {
-                toast = BBToastMessage("还有会话窗口没删完", isError: true)
+                toast = BBToastMessage("还有对话没清空", isError: true)
             }
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，稍后再试", isError: true)
         }
     }
 }

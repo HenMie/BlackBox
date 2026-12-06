@@ -38,5 +38,22 @@ final class DiscoverStore {
         }
     }
 
+    /// 静默刷新伙伴名册（不切换到 loading 态，避免返回发现页时闪现进度条导致布局跳动）。
+    func refreshSilently() async {
+        generation += 1
+        let expected = generation
+        do {
+            let result = try await fetchCharacters()
+            guard expected == generation, !Task.isCancelled else { return }
+            characters = result
+            phase = .loaded
+            errorMessage = nil
+        } catch APIError.unauthenticated {
+            if expected == generation, !Task.isCancelled { onSessionExpired() }
+        } catch {
+            // 静默刷新失败时保留现有展示，用户仍可下拉主动重试。
+        }
+    }
+
     func invalidate() { generation += 1 }
 }

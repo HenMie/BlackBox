@@ -45,6 +45,7 @@ final class BackupStore {
     private var isVisible = false
     private(set) var isStartingJob = false
     private var isFinalizing = false
+    private var hasShownPollError = false
 
     private(set) var phase: Phase = .loading
     private(set) var backups: [Components.Schemas.BackupInfoContract] = []
@@ -112,7 +113,7 @@ final class BackupStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch {
-            toast = BBToastMessage("任务状态未确认，恢复记录已保留，请刷新重试", isError: true)
+            toast = BBToastMessage("任务状态暂时无法确认，请下拉刷新重试", isError: true)
         }
     }
 
@@ -130,9 +131,9 @@ final class BackupStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch let APIError.http(statusCode, _, _, _) where statusCode == 409 {
-            toast = BBToastMessage("已有一个任务在进行,等它结束再试", isError: true)
+            toast = BBToastMessage("已有任务正在进行，请等它结束再试", isError: true)
         } catch {
-            toast = BBToastMessage("备份没启动,稍后再试", isError: true)
+            toast = BBToastMessage("备份没启动成功，稍后再试", isError: true)
         }
     }
 
@@ -151,16 +152,17 @@ final class BackupStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch let APIError.http(statusCode, _, _, _) where statusCode == 409 {
-            toast = BBToastMessage("已有一个任务在进行,等它结束再试", isError: true)
+            toast = BBToastMessage("已有任务正在进行，请等它结束再试", isError: true)
         } catch {
-            toast = BBToastMessage("导出没启动,稍后再试", isError: true)
+            toast = BBToastMessage("导出没启动成功，稍后再试", isError: true)
         }
     }
 
-    // MARK: - 轮询(2s,页面消失停)
+    // MARK: - 轮询（2s，页面消失停）
 
     private func startPolling() {
         guard isVisible else { return }
+        hasShownPollError = false
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -172,7 +174,7 @@ final class BackupStore {
         }
     }
 
-    /// 页面消失:停轮询(job 在服务端继续跑,下次进来接着追)。
+    /// 页面消失：停轮询（任务在服务端继续运行，下次进入接着追踪）。
     func stopPolling() {
         isVisible = false
         lifecycle &+= 1
@@ -186,6 +188,7 @@ final class BackupStore {
         do {
             let status = try await client.dataJobStatus(jobId: job.id)
             guard generation == lifecycle, isVisible, activeJob?.id == job.id else { return }
+            hasShownPollError = false
             job.status = status.status
             job.errorMessage = status.errorMessage
             activeJob = job
@@ -199,11 +202,14 @@ final class BackupStore {
             onSessionExpired()
         } catch {
             guard generation == lifecycle else { return }
-            toast = BBToastMessage("任务状态暂时无法更新，正在重试", isError: true)
+            if !hasShownPollError {
+                hasShownPollError = true
+                toast = BBToastMessage("暂时无法更新进度，正在继续重试", isError: true)
+            }
         }
     }
 
-    /// completed 收尾:备份 → toast + 刷新列表;导出 → 下载落盘 → 弹分享。
+    /// completed 收尾：备份 → toast + 刷新列表；导出 → 下载落盘 → 弹分享。
     private func finalizeCompletedJob() async {
         guard let job = activeJob, !isFinalizing else { return }
         isFinalizing = true
@@ -223,27 +229,28 @@ final class BackupStore {
         case .export:
             do {
                 let data = try await client.downloadExport(jobId: job.id)
-                let filename = "blackbox-export-\(job.id).tar.gz"
+                let dateStamp = CalendarStore.dateString(for: .now, timeZone: timeZone)
+                let filename = "黑匣子备份-\(dateStamp).tar.gz"
                 let url = FileManager.default.temporaryDirectory.appending(path: filename)
                 try data.write(to: url, options: .atomic)
                 clearPersistedJob()
                 exportedFileURL = url
                 activeJob = nil
-                toast = BBToastMessage("导出完成,可以分享了")
+                toast = BBToastMessage("导出完成，可以保存或分享了")
             } catch APIError.unauthenticated {
                 activeJob = nil
                 onSessionExpired()
             } catch {
                 activeJob = ActiveJob(
                     id: job.id, kind: .export, status: "completed",
-                    errorMessage: "导出已完成，文件下载失败，请重试下载"
+                    errorMessage: "导出已完成，但文件下载失败，请重试下载"
                 )
-                toast = BBToastMessage("导出文件未下载，恢复记录已保留", isError: true)
+                toast = BBToastMessage("导出文件下载失败，请重试下载", isError: true)
             }
         }
     }
 
-    // MARK: - job 持久化(跨页面进出续追)
+    // MARK: - job 持久化（跨页面进出续追）
 
     private struct PersistedJob: Codable {
         let id: String
@@ -252,10 +259,8 @@ final class BackupStore {
 
     private func persistJob() {
         guard let activeJob else { return }
-        do {
-            defaults.set(try JSONEncoder().encode(PersistedJob(id: activeJob.id, kind: activeJob.kind)), forKey: persistedJobKey)
-        } catch {
-            toast = BBToastMessage("任务已启动，但本地恢复记录保存失败", isError: true)
+        if let data = try? JSONEncoder().encode(PersistedJob(id: activeJob.id, kind: activeJob.kind)) {
+            defaults.set(data, forKey: persistedJobKey)
         }
     }
 
@@ -271,9 +276,7 @@ final class BackupStore {
 
     func dismissExportedFile() {
         guard let url = exportedFileURL else { return }
-        do {
-            try FileManager.default.removeItem(at: url)
-            exportedFileURL = nil
-        } catch { toast = BBToastMessage("临时导出文件清理失败", isError: true) }
+        exportedFileURL = nil
+        try? FileManager.default.removeItem(at: url)
     }
 }

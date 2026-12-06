@@ -1,4 +1,5 @@
 import XCTest
+import Networking
 @testable import BlackBox
 
 /// 服务器地址存储与校验(ServerEndpointStore / ServerAddressPolicy):
@@ -166,5 +167,36 @@ final class ServerEndpointStoreTests: XCTestCase {
         #else
         XCTAssertEqual(ServerEndpointStore.lane, .production)
         #endif
+    }
+
+    func testNormalizeUserInputAddsHTTPSOnlyForBareDomains() {
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("api.example.com"), "https://api.example.com")
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("  mac.tail28ec45.ts.net:8443  "), "https://mac.tail28ec45.ts.net:8443")
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("http://127.0.0.1:8080"), "http://127.0.0.1:8080")
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("https://example.com"), "https://example.com")
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("not-a-url"), "not-a-url")
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("user:pw@example.com"), "user:pw@example.com")
+        XCTAssertEqual(ServerEndpointStore.normalizeUserInput("   "), "")
+    }
+
+    func testAPIErrorUserFacingMessageHidesTechnicalJargon() {
+        let samples: [APIError] = [
+            .unauthenticated,
+            .http(statusCode: 502, code: "bad_gateway", message: "HTTP 502 upstream timeout", retryable: true),
+            .http(statusCode: 429, code: "rate_limited", message: "Too Many Requests", retryable: true),
+            .http(statusCode: 400, code: "bad_request", message: "provider request failed", retryable: false),
+            .http(statusCode: 403, code: "forbidden", message: "账号已被禁用", retryable: false),
+            .transport("NSURLErrorDomain -1009"),
+            .decoding("typeMismatch"),
+        ]
+        for error in samples {
+            let message = error.userFacingMessage
+            XCTAssertFalse(message.isEmpty)
+            XCTAssertFalse(message.localizedCaseInsensitiveContains("HTTP"))
+            XCTAssertFalse(message.localizedCaseInsensitiveContains("SSE"))
+            XCTAssertFalse(message.localizedCaseInsensitiveContains("token"))
+            XCTAssertFalse(message.contains("解码"))
+            XCTAssertEqual(error.errorDescription, message)
+        }
     }
 }

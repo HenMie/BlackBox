@@ -70,6 +70,22 @@ enum ServerEndpointStore {
         classify(rawValue: defaults.string(forKey: lane.savedURLKey), policy: policy)
     }
 
+    /// 将用户手工输入的裸域名（如 `bb.example.com`）自动补齐 `https://`；
+    /// 已带协议、空白、纯非域名字符串或含凭据时保持原样交由校验器给出准确提示。
+    static func normalizeUserInput(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("://"),
+              !trimmed.contains("@"),
+              !trimmed.contains(where: \.isWhitespace) else {
+            return trimmed
+        }
+        let hostPart = trimmed.split(separator: "/", maxSplits: 1).first.map(String.init) ?? trimmed
+        let hostOnly = hostPart.split(separator: ":", maxSplits: 1).first.map(String.init) ?? hostPart
+        guard hostOnly.contains(".") else { return trimmed }
+        return "https://\(trimmed)"
+    }
+
     /// 校验用户输入。放行范围交给共享校验器(`AppConfiguration.validatedBaseURL`),
     /// 这里只决定车道范围:https 任意地址;http 仅回环且需显式允许;私网 HTTP 仅 Dev。
     static func validate(_ raw: String, policy: ServerAddressPolicy) throws -> URL {
@@ -139,9 +155,9 @@ struct ServerAddressPolicy: Equatable, Sendable {
     /// 输入框下方的范围说明(与校验规则同源,避免文案与行为不一致)。
     var addressHint: String {
         if allowsPrivateNetworkHTTP {
-            return "https 任意地址;http 仅限回环 / 局域网 IP / Tailscale 地址 / .local(真机联调)。"
+            return "支持 https:// 地址；开发联调时也支持局域网或本机 http:// 地址。"
         }
-        return "只接受 https:// 开头的地址。"
+        return "支持 https:// 加密地址，直接填写域名也会自动补全。"
     }
 }
 
@@ -153,34 +169,32 @@ enum ServerAddressCopy {
     ) -> String {
         switch error {
         case .invalidAPIBaseURL:
-            return "地址格式不对:请填写完整的 https:// 地址(例如 https://api.example.com)"
+            return "地址格式不对，请填写完整的服务器域名或网址（例如 https://example.com）"
         case .unresolvedAPIBaseURL:
-            return "地址里还有未展开的构建变量,请重新填写服务器地址"
+            return "默认服务器地址无效，请手动填写你的服务器地址"
         case .missingAPIBaseURL:
-            return "还没有填写服务器地址"
+            return "请先填写服务器地址"
         case .embeddedCredentialsNotAllowed:
-            return "地址不能包含用户名或密码"
+            return "服务器地址不能包含账号或密码"
         case .insecureAPIBaseURLNotAllowed:
             return policy.allowsPrivateNetworkHTTP
-                ? "http 只支持本机 / 私网地址(如 http://192.168.1.5:8080);公网地址请用 https"
-                : "Prod 构建只支持 https:// 地址,http 仅限构建显式允许的本机地址"
+                ? "普通网址请使用 https://，http:// 仅支持本机或局域网调试地址"
+                : "为保护账号与聊天隐私，仅支持 https:// 开头的加密地址"
         }
     }
 
-    /// 构建配置没有可用默认地址时的说明(独立设置页顶部)。
+    /// 尚未配置默认地址时的说明(独立设置页顶部)。
     static func missingDefaultNotice(for error: AppConfiguration.ConfigurationError) -> String {
         switch error {
         case .missingAPIBaseURL:
-            return "这个构建没有内置服务器地址,请填写你要连接的地址。"
-        case .unresolvedAPIBaseURL:
-            return "构建内置的服务器地址没有生效,请手动填写服务器地址。"
+            return "请填写你的黑匣子服务器地址以开始使用。"
         default:
-            return "构建内置的服务器地址不可用,请手动填写服务器地址。"
+            return "默认服务器地址不可用，请手动填写你要连接的地址。"
         }
     }
 
     /// 上次保存的地址非法时的说明(独立设置页顶部);原因单独一行展示。
     static func invalidSavedNotice(raw: String) -> String {
-        "上次保存的服务器地址不可用:\(raw)"
+        "上次保存的服务器地址无法使用：\(raw)"
     }
 }

@@ -9,12 +9,7 @@ struct BBCardSection<Content: View>: View {
         VStack(spacing: 0) {
             content
         }
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 }
 
@@ -27,32 +22,39 @@ struct BBSettingsRow: View {
     var isDestructive = false
     var action: (() -> Void)? = nil
 
+    @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 22
+
     var body: some View {
         let label = HStack(spacing: 12) {
             if let systemImage {
                 Image(systemName: systemImage)
                     .font(.body.weight(.regular))
                     .foregroundStyle(isDestructive ? Color.bbDanger : Color.bbSubtext)
-                    .frame(width: 22)
+                    .frame(width: iconColumnWidth)
+                    .accessibilityHidden(true)
             }
             Text(title)
                 .font(.bbListTitle)
                 .foregroundStyle(isDestructive ? Color.bbDanger : Color.bbInk)
-            Spacer()
+            Spacer(minLength: 8)
             if let value {
                 Text(value)
                     .font(.bbCaption)
+                    .monospacedDigit()
                     .foregroundStyle(Color.bbSubtext)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.trailing)
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
 
         if let action {
@@ -60,16 +62,19 @@ struct BBSettingsRow: View {
                 .buttonStyle(.plain)
         } else {
             label
+                .accessibilityElement(children: .combine)
         }
     }
 }
 
 /// 卡片内分隔线(极浅暖灰,只起节奏作用)。
 struct BBRowDivider: View {
+    @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 22
+
     var body: some View {
         Divider()
             .overlay(Color.bbSeparator)
-            .padding(.leading, 48)
+            .padding(.leading, 14 + iconColumnWidth + 12)
     }
 }
 
@@ -83,6 +88,7 @@ struct BBSectionHeader: View {
             .foregroundStyle(Color.bbSubtext)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

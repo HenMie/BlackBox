@@ -1,9 +1,10 @@
+#if DEBUG
 import SwiftUI
 import Networking
 
-/// 临时调试界面,非正式 UI。
-/// 仅用于阶段 5 验证 Networking 包链路:登录 / 自动 refresh / 会话列表 / SSE run。
-/// 不做任何视觉设计,全部系统默认样式。
+/// 临时调试界面，非正式 UI。
+/// 仅用于验证 Networking 包链路：登录 / 自动 refresh / 对话列表 / SSE run。
+/// 仅在 DEBUG 构建中编译，Prod 包不包含任何调试代码。
 struct DebugView: View {
     @State private var viewModel = DebugViewModel()
 
@@ -11,6 +12,8 @@ struct DebugView: View {
         List {
             Section("账号(临时调试界面,非正式 UI)") {
                 TextField("邮箱", text: $viewModel.email)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 SecureField("密码", text: $viewModel.password)
@@ -24,6 +27,7 @@ struct DebugView: View {
             Section("会话状态") {
                 LabeledContent("状态", value: viewModel.statusLine)
                 LabeledContent("Access Token(前 8 位)", value: viewModel.accessTokenPreview)
+                    .monospacedDigit()
                 Button("刷新测试(强制过期后请求)") {
                     Task { await viewModel.refreshTest() }
                 }
@@ -31,6 +35,7 @@ struct DebugView: View {
 
             Section("会话") {
                 LabeledContent("会话数", value: viewModel.conversationCount)
+                    .monospacedDigit()
                 Button("拉取会话列表") { Task { await viewModel.loadConversations() } }
                 Button("发送测试消息(run SSE)") {
                     Task { await viewModel.sendTestMessage() }
@@ -44,6 +49,7 @@ struct DebugView: View {
             }
         }
         .navigationTitle("BlackBox 调试")
+        .navigationBarTitleDisplayMode(.inline)
         // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
         .toolbar(.hidden, for: .tabBar)
     }
@@ -149,3 +155,4 @@ final class DebugViewModel {
         DebugView()
     }
 }
+#endif

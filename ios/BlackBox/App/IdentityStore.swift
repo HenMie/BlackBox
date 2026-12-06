@@ -93,9 +93,12 @@ final class IdentityStore {
         } catch APIError.unauthenticated {
             guard generation == requestGeneration, !Task.isCancelled else { return }
             onSessionExpired()
+        } catch let apiError as APIError {
+            guard generation == requestGeneration, !Task.isCancelled else { return }
+            loadError = apiError.userFacingMessage
         } catch {
             guard generation == requestGeneration, !Task.isCancelled else { return }
-            loadError = "身份加载失败: \(error.localizedDescription)"
+            loadError = "暂时无法读取账号信息，请检查网络后重试"
         }
     }
 

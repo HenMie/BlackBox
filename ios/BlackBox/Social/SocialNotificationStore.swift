@@ -47,7 +47,7 @@ final class SocialNotificationStore {
         } catch APIError.unauthenticated {
             if expected == generation, !Task.isCancelled { onSessionExpired() }
         } catch {
-            if expected == generation, !Task.isCancelled { errorMessage = "通知状态未读取，请刷新" }
+            if expected == generation, !Task.isCancelled { errorMessage = "通知状态没刷出来，请重试" }
         }
     }
 
@@ -65,7 +65,7 @@ final class SocialNotificationStore {
         } catch APIError.unauthenticated {
             if expected == generation { onSessionExpired() }
         } catch {
-            if expected == generation { errorMessage = "通知重试结果未确认，请刷新状态" }
+            if expected == generation { errorMessage = "通知重试状态未确认，稍后刷新看看" }
         }
     }
 

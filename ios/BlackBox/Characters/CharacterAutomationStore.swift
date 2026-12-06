@@ -60,12 +60,12 @@ struct MomentAutomationRule: Codable, Equatable {
         random_window: .init(start_time: .init(minute: 9 * 60), end_time: .init(minute: 22 * 60), posts_per_day: 1))
 
     var validationError: String? {
-        if daily_max_posts <= 0 { return "每日自动额度必须大于 0" }
+        if daily_max_posts <= 0 { return "每日上限必须大于 0" }
         if let probability, !(1...1440).contains(probability.interval_minutes) || !probability.probability.isFinite || !(0...1).contains(probability.probability) {
-            return "概率须为 0–100%，间隔须为 1–1440 分钟"
+            return "发布频率须为 0–100%，检查间隔须为 1–1440 分钟"
         }
         if let random_window, random_window.start_time.minute >= random_window.end_time.minute || random_window.posts_per_day <= 0 || random_window.posts_per_day > daily_max_posts {
-            return "结束时间须晚于开始时间，期望条数须大于 0 且不超过每日额度"
+            return "结束时间须晚于开始时间，每天最多条数须大于 0 且不超过每日上限"
         }
         switch mode {
         case .fixedTime where fixed_time == nil: return "缺少定时设置"
@@ -210,6 +210,26 @@ final class CharacterAutomationStore {
         moment = rule
     }
 
+    /// 随机时间段模式下统一同步每天最多条数与每日上限，避免出现「期望条数 > 每日上限」的冲突。
+    func setRandomWindowDailyCount(_ count: Int) {
+        guard var rule = moment, rule.random_window != nil else { return }
+        let clamped = max(1, count)
+        rule.random_window?.posts_per_day = clamped
+        rule.daily_max_posts = clamped
+        moment = rule
+    }
+
+    /// 概率模式下调整每日上限；若隐藏的随机时段历史条数超出新上限则顺带收敛，避免不可见校验冲突。
+    func setProbabilityDailyMaxPosts(_ count: Int) {
+        guard var rule = moment else { return }
+        let clamped = max(1, count)
+        rule.daily_max_posts = clamped
+        if let existing = rule.random_window, existing.posts_per_day > clamped {
+            rule.random_window?.posts_per_day = clamped
+        }
+        moment = rule
+    }
+
     func save() async -> CharacterSummary? {
         guard let diary, let moment, !isSaving else { return nil }
         if let error = moment.validationError { saveError = error; return nil }
@@ -244,6 +264,6 @@ final class CharacterAutomationStore {
         }
         catch is CancellationError { return }
         catch APIError.unauthenticated { onSessionExpired() }
-        catch { scheduleError = "最近执行状态未加载" }
+        catch { scheduleError = "最近运行记录未加载" }
     }
 }

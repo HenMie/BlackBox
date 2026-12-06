@@ -65,6 +65,39 @@ enum CalendarGrid {
     static func dateString(year: Int, month: Int, day: Int) -> String {
         String(format: "%04d-%02d-%02d", year, month, day)
     }
+
+    /// 展示用日期（"2026年8月20日"）；格式异常时回退原文。
+    static func displayDate(_ dateString: String) -> String {
+        let parts = dateString.split(separator: "-")
+        guard parts.count == 3,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              let day = Int(parts[2]),
+              (1...12).contains(month),
+              (1...31).contains(day) else {
+            return dateString
+        }
+        return "\(year)年\(month)月\(day)日"
+    }
+
+    /// 紧凑展示用日期（同年 "8月20日"，跨年 "2025年8月20日"）；格式异常时回退原文。
+    static func shortDisplayDate(_ dateString: String, timeZone: TimeZone = .current, now: Date = .now) -> String {
+        let parts = dateString.split(separator: "-")
+        guard parts.count == 3,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              let day = Int(parts[2]),
+              (1...12).contains(month),
+              (1...31).contains(day) else {
+            return dateString
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        if year == calendar.component(.year, from: now) {
+            return "\(month)月\(day)日"
+        }
+        return "\(year)年\(month)月\(day)日"
+    }
 }
 
 /// 月历项(领域模型)。

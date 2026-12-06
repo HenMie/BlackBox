@@ -36,7 +36,7 @@ public struct BBBubble: View {
                 // 我的淡染气泡自带色块,不需要。
                 if style == .incoming {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.bbSeparator, lineWidth: 0.5)
+                        .strokeBorder(Color.bbSeparator, lineWidth: 0.5)
                 }
             }
     }

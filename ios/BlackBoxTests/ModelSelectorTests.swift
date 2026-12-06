@@ -159,7 +159,7 @@ final class ModelSelectorTests: XCTestCase {
 
         XCTAssertFalse(switched)
         // 就地可见的失败原因(弹层盖住了聊天页 toast,不能只发 toast)。
-        XCTAssertEqual(store.selectionError, "没切换成功,稍后再试")
+        XCTAssertEqual(store.selectionError, "没切换成功，稍后再试")
         XCTAssertEqual(store.currentPresetId, old.id)
         XCTAssertEqual(store.pillTitle, old.name)
         XCTAssertFalse(store.isSwitching)

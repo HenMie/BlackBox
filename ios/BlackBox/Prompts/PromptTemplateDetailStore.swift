@@ -2,9 +2,9 @@ import Foundation
 import Networking
 import DesignSystem
 
-/// A4 模板详情(编辑器本体)数据层:模板 + 块列表(按 order_no)。
-/// 默认模板只读(块增删改排序都会被 403):视图层禁用操作并给"复制副本"出口。
-/// 块的开关 / 排序 / 删除都做乐观更新,失败回滚 + toast 并重拉。
+/// A4 表达模板详情（编辑器本体）数据层：模板 + 段落列表（按 order_no）。
+/// 默认模板只读（段落增删改排序都会被 403）：视图层允许查看全文，并提供「复制」出口。
+/// 段落的开关 / 排序 / 删除都做乐观更新，失败回滚 + toast。
 @Observable
 @MainActor
 final class PromptTemplateDetailStore {
@@ -23,8 +23,14 @@ final class PromptTemplateDetailStore {
 
     private let client: BlackBoxClient
     private let onSessionExpired: () -> Void
+    private let onAppliedToCharacter: ((CharacterSummary) -> Void)?
     private var loadGeneration = 0
+    private var loadedVariablesScope: String?
     private(set) var isMutating = false
+
+    /// 可选关联伙伴上下文：从伙伴表达风格进入时透传，支持预览带入伙伴信息及一键「复制并应用」。
+    let characterId: String?
+    let characterName: String?
 
     private(set) var templateId: String
     private(set) var phase: Phase = .loading
@@ -34,19 +40,34 @@ final class PromptTemplateDetailStore {
     private(set) var previewPhase: PreviewPhase = .idle
     private(set) var preview: RenderedPromptPreview?
 
-    /// 变量目录(块编辑器"插入变量";懒加载,失败不阻塞编辑)。
+    /// 变量目录（段落编辑器「插入变量」；懒加载，失败不阻塞编辑）。
     private(set) var variableGroups: [PromptVariableGroup] = []
     private(set) var variablesLoaded = false
     private(set) var variablesFailed = false
 
     var toast: BBToastMessage?
 
-    /// 默认模板只读(契约 §12:改受保护字段 / 动块都 403)。
+    /// 默认模板只读（契约 §12：改受保护字段 / 动段落都 403）。
     var isReadOnly: Bool { template?.isDefault == true }
 
-    init(templateId: String, client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
+    /// 是否支持在复制默认模板后一键直接应用给当前伙伴（仅聊天模板可直绑 prompt_template_id）。
+    var canApplyToCharacter: Bool {
+        characterId != nil && template?.scope == "chat"
+    }
+
+    init(
+        templateId: String,
+        client: BlackBoxClient,
+        characterId: String? = nil,
+        characterName: String? = nil,
+        onAppliedToCharacter: ((CharacterSummary) -> Void)? = nil,
+        onSessionExpired: @escaping () -> Void
+    ) {
         self.templateId = templateId
         self.client = client
+        self.characterId = characterId
+        self.characterName = characterName
+        self.onAppliedToCharacter = onAppliedToCharacter
         self.onSessionExpired = onSessionExpired
     }
 
@@ -87,7 +108,7 @@ final class PromptTemplateDetailStore {
         } catch {
             blocks[index].enabled = !enabled
             toast = BBToastMessage(
-                isReadOnly ? "默认模板的块不可修改,先复制一份" : "没改成功,稍后再试",
+                isReadOnly ? "默认模板的段落不可修改，请先复制一份" : "没改成功，请稍后再试",
                 isError: true
             )
         }
@@ -110,7 +131,7 @@ final class PromptTemplateDetailStore {
             onSessionExpired()
         } catch {
             blocks = previous
-            toast = BBToastMessage("没排成功,稍后再试", isError: true)
+            toast = BBToastMessage("没排成功，请稍后再试", isError: true)
         }
     }
 
@@ -129,7 +150,7 @@ final class PromptTemplateDetailStore {
             onSessionExpired()
         } catch {
             blocks = previous
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，请稍后再试", isError: true)
         }
     }
 
@@ -171,13 +192,12 @@ final class PromptTemplateDetailStore {
             onSessionExpired()
             return false
         } catch {
-            toast = BBToastMessage("没保存成功,稍后再试", isError: true)
             return false
         }
     }
 
-    /// 复制当前模板为副本(默认模板的"想改先复制"出口)。成功返回副本 id 并
-    /// 把本页切到副本继续编辑。
+    /// 复制当前模板为副本（默认模板的「想改先复制」出口）。
+    /// 若带有关联伙伴上下文且为聊天模板，复制后直接绑定给该伙伴，一步完成「复制并应用」。
     @discardableResult
     func duplicateAndSwitch() async -> Bool {
         guard !isMutating else { return false }
@@ -187,27 +207,48 @@ final class PromptTemplateDetailStore {
         do {
             let copy = try await client.duplicatePromptTemplate(id: templateId)
             templateId = copy.value1.id
-            toast = BBToastMessage("已复制为「\(copy.value1.name)」,现在可以改了")
             template = PromptTemplateSummary(copy)
             blocks = copy.value2.blocks.map(PromptBlockSummary.init).sorted { $0.orderNo < $1.orderNo }
             preview = nil
             previewPhase = .idle
             phase = .loaded
+
+            if let characterId, copy.value1.scope == "chat" {
+                do {
+                    let updated = try await client.updateCharacter(id: characterId, promptTemplateId: copy.value1.id)
+                    onAppliedToCharacter?(CharacterSummary(updated))
+                    let message = characterName.map { "已复制并应用给\($0)，现在可以修改了" }
+                        ?? "已复制并应用，现在可以修改了"
+                    toast = BBToastMessage(message)
+                } catch APIError.unauthenticated {
+                    onSessionExpired()
+                    return false
+                } catch {
+                    toast = BBToastMessage("已复制为「\(copy.value1.name)」，但应用给伙伴失败，请在伙伴编辑页手动选择", isError: true)
+                }
+            } else {
+                toast = BBToastMessage("已复制为「\(copy.value1.name)」，现在可以修改了")
+            }
             return true
         } catch APIError.unauthenticated {
             onSessionExpired()
             return false
         } catch {
-            toast = BBToastMessage("没复制成功,稍后再试", isError: true)
+            toast = BBToastMessage("没复制成功，请稍后再试", isError: true)
             return false
         }
     }
 
-    /// 渲染预览(编辑器"预览"按钮;变量用服务端上下文代换)。
+    /// 预览效果（编辑器「预览」按钮；变量用服务端上下文代换，传入关联伙伴 id）。
     func loadPreview() async {
         previewPhase = .loading
         do {
-            preview = RenderedPromptPreview(try await client.renderPromptPreview(templateId: templateId))
+            preview = RenderedPromptPreview(
+                try await client.renderPromptPreview(
+                    templateId: templateId,
+                    characterId: characterId
+                )
+            )
             previewPhase = .loaded
         } catch APIError.unauthenticated {
             previewPhase = .idle
@@ -217,11 +258,16 @@ final class PromptTemplateDetailStore {
         }
     }
 
-    /// 变量目录懒加载(进块编辑 sheet 时调;失败给行内提示,可重试)。
+    /// 变量目录懒加载（进段落编辑 sheet 时按模板用途 scope 拉取并过滤；失败给行内提示，可重试）。
     func loadVariablesIfNeeded() async {
-        guard !variablesLoaded else { return }
+        let targetScope = template?.scope
+        guard !variablesLoaded || loadedVariablesScope != targetScope else { return }
         do {
-            variableGroups = try await client.listPromptVariables().namespaces.map(PromptVariableGroup.init)
+            let catalog = try await client.listPromptVariables(scope: targetScope)
+            variableGroups = catalog.namespaces
+                .map { PromptVariableGroup($0, scope: targetScope) }
+                .filter { !$0.keys.isEmpty }
+            loadedVariablesScope = targetScope
             variablesLoaded = true
             variablesFailed = false
         } catch APIError.unauthenticated {
@@ -235,6 +281,7 @@ final class PromptTemplateDetailStore {
     func retryVariables() async {
         variablesLoaded = false
         variablesFailed = false
+        loadedVariablesScope = nil
         await loadVariablesIfNeeded()
     }
 }

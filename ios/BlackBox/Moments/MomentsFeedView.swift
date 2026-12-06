@@ -26,21 +26,82 @@ struct MomentsFeedView: View {
 
     @State private var store: MomentsFeedStore?
     @State private var drafts: [String: MomentCommentDraftStore] = [:]
-    /// 首屏卡片错落入场标记(只置真一次,刷新插入的卡片不重播)。
+    /// 首屏卡片错落入场标记（只置真一次，刷新插入的卡片不重播）。
     @State private var appeared = false
+    @State private var characterDetailTarget: CharacterSummary?
+    @State private var showGeneratePicker = false
+    @State private var isGeneratingMoment = false
+    @State private var generationTask: Task<Void, Never>?
+    @State private var toast: BBToastMessage?
+
+    private var availableCharacters: [CharacterSummary] {
+        guard let store else { return [] }
+        return store.characters.values.sorted { lhs, rhs in
+            if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+            return lhs.name.localizedCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    private var canTriggerGeneration: Bool {
+        if isGeneratingMoment { return false }
+        if characterFilter != nil { return true }
+        return store?.phase == .loaded
+    }
 
     var body: some View {
         content
             .bbPaperBackdrop()
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(hidesTabBar ? .inline : .large)
             .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        triggerGenerateMoment()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .disabled(!canTriggerGeneration)
+                    .accessibilityLabel("让 TA 发一条")
+                }
+            }
             .task(id: scenePhase) {
                 if scenePhase == .active { await prepareAndLoad() }
                 else { store?.cancelPendingRefreshes() }
             }
             .refreshable { await store?.load() }
-            .onDisappear { store?.cancelPendingRefreshes() }
+            .onChange(of: store?.errorRevision) { _, _ in
+                if let message = store?.errorMessage, store?.phase == .loaded {
+                    toast = BBToastMessage(message, isError: true)
+                }
+            }
+            .onDisappear {
+                store?.cancelPendingRefreshes()
+                generationTask?.cancel()
+                generationTask = nil
+                isGeneratingMoment = false
+            }
+            .bbToast($toast)
+            .navigationDestination(item: $characterDetailTarget) { target in
+                CharacterDetailView(
+                    character: target,
+                    client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() },
+                    onEdited: { updated in
+                        store?.updateCharacter(updated)
+                    },
+                    onDeleted: {
+                        characterDetailTarget = nil
+                        Task { await store?.load() }
+                    }
+                )
+            }
+            .sheet(isPresented: $showGeneratePicker) {
+                CharacterPickerSheet(title: "让谁发一条动态", characters: availableCharacters) { selected in
+                    showGeneratePicker = false
+                    startMomentGeneration(characterId: selected.id)
+                }
+            }
     }
 
     @ViewBuilder
@@ -49,52 +110,97 @@ struct MomentsFeedView: View {
         case .loading:
             skeleton
         case .failed:
-            BBEmptyState(
-                title: "动态没加载出来",
-                message: "稍后再试",
-                actionTitle: "重试"
-            ) { Task { await store?.load() } }
+            ScrollView {
+                BBEmptyState(
+                    title: "动态没加载出来",
+                    message: "稍后再试",
+                    actionTitle: "重试"
+                ) { Task { await store?.load() } }
+                .containerRelativeFrame(.vertical)
+            }
         case .loaded:
             if store?.items.isEmpty ?? true {
-                emptyState
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if isGeneratingMoment {
+                            generatingPill
+                                .padding(.top, 16)
+                        }
+                        emptyState
+                    }
+                    .containerRelativeFrame(.vertical)
+                }
             } else {
                 feedList
             }
         }
     }
 
-    /// 空态分流:混合流引导去伙伴主页催更;单伙伴流提示回主页发。
+    /// 空态分流：有伙伴时直接就地触发「让 TA 发一条」，0 伙伴时引导去伙伴页创建。
     @ViewBuilder
     private var emptyState: some View {
-        if characterFilter == nil {
-            BBEmptyState(
-                symbol: "newspaper",
-                title: "还没有动态",
-                message: "去伙伴主页,让 TA 发一条动态吧",
-                actionTitle: "去伙伴页"
-            ) {
-                appState.selectedTab = .characters
+        if characterFilter == nil && availableCharacters.isEmpty {
+            VStack(spacing: 0) {
+                BBEmptyState(
+                    symbol: "newspaper",
+                    title: "还没有动态",
+                    message: "先去创建一个伙伴，TA 就能在这里分享日常"
+                )
+                BBPrimaryButton("去伙伴页") {
+                    appState.selectedTab = .characters
+                }
+                .padding(.horizontal, 32)
+                .bbReadableWidth(520)
+                .padding(.bottom, 72)
             }
         } else {
-            BBEmptyState(
-                symbol: "newspaper",
-                title: "TA 还没有发过动态",
-                message: "回到 TA 的主页,让 TA 发一条吧"
-            )
+            VStack(spacing: 0) {
+                BBEmptyState(
+                    symbol: "newspaper",
+                    title: characterFilter == nil ? "还没有动态" : "TA 还没有发过动态",
+                    message: "让 TA 分享一下此刻的心情吧"
+                )
+                BBPrimaryButton("让 TA 发一条", isLoading: isGeneratingMoment) {
+                    triggerGenerateMoment()
+                }
+                .padding(.horizontal, 32)
+                .bbReadableWidth(520)
+                .padding(.bottom, 72)
+            }
         }
+    }
+
+    private var generatingPill: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityHidden(true)
+            Text("TA 正在写动态…")
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbInk)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.bbCard, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("TA 正在写动态")
     }
 
     private var feedList: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                if let error = store?.errorMessage {
-                    BBInlineError(error)
-                    Button("重新加载") { Task { await store?.load() } }
+                if isGeneratingMoment {
+                    generatingPill
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 }
                 ForEach(Array(store!.items.enumerated()), id: \.element.id) { index, card in
+                    let cardCharacter = character(for: card)
                     MomentCardView(
                         card: card,
-                        character: character(for: card),
+                        character: cardCharacter,
                         showsIdentityUI: appState.identity.showsIdentityUI,
                         isLiking: store?.likingIds.contains(card.id) == true,
                         onLike: { await store?.toggleLike(card) },
@@ -107,20 +213,26 @@ struct MomentsFeedView: View {
                         memoryError: store?.memoryErrors[card.id],
                         isSyncingMemory: store?.syncingMemoryIds.contains(card.id) == true,
                         onRetryMemory: { await store?.retryMemorySync(momentId: card.id) },
-                        onRefreshMemory: { store?.refreshMemoryStatus() }
+                        onRefreshMemory: { store?.refreshMemoryStatus() },
+                        onOpenCharacter: characterFilter == nil
+                            ? cardCharacter.map { target in { characterDetailTarget = target } }
+                            : nil
                     )
                     .task(id: commentScope(for: card)?.key) { prepareDraft(for: card) }
                     .task(id: ReplyObservationKey(active: scenePhase == .active,
-                        ids: [card.id], revision: store?.memoryObservationRevision ?? 0)) {
+                        ids: card.memorySyncStatus == "completed" && card.memorySyncError == nil ? [] : [card.id],
+                        revision: store?.memoryObservationRevision ?? 0)) {
                         guard scenePhase == .active else { return }
+                        guard card.memorySyncStatus != "completed" || card.memorySyncError != nil else { return }
                         await store?.observeMemory(momentId: card.id)
                     }
                     .task(id: ReplyObservationKey(active: scenePhase == .active,
                         ids: card.comments.compactMap(\.replyTaskId), revision: store?.replyObservationRevision ?? 0)) {
                         guard scenePhase == .active else { return }
+                        guard card.comments.contains(where: { $0.replyTaskId != nil }) else { return }
                         await store?.observeReplies(momentId: card.id)
                     }
-                    // 首屏错落入场:appeared 只置真一次,后续刷新/分页插入的卡片不播。
+                    // 首屏错落入场：appeared 只置真一次，后续刷新/分页插入的卡片不播。
                     .bbStaggeredEntrance(appeared: appeared, order: min(index, 6), reduceMotion: reduceMotion)
                     .onAppear {
                         // 滚到最后一卡预取下一页。
@@ -139,8 +251,76 @@ struct MomentsFeedView: View {
             .padding(.vertical, 20)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isGeneratingMoment)
         }
         .onAppear { appeared = true }
+    }
+
+    private func triggerGenerateMoment() {
+        guard !isGeneratingMoment else { return }
+        if let characterFilter {
+            startMomentGeneration(characterId: characterFilter)
+            return
+        }
+        let roster = availableCharacters
+        switch roster.count {
+        case 0:
+            toast = BBToastMessage("还没有伙伴，先去伙伴页创建一个吧")
+        case 1:
+            startMomentGeneration(characterId: roster[0].id)
+        default:
+            showGeneratePicker = true
+        }
+    }
+
+    private func startMomentGeneration(characterId: String) {
+        guard !isGeneratingMoment else { return }
+        isGeneratingMoment = true
+        generationTask?.cancel()
+        generationTask = Task {
+            defer {
+                isGeneratingMoment = false
+                generationTask = nil
+            }
+            do {
+                var task = try await appState.client.generateMoment(
+                    characterId: characterId,
+                    triggerType: "manual",
+                    idempotencyKey: IdempotencyKey.make()
+                )
+                while !Task.isCancelled, task.status == .queued || task.status == .running {
+                    try await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    task = try await appState.client.socialTask(id: task.id)
+                }
+                guard !Task.isCancelled else { return }
+                switch task.status {
+                case .completed:
+                    await store?.load()
+                    if characterFilter == nil, store?.phase == .loaded, store?.errorMessage == nil {
+                        appState.markMomentsSeen()
+                    }
+                    toast = BBToastMessage("TA 发了一条新动态")
+                case .failed:
+                    let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
+                    toast = BBToastMessage(message, isError: true)
+                case .skipped:
+                    toast = BBToastMessage("TA 这次暂时没有想发的内容")
+                case .uncertain:
+                    toast = BBToastMessage("发布状态暂未确认，下拉刷新看看")
+                case .queued, .running:
+                    break
+                }
+            } catch is CancellationError {
+                return
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+            } catch let error as APIError {
+                toast = BBToastMessage(error.userFacingMessage, isError: true)
+            } catch {
+                toast = BBToastMessage("这次没发出来，稍后再试", isError: true)
+            }
+        }
     }
 
     private var skeleton: some View {
@@ -165,18 +345,15 @@ struct MomentsFeedView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay {
-                        // 与真实卡片同款发丝线,骨架不跳材质。
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.bbSeparator, lineWidth: 0.5)
-                    }
+                    .bbCardSurface(cornerRadius: 16)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            .bbReadableWidth(760)
         }
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载动态")
     }
 
     private func character(for card: MomentCard) -> CharacterSummary? {

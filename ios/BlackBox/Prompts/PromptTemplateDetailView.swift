@@ -2,11 +2,11 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// A4 第 3 层:模板详情页(编辑器本体)。
-/// 块列表(title + role + enabled 开关 + 内容摘要);块操作:编辑 / 新建 /
-/// 删除(二次确认)/ 开关即时生效 / 排序("排序"进 edit 模式拖拽,全量提交)。
-/// 默认模板只读:顶部横幅说明 + "复制一份再改"出口(契约 §12,动块 403)。
-/// "预览"按钮 → render-preview 渲染全文(只读弹层)。
+/// A4 第 3 层：表达模板详情页（编辑器本体）。
+/// 段落列表（标题 + 生效方式 + 启用开关 + 内容摘要）；段落操作：查看 / 编辑 / 新增 /
+/// 删除（二次确认）/ 开关即时生效 / 排序（「排序」进 edit 模式拖拽，全量提交）。
+/// 默认模板只读：仍支持点按段落查看全文，顶部横幅提供「复制一份再改」或「复制并应用给 TA」出口。
+/// 「预览」按钮 → 预览效果（只读弹层）。
 struct PromptTemplateDetailView: View {
     @State var store: PromptTemplateDetailStore
 
@@ -17,30 +17,39 @@ struct PromptTemplateDetailView: View {
     @State private var showPreview = false
     @State private var isDuplicating = false
 
-    /// 块编辑 sheet 的目标:新建 / 编辑既有块。
+    /// 段落弹层的目标：新增 / 编辑既有段落 / 只读查看默认模板段落。
     private enum BlockEditTarget: Identifiable {
         case new
         case edit(PromptBlockSummary)
+        case view(PromptBlockSummary)
 
         var id: String {
             switch self {
             case .new: "new"
-            case let .edit(block): block.id
+            case let .edit(block): "edit-\(block.id)"
+            case let .view(block): "view-\(block.id)"
             }
         }
 
         var block: PromptBlockSummary? {
-            if case let .edit(block) = self { return block }
-            return nil
+            switch self {
+            case .new: nil
+            case let .edit(block), let .view(block): block
+            }
+        }
+
+        var isReadOnly: Bool {
+            if case .view = self { return true }
+            return false
         }
     }
 
     var body: some View {
         content
             .bbPaperBackdrop()
-            .navigationTitle(store.template?.name ?? "模板")
+            .navigationTitle(store.template?.name ?? "表达模板")
             .navigationBarTitleDisplayMode(.inline)
-            // 三级页:隐藏底部 Tab 栏。
+            // 三级页：隐藏底部 Tab 栏。
             .toolbar(.hidden, for: .tabBar)
             .toolbar { toolbarContent }
             .task { await store.load() }
@@ -49,16 +58,21 @@ struct PromptTemplateDetailView: View {
                     editing: target.block,
                     variableGroups: store.variableGroups,
                     variablesFailed: store.variablesFailed,
+                    isReadOnly: target.isReadOnly,
                     onRetryVariables: { Task { await store.retryVariables() } }
                 ) { title, role, content in
                     await store.saveBlock(editing: target.block, title: title, role: role, content: content)
                 }
-                .task { await store.loadVariablesIfNeeded() }
+                .task {
+                    if !target.isReadOnly {
+                        await store.loadVariablesIfNeeded()
+                    }
+                }
             }
             .sheet(isPresented: $showPreview) {
                 RenderedPromptPreviewSheet(store: store)
             }
-            .alert("删除块?", isPresented: Binding(
+            .alert("删除段落？", isPresented: Binding(
                 get: { deleteBlockTarget != nil },
                 set: { if !$0 { deleteBlockTarget = nil } }
             )) {
@@ -70,7 +84,7 @@ struct PromptTemplateDetailView: View {
                 }
                 Button("取消", role: .cancel) { deleteBlockTarget = nil }
             } message: {
-                Text("「\(deleteBlockTarget?.title ?? "")」会从模板里移除,使用此模板的对话立即不再包含这段内容。")
+                Text("「\(deleteBlockTarget?.title ?? "")」会从模板里移除，使用此模板的伙伴将不再包含这段内容。")
             }
             .bbToast(Binding(
                 get: { store.toast },
@@ -86,25 +100,32 @@ struct PromptTemplateDetailView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.bbSeparator)
                     .frame(height: 18)
+                    .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDisabled(true)
-            .accessibilityHidden(true)
+            .bbReadableWidth(760)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("正在加载模板详情")
         case .failed:
             VStack {
                 Spacer()
                 Button {
                     Task { await store.load() }
                 } label: {
-                    Label("没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                    Label("没加载出来，点这里重试", systemImage: "arrow.clockwise")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 Spacer()
             }
-            .frame(maxWidth: .infinity)
+            .bbReadableWidth(760)
         case .loaded:
             blockList
         }
@@ -118,7 +139,7 @@ struct PromptTemplateDetailView: View {
                         Label("默认模板不可修改", systemImage: "lock")
                             .font(.bbCaption.weight(.medium))
                             .foregroundStyle(Color.bbSubtext)
-                        Text("想调整人格,复制一份副本再改,伙伴那边切换过去即可。")
+                        Text(readOnlyBannerMessage)
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
                         Button {
@@ -130,23 +151,43 @@ struct PromptTemplateDetailView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 if isDuplicating { ProgressView().controlSize(.mini) }
-                                Text("复制一份再改")
+                                Text(duplicateButtonTitle)
                             }
                             .font(.bbCaption.weight(.medium))
-                            .foregroundStyle(Color.bbAccent)
+                            .foregroundStyle(isDuplicating ? Color.bbSubtext : Color.bbAccent)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(isDuplicating)
                     }
                     .padding(.vertical, 4)
                 }
+                .listRowBackground(Color.bbCard)
+                .listRowSeparatorTint(Color.bbSeparator)
             }
 
             Section {
                 if store.blocks.isEmpty {
-                    Text("还没有块;点右上角 + 新建")
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbSubtext)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("还没有段落")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                        if !store.isReadOnly {
+                            Button {
+                                blockEditTarget = .new
+                            } label: {
+                                Label("新增段落", systemImage: "plus")
+                                    .font(.bbCaption.weight(.medium))
+                                    .foregroundStyle(Color.bbAccent)
+                                    .frame(minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(store.isMutating)
+                        }
+                    }
+                    .padding(.vertical, 4)
                 }
                 ForEach(store.blocks) { block in
                     blockRow(block)
@@ -162,7 +203,7 @@ struct PromptTemplateDetailView: View {
                     }
                 }
             } header: {
-                Text("块 · 按顺序渲染")
+                Text("段落 · 按顺序生效")
             } footer: {
                 if let template = store.template, template.boundCharacterCount > 0 {
                     Text("\(template.boundCharacterCount) 个伙伴在用此模板")
@@ -171,10 +212,12 @@ struct PromptTemplateDetailView: View {
                         .foregroundStyle(Color.bbSubtext)
                 }
             }
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
         }
         .listStyle(.insetGrouped)
-        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
+        .bbReadableWidth(760)
         .environment(\.editMode, $editMode)
         .refreshable {
             guard editMode == .inactive else { return }
@@ -182,10 +225,31 @@ struct PromptTemplateDetailView: View {
         }
     }
 
-    /// 块行:开关(即时生效)+ 标题/角色 + 内容摘要;点文字区进编辑。
+    private var readOnlyBannerMessage: String {
+        if store.canApplyToCharacter {
+            if let name = store.characterName, !name.isEmpty {
+                return "想调整\(name)的表达风格，可一键复制并直接应用；也可以点按下方段落查看全文。"
+            }
+            return "想调整表达风格，可一键复制并直接应用；也可以点按下方段落查看全文。"
+        }
+        return "想调整表达风格，可以先复制一份副本再修改；点按下方段落可查看全文。"
+    }
+
+    private var duplicateButtonTitle: String {
+        if store.canApplyToCharacter {
+            if let name = store.characterName, !name.isEmpty {
+                return "复制并应用给 \(name)"
+            }
+            return "复制并应用"
+        }
+        return "复制一份再改"
+    }
+
+    /// 段落行：开关（即时生效）+ 标题 / 生效方式 + 内容摘要；
+    /// 编辑态点按进编辑器，默认只读模板点按以只读方式查看全文。
     private func blockRow(_ block: PromptBlockSummary) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            if editMode == .inactive, !(store.isReadOnly || store.isMutating) {
+            if editMode == .inactive, !store.isReadOnly {
                 Toggle("", isOn: Binding(
                     get: { block.enabled },
                     set: { enabled in Task { await store.setEnabled(block, enabled) } }
@@ -193,75 +257,82 @@ struct PromptTemplateDetailView: View {
                 .labelsHidden()
                 .disabled(store.isMutating)
                 .tint(Color.bbAccent)
-                .accessibilityLabel("启用块「\(block.title)」")
+                .accessibilityLabel("启用段落「\(block.title)」")
             } else if !block.enabled {
-                // 只读 / 排序模式下:停用状态用文字标记,不靠颜色单通道。
+                // 只读 / 排序模式下：停用状态用文字标记，不靠颜色单通道。
                 Text("停用")
                     .font(.caption2)
                     .foregroundStyle(Color.bbSubtext)
                     .padding(.top, 4)
             }
             Button {
-                guard !(store.isReadOnly || store.isMutating), editMode == .inactive else { return }
-                blockEditTarget = .edit(block)
+                guard !store.isMutating, editMode == .inactive else { return }
+                blockEditTarget = store.isReadOnly ? .view(block) : .edit(block)
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(block.title)
-                            .font(.bbListTitle)
-                            .foregroundStyle(block.enabled ? Color.bbInk : Color.bbSubtext)
-                        Text(PromptTemplateLogic.roleDisplayName(block.role))
-                            .font(.caption2)
-                            .foregroundStyle(Color.bbSubtext)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(block.title)
+                                .font(.bbListTitle)
+                                .foregroundStyle(block.enabled ? Color.bbInk : Color.bbSubtext)
+                            Text(PromptTemplateLogic.roleDisplayName(block.role))
+                                .font(.caption2)
+                                .foregroundStyle(Color.bbSubtext)
+                        }
+                        if !block.contentExcerpt.isEmpty {
+                            Text(block.contentExcerpt)
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbSubtext)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
-                    if !block.contentExcerpt.isEmpty {
-                        Text(block.contentExcerpt)
-                            .font(.bbCaption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if editMode == .inactive {
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
                             .foregroundStyle(Color.bbSubtext)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
+                            .accessibilityHidden(true)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled((store.isReadOnly || store.isMutating) || editMode == .active)
+            .disabled(store.isMutating || editMode == .active)
         }
-        .deleteDisabled((store.isReadOnly || store.isMutating))
-        .moveDisabled((store.isReadOnly || store.isMutating))
+        .deleteDisabled(store.isReadOnly || store.isMutating)
+        .moveDisabled(store.isReadOnly || store.isMutating)
     }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .topBarTrailing) {
             Button {
                 showPreview = true
                 Task { await store.loadPreview() }
             } label: {
                 Image(systemName: "eye")
-                    .foregroundStyle(Color.bbSubtext)
             }
-            .accessibilityLabel("预览渲染结果")
-        }
-        if !(store.isReadOnly || store.isMutating) {
-            ToolbarItem(placement: .topBarTrailing) {
+            .accessibilityLabel("预览效果")
+
+            if !store.isReadOnly {
                 Button(editMode == .active ? "完成" : "排序") {
-                    // 减弱动效时去掉弹簧,直接切换(设计基调 §5 硬要求)。
+                    // 减弱动效时去掉弹簧，直接切换（设计基调 §5 硬要求）。
                     withAnimation(reduceMotion ? nil : .spring(duration: 0.25)) {
                         editMode = editMode == .active ? .inactive : .active
                     }
                 }
-                .foregroundStyle(Color.bbSubtext)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
+                .disabled(store.isMutating)
+
                 Button {
                     blockEditTarget = .new
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(Color.bbAccent)
                 }
-                .accessibilityLabel("新建块")
+                .accessibilityLabel("新增段落")
+                .disabled(store.isMutating)
+                .keyboardShortcut("n", modifiers: .command)
             }
         }
     }

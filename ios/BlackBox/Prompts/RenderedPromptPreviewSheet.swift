@@ -1,20 +1,27 @@
 import SwiftUI
 import DesignSystem
 
-/// A4 渲染预览弹层(编辑器"预览"按钮):render-preview 结果只读展示——
-/// 变量已代换的块全文(停用块不参与渲染,契约 §12)+ 合计字符数 +
-/// token 启发估算(仅在有可用模型上下文时给出)。
+/// A4 预览效果弹层（编辑器「预览」按钮）：变量代换后的段落全文（停用段落不参与）
+/// + 合计字符数 + 预估消耗（仅在后端返回估算时展示）。
 struct RenderedPromptPreviewSheet: View {
     @Bindable var store: PromptTemplateDetailStore
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             content
-                .bbPaperBackdrop()
-                .navigationTitle("预览渲染结果")
+                .navigationTitle("预览效果")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) { dismiss() }
+                            .accessibilityLabel("关闭")
+                    }
+                }
         }
+        .tint(Color.bbAccent)
         .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
     }
 
     @ViewBuilder
@@ -24,7 +31,7 @@ struct RenderedPromptPreviewSheet: View {
             VStack {
                 Spacer()
                 ProgressView()
-                Text("渲染中…")
+                Text("正在生成预览…")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                     .padding(.top, 8)
@@ -37,10 +44,14 @@ struct RenderedPromptPreviewSheet: View {
                 Button {
                     Task { await store.loadPreview() }
                 } label: {
-                    Label("没渲染出来,点这里重试", systemImage: "arrow.clockwise")
+                    Label("预览没生成出来，点这里重试", systemImage: "arrow.clockwise")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 Spacer()
             }
             .frame(maxWidth: .infinity)
@@ -48,42 +59,48 @@ struct RenderedPromptPreviewSheet: View {
             if let preview = store.preview {
                 List {
                     Section {
-                        ForEach(preview.blocks) { block in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text(block.title)
-                                        .font(.bbCaption.weight(.medium))
-                                        .foregroundStyle(Color.bbInk)
-                                    Text(PromptTemplateLogic.roleDisplayName(block.role))
-                                        .font(.caption2)
+                        if preview.blocks.isEmpty {
+                            Text("当前没有已启用的段落")
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbSubtext)
+                        } else {
+                            ForEach(preview.blocks) { block in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(block.title)
+                                            .font(.bbCaption.weight(.medium))
+                                            .foregroundStyle(Color.bbInk)
+                                        Text(PromptTemplateLogic.roleDisplayName(block.role))
+                                            .font(.caption2)
+                                            .foregroundStyle(Color.bbSubtext)
+                                    }
+                                    Text(block.content)
+                                        .font(.bbCaption)
                                         .foregroundStyle(Color.bbSubtext)
+                                        .textSelection(.enabled)
                                 }
-                                Text(block.content)
-                                    .font(.bbCaption)
-                                    .foregroundStyle(Color.bbSubtext)
-                                    .textSelection(.enabled)
+                                .padding(.vertical, 2)
                             }
-                            .padding(.vertical, 2)
                         }
                     } header: {
-                        Text("启用块按顺序渲染")
+                        Text("已启用段落 · 按顺序生效")
                     }
+                    .listRowBackground(Color.bbCard)
+                    .listRowSeparatorTint(Color.bbSeparator)
+
                     Section {
                         LabeledContent("合计", value: "约 \(preview.totalChars) 字符")
                             .font(.bbCaption)
                         if let estimate = preview.tokenEstimate {
-                            LabeledContent("token 估算", value: "\(estimate) tokens")
+                            LabeledContent("预估消耗", value: "\(estimate) Token")
                                 .font(.bbCaption)
-                        } else {
-                            Text("token 估算需要可用的模型上下文,这次没有给出")
-                                .font(.bbCaption)
-                                .foregroundStyle(Color.bbSubtext)
                         }
                     }
                     .monospacedDigit()
+                    .listRowBackground(Color.bbCard)
+                    .listRowSeparatorTint(Color.bbSeparator)
                 }
                 .listStyle(.insetGrouped)
-                .listRowSeparatorTint(Color.bbSeparator)
                 .scrollContentBackground(.hidden)
             }
         }

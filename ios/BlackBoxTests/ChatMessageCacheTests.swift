@@ -36,6 +36,7 @@ final class ChatMessageCacheTests: XCTestCase {
         }
         let unknown = ChatMessage(cached: .init(id: "a", parentId: nil, role: "assistant", text: "partial", createdAt: .now, status: "future-status"))
         XCTAssertEqual(unknown.status, .unknown)
-        XCTAssertTrue(unknown.errorMessage?.contains("future-status") == true)
+        XCTAssertEqual(unknown.errorMessage, "这条消息的状态暂时无法显示")
+        XCTAssertFalse(unknown.errorMessage?.contains("future-status") == true)
     }
 }

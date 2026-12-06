@@ -27,36 +27,52 @@ private struct SocialNotificationContent: View {
         _store = State(initialValue: SocialNotificationStore(taskId: taskId, client: client, onSessionExpired: onSessionExpired))
     }
 
+    /// 正常已送达或未启用通知属于安静的后台管线，不占用动态卡片或记录视觉预算；
+    /// 仅在发送中、待核实、失败或状态查询报错时显式暴露。
+    private var shouldDisplay: Bool {
+        if store.errorMessage != nil { return true }
+        guard store.isLoaded, let delivery = store.delivery else { return false }
+        return !["disabled", "sent"].contains(delivery.status)
+    }
+
+    private var isErrorState: Bool {
+        store.errorMessage != nil || store.delivery?.status == "failed"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                Label(store.errorMessage ?? statusText, systemImage: statusSymbol)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if store.errorMessage != nil {
-                    Button { store.requestRefresh() } label: {
-                        Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+        Group {
+            if shouldDisplay {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Label(store.errorMessage ?? statusText, systemImage: statusSymbol)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if store.errorMessage != nil {
+                            Button { store.requestRefresh() } label: {
+                                Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("刷新通知状态")
+                        } else if store.canRetry || store.isRetrying {
+                            Button { Task { await store.retry() } } label: {
+                                ZStack {
+                                    if store.isRetrying { ProgressView() }
+                                    else { Image(systemName: "arrow.clockwise") }
+                                }.frame(width: 44, height: 44)
+                            }
+                            .disabled(store.isRetrying)
+                            .accessibilityLabel("重新发送通知")
+                        }
                     }
-                    .accessibilityLabel("刷新通知状态")
-                } else if store.canRetry || store.isRetrying {
-                    Button { Task { await store.retry() } } label: {
-                        ZStack {
-                            if store.isRetrying { ProgressView() }
-                            else { Image(systemName: "arrow.clockwise") }
-                        }.frame(width: 44, height: 44)
+                    if store.delivery?.status == "failed", let message = store.delivery?.errorMessage {
+                        Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
-                    .disabled(store.isRetrying)
-                    .accessibilityLabel("重新发送通知")
                 }
-            }
-            if store.delivery?.status == "failed", let message = store.delivery?.errorMessage {
-                Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .font(.bbCaption)
+                .foregroundStyle(isErrorState ? Color.bbDanger : Color.bbSubtext)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .contain)
             }
         }
-        .font(.bbCaption)
-        .foregroundStyle(store.errorMessage == nil ? Color.bbSubtext : Color.bbDanger)
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .contain)
         .task(id: "\(scenePhase)-\(store.revision)") {
             guard scenePhase == .active else { store.invalidate(); return }
             repeat {
@@ -73,12 +89,12 @@ private struct SocialNotificationContent: View {
         guard store.isLoaded else { return "正在查询通知状态" }
         guard let delivery = store.delivery else { return "本次没有通知记录" }
         switch delivery.status {
-        case "disabled": return "本次未启用通知"
-        case "pending": return "通知等待发送"
-        case "processing": return "通知正在发送"
-        case "sent": return "通知已提交 Bark"
-        case "failed": return "通知发送失败"
-        case "uncertain": return "通知可能已送达，结果待核实"
+        case "disabled": return "未启用推送通知"
+        case "pending": return "推送通知等待发送"
+        case "processing": return "推送通知正在发送"
+        case "sent": return "推送通知已发出"
+        case "failed": return "推送通知发送失败"
+        case "uncertain": return "通知可能已送达，状态暂未确认"
         default: return "通知状态无法识别"
         }
     }

@@ -2,20 +2,16 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// P6 伙伴主页(替换波 1-3 的占位页)。
-/// 资料卡(大头像 / 名字 / "共同记忆 X 条 · 相识于 <日期>")+ [和 TA 聊天] 主行动
-/// + 人格模板行 + 记忆预览(3 条 + "查看全部" ›)+ 日记预览(A1,最新 2-3 条 + 查看全部)
-/// + 动态预览(三期);右上角铅笔进 P5 编辑页。
-/// 区块标题一律 SF Symbols 图标,不用 emoji 当文案。
-/// 记忆区三态独立:空 / 骨架 / "记忆暂时不可用"只影响该区块,不影响聊天入口(F8)。
-/// 日记区同款独立三态;diary_enabled=false 显示"日记已关闭"提示(编辑页日记开关
-/// 一期没做,这里只做提示,不做跳转)。相册二期后波次再出现。
+/// P6 伙伴主页（纯关系档案）：
+/// 资料卡（大头像 / 名字 / 「共同记忆 X 条 · 相识于 <日期>」）+ [和 TA 聊天] 主行动
+/// + 记忆预览（含 0 记忆直达录入 & 记忆关闭就地重启）+ 日记预览 + 动态预览 + 日历入口；
+/// 右上角单一铅笔按钮进 P5 编辑页（表达风格与自动安排均收拢于编辑页）。
 struct CharacterDetailView: View {
     /// 编辑保存后同步给上层列表刷新。
     var onEdited: (CharacterSummary) -> Void = { _ in }
-    /// 伙伴被删除(编辑页内二次确认后):上层负责把本页弹出导航栈。
+    /// 伙伴被删除（编辑页内二次确认后）：上层负责把本页弹出导航栈。
     var onDeleted: () -> Void = {}
-    /// 聊天页头像 zoom 转场的命名空间与源 ID(从伙伴列表进入时为 nil,无转场)。
+    /// 聊天页头像 zoom 转场的命名空间与源 ID（从伙伴列表进入时为 nil，无转场）。
     var zoomNamespace: Namespace.ID? = nil
     var zoomSourceID: String = "partnerAvatar"
 
@@ -24,20 +20,19 @@ struct CharacterDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var store: CharacterDetailStore
-    /// 区块错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    /// 区块错落入场标记（首次出现时置真，减弱动效下瞬时到位）。
     @State private var appeared = false
-    /// 光环呼吸(慢速 2.8s 往返,减弱动效下常亮)。
+    /// 光环呼吸（慢速 2.8s 往返，减弱动效下常亮）。
     @State private var haloBreathing = false
     @State private var editTarget: CharacterSummary?
-    @State private var showAutomation = false
     @State private var showMemoryList = false
+    @State private var showManualMemorySheet = false
     @State private var showDiaryList = false
     @State private var showMomentsList = false
+    @State private var showCalendar = false
     @State private var diaryDetailTarget: DiaryEntrySummary?
     @State private var chatTarget: ChatTarget?
-    /// A4:人格模板详情(块编辑器)导航目标。
-    @State private var templateTarget: PromptTemplateSummary?
-    /// 「换个身份聊」sheet(仅多身份时出现入口,§5)。
+    /// 「换个身份聊」sheet（仅多身份时出现入口，§5）。
     @State private var showIdentitySheet = false
     @State private var toast: BBToastMessage?
 
@@ -83,23 +78,26 @@ struct CharacterDetailView: View {
                     Task { await openChat() }
                 }
                 .padding(.horizontal, 48)
+                .bbReadableWidth(520)
                 .bbStaggeredEntrance(appeared: appeared, order: 1, reduceMotion: reduceMotion)
                 // §5「换个身份聊」:仅多身份用户可见(单身份零噪音)。
                 if appState.identity.showsIdentityUI {
                     Button("换个身份聊") { showIdentitySheet = true }
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbAccent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                personaSection
-                    .padding(.horizontal, 16)
-                    .bbStaggeredEntrance(appeared: appeared, order: 2, reduceMotion: reduceMotion)
                 memorySection
                     .padding(.horizontal, 16)
-                    .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
+                    .bbStaggeredEntrance(appeared: appeared, order: 2, reduceMotion: reduceMotion)
                 diarySection
                     .padding(.horizontal, 16)
-                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
+                    .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
                 momentsSection
+                    .padding(.horizontal, 16)
+                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
+                calendarSection
                     .padding(.horizontal, 16)
                     .bbStaggeredEntrance(appeared: appeared, order: 5, reduceMotion: reduceMotion)
             }
@@ -108,6 +106,7 @@ struct CharacterDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .bbPaperBackdrop()
+        .refreshable { await prepareAndLoad() }
         .onAppear {
             appeared = true
             guard !reduceMotion else {
@@ -133,26 +132,15 @@ struct CharacterDetailView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showAutomation = true } label: { Image(systemName: "calendar.badge.clock") }
-                    .accessibilityLabel("自动日记与动态")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     editTarget = store.character
                 } label: {
                     Image(systemName: "pencil")
-                        .foregroundStyle(Color.bbSubtext)
                 }
                 .accessibilityLabel("编辑资料")
             }
         }
         .task { await prepareAndLoad() }
-        .sheet(isPresented: $showAutomation) {
-            CharacterAutomationView(characterId: store.character.id, client: store.client, onSessionExpired: store.onSessionExpired) { updated in
-                store.noteEdited(updated)
-                onEdited(updated)
-            }
-        }
         .navigationDestination(item: $editTarget) { character in
             CharacterFormView(
                 mode: .edit(character),
@@ -167,7 +155,15 @@ struct CharacterDetailView: View {
             )
         }
         .navigationDestination(isPresented: $showMemoryList) {
-            MemoryListView(character: store.character)
+            MemoryListView(character: store.character) { updated in
+                store.noteEdited(updated)
+                onEdited(updated)
+            }
+        }
+        .onChange(of: showMemoryList) { wasShowing, isShowing in
+            if wasShowing && !isShowing {
+                Task { await store.memories.load() }
+            }
         }
         .navigationDestination(isPresented: $showDiaryList) {
             DiaryListView(character: store.character)
@@ -180,6 +176,9 @@ struct CharacterDetailView: View {
                 title: "TA 的动态"
             )
         }
+        .navigationDestination(isPresented: $showCalendar) {
+            CalendarMonthView(character: store.character)
+        }
         .navigationDestination(item: $diaryDetailTarget) { entry in
             DiaryDetailView(
                 entry: entry, characterId: store.character.id, characterName: store.character.name,
@@ -190,6 +189,22 @@ struct CharacterDetailView: View {
         .navigationDestination(item: $chatTarget) { target in
             ChatView(target: target)
         }
+        .sheet(isPresented: $showManualMemorySheet) {
+            ManualMemorySheet(onSubmitResult: { content in
+                guard let profileId = appState.identity.current?.id else {
+                    return .failed("身份信息尚未准备好，请稍后再试")
+                }
+                let accepted = await store.memories.addManualMemory(
+                    content: content,
+                    userProfileId: profileId
+                )
+                if accepted {
+                    toast = BBToastMessage("好，TA 会记住的")
+                    return .accepted
+                }
+                return .failed("没记下来，请检查网络后再试")
+            })
+        }
         .sheet(isPresented: $showIdentitySheet) {
             IdentitySwitcherSheet(
                 title: "换个身份聊",
@@ -199,14 +214,8 @@ struct CharacterDetailView: View {
                 showIdentitySheet = false
                 chatAsIdentity(identity)
             }
-            .presentationDetents([.medium])
-        }
-        .navigationDestination(item: $templateTarget) { template in
-            PromptTemplateDetailView(store: PromptTemplateDetailStore(
-                templateId: template.id,
-                client: store.client,
-                onSessionExpired: store.onSessionExpired
-            ))
+            .presentationDetents([.medium, .large])
+            .presentationSizing(.form)
         }
         .bbToast($toast)
     }
@@ -220,6 +229,7 @@ struct CharacterDetailView: View {
                 avatarUrl: store.character.avatarUrl,
                 size: 96
             )
+            .accessibilityHidden(true)
             .background {
                 // 笔记本封面的徽章:一圈杏茶淡染光环托起头像(全页唯一装饰性主色),
                 // 2.8s 慢呼吸,减弱动效时常亮。
@@ -231,20 +241,35 @@ struct CharacterDetailView: View {
             Text(store.character.name)
                 .font(.bbLargeTitle)
                 .foregroundStyle(Color.bbInk)
-            Text(subtitle)
-                .font(.bbCaption)
-                .monospacedDigit()
-                .foregroundStyle(Color.bbSubtext)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+            HStack(spacing: 4) {
+                if showsMemoryCountInSubtitle {
+                    Text("✦")
+                        .foregroundStyle(Color.bbAccent)
+                        .accessibilityHidden(true)
+                }
+                Text(subtitleText)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            .font(.bbCaption)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
-    /// "✦ 共同记忆 X 条 · 相识于 <创建日期>";记忆区不可用时只保留相识日期(不撒谎)。
-    private var subtitle: String {
+    private var showsMemoryCountInSubtitle: Bool {
+        store.memories.phase == .loaded && !store.memories.isMemoryDisabled
+    }
+
+    /// "共同记忆 X 条 · 相识于 <创建日期>";记忆区不可用时只保留相识日期(不撒谎)。
+    private var subtitleText: String {
         let met = store.character.createdAt.formatted(.dateTime.year().month().day())
-        if store.memories.phase == .loaded, !store.memories.isMemoryDisabled {
-            return "✦ 共同记忆 \(store.memories.totalCount) 条 · 相识于 \(met)"
+        if showsMemoryCountInSubtitle {
+            return "共同记忆 \(store.memories.totalCount) 条 · 相识于 \(met)"
         }
         return "相识于 \(met)"
     }
@@ -256,11 +281,13 @@ struct CharacterDetailView: View {
             Image(systemName: systemImage)
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbSubtext)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// 记忆区专用标题:✦ 是记忆召回的品牌语义符号(§8),这里用它代替 SF Symbol。
@@ -269,70 +296,13 @@ struct CharacterDetailView: View {
             Text("✦")
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbAccent)
+                .accessibilityHidden(true)
             Text("TA 的记忆")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    // MARK: - 人格模板(A4 查看层)
-
-    /// 资料卡下的人格模板行:显示当前生效模板名(直绑 > 默认),
-    /// 点行进模板详情(块编辑器;默认模板内只读,可复制副本再改)。
-    private var personaSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("人格模板", systemImage: "puzzlepiece")
-
-            switch store.personaPhase {
-            case .loading:
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.bbSeparator)
-                    .frame(height: 15)
-                    .accessibilityHidden(true)
-            case .failed:
-                Button {
-                    Task { await store.loadPersonaTemplate() }
-                } label: {
-                    memoryMessage("模板没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
-                }
-                .buttonStyle(.plain)
-            case .loaded:
-                if let template = store.personaTemplate {
-                    Button {
-                        templateTarget = template
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(template.name)
-                                .font(.bbMessage)
-                                .foregroundStyle(Color.bbInk)
-                            if template.isDefault {
-                                Text("默认")
-                                    .font(.caption2)
-                                    .foregroundStyle(Color.bbSubtext)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(Color.bbSubtext)
-                        }
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    memoryMessage("跟随默认模板", systemImage: nil)
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .accessibilityAddTraits(.isHeader)
     }
 
     // MARK: - 记忆预览
@@ -342,7 +312,7 @@ struct CharacterDetailView: View {
             HStack {
                 memorySectionHeader
                 Spacer()
-                if store.memories.phase == .loaded, !store.memories.items.isEmpty {
+                if store.memories.phase == .loaded, !store.memories.isMemoryDisabled, !store.memories.items.isEmpty {
                     Button {
                         showMemoryList = true
                     } label: {
@@ -350,9 +320,12 @@ struct CharacterDetailView: View {
                             Text("查看全部")
                             Image(systemName: "chevron.right")
                                 .font(.caption)
+                                .accessibilityHidden(true)
                         }
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbAccent)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("character-memory-see-all")
@@ -363,13 +336,49 @@ struct CharacterDetailView: View {
             case .loading:
                 memorySkeleton
             case .unavailable:
-                // F8:记忆服务单独故障,只影响该区块,聊天入口照常。
-                memoryMessage("记忆暂时不可用", systemImage: "exclamationmark.triangle")
+                // F8：记忆服务单独故障，只影响该区块，聊天入口照常；提供局部重试。
+                Button {
+                    Task { await store.memories.load() }
+                } label: {
+                    memoryMessage("记忆暂时加载不出来，点这里重试", systemImage: "exclamationmark.triangle")
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.plain)
             case .loaded:
                 if store.memories.isMemoryDisabled {
-                    memoryMessage("记忆已关闭,可以在编辑里重新打开", systemImage: "moon.zzz")
+                    VStack(alignment: .leading, spacing: 4) {
+                        memoryMessage("记忆已关闭", systemImage: "moon.zzz")
+                        Button {
+                            Task { await enableMemory() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if store.isEnablingMemory {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Text(store.isEnablingMemory ? "正在开启…" : "重新开启")
+                            }
+                            .font(.bbCaption.weight(.medium))
+                            .foregroundStyle(store.isEnablingMemory ? Color.bbSubtext : Color.bbAccent)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.isEnablingMemory)
+                    }
                 } else if store.memories.items.isEmpty {
-                    memoryMessage("TA 还没有记住什么,多聊聊吧", systemImage: nil)
+                    VStack(alignment: .leading, spacing: 4) {
+                        memoryMessage("TA 还没有记住什么，多聊聊吧", systemImage: nil)
+                        Button {
+                            showManualMemorySheet = true
+                        } label: {
+                            Label("告诉 TA 一件事", systemImage: "square.and.pencil")
+                                .font(.bbCaption.weight(.medium))
+                                .foregroundStyle(Color.bbAccent)
+                                .frame(minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 } else {
                     memoryPreviewRows
                 }
@@ -377,12 +386,7 @@ struct CharacterDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
     private var memorySkeleton: some View {
@@ -413,21 +417,28 @@ struct CharacterDetailView: View {
     private var memoryPreviewRows: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(store.memories.items) { item in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(DiaryEntrySummary.previewSummary(item.text, maxCharacters: 64))
-                        .font(.bbMessage)
-                        .foregroundStyle(Color.bbInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let formedAt = item.formedAt {
-                        Text(formedAt, format: .dateTime.year().month().day())
-                            .font(.bbCaption)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.bbSubtext)
+                Button {
+                    showMemoryList = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(DiaryEntrySummary.previewSummary(item.text, maxCharacters: 64))
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let formedAt = item.formedAt {
+                            Text(formedAt, format: .dateTime.year().month().day())
+                                .font(.bbCaption)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.bbSubtext)
+                        }
                     }
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 8)
+                .buttonStyle(.plain)
                 if item.id != store.memories.items.last?.id {
                     Divider().overlay(Color.bbSeparator)
                 }
@@ -449,10 +460,12 @@ struct CharacterDetailView: View {
                         Text("查看全部")
                         Image(systemName: "chevron.right")
                             .font(.caption)
+                            .accessibilityHidden(true)
                     }
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -468,7 +481,8 @@ struct CharacterDetailView: View {
                 Button {
                     Task { await store.diary.load() }
                 } label: {
-                    memoryMessage("日记没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
+                    memoryMessage("日记没加载出来，点这里重试", systemImage: "exclamationmark.triangle")
+                        .frame(minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             case .loaded:
@@ -477,6 +491,7 @@ struct CharacterDetailView: View {
                         Task { await store.diary.load() }
                     } label: {
                         memoryMessage(error, systemImage: "exclamationmark.triangle")
+                            .frame(minHeight: 44, alignment: .leading)
                     }
                     .buttonStyle(.plain)
                 }
@@ -489,12 +504,7 @@ struct CharacterDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
     /// 最新 3 条预览:日期 + 开头几行,点行进详情。
@@ -537,13 +547,30 @@ struct CharacterDetailView: View {
 
     // MARK: - 动态预览(三期)
 
-    /// 动态区块:header 右侧「让 TA 发一条」轻催更入口(不抢戏);
-    /// 正文预览最新 2 条 + 「查看全部」进单伙伴 feed。
+    /// 动态区块:header 右侧「查看全部 ›」与记忆/日记区块统一;
+    /// 正文预览最新 2 条 + 行间分隔线。
     private var momentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 sectionHeader("TA 的动态", systemImage: "newspaper")
                 Spacer()
+                if store.moments.phase == .loaded, !store.moments.items.isEmpty {
+                    Button {
+                        showMomentsList = true
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("查看全部")
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .accessibilityHidden(true)
+                        }
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             SocialGenerationView(characterId: store.character.id, kind: .moment,
@@ -560,12 +587,13 @@ struct CharacterDetailView: View {
                 Button {
                     Task { await store.moments.load() }
                 } label: {
-                    memoryMessage("动态没加载出来,点这里重试", systemImage: "exclamationmark.triangle")
+                    memoryMessage("动态没加载出来，点这里重试", systemImage: "exclamationmark.triangle")
+                        .frame(minHeight: 44, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             case .loaded:
                 if store.moments.items.isEmpty {
-                    memoryMessage("TA 还没发过动态,让 TA 发一条吧", systemImage: nil)
+                    memoryMessage("TA 还没发过动态，让 TA 发一条吧", systemImage: nil)
                 } else {
                     momentPreviewRows
                 }
@@ -573,17 +601,13 @@ struct CharacterDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片在暖米白底上的发丝线,与 TA 气泡同一笔法。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
     private var momentPreviewRows: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(store.moments.items.prefix(2)) { moment in
+            let previewItems = Array(store.moments.items.prefix(2))
+            ForEach(previewItems) { moment in
                 Button {
                     showMomentsList = true
                 } label: {
@@ -603,22 +627,43 @@ struct CharacterDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            }
-            Button {
-                showMomentsList = true
-            } label: {
-                HStack(spacing: 2) {
-                    Text("查看全部")
-                    Image(systemName: "chevron.right")
-                        .font(.caption)
+                if moment.id != previewItems.last?.id {
+                    Divider().overlay(Color.bbSeparator)
                 }
-                .font(.bbCaption)
-                .foregroundStyle(Color.bbAccent)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 8)
             }
-            .buttonStyle(.plain)
         }
+    }
+
+    // MARK: - 日历入口
+
+    private var calendarSection: some View {
+        Button {
+            showCalendar = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+                Text("TA 的日历")
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                Spacer()
+                Text("日记与纪念日")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bbCardSurface(cornerRadius: 16)
     }
 
     // MARK: - 动作
@@ -626,21 +671,29 @@ struct CharacterDetailView: View {
     private func prepareAndLoad() async {
         async let memories: () = store.memories.load()
         async let diary: () = store.diary.load()
-        async let persona: () = store.loadPersonaTemplate()
         async let moments: () = store.moments.load()
-        _ = await (memories, diary, persona, moments)
+        _ = await (memories, diary, moments)
+    }
+
+    private func enableMemory() async {
+        if let updated = await store.enableMemory() {
+            onEdited(updated)
+            toast = BBToastMessage("已重新开启记忆")
+        } else {
+            toast = BBToastMessage("没开启成功，请稍后再试", isError: true)
+        }
     }
 
     private func openChat() async {
         if let target = await store.openChat(profileId: appState.identity.current?.id) {
             chatTarget = target
         } else {
-            toast = BBToastMessage("没进去,稍后再试", isError: true)
+            toast = BBToastMessage("没进去，请稍后再试", isError: true)
         }
     }
 
-    /// §5「换个身份聊」:全局切到选中身份(旧身份的聊天页由各列表弹回,流式后台继续),
-    /// 再找/建(伙伴 × 新身份)会话,交给对话 Tab 推进聊天页。
+    /// §5「换个身份聊」：全局切到选中身份（旧身份的聊天页由各列表弹回，流式后台继续），
+    /// 再找/建（伙伴 × 新身份）对话，交给对话 Tab 推进聊天页。
     private func chatAsIdentity(_ identity: IdentityStore.Identity) {
         appState.identity.switchTo(identity)
         Task {
@@ -651,7 +704,7 @@ struct CharacterDetailView: View {
             } catch APIError.unauthenticated {
                 appState.noteSessionExpired()
             } catch {
-                toast = BBToastMessage("没进去,稍后再试", isError: true)
+                toast = BBToastMessage("没进去，请稍后再试", isError: true)
             }
         }
     }

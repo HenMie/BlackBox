@@ -2,8 +2,8 @@ import Foundation
 import Networking
 import DesignSystem
 
-/// A4 模板列表数据层(我的 → 人格模板):按 scope 过滤(chat 默认),
-/// 新建 / 复制 / 删除都在这里;删除失败(默认 403 / 绑定中)按行给原因。
+/// A4 表达模板列表数据层（我的 → 表达模板）：按 scope 过滤（默认 chat），
+/// 新建 / 复制 / 删除都在这里；删除失败（默认 403 / 绑定中）按行给原因。
 @Observable
 @MainActor
 final class PromptTemplateListStore {
@@ -13,20 +13,35 @@ final class PromptTemplateListStore {
         case failed
     }
 
-    /// 内部可读:行进详情页时构造子 store 用(同模块)。
+    /// 内部可读：行进详情页时构造子 store 用（同模块）。
     let client: BlackBoxClient
     let onSessionExpired: () -> Void
+    /// 可选关联伙伴上下文（从伙伴编辑页 → 表达模板进入时透传，支持默认模板一键「复制并应用」）。
+    let characterId: String?
+    let characterName: String?
+    let onAppliedToCharacter: ((CharacterSummary) -> Void)?
 
-    private(set) var scope: String = "chat"
+    private(set) var scope: String
     private(set) var phase: Phase = .loading
     private(set) var items: [PromptTemplateSummary] = []
-    /// 删除被拒的行内原因(默认模板不可删 / 还有伙伴在用),不弹窗。
+    /// 删除被拒的行内原因（默认模板不可删 / 还有伙伴在用），不弹窗。
     private(set) var rowErrors: [String: String] = [:]
     private var generation = 0
     var toast: BBToastMessage?
 
-    init(client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
+    init(
+        client: BlackBoxClient,
+        initialScope: String = "chat",
+        characterId: String? = nil,
+        characterName: String? = nil,
+        onAppliedToCharacter: ((CharacterSummary) -> Void)? = nil,
+        onSessionExpired: @escaping () -> Void
+    ) {
         self.client = client
+        self.scope = initialScope
+        self.characterId = characterId
+        self.characterName = characterName
+        self.onAppliedToCharacter = onAppliedToCharacter
         self.onSessionExpired = onSessionExpired
     }
 
@@ -71,7 +86,6 @@ final class PromptTemplateListStore {
             onSessionExpired()
             return nil
         } catch {
-            toast = BBToastMessage("没创建成功,稍后再试", isError: true)
             return nil
         }
     }
@@ -85,11 +99,24 @@ final class PromptTemplateListStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch {
-            toast = BBToastMessage("没复制成功,稍后再试", isError: true)
+            toast = BBToastMessage("没复制成功，请稍后再试", isError: true)
         }
     }
 
-    /// 删除(视图层已做二次确认)。默认模板 403 / 仍被绑定 → 行内原因,不弹窗。
+    /// 查询正在使用此模板的伙伴名称（删除前置准确提示用）。
+    func fetchBoundCharacterNames(for template: PromptTemplateSummary) async -> [String] {
+        do {
+            let characters = try await client.listPromptTemplateBoundCharacters(id: template.id)
+            return characters.map(\.name)
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return []
+        } catch {
+            return []
+        }
+    }
+
+    /// 删除（视图层已做二次确认）。默认模板 403 / 仍被绑定 → 行内原因，不弹窗。
     func delete(_ template: PromptTemplateSummary) async {
         rowErrors[template.id] = nil
         do {
@@ -102,19 +129,19 @@ final class PromptTemplateListStore {
         } catch let error as APIError {
             rowErrors[template.id] = Self.deleteFailureReason(error, template: template)
         } catch {
-            rowErrors[template.id] = "没删掉,稍后再试"
+            rowErrors[template.id] = "没删掉，请稍后再试"
         }
     }
 
     static func deleteFailureReason(_ error: APIError, template: PromptTemplateSummary) -> String {
-        guard case let .http(statusCode, _, _, _) = error else { return "没删掉,稍后再试" }
+        guard case let .http(statusCode, _, _, _) = error else { return "没删掉，请稍后再试" }
         switch statusCode {
         case 403:
-            return template.isDefault ? "默认模板不可删除" : "没删掉:模板受保护"
+            return template.isDefault ? "默认模板不可删除" : "没删掉：模板受保护"
         case 409:
-            return "还有 \(template.boundCharacterCount) 个伙伴在用,先去伙伴编辑页切换走再删"
+            return "正被 \(template.boundCharacterCount) 个伙伴使用，请先在伙伴编辑页更换其他模板后再删除"
         default:
-            return "没删掉,稍后再试"
+            return "没删掉，请稍后再试"
         }
     }
 }

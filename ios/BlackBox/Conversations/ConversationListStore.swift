@@ -140,7 +140,7 @@ final class ConversationListStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，稍后再试", isError: true)
         }
     }
 

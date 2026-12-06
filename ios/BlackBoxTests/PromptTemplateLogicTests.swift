@@ -78,9 +78,9 @@ final class PromptTemplateLogicTests: XCTestCase {
     }
 
     func testRoleDisplayNames() {
-        XCTAssertEqual(PromptTemplateLogic.roleDisplayName("system"), "系统")
-        XCTAssertEqual(PromptTemplateLogic.roleDisplayName("user"), "用户")
-        XCTAssertEqual(PromptTemplateLogic.roleDisplayName("assistant"), "助手")
+        XCTAssertEqual(PromptTemplateLogic.roleDisplayName("system"), "背景设定")
+        XCTAssertEqual(PromptTemplateLogic.roleDisplayName("user"), "模拟我说")
+        XCTAssertEqual(PromptTemplateLogic.roleDisplayName("assistant"), "模拟 TA 说")
         XCTAssertEqual(PromptTemplateLogic.roleDisplayName("custom"), "custom")
     }
 

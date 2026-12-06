@@ -2,64 +2,103 @@ import SwiftUI
 import DesignSystem
 import Networking
 
-/// Bark 推送配置页(三期):地址 + 主开关 + 「聊天回复也推送」子开关 +
-/// 测试推送。Bark 是用户自配的第三方推送管道(app / 自建服务),后续购入
-/// APNs 证书时服务端切换管道、此页语义不变。
+/// 离线推送（Bark）配置页：推送链接 + 启用开关 + 「聊天回复也推送」子开关 +
+/// 一键保存并测试推送。单一主按钮层级（保存为主钮，测试推送为次级描边胶囊）。
 struct BarkSettingsView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
 
     @State private var url = ""
     @State private var enabled = false
     @State private var notifyChat = true
+    @State private var savedUrl = ""
+    @State private var savedEnabled = false
+    @State private var savedNotifyChat = true
     @State private var isLoaded = false
+    @State private var loadError: String?
     @State private var isSaving = false
     @State private var isTesting = false
     @State private var hasEditedUrl = false
     @State private var toast: BBToastMessage?
+    @State private var successHaptic = 0
+    @FocusState private var isUrlFocused: Bool
+    @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 22
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+                if let loadError {
+                    VStack(spacing: 12) {
+                        BBInlineError(loadError)
+                        Button {
+                            Task { await load() }
+                        } label: {
+                            Label("重新加载", systemImage: "arrow.clockwise")
+                                .font(.bbListTitle)
+                                .foregroundStyle(Color.bbAccent)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(14)
+                    .bbCardSurface(cornerRadius: 16)
+                }
                 formCard
                 testCard
                 privacyNote
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            .bbReadableWidth(760)
         }
+        .scrollDismissesKeyboard(.interactively)
         .bbPaperBackdrop()
-        .navigationTitle("Bark 推送")
+        .navigationTitle("离线推送（Bark）")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .refreshable { await load() }
         .bbToast($toast)
+        .sensoryFeedback(.success, trigger: successHaptic)
     }
 
     // MARK: - 表单
 
     private var formCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("推送地址")
+                Text("推送链接")
                     .font(.bbListTitle)
                     .foregroundStyle(Color.bbInk)
-                TextField("https://api.day.app/YourKey", text: $url, axis: .vertical)
+                TextField("https://api.day.app/...", text: $url, axis: .vertical)
+                    .focused($isUrlFocused)
+                    .textContentType(.URL)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { isUrlFocused = false }
                     .font(.bbMessage)
                     .lineLimit(1 ... 3)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Color.bbBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 11)
+                    .frame(minHeight: 44)
+                    .background(
+                        Color.bbBackground,
+                        in: ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                    )
+                    .overlay {
+                        ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                            .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    }
+                    .disabled(isBusy)
+                    .onChange(of: url) { _, _ in
+                        if isLoaded { hasEditedUrl = true }
+                    }
                 if hasEditedUrl, !trimmedUrl.isEmpty, !isUrlPlausible {
-                    Text("地址需要是 https 开头、结尾带设备 Key 的完整链接")
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbDanger)
+                    BBInlineError("请粘贴完整的 https:// 推送链接")
                 }
-                Text("在 Bark app 里复制推送链接粘贴到这里;自建服务粘贴自己的地址。")
+                Text("安装 Bark App 后，复制里面的推送链接粘贴到这里。")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
             }
@@ -68,59 +107,71 @@ struct BarkSettingsView: View {
                 rowLabel("启用推送", systemImage: "bell")
             }
             .tint(Color.bbAccent)
+            .disabled(isBusy)
 
             Toggle(isOn: $notifyChat) {
                 VStack(alignment: .leading, spacing: 2) {
                     rowLabel("聊天回复也推送", systemImage: "bubble.left")
-                    Text("TA 的回复完成时也收到通知;嫌吵可以单独关掉")
+                    Text("TA 回复完成时也会收到通知，嫌打扰可以关掉")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
                 }
             }
             .tint(Color.bbAccent)
-            .disabled(!enabled)
+            .disabled(!enabled || isBusy)
 
             BBPrimaryButton("保存", isLoading: isSaving, isDisabled: !canSave) {
+                isUrlFocused = false
                 Task { await save() }
             }
             .padding(.top, 4)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
     private var testCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            BBPrimaryButton("发条测试推送", isLoading: isTesting, isDisabled: !enabled || !trimmedUrl.isEmpty && !isUrlPlausible) {
-                Task { await sendTest() }
+        let testDisabled = !canTest
+        return Button {
+            isUrlFocused = false
+            Task { await sendTest() }
+        } label: {
+            ZStack {
+                Text("发条测试推送")
+                    .font(.headline)
+                    .opacity(isTesting ? 0 : 1)
+                if isTesting {
+                    ProgressView()
+                        .tint(Color.bbAccent)
+                }
             }
-            Text("保存后先测一条,确认 Bark 那头能收到再离开。")
-                .font(.bbCaption)
-                .foregroundStyle(Color.bbSubtext)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(testDisabled && !isTesting ? Color.bbSubtext : Color.bbAccent)
+            .background(testDisabled && !isTesting ? Color.bbSeparator.opacity(0.4) : Color.bbBackground, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(testDisabled && !isTesting ? Color.bbSeparator : Color.bbAccent, lineWidth: 1)
+            }
         }
+        .buttonStyle(.plain)
+        .disabled(testDisabled || isTesting)
+        .accessibilityLabel("发条测试推送")
+        .accessibilityHint(isTesting ? "正在发送测试推送" : "")
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 与表单卡同一笔法的发丝线。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
-    /// 隐私提示:官方 Bark 服务器会经手推送正文(标题 + 前 60 字摘录)。
     private var privacyNote: some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "lock.shield")
                 .font(.footnote)
                 .foregroundStyle(Color.bbSubtext)
-            Text("通知内容为「伙伴名 + 事件 + 前 60 字摘录」,经由 Bark 服务器转发;介意可自建 Bark 服务。")
+                .accessibilityHidden(true)
+            Text("通知会包含伙伴名与前 60 字摘要，经由所填推送服务转发。")
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbSubtext)
         }
@@ -131,7 +182,8 @@ struct BarkSettingsView: View {
         HStack(spacing: 10) {
             Image(systemName: systemImage)
                 .foregroundStyle(Color.bbSubtext)
-                .frame(width: 20)
+                .frame(width: iconColumnWidth)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
@@ -140,11 +192,24 @@ struct BarkSettingsView: View {
 
     // MARK: - 状态与动作
 
+    private var isBusy: Bool {
+        isSaving || isTesting
+    }
+
     private var trimmedUrl: String {
         url.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 本地粗校验(https + 非 localhost),完整校验在服务端。
+    private var effectiveEnabled: Bool {
+        enabled && !trimmedUrl.isEmpty
+    }
+
+    private var hasUnsavedChanges: Bool {
+        trimmedUrl != savedUrl
+            || effectiveEnabled != savedEnabled
+            || notifyChat != savedNotifyChat
+    }
+
     private var isUrlPlausible: Bool {
         trimmedUrl.hasPrefix("https://")
             && trimmedUrl.dropFirst("https://".count).contains("/")
@@ -153,76 +218,111 @@ struct BarkSettingsView: View {
     }
 
     private var canSave: Bool {
-        isLoaded && !isSaving && (trimmedUrl.isEmpty || isUrlPlausible)
+        isLoaded && !isBusy && hasUnsavedChanges && (trimmedUrl.isEmpty || isUrlPlausible)
+    }
+
+    private var canTest: Bool {
+        isLoaded && enabled && !trimmedUrl.isEmpty && isUrlPlausible && !isBusy
     }
 
     private func load() async {
+        loadError = nil
         do {
             let me = try await appState.client.me()
-            url = me.barkUrl ?? ""
+            isLoaded = false
+            let loadedUrl = me.barkUrl ?? ""
+            url = loadedUrl
             enabled = me.barkEnabled
             notifyChat = me.barkNotifyChat
+            savedUrl = loadedUrl
+            savedEnabled = me.barkEnabled
+            savedNotifyChat = me.barkNotifyChat
+            hasEditedUrl = false
             isLoaded = true
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("配置没加载出来,请重新加载后再保存", isError: true)
+            loadError = "配置没加载出来，请重新加载后再试"
             isLoaded = false
         }
     }
 
-    private func save() async {
-        guard !isSaving else { return }
-        isSaving = true
-        defer { isSaving = false }
+    @discardableResult
+    private func save(showSuccessToast: Bool = true, showsSaveSpinner: Bool = true) async -> Bool {
+        guard !isSaving else { return false }
+        if showsSaveSpinner { isSaving = true }
+        defer { if showsSaveSpinner { isSaving = false } }
+
+        let finalUrl = trimmedUrl
+        let finalEnabled = enabled && !finalUrl.isEmpty
         do {
-            _ = try await appState.client.updateMe(
-                barkUrl: trimmedUrl.isEmpty ? nil : trimmedUrl,
-                barkEnabled: enabled && !trimmedUrl.isEmpty,
+            let updated = try await appState.client.updateMe(
+                barkUrl: finalUrl.isEmpty ? nil : finalUrl,
+                barkEnabled: finalEnabled,
                 barkNotifyChat: notifyChat
             )
-            toast = BBToastMessage("已保存")
+            url = finalUrl
+            enabled = finalEnabled
+            notifyChat = updated.barkNotifyChat
+            savedUrl = finalUrl
+            savedEnabled = updated.barkEnabled
+            savedNotifyChat = updated.barkNotifyChat
+            hasEditedUrl = false
+            if showSuccessToast {
+                toast = BBToastMessage("已保存")
+                successHaptic += 1
+            }
+            return true
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
+            return false
         } catch let error as APIError {
             toast = BBToastMessage(Self.saveErrorMessage(for: error), isError: true)
+            return false
         } catch {
-            toast = BBToastMessage("没保存上,稍后再试", isError: true)
+            toast = BBToastMessage("没保存成功，稍后再试", isError: true)
+            return false
         }
     }
 
     private func sendTest() async {
-        guard !isTesting else { return }
+        guard !isBusy else { return }
         isTesting = true
         defer { isTesting = false }
+
+        if hasUnsavedChanges || !savedEnabled {
+            let didSave = await save(showSuccessToast: false, showsSaveSpinner: false)
+            guard didSave else { return }
+        }
+
         do {
             try await appState.client.testBark()
-            toast = BBToastMessage("已发送,去 Bark 看看")
+            toast = BBToastMessage("测试推送已发出，请留意通知")
+            successHaptic += 1
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch let error as APIError {
             toast = BBToastMessage(Self.testErrorMessage(for: error), isError: true)
         } catch {
-            toast = BBToastMessage("没发出去,稍后再试", isError: true)
+            toast = BBToastMessage("测试推送没发出去，稍后再试", isError: true)
         }
     }
 
-    /// 错误文案映射:409(未配置/停用)/ 422(地址不合法)/ 5xx(网关不通)。
     private static func saveErrorMessage(for error: APIError) -> String {
         if case let .http(statusCode, _, _, _) = error, statusCode == 422 {
-            return "地址不合法:需要 https 且不能指向内网"
+            return "推送链接无效，请检查后重试"
         }
-        return "没保存上,稍后再试"
+        return "没保存成功，稍后再试"
     }
 
     private static func testErrorMessage(for error: APIError) -> String {
-        guard case let .http(statusCode, _, message, _) = error else {
-            return "没发出去,稍后再试"
+        guard case let .http(statusCode, _, _, _) = error else {
+            return "测试推送没发出去，稍后再试"
         }
         switch statusCode {
-        case 409: return "先保存并启用推送,再测试"
-        case 422: return "地址不合法,检查后重新保存"
-        default: return "Bark 那头没通:\(message)"
+        case 409: return "请先开启推送并填写有效链接"
+        case 422: return "推送链接无效，请检查后重试"
+        default: return "暂时连不上推送服务，请稍后再试"
         }
     }
 }

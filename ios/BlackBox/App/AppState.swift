@@ -132,6 +132,17 @@ final class AppState {
         }
     }
 
+    /// 登录 / 注册成功(同步等待账号就绪，避免登录页闪切启动页)。
+    func completeLogin(email: String) async {
+        lifecycleGeneration += 1
+        let generation = lifecycleGeneration
+        accountTask?.cancel()
+        clearVisibleAccount()
+        UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
+        sessionRevocationCode = nil
+        await prepareAccount(generation: generation)
+    }
+
     /// 登录 / 注册成功(注册成功即登录,F1)。
     func didLogin(email: String) {
         lifecycleGeneration += 1
@@ -273,6 +284,16 @@ final class AppState {
         if selectedTab != .discover {
             momentsHasNew = true
         }
+    }
+
+    /// 仅清除本机登录凭据并返回登录页（用于冷启动加载失败页的逃生通道，不依赖网络）。
+    func signOutLocally() async {
+        lifecycleGeneration += 1
+        accountTask?.cancel()
+        try? await client.session.tokenStore.clear()
+        clearVisibleAccount()
+        sessionRevocationCode = nil
+        authState = .unauthenticated(sessionExpired: false)
     }
 
     /// 登出(吊销 refresh token)。设置页 P8 调用。

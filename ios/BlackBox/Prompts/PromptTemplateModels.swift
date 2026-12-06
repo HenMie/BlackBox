@@ -122,16 +122,20 @@ struct RenderedPromptPreview: Equatable {
     }
 }
 
-/// 变量目录中的一组(namespace 分组,块编辑器"插入变量"用)。
+/// 变量目录中的一组（按命名空间分组，段落编辑器「插入变量」用）。
 struct PromptVariableGroup: Identifiable, Equatable {
     let namespace: String
     let keys: [String]
 
     var id: String { namespace }
 
-    init(_ namespace: Components.Schemas.PromptVariableNamespaceContract) {
+    init(_ namespace: Components.Schemas.PromptVariableNamespaceContract, scope: String? = nil) {
         self.namespace = namespace.namespace
-        keys = namespace.variables.map(\.fullKey).sorted()
+        let filtered = namespace.variables.filter { variable in
+            guard let scope, !scope.isEmpty, !variable.scopes.isEmpty else { return true }
+            return variable.scopes.contains(scope)
+        }
+        keys = filtered.map(\.fullKey).sorted()
     }
 
     /// Preview / 测试用。
@@ -141,9 +145,9 @@ struct PromptVariableGroup: Identifiable, Equatable {
     }
 }
 
-/// A4 纯逻辑(单测覆盖,见 BlackBoxTests/PromptTemplateLogicTests)。
+/// A4 纯逻辑（单测覆盖，见 BlackBoxTests/PromptTemplateLogicTests）。
 enum PromptTemplateLogic {
-    /// scope 展示名(契约取值 chat / diary / moment)。
+    /// scope 展示名（契约取值 chat / diary / moment）。
     static func scopeDisplayName(_ scope: String) -> String {
         switch scope {
         case "chat": "聊天"
@@ -153,13 +157,53 @@ enum PromptTemplateLogic {
         }
     }
 
-    /// 块 role 展示名。
+    /// 段落生效方式展示名（替换原 Prompt Engineering 术语「系统 / 用户 / 助手」）。
     static func roleDisplayName(_ role: String) -> String {
         switch role {
-        case "system": "系统"
-        case "user": "用户"
-        case "assistant": "助手"
+        case "system": "背景设定"
+        case "user": "模拟我说"
+        case "assistant": "模拟 TA 说"
         default: role
+        }
+    }
+
+    /// 变量命名空间中文展示名（未知命名空间保留原值）。
+    static func namespaceDisplayName(_ namespace: String) -> String {
+        switch namespace {
+        case "system": "基础信息"
+        case "character": "伙伴信息"
+        case "user": "我的信息"
+        case "time": "时间"
+        case "memory": "记忆"
+        case "chat": "对话内容"
+        case "social": "动态与日记"
+        case "diary": "日记"
+        case "moment": "动态"
+        case "api": "模型信息"
+        default: namespace
+        }
+    }
+
+    /// 常见变量中文展示名（插入时仍写入真实 `{{fullKey}}` 占位符，未知 key 优雅回退原文）。
+    static func variableDisplayName(_ fullKey: String) -> String {
+        switch fullKey {
+        case "system.date": "当前日期"
+        case "system.time": "当前时间"
+        case "system.timezone": "当前时区"
+        case "system.character_name", "character.name": "伙伴名字"
+        case "character.persona": "伙伴设定"
+        case "user.username": "我的称呼"
+        case "user.persona": "我的自我介绍"
+        case "user.signature": "我的个性签名"
+        case "user.birthday": "我的生日"
+        case "memory.structured_hits": "相关记忆"
+        case "memory.chat_hits": "对话记忆"
+        case "chat.recent_messages": "最近对话"
+        case "chat.current_input": "最新消息"
+        case "chat.recent_summary": "近期对话摘要"
+        case "api.model": "当前模型"
+        case "api.provider": "模型服务商"
+        default: fullKey
         }
     }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import Networking
 import DesignSystem
 
 /// 按月份阅读日记，加载状态与错误归属到当前月份。
@@ -12,65 +13,160 @@ struct DiaryListView: View {
     @State private var detailTarget: DiaryEntrySummary?
     @State private var showAutomation = false
     @State private var showDateSelection = false
-    @State private var selectedDate = Date.now
-    /// 页面错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    @State private var pickerYear = Calendar(identifier: .gregorian).component(.year, from: .now)
+    @State private var pickerMonth = Calendar(identifier: .gregorian).component(.month, from: .now)
+    @State private var showWriteDiarySheet = false
+    @State private var writeDiaryDate = Date.now
+    @State private var writingDiaryDate: String?
+    @State private var writingTask: Task<Void, Never>?
+    @State private var toast: BBToastMessage?
+    /// 页面错落入场标记（首次出现时置真，减弱动效下瞬时到位）。
     @State private var appeared = false
+
+    private var zhCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "zh_CN")
+        calendar.timeZone = appState.timezoneSelection.timeZone
+        return calendar
+    }
+
+    private var currentYearInSelectedTimeZone: Int {
+        zhCalendar.component(.year, from: .now)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             if let store {
                 monthHeader(store)
             }
+            if let writingDiaryDate {
+                writingPill(for: writingDiaryDate)
+                    .padding(.top, 12)
+                    .padding(.horizontal, 16)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
             content
         }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: writingDiaryDate)
             .bbPaperBackdrop()
-            .navigationTitle("TA 的日记")
+            .navigationTitle("\(character.name)的日记")
             .navigationBarTitleDisplayMode(.inline)
-            // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
+            // 二级页：push 进来时隐藏底部 Tab 栏（返回时 SwiftUI 自动恢复）。
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        DiaryGenerationView(character: character)
-                    } label: { Image(systemName: "square.and.pencil") }
-                    .accessibilityLabel("写这一天")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAutomation = true } label: { Image(systemName: "calendar.badge.clock") }
-                        .accessibilityLabel("自动日记与动态")
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        writeDiaryDate = .now
+                        showWriteDiarySheet = true
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .disabled(writingDiaryDate != nil)
+                    .accessibilityLabel("让 TA 写日记")
+
+                    Button { showAutomation = true } label: {
+                        Image(systemName: "calendar.badge.clock")
+                    }
+                    .accessibilityLabel("自动写日记与发动态")
                 }
             }
             .sheet(isPresented: $showAutomation) {
                 CharacterAutomationView(characterId: character.id, client: appState.client,
                     onSessionExpired: { appState.noteSessionExpired() }) { _ in }
             }
-            .sheet(isPresented: $showDateSelection) {
+            .sheet(isPresented: $showWriteDiarySheet) {
                 NavigationStack {
-                    DatePicker("选择日期", selection: $selectedDate, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .environment(\.timeZone, appState.timezoneSelection.timeZone)
-                        .padding()
-                        .navigationTitle("选择日记月份")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("取消", systemImage: "xmark") { showDateSelection = false }
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("查看") {
-                                    showDateSelection = false
-                                    Task { await store?.selectMonth(containing: selectedDate) }
-                                }
-                                .fontWeight(.semibold)
-                                .foregroundStyle(Color.bbAccent)
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            DatePicker("日记日期", selection: $writeDiaryDate, displayedComponents: .date)
+                                .datePickerStyle(.graphical)
+                                .environment(\.calendar, zhCalendar)
+                                .environment(\.timeZone, appState.timezoneSelection.timeZone)
+                            BBPrimaryButton("让 TA 写这一天", isLoading: writingDiaryDate != nil) {
+                                let target = CalendarStore.dateString(
+                                    for: writeDiaryDate,
+                                    timeZone: appState.timezoneSelection.timeZone
+                                )
+                                showWriteDiarySheet = false
+                                startWritingDiary(dateString: target)
                             }
                         }
+                        .padding(20)
+                        .bbReadableWidth(520)
+                    }
+                    .navigationTitle("让 TA 写日记")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .close) { showWriteDiarySheet = false }
+                                .accessibilityLabel("关闭")
+                        }
+                    }
                 }
+                .tint(Color.bbAccent)
                 .presentationDetents([.medium, .large])
+                .presentationSizing(.form)
             }
-            .onAppear { appeared = true }
+            .sheet(isPresented: $showDateSelection) {
+                NavigationStack {
+                    let currentYear = currentYearInSelectedTimeZone
+                    let minYear = min(2020, min(pickerYear, currentYear) - 2)
+                    let maxYear = max(currentYear + 1, pickerYear + 1)
+                    HStack(spacing: 0) {
+                        Picker("年份", selection: $pickerYear) {
+                            ForEach(minYear ... maxYear, id: \.self) { year in
+                                Text("\(year)年")
+                                    .monospacedDigit()
+                                    .tag(year)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .accessibilityLabel("年份")
+                        Picker("月份", selection: $pickerMonth) {
+                            ForEach(1 ... 12, id: \.self) { month in
+                                Text("\(month)月")
+                                    .monospacedDigit()
+                                    .tag(month)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .accessibilityLabel("月份")
+                    }
+                    .padding(.horizontal, 16)
+                    .navigationTitle("选择日记月份")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .close) { showDateSelection = false }
+                                .accessibilityLabel("取消")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("查看") {
+                                showDateSelection = false
+                                if let store {
+                                    let delta = (pickerYear - store.year) * 12 + (pickerMonth - store.month)
+                                    if delta != 0 {
+                                        Task { await store.moveMonth(delta) }
+                                    }
+                                }
+                            }
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.bbAccent)
+                        }
+                    }
+                }
+                .tint(Color.bbAccent)
+                .presentationDetents([.medium])
+                .presentationSizing(.form)
+            }
             .task(id: appState.timezoneSelection) { await prepareAndLoad() }
             .refreshable { await store?.load() }
+            .onDisappear {
+                writingTask?.cancel()
+                writingTask = nil
+                writingDiaryDate = nil
+            }
+            .bbToast($toast)
             .navigationDestination(item: $detailTarget) { entry in
                 DiaryDetailView(
                     entry: entry,
@@ -84,20 +180,66 @@ struct DiaryListView: View {
             }
     }
 
+    private func writingPill(for dateString: String) -> some View {
+        let displayDate = CalendarGrid.shortDisplayDate(
+            dateString,
+            timeZone: appState.timezoneSelection.timeZone
+        )
+        return HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityHidden(true)
+            Text("TA 正在写 \(displayDate) 的日记…")
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbInk)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.bbCard, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("TA 正在写 \(displayDate) 的日记")
+    }
+
     @ViewBuilder
     private var content: some View {
         switch store?.phase ?? .loading {
         case .loading:
             skeleton
         case .failed:
-            BBEmptyState(
-                title: "日记没加载出来",
-                message: "稍后再试",
-                actionTitle: "重试"
-            ) { Task { await store?.load() } }
+            ScrollView {
+                BBEmptyState(
+                    title: "日记没加载出来",
+                    message: "稍后再试",
+                    actionTitle: "重试"
+                ) { Task { await store?.load() } }
+                .containerRelativeFrame(.vertical)
+            }
         case .loaded:
             if store?.entries.isEmpty ?? true {
-                BBEmptyState(symbol: "book.closed", title: "这个月还没有日记", message: "")
+                ScrollView {
+                    VStack(spacing: 0) {
+                        BBEmptyState(
+                            symbol: "book.closed",
+                            title: "这个月还没有日记",
+                            message: "让 TA 写下今天的心情吧"
+                        )
+                        BBPrimaryButton("让 TA 写今天", isLoading: writingDiaryDate != nil) {
+                            let today = CalendarStore.dateString(
+                                for: .now,
+                                timeZone: appState.timezoneSelection.timeZone
+                            )
+                            startWritingDiary(dateString: today)
+                        }
+                        .padding(.horizontal, 32)
+                        .bbReadableWidth(520)
+                        .padding(.bottom, 72)
+                    }
+                    .containerRelativeFrame(.vertical)
+                }
             } else {
                 entryList(store!)
             }
@@ -115,9 +257,8 @@ struct DiaryListView: View {
             .accessibilityLabel("上个月")
             Spacer(minLength: 0)
             Button {
-                var calendar = Calendar(identifier: .gregorian)
-                calendar.timeZone = appState.timezoneSelection.timeZone
-                selectedDate = calendar.date(from: DateComponents(year: store.year, month: store.month, day: 1))!
+                pickerYear = store.year
+                pickerMonth = store.month
                 showDateSelection = true
             } label: {
                 Label(CalendarGrid.title(year: store.year, month: store.month), systemImage: "chevron.down")
@@ -132,8 +273,11 @@ struct DiaryListView: View {
             Button {
                 Task { await store.jumpToCurrentMonth() }
             } label: {
-                Image(systemName: "calendar")
-                    .frame(width: 44, height: 44)
+                Text("本月")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("回到本月")
             Button {
@@ -147,7 +291,10 @@ struct DiaryListView: View {
         .buttonStyle(.plain)
         .foregroundStyle(Color.bbAccent)
         .padding(.horizontal, 12)
-        .frame(maxWidth: 760)
+        .bbReadableWidth(760)
+        .overlay(alignment: .bottom) {
+            Divider().overlay(Color.bbSeparator)
+        }
     }
 
     private var skeleton: some View {
@@ -174,8 +321,10 @@ struct DiaryListView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 20)
+            .bbReadableWidth(760)
         }
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载日记")
     }
 
     private func entryList(_ store: DiaryStore) -> some View {
@@ -219,10 +368,10 @@ struct DiaryListView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 20)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .bbReadableWidth(760)
         }
         .bbStaggeredEntrance(appeared: appeared, order: 0, reduceMotion: reduceMotion)
+        .onAppear { appeared = true }
     }
 
     private func prepareAndLoad() async {
@@ -236,6 +385,91 @@ struct DiaryListView: View {
             )
         }
         await store?.load(timeZone: appState.timezoneSelection.timeZone)
+    }
+
+    private func startWritingDiary(dateString: String) {
+        guard writingDiaryDate == nil else { return }
+        writingDiaryDate = dateString
+        writingTask?.cancel()
+        writingTask = Task {
+            defer {
+                writingDiaryDate = nil
+                writingTask = nil
+            }
+            do {
+                do {
+                    let existing = try await appState.client.diaryEntry(characterId: character.id, date: dateString)
+                    guard !Task.isCancelled else { return }
+                    await reloadMonth(for: dateString)
+                    guard !Task.isCancelled else { return }
+                    detailTarget = DiaryEntrySummary(existing)
+                    return
+                } catch APIError.http(let status, _, _, _) where status == 404 {
+                    // 当天尚未写日记，继续发起写作任务。
+                }
+
+                var task = try await appState.client.generateDiary(
+                    characterId: character.id,
+                    date: dateString,
+                    idempotencyKey: IdempotencyKey.make()
+                )
+                while !Task.isCancelled, task.status == .queued || task.status == .running {
+                    try await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    task = try await appState.client.socialTask(id: task.id)
+                }
+                guard !Task.isCancelled else { return }
+                switch task.status {
+                case .completed:
+                    await reloadMonth(for: dateString)
+                    guard !Task.isCancelled else { return }
+                    toast = BBToastMessage("日记写好了")
+                    if detailTarget == nil {
+                        if let loaded = store?.entries.first(where: { $0.date == dateString }) {
+                            detailTarget = loaded
+                        } else if let fetched = try? await appState.client.diaryEntry(
+                            characterId: character.id,
+                            date: dateString
+                        ) {
+                            detailTarget = DiaryEntrySummary(fetched)
+                        }
+                    }
+                case .failed:
+                    let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
+                    toast = BBToastMessage(message, isError: true)
+                case .skipped:
+                    toast = BBToastMessage("TA 这一天暂时没有写日记")
+                case .uncertain:
+                    toast = BBToastMessage("写作状态暂未确认，下拉刷新看看")
+                case .queued, .running:
+                    break
+                }
+            } catch is CancellationError {
+                return
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+            } catch let error as APIError {
+                toast = BBToastMessage(error.userFacingMessage, isError: true)
+            } catch {
+                toast = BBToastMessage("这次没写出来，稍后再试", isError: true)
+            }
+        }
+    }
+
+    private func reloadMonth(for dateString: String) async {
+        guard let store else { return }
+        let timeZone = appState.timezoneSelection.timeZone
+        if let parsed = CalendarStore.date(from: dateString, timeZone: timeZone) {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let targetYear = calendar.component(.year, from: parsed)
+            let targetMonth = calendar.component(.month, from: parsed)
+            if targetYear != store.year || targetMonth != store.month {
+                await store.selectMonth(containing: parsed)
+                return
+            }
+        }
+        await store.load()
     }
 }
 

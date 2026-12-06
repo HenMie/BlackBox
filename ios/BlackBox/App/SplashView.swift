@@ -5,8 +5,9 @@ import DesignSystem
 struct SplashView: View {
     var body: some View {
         Text("✦")
-            .font(.system(size: 32))
+            .font(.largeTitle)
             .foregroundStyle(Color.bbAccent.opacity(0.18))
+            .accessibilityHidden(true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.bbBackground.ignoresSafeArea())
     }

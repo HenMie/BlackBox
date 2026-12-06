@@ -98,7 +98,7 @@ final class MomentCommentDraftStore {
             storageError = nil
         } catch {
             isLoaded = false
-            storageError = "本地评论草稿未读取，请重试"
+            storageError = "评论草稿没读出来，请重试"
         }
     }
 
@@ -134,7 +134,7 @@ final class MomentCommentDraftStore {
         sendErrors[request.id] = nil
         defer { sendingIds.remove(request.id) }
         guard await sendRequest(scope, request) else {
-            sendErrors[request.id] = "发送结果未确认，可重试原评论"
+            sendErrors[request.id] = "发送状态未确认，可以再试一次"
             return
         }
         // Another page may have saved a newer draft while this request was in flight.
@@ -143,7 +143,7 @@ final class MomentCommentDraftStore {
                 if let latest = try persistence.load(scope: scope) { value = latest }
             } catch {
                 isLoaded = false
-                storageError = "评论已确认，本地记录未读取，请重试读取"
+                storageError = "评论已发送，本地草稿状态需要重试读取"
                 return
             }
         }

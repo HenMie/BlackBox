@@ -11,6 +11,7 @@ final class DesignAccessibilityTests: XCTestCase {
             (.bbOnAccent, .bbAccent), (.bbAccent, .bbBackground),
             (.bbSubtext, .bbCard), (.bbDanger, .bbCard),
             (.bbDanger, .bbBackground),
+            (.bbSubtext, .bbSeparator),
             (.bbInk, Color(uiColor: .secondarySystemGroupedBackground)),
             (.bbSubtext, Color(uiColor: .secondarySystemGroupedBackground)),
             (.bbDanger, Color(uiColor: .secondarySystemGroupedBackground)),
@@ -18,16 +19,23 @@ final class DesignAccessibilityTests: XCTestCase {
         ]
         for style: UIUserInterfaceStyle in [.light, .dark] {
             for level: UIUserInterfaceLevel in [.base, .elevated] {
-                let traits = UITraitCollection(traitsFrom: [
-                    UITraitCollection(userInterfaceStyle: style),
-                    UITraitCollection(userInterfaceLevel: level),
-                ])
-                for (foreground, background) in pairs {
-                    let values = [
-                        luminance(UIColor(foreground).resolvedColor(with: traits)),
-                        luminance(UIColor(background).resolvedColor(with: traits)),
-                    ].sorted()
-                    XCTAssertGreaterThanOrEqual((values[1] + 0.05) / (values[0] + 0.05), 4.5)
+                for contrast: UIAccessibilityContrast in [.normal, .high] {
+                    let traits = UITraitCollection { mutableTraits in
+                        mutableTraits.userInterfaceStyle = style
+                        mutableTraits.userInterfaceLevel = level
+                        mutableTraits.accessibilityContrast = contrast
+                    }
+                    for (foreground, background) in pairs {
+                        let values = [
+                            luminance(UIColor(foreground).resolvedColor(with: traits)),
+                            luminance(UIColor(background).resolvedColor(with: traits)),
+                        ].sorted()
+                        XCTAssertGreaterThanOrEqual(
+                            (values[1] + 0.05) / (values[0] + 0.05),
+                            4.5,
+                            "Contrast failed for style=\(style.rawValue) level=\(level.rawValue) contrast=\(contrast.rawValue)"
+                        )
+                    }
                 }
             }
         }

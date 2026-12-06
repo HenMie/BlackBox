@@ -22,6 +22,7 @@ struct CharacterPickerSheet: View {
                             avatarUrl: character.avatarUrl,
                             size: 40
                         )
+                        .accessibilityHidden(true)
                         Text(character.name)
                             .font(.bbListTitle)
                             .foregroundStyle(Color.bbInk)
@@ -30,11 +31,23 @@ struct CharacterPickerSheet: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.bbCard)
+                .listRowSeparatorTint(Color.bbSeparator)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .accessibilityLabel("关闭")
+                }
+            }
         }
-        .presentationDetents([.medium])
+        .tint(Color.bbAccent)
+        .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
     }
 }
 

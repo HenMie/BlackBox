@@ -16,10 +16,11 @@ final class PromptTemplatePickerStore {
         case failed
     }
 
-    /// 内部可读:弹层内"管理模板"构造列表 store 用(同模块)。
+    /// 内部可读：弹层内「管理模板」构造列表 store 用（同模块）。
     let client: BlackBoxClient
     let onSessionExpired: () -> Void
-    private let characterId: String
+    let characterId: String
+    let characterName: String
 
     private(set) var phase: Phase = .loading
     private(set) var templates: [PromptTemplateSummary] = []
@@ -27,8 +28,8 @@ final class PromptTemplatePickerStore {
     private(set) var switchingTemplateID: String?
     var toast: BBToastMessage?
 
-    /// 角色经方案(chat_scheme_id)绑定:切换会改为直绑,先如实告知。
-    let hasSchemeBinding: Bool
+    /// 角色经旧版方案（chat_scheme_id）绑定：切换会改为直绑，先如实告知。
+    private(set) var hasSchemeBinding: Bool
 
     init(
         character: CharacterSummary,
@@ -36,10 +37,16 @@ final class PromptTemplatePickerStore {
         onSessionExpired: @escaping () -> Void
     ) {
         self.characterId = character.id
+        self.characterName = character.name
         self.client = client
         self.onSessionExpired = onSessionExpired
         self.hasSchemeBinding = character.chatSchemeId != nil
         self.currentTemplateID = character.promptTemplateId
+    }
+
+    func noteExternalSwitch(to character: CharacterSummary) {
+        currentTemplateID = character.promptTemplateId
+        hasSchemeBinding = character.chatSchemeId != nil
     }
 
     func load() async {
@@ -66,13 +73,14 @@ final class PromptTemplatePickerStore {
         do {
             let updated = try await client.updateCharacter(id: characterId, promptTemplateId: template.id)
             currentTemplateID = template.id
+            hasSchemeBinding = updated.chatSchemeId != nil
             toast = BBToastMessage("已切换到「\(template.name)」")
             return CharacterSummary(updated)
         } catch APIError.unauthenticated {
             onSessionExpired()
             return nil
         } catch {
-            toast = BBToastMessage("没切换成功,稍后再试", isError: true)
+            toast = BBToastMessage("没切换成功，请稍后再试", isError: true)
             return nil
         }
     }

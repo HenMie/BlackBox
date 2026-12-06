@@ -92,10 +92,13 @@ enum MomentTimeText {
            calendar.isDate(date, inSameDayAs: yesterday) {
             return "昨天"
         }
-        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            return date.formatted(.dateTime.month().day())
+        let year = calendar.component(.year, from: date)
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        if year == calendar.component(.year, from: now) {
+            return "\(month)月\(day)日"
         }
-        return date.formatted(.dateTime.year().month().day())
+        return "\(year)年\(month)月\(day)日"
     }
 }
 

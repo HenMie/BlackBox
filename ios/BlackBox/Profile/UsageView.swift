@@ -3,10 +3,8 @@ import Networking
 import OpenAPIRuntime
 import DesignSystem
 
-/// A2 用量统计页(二期,总览):本月 tokens 消耗 + 估算费用(summary 端点聚合),
-/// 下面挂明细流水(history 端点,offset 分页,"加载更多")。
-/// 三态:骨架 / 空态("还没有消耗记录")/ 行内重试。
-/// 数字一律等宽数字样式;费用后端未给币种,只显示数字不带币种符号。
+/// 用量统计页：本月 Token 消耗 + 参考费用（为 0 时隐藏），下方挂明细流水。
+/// 数字一律等宽数字样式，不给数值加 `~` 前缀。
 struct UsageView: View {
     let store: UsageStore
 
@@ -26,18 +24,26 @@ struct UsageView: View {
         case .loading:
             skeleton
         case .failed:
-            BBEmptyState(
-                title: "没加载出来",
-                actionTitle: "点这里重试"
-            ) {
-                Task { await store.load() }
+            ScrollView {
+                BBEmptyState(
+                    title: "没加载出来",
+                    actionTitle: "点这里重试"
+                ) {
+                    Task { await store.load() }
+                }
+                .containerRelativeFrame(.vertical)
             }
+            .refreshable { await store.load() }
         case .loaded:
             if store.isEmpty {
-                BBEmptyState(
-                    title: "还没有消耗记录",
-                    message: "和 TA 聊过几句后,这里会出现用量"
-                )
+                ScrollView {
+                    BBEmptyState(
+                        title: "还没有消耗记录",
+                        message: "和 TA 聊过几句后，这里会出现用量"
+                    )
+                    .containerRelativeFrame(.vertical)
+                }
+                .refreshable { await store.load() }
             } else {
                 loaded
             }
@@ -60,7 +66,9 @@ struct UsageView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 20)
-        .accessibilityHidden(true)
+        .bbReadableWidth(760)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载用量统计")
     }
 
     private var loaded: some View {
@@ -85,7 +93,9 @@ struct UsageView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            .bbReadableWidth(760)
         }
+        .refreshable { await store.load() }
     }
 
     /// 分页尾行:加载更多 / 加载中 / 行内重试;到底就不显示。
@@ -95,25 +105,28 @@ struct UsageView: View {
             Button {
                 Task { await store.loadMoreHistory() }
             } label: {
-                Label("没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                Label("没加载出来，点这里重试", systemImage: "arrow.clockwise")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         } else if store.isLoadingMore {
             ProgressView()
                 .controlSize(.small)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 44)
         } else if !store.historyExhausted {
-            Button("加载更多") {
+            Button {
                 Task { await store.loadMoreHistory() }
+            } label: {
+                Text("加载更多")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .font(.bbCaption)
-            .foregroundStyle(Color.bbAccent)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .buttonStyle(.plain)
         }
     }
 }
@@ -126,6 +139,8 @@ struct UsageSummaryCard: View {
     let completionTokens: Int64
     let estimatedCost: Double
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("本月消耗")
@@ -133,39 +148,47 @@ struct UsageSummaryCard: View {
                 .foregroundStyle(Color.bbSubtext)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(UsageFormatting.tokenCount(totalTokens))
-                    .font(.system(size: 28, weight: .semibold))
+                    .font(.bbLargeTitle)
                     .monospacedDigit()
                     .foregroundStyle(Color.bbInk)
-                Text("tokens")
+                Text("Token")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
             }
-            HStack(spacing: 16) {
-                Label("输入 \(UsageFormatting.tokenCount(promptTokens))", systemImage: "arrow.up")
-                Label("输出 \(UsageFormatting.tokenCount(completionTokens))", systemImage: "arrow.down")
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("输入 \(UsageFormatting.tokenCount(promptTokens))", systemImage: "arrow.up")
+                    Label("输出 \(UsageFormatting.tokenCount(completionTokens))", systemImage: "arrow.down")
+                }
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbSubtext)
+            } else {
+                HStack(spacing: 16) {
+                    Label("输入 \(UsageFormatting.tokenCount(promptTokens))", systemImage: "arrow.up")
+                    Label("输出 \(UsageFormatting.tokenCount(completionTokens))", systemImage: "arrow.down")
+                }
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbSubtext)
             }
-            .font(.bbCaption)
-            .monospacedDigit()
-            .foregroundStyle(Color.bbSubtext)
-            HStack(spacing: 6) {
-                Text("估算费用")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-                Text(UsageFormatting.cost(estimatedCost))
-                    .font(.bbListTitle)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.bbInk)
+            if estimatedCost > 0 {
+                HStack(spacing: 6) {
+                    Text("参考费用")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    Text(UsageFormatting.cost(estimatedCost))
+                        .font(.bbListTitle)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.bbInk)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -173,37 +196,55 @@ struct UsageSummaryCard: View {
 struct UsageHistoryRow: View {
     let entry: Components.Schemas.TokenUsageEntry
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(UsageFormatting.taskTypeLabel(entry.taskType)) · \(entry.model)")
-                    .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
-                    .lineLimit(1)
-                Text(ConversationTimeFormatter.string(for: entry.createdAt))
-                    .font(.bbCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.bbSubtext)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text("\(UsageFormatting.tokenCount(Int64(entry.totalTokens))) tokens")
-                    .font(.bbCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.bbInk)
-                Text(UsageFormatting.cost(entry.estimatedCost))
-                    .font(.bbCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.bbSubtext)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    titleBlock
+                    metricsBlock(alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    titleBlock
+                    Spacer(minLength: 8)
+                    metricsBlock(alignment: .trailing)
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            // 与总览卡同一笔法的发丝线。
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
+        .bbCardSurface(cornerRadius: 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("\(UsageFormatting.taskTypeLabel(entry.taskType)) · \(entry.model)")
+                .font(.bbListTitle)
+                .foregroundStyle(Color.bbInk)
+                .lineLimit(2)
+            Text(ConversationTimeFormatter.string(for: entry.createdAt))
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbSubtext)
+        }
+    }
+
+    private func metricsBlock(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 3) {
+            Text("\(UsageFormatting.tokenCount(Int64(entry.totalTokens))) Token")
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbInk)
+            if entry.estimatedCost > 0 {
+                Text("参考费用 \(UsageFormatting.cost(entry.estimatedCost))")
+                    .font(.bbCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.bbSubtext)
+            }
         }
     }
 }
@@ -226,18 +267,20 @@ enum UsageFormatting {
         return text
     }
 
-    /// task_type → 中文标签(未认识的保留原值,如实话语义)。
+    /// task_type → 中文标签（未识别类型统一兜底「其他」，不泄露原始标识）。
     static func taskTypeLabel(_ taskType: String) -> String {
         switch taskType {
-        case "main_chat": return "聊天"
+        case "main_chat": return "对话"
         case "diary": return "日记"
         case "moment": return "动态"
-        default: return taskType
+        case "moment_reply": return "动态回复"
+        case "sticker_auto_tag": return "贴纸标签"
+        default: return "其他"
         }
     }
 }
 
-/// A2 数据层:summary(本月)+ history(offset 分页)。
+/// 用量数据层：本月汇总（按用户时区计算）+ 明细流水（offset 分页）。
 @Observable
 @MainActor
 final class UsageStore {
@@ -250,6 +293,7 @@ final class UsageStore {
     private static let historyPageSize: Int32 = 20
 
     private let client: BlackBoxClient
+    private let timeZone: TimeZone
     private let onSessionExpired: () -> Void
 
     private(set) var phase: Phase = .loading
@@ -260,22 +304,27 @@ final class UsageStore {
     private(set) var history: [Components.Schemas.TokenUsageEntry] = []
     private(set) var historyExhausted = false
     private(set) var isLoadingMore = false
-    /// "加载更多"失败(行内重试);首屏失败走整页 failed。
+    /// "加载更多"失败（行内重试）；首屏失败走整页 failed。
     private(set) var loadMoreFailed = false
 
-    /// 空态:本月没有汇总且没有任何明细。
+    /// 空态：本月没有汇总且没有任何明细。
     var isEmpty: Bool {
         monthTokens == 0 && history.isEmpty
     }
 
-    init(client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
+    init(
+        client: BlackBoxClient,
+        timeZone: TimeZone = .current,
+        onSessionExpired: @escaping () -> Void
+    ) {
         self.client = client
+        self.timeZone = timeZone
         self.onSessionExpired = onSessionExpired
     }
 
     func load() async {
         phase = .loading
-        let month = Self.currentMonthRange()
+        let month = Self.currentMonthRange(timeZone: timeZone)
         do {
             async let summaryResult = client.tokenUsageSummary(fromDate: month.from, toDate: month.to)
             async let historyResult = client.tokenUsageHistory(
@@ -317,10 +366,14 @@ final class UsageStore {
         }
     }
 
-    /// 本月 YYYY-MM-DD 闭区间(本地时区日历)。
-    private static func currentMonthRange(now: Date = .now, calendar: Calendar = .current) -> (from: String, to: String) {
+    /// 本月 YYYY-MM-DD 闭区间（按所选时区日历计算）。
+    static func currentMonthRange(now: Date = .now, timeZone: TimeZone = .current) -> (from: String, to: String) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
         let formatter = DateFormatter()
         formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd"
         let start = calendar.date(from: calendar.dateComponents([.year, .month], from: now)) ?? now
         return (formatter.string(from: start), formatter.string(from: now))
@@ -368,7 +421,7 @@ final class UsageStore {
 #Preview("空态") {
     BBEmptyState(
         title: "还没有消耗记录",
-        message: "和 TA 聊过几句后,这里会出现用量"
+        message: "和 TA 聊过几句后，这里会出现用量"
     )
     .preferredColorScheme(.light)
 }

@@ -2,21 +2,18 @@ import SwiftUI
 import PhotosUI
 import DesignSystem
 
-/// P4 输入栏(上下两段式):上半是输入区,下半是功能排——
-/// 图片 / 贴纸 / 模型选择药丸(以 accessory 注入)居左,➤ 杏茶实心圆钮居右。
-/// 玻璃材质 + 发丝线勾边;流式中也可输入并发送(进排队)。
+/// P4 悬浮玻璃输入栏(上下两段式):上半是 1–5 行自适应输入区,下半是功能排——
+/// 图片 / 贴纸(可选 accessory)居左,➤ 杏茶实心圆钮居右。
+/// 采用原生 iOS 26/27 Liquid Glass(.bbFloatingGlass),所有交互位 ≥ 44×44pt,
+/// 支持 iPad 外接键盘 ⌘Return 发送。
 struct ChatInputBar<Accessory: View>: View {
     @Binding var text: String
-    /// 选图完成(进入预览)。
     var onPickImage: (ChatStore.PendingImage) -> Void
     var onSend: () -> Void
-    /// 贴纸面板入口(三期)。
     var onSticker: () -> Void = {}
-    /// 功能排左侧的附加内容(模型选择药丸;没有传 EmptyView)。
     @ViewBuilder var accessory: () -> Accessory
 
     @State private var pickedItem: PhotosPickerItem?
-    /// 输入框焦点(点击输入区任意位置都聚焦,不用瞄准文字那一行)。
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -26,15 +23,14 @@ struct ChatInputBar<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            // 上半:输入区。
-            // 留白也算输入区命中范围:此前只有文字那一行可点,点在上下/左右留白上
-            // 什么都不发生(用户看到的就是“点了输入框等半天才出光标”)。
             TextField("和 TA 说点什么…", text: $text, axis: .vertical)
                 .focused($isFocused)
                 .font(.bbMessage)
+                .foregroundStyle(Color.bbInk)
                 .lineLimit(1 ... 5)
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
                 .background {
                     Color.clear
                         .contentShape(Rectangle())
@@ -42,8 +38,7 @@ struct ChatInputBar<Accessory: View>: View {
                         .accessibilityHidden(true)
                 }
 
-            // 下半:功能排(图片 / 贴纸 / 模型药丸 … 发送)。
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 PhotosPicker(selection: $pickedItem, matching: .images) {
                     Image(systemName: "photo")
                         .font(.body)
@@ -60,6 +55,7 @@ struct ChatInputBar<Accessory: View>: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("发送贴纸")
 
                 accessory()
@@ -70,33 +66,26 @@ struct ChatInputBar<Accessory: View>: View {
                 Button(action: onSend) {
                     Image(systemName: "arrow.up")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.bbOnAccent)
+                        .foregroundStyle(canSend ? Color.bbOnAccent : Color.bbSubtext)
                         .frame(width: 34, height: 34)
                         .background(
-                            canSend ? Color.bbAccent : Color.bbSubtext.opacity(0.35),
+                            canSend ? Color.bbAccent : Color.bbSeparator,
                             in: Circle()
                         )
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(!canSend)
-                // 可发状态切换是一颗小弹簧:按下之前就让人知道"活了"。
+                .keyboardShortcut(.return, modifiers: .command)
                 .animation(reduceMotion ? nil : .spring(duration: 0.25), value: canSend)
                 .accessibilityLabel("发送")
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 6)
         }
-        .background(
-            .regularMaterial,
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay {
-            // 玻璃之上勾一圈发丝线,输入栏从纸面上浮起来的边界更清晰。
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
-        .padding(.horizontal, 10)
+        .bbFloatingGlass(cornerRadius: 24)
+        .padding(.horizontal, 12)
         .padding(.bottom, 6)
         .onChange(of: pickedItem) { _, item in
             guard let item else { return }
@@ -107,8 +96,6 @@ struct ChatInputBar<Accessory: View>: View {
 
     private func loadPicked(_ item: PhotosPickerItem) async {
         guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        // B2:上传前先压缩(大图 downscale 到长边 2048 + jpeg 0.85);
-        // 压不了(解码失败等)回退原始数据,保持既有行为。
         if let prepared = ChatImageCompressor.prepare(data) {
             onPickImage(ChatStore.PendingImage(
                 data: prepared.data,
@@ -124,7 +111,6 @@ struct ChatInputBar<Accessory: View>: View {
     }
 }
 
-/// 无功能附加内容的便捷初始化(预览、测试用)。
 extension ChatInputBar where Accessory == EmptyView {
     init(
         text: Binding<String>,
@@ -141,9 +127,7 @@ extension ChatInputBar where Accessory == EmptyView {
 #Preview("浅色") {
     VStack {
         Spacer()
-        ChatInputBar(text: .constant("今天过得怎么样?"), onPickImage: { _ in }, onSend: {}) {
-            ModelSelectorPill(title: "默认模型", action: {})
-        }
+        ChatInputBar(text: .constant("今天过得怎么样？"), onPickImage: { _ in }, onSend: {})
         ChatInputBar(text: .constant(""), onPickImage: { _ in }, onSend: {})
     }
     .background(Color.bbBackground)
@@ -153,9 +137,7 @@ extension ChatInputBar where Accessory == EmptyView {
 #Preview("深色") {
     VStack {
         Spacer()
-        ChatInputBar(text: .constant("今天过得怎么样?"), onPickImage: { _ in }, onSend: {}) {
-            ModelSelectorPill(title: "默认模型", action: {})
-        }
+        ChatInputBar(text: .constant("今天过得怎么样？"), onPickImage: { _ in }, onSend: {})
         ChatInputBar(text: .constant(""), onPickImage: { _ in }, onSend: {})
     }
     .background(Color.bbBackground)

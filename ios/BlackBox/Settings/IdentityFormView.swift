@@ -28,12 +28,20 @@ struct IdentityFormView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
 
+    private enum Field: Hashable {
+        case name
+        case persona
+    }
+
     @State private var name: String
     @State private var persona: String
     @State private var hasEditedName = false
     @State private var pickedImageData: Data?
     @State private var isSaving = false
+    @State private var confirmingDiscard = false
+    @State private var savedFeedbackCount = 0
     @State private var toast: BBToastMessage?
+    @FocusState private var focusedField: Field?
 
     private let existingAvatarUrl: String?
 
@@ -71,6 +79,17 @@ struct IdentityFormView: View {
         !trimmedName.isEmpty && trimmedName.count <= 100
     }
 
+    private var hasChanges: Bool {
+        switch mode {
+        case .create:
+            return !trimmedName.isEmpty || !trimmedPersona.isEmpty || pickedImageData != nil
+        case let .edit(identity):
+            return trimmedName != identity.username
+                || trimmedPersona != (identity.persona ?? "")
+                || pickedImageData != nil
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
@@ -83,41 +102,45 @@ struct IdentityFormView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("身份名字", text: $name)
+                        .focused($focusedField, equals: .name)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .persona }
+                        .disabled(isSaving)
                         .bbAuthField()
                         .onChange(of: name) { _, _ in hasEditedName = true }
                     if hasEditedName && !isNameValid {
-                        Text(trimmedName.isEmpty ? "名字不能为空" : "名字最长 100 字")
-                            .font(.bbCaption)
-                            .foregroundStyle(Color.bbDanger)
+                        BBInlineError(trimmedName.isEmpty ? "名字不能为空" : "名字最长 100 字")
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("自我介绍(可选)")
+                    Text("自我介绍（可选）")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
                     TextEditor(text: $persona)
+                        .font(.bbMessage)
+                        .scrollContentBackground(.hidden)
+                        .accessibilityLabel("自我介绍")
+                        .focused($focusedField, equals: .persona)
+                        .disabled(isSaving)
                         .frame(minHeight: 120)
                         .padding(12)
-                        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay {
-                            // 暖白输入卡落在纸面上的发丝线(勾边与阴影二选一)。
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(Color.bbSeparator, lineWidth: 0.5)
-                        }
+                        .bbCardSurface(cornerRadius: 12)
                         .overlay(alignment: .topLeading) {
                             if persona.isEmpty {
-                                Text("以这个身份聊天时,TA 会这样认识你")
+                                Text("以这个身份聊天时，TA 会这样认识你")
                                     .font(.bbMessage)
                                     .foregroundStyle(Color.bbSubtext)
                                     .padding(.horizontal, 17)
                                     .padding(.vertical, 20)
                                     .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
                             }
                         }
                 }
 
                 BBPrimaryButton("完成", isLoading: isSaving, isDisabled: !isNameValid) {
+                    focusedField = nil
                     Task { await save() }
                 }
 
@@ -126,17 +149,30 @@ struct IdentityFormView: View {
                 }
             }
             .padding(20)
+            .bbReadableWidth(560)
         }
-        .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mode.isEditing ? "编辑身份" : "新身份")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { dismiss() }
-                    .foregroundStyle(Color.bbSubtext)
+                Button(role: .close) {
+                    if hasChanges {
+                        confirmingDiscard = true
+                    } else {
+                        dismiss()
+                    }
+                }
+                .accessibilityLabel("取消")
+                .disabled(isSaving)
             }
         }
+        .confirmationDialog("放弃未保存的修改？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("放弃修改", role: .destructive) { dismiss() }
+            Button("继续编辑", role: .cancel) {}
+        }
+        .interactiveDismissDisabled(hasChanges || isSaving)
+        .sensoryFeedback(.success, trigger: savedFeedbackCount)
         .bbToast($toast)
     }
 
@@ -149,15 +185,12 @@ struct IdentityFormView: View {
             } label: {
                 Text("删除身份")
                     .font(.bbListTitle)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .disabled(deleteDisabledReason != nil)
+            .disabled(deleteDisabledReason != nil || isSaving)
             if let deleteDisabledReason {
                 Text(deleteDisabledReason)
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-            } else {
-                Text("删除前会先检查这个身份下的会话窗口")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
             }
@@ -190,7 +223,8 @@ struct IdentityFormView: View {
                 let nameChanged = trimmedName != identity.username
                 let personaChanged = trimmedPersona != (identity.persona ?? "")
                 guard nameChanged || personaChanged || avatarUrl != nil else {
-                    dismiss()
+                    savedFeedbackCount += 1
+            dismiss()
                     return
                 }
                 _ = try await appState.identity.updateIdentity(
@@ -201,11 +235,12 @@ struct IdentityFormView: View {
                 )
                 onSaved("已保存")
             }
+            savedFeedbackCount += 1
             dismiss()
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("没保存成功,稍后再试", isError: true)
+            toast = BBToastMessage("没保存成功，稍后再试", isError: true)
         }
     }
 }

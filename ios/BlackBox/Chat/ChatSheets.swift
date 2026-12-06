@@ -2,13 +2,28 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// P4 图片发送预览(相册选图后):看缩略 + 可配一句话,再发送。
+/// P4 图片发送预览(相册选图后):看缩略 + 可配说明,保留系统玻璃弹层材质与未保存保护。
 struct ImagePreviewSheet: View {
     let image: ChatStore.PendingImage
+    let initialCaption: String
     var onSend: (String) -> Void
     var onCancel: () -> Void
 
-    @State private var caption = ""
+    @State private var caption: String
+    @FocusState private var isCaptionFocused: Bool
+
+    init(
+        image: ChatStore.PendingImage,
+        initialCaption: String = "",
+        onSend: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.image = image
+        self.initialCaption = initialCaption
+        self.onSend = onSend
+        self.onCancel = onCancel
+        _caption = State(initialValue: initialCaption)
+    }
 
     var body: some View {
         NavigationStack {
@@ -21,75 +36,130 @@ struct ImagePreviewSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .padding(.horizontal)
                 }
-                TextField("配一句话(可不写)", text: $caption)
+                TextField("添加说明…", text: $caption)
+                    .focused($isCaptionFocused)
+                    .submitLabel(.send)
+                    .onSubmit { onSend(caption) }
                     .font(.bbMessage)
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        Color.bbCard,
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 44)
+                    .bbCardSurface(cornerRadius: 12)
                     .padding(.horizontal)
                 Spacer()
             }
             .padding(.top, 16)
-            .background(Color.bbBackground)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("发送图片")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消", action: onCancel)
+                    Button(role: .close, action: onCancel)
+                        .accessibilityLabel("取消")
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("发送") { onSend(caption) }
-                        .foregroundStyle(Color.bbAccent)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        onSend(caption)
+                    } label: {
+                        Text("发送").fontWeight(.semibold)
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
             }
         }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .interactiveDismissDisabled(
+            caption.trimmingCharacters(in: .whitespacesAndNewlines)
+                != initialCaption.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
     }
 }
 
-/// 图片全屏查看(P4 接收侧):媒体端点需鉴权,走 AvatarImageStore 缓存。
+/// 图片全屏查看(P4 接收侧):支持双指缩放、下滑关闭与原生 Liquid Glass 关闭按钮。
 struct FullscreenImageView: View {
     let image: ChatMessage.ImageRef
     var onDismiss: () -> Void
 
     @Environment(AvatarImageStore.self) private var avatarImages
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
+            Color.black
+                .opacity(max(0.4, 1 - Double(abs(dragOffset)) / 360))
+                .ignoresSafeArea()
+
             if let uiImage = avatarImages.image(forAvatarUrl: image.url) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFit()
+                    .scaleEffect(scale)
+                    .offset(y: dragOffset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .gesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                scale = min(max(lastScale * value.magnification, 1), 3.5)
+                            }
+                            .onEnded { _ in
+                                lastScale = scale
+                            }
+                    )
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 20)
+                            .onChanged { value in
+                                guard scale <= 1.05, abs(value.translation.height) > abs(value.translation.width) else { return }
+                                dragOffset = value.translation.height
+                            }
+                            .onEnded { value in
+                                if scale <= 1.05, abs(value.translation.height) > 100 {
+                                    onDismiss()
+                                } else {
+                                    withAnimation(.spring(duration: 0.25)) { dragOffset = 0 }
+                                }
+                            }
+                    )
+                    .onTapGesture(count: 2) {
+                        withAnimation(.spring(duration: 0.25)) {
+                            scale = scale > 1.2 ? 1 : 2
+                            lastScale = scale
+                        }
+                    }
             } else {
                 ProgressView()
                     .tint(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(.black.opacity(0.4), in: Circle())
-                    .padding()
+                    .frame(width: 44, height: 44)
+                    .bbFloatingGlassCapsule(interactive: true)
             }
+            .buttonStyle(.plain)
+            .padding(16)
             .accessibilityLabel("关闭")
         }
-        .onTapGesture(perform: onDismiss)
+        .onTapGesture {
+            if scale <= 1.05 { onDismiss() }
+        }
     }
 }
 
-/// 编辑并重新生成(F7):就地改我的消息,再长出新的 TA 分支。
+/// 编辑并重新生成(F7):就地改我的消息,配备未保存防误滑与放弃确认。
 struct EditMessageSheet: View {
     let originalText: String
     var onSubmit: (String) -> Void
     var onCancel: () -> Void
 
     @State private var text: String
+    @State private var confirmingDiscard = false
+    @FocusState private var isFocused: Bool
 
     init(originalText: String, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.originalText = originalText
@@ -98,39 +168,69 @@ struct EditMessageSheet: View {
         _text = State(initialValue: originalText)
     }
 
+    private var trimmedText: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasChanges: Bool {
+        trimmedText != originalText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canSubmit: Bool {
+        hasChanges && !trimmedText.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             TextEditor(text: $text)
+                .focused($isFocused)
                 .font(.bbMessage)
-                .padding(8)
+                .foregroundStyle(Color.bbInk)
+                .padding(10)
                 .scrollContentBackground(.hidden)
-                .background(Color.bbBackground)
-            .navigationTitle("编辑并重新生成")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消", action: onCancel)
+                .bbCardSurface(cornerRadius: 16)
+                .padding(16)
+                .accessibilityLabel("编辑消息内容")
+                .navigationTitle("编辑重发")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) {
+                            if hasChanges { confirmingDiscard = true } else { onCancel() }
+                        }
+                        .accessibilityLabel("取消")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            onSubmit(text)
+                        } label: {
+                            Text("发送").fontWeight(.semibold)
+                        }
+                        .disabled(!canSubmit)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("发送") { onSubmit(text) }
-                        .foregroundStyle(Color.bbAccent)
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .confirmationDialog("放弃对这条消息的修改？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                    Button("放弃修改", role: .destructive, action: onCancel)
+                    Button("继续编辑", role: .cancel) {}
                 }
-            }
+                .onAppear { isFocused = true }
         }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(hasChanges)
     }
 }
 
-/// 长按"查看设定与消耗"(P4 弹层,A4 升级为完整 prompt 查看):
-/// 模型 + 消耗(SSE / 消息 metadata)+ 本次对话生效的人格模板
-/// (模板名 + 块列表含启用状态 + 内容摘要 + 估算字符数,只读)。
-/// prompt 区独立三态,加载失败只影响该区,模型/消耗照常。
+/// 长按"查看详情"(保留原生玻璃 Sheet + 显式关闭按钮 + 等宽数字)。
 struct MessageDetailSheet: View {
-    let isMine: Bool
+    var isMine: Bool = false
     let promptInspect: PromptInspectSummary?
     let tokenUsage: (prompt: Int, completion: Int)?
-    /// A4:本次对话的 prompt 上下文( nil = 无伙伴上下文,不显示该区)。
     var promptContext: ConversationPromptStore? = nil
+
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -139,43 +239,76 @@ struct MessageDetailSheet: View {
                     Section("模型") {
                         if let model = promptInspect.model {
                             LabeledContent("模型", value: model)
+                                .listRowBackground(Color.bbCard)
+                                .listRowSeparatorTint(Color.bbSeparator)
                         }
                         if let provider = promptInspect.provider {
                             LabeledContent("提供方", value: provider)
+                                .listRowBackground(Color.bbCard)
+                                .listRowSeparatorTint(Color.bbSeparator)
                         }
                         if let baseURL = promptInspect.baseURL {
                             LabeledContent("地址", value: baseURL)
+                                .listRowBackground(Color.bbCard)
+                                .listRowSeparatorTint(Color.bbSeparator)
                         }
                     }
                 }
                 if let tokenUsage {
                     Section("本次消耗") {
-                        LabeledContent("输入", value: "\(tokenUsage.prompt) tokens")
-                        LabeledContent("输出", value: "\(tokenUsage.completion) tokens")
-                        LabeledContent("合计", value: "\(tokenUsage.prompt + tokenUsage.completion) tokens")
+                        LabeledContent("输入") {
+                            Text("\(tokenUsage.prompt) Token").monospacedDigit()
+                        }
+                        .listRowBackground(Color.bbCard)
+                        .listRowSeparatorTint(Color.bbSeparator)
+
+                        LabeledContent("输出") {
+                            Text("\(tokenUsage.completion) Token").monospacedDigit()
+                        }
+                        .listRowBackground(Color.bbCard)
+                        .listRowSeparatorTint(Color.bbSeparator)
+
+                        LabeledContent("合计") {
+                            Text("\(tokenUsage.prompt + tokenUsage.completion) Token").monospacedDigit()
+                        }
+                        .listRowBackground(Color.bbCard)
+                        .listRowSeparatorTint(Color.bbSeparator)
                     }
                 } else if let estimate = promptInspect?.totalTokenEstimate {
                     Section("消耗") {
-                        LabeledContent("prompt 估算", value: "\(estimate) tokens")
+                        LabeledContent("上下文估算") {
+                            Text("\(estimate) Token").monospacedDigit()
+                        }
+                        .listRowBackground(Color.bbCard)
+                        .listRowSeparatorTint(Color.bbSeparator)
                     }
                 }
                 if let promptContext {
                     promptSection(promptContext)
                 }
                 if promptInspect == nil, tokenUsage == nil, promptContext == nil {
-                    Text(isMine ? "我的消息没有生成设定;TA 的回复才有模型与消耗信息。" : "这条消息没有留下设定与消耗信息。")
+                    Text("这条消息没有留下详情信息。")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .listRowBackground(Color.bbCard)
                 }
             }
-            .navigationTitle("设定与消耗")
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .navigationTitle("消息详情")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .accessibilityLabel("关闭")
+                }
+            }
         }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
         .presentationDetents([.medium, .large])
         .task { await promptContext?.loadIfNeeded() }
     }
-
-    // MARK: - 本次对话的 Prompt(A4)
 
     @ViewBuilder
     private func promptSection(_ store: ConversationPromptStore) -> some View {
@@ -186,21 +319,25 @@ struct MessageDetailSheet: View {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color.bbSeparator)
                         .frame(height: 15)
+                        .listRowBackground(Color.bbCard)
                 }
             case .failed:
                 Button {
                     Task { await store.load() }
                 } label: {
-                    Label("prompt 没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                    Label("设定没加载出来，点这里重试", systemImage: "arrow.clockwise")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.bbCard)
             case .loaded:
                 if store.templateName.isEmpty {
                     Text("没有找到可用的模板")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .listRowBackground(Color.bbCard)
                 } else {
                     ForEach(store.blocks) { block in
                         VStack(alignment: .leading, spacing: 4) {
@@ -223,57 +360,84 @@ struct MessageDetailSheet: View {
                             }
                         }
                         .padding(.vertical, 2)
+                        .listRowBackground(Color.bbCard)
+                        .listRowSeparatorTint(Color.bbSeparator)
                     }
                     if let totalChars = store.totalChars {
                         Text("合计约 \(totalChars) 字符")
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(Color.bbSubtext)
+                            .listRowBackground(Color.bbCard)
+                            .listRowSeparatorTint(Color.bbSeparator)
                     }
-                    if let estimate = store.tokenEstimate {
-                        Text("prompt 估算 \(estimate) tokens")
+                    if tokenUsage == nil,
+                       promptInspect?.totalTokenEstimate == nil,
+                       let estimate = store.tokenEstimate {
+                        Text("上下文估算 \(estimate) Token")
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(Color.bbSubtext)
+                            .listRowBackground(Color.bbCard)
+                            .listRowSeparatorTint(Color.bbSeparator)
                     }
                 }
             }
         } header: {
             Text(store.templateName.isEmpty
-                 ? "本次对话的 Prompt"
-                 : "本次对话的 Prompt · \(store.templateName)\(store.isDefaultTemplate ? "(默认)" : "")")
+                 ? "本次对话的表达模板"
+                 : "本次对话的表达模板 · \(store.templateName)\(store.isDefaultTemplate ? "（默认）" : "")")
         }
     }
 }
 
-/// ✦ 记忆召回明细(一期从简:SSE 只带回条数,不带内容):
-/// 告诉用户 TA 这次想起几条,完整记忆在伙伴主页(波 4)。
+/// ✦ 记忆召回明细(保留原生 Liquid Glass 半屏材质 + 显式关闭按钮 + 直达全部记忆)。
 struct MemoryRecallSheet: View {
     let count: Int
+    var onOpenMemories: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
                 Text("✦")
-                    .font(.system(size: 30))
+                    .font(.largeTitle)
                     .foregroundStyle(Color.bbAccent.opacity(0.6))
+                    .accessibilityHidden(true)
                 Text("TA 想起了 \(count) 条记忆")
                     .font(.bbListTitle)
+                    .monospacedDigit()
                     .foregroundStyle(Color.bbInk)
-                Text("这些记忆来自你们之前的对话,帮助 TA 更懂你。完整记忆可以在伙伴主页查看和管理。")
+                Text("这些记忆来自你们之前的对话，帮助 TA 记住你的点滴。")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
+                if let onOpenMemories {
+                    BBPrimaryButton("查看 TA 的全部记忆") {
+                        onOpenMemories()
+                        dismiss()
+                    }
+                    .padding(.horizontal, 32)
+                    .padding(.top, 8)
+                    .bbReadableWidth(420)
+                }
                 Spacer()
             }
-            .padding(.top, 40)
+            .padding(.top, 36)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.bbBackground)
             .navigationTitle("TA 的记忆")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .accessibilityLabel("关闭")
+                }
+            }
         }
-        .presentationDetents([.medium])
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -2,26 +2,24 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// P8 设置页(一期范围):账号(资料展示 / 编辑 / 身份管理〔仅多身份可见〕/ 退出登录)、
-/// 通用(深色模式三档 + 显示消耗开关)、模型(当前模型只读)、
-/// 关于(版本号 / 意见反馈 / 开发者调试〔仅 DEBUG 构建〕)。
-/// 视觉走系统分组列表(HIG grouped list),不自绘卡片堆叠、不加装饰;
-/// 设计语言只落在纸面背景、元信息 bbCaption 灰褐、tint 统一 bbAccent 三处。
+/// 设置页：账号（个人资料 / 多身份）、通用、模型、退出（底部独立分组）。
 struct SettingsView: View {
-    /// 与 P9 共用同一份资料数据(避免重复拉取)。
+    private enum ModelRowState: Equatable {
+        case loading
+        case loaded(String)
+        case failed
+    }
+
     let profile: ProfileStore
 
     @Environment(AppState.self) private var appState
+    @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 22
 
-    /// 深色模式三档,RootView 读同一 key 全 App 生效。
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
-    /// 显示消耗开关(与聊天页 P4 同一个 key,默认关)。
     @AppStorage("bb.showTokenUsage") private var showTokenUsage = false
 
     @State private var showEditProfile = false
     @State private var showIdentityManagement = false
-    @State private var showFeedback = false
-    @State private var showDebug = false
     @State private var showBarkSettings = false
     @State private var showServerSheet = false
     @State private var modelTask: SocialModelTask?
@@ -32,35 +30,31 @@ struct SettingsView: View {
     @State private var isSigningOutAll = false
     @State private var toast: BBToastMessage?
 
-    /// 时区偏好(行 value 展示);启动同步逻辑见 AppState。
     @State private var timezoneSelection = TimezoneSelection.system
-
-    /// 当前模型(只读):loading / loaded(nil=未配置) / failed(点按重试)。
-    @State private var modelName: String??
-    @State private var modelLoadFailed = false
+    @State private var barkEnabled: Bool?
+    @State private var modelStates: [SocialModelTask: ModelRowState] = [:]
 
     var body: some View {
-        // 设置页走系统分组列表(HIG grouped list 就是正确答案),不自绘卡片堆叠;
-        // 只做纸面背景、元信息 bbCaption 灰褐、tint 统一 bbAccent。
         List {
             accountSection
             generalSection
             modelSection
-            aboutSection
+            signOutSection
         }
         .listStyle(.insetGrouped)
-        .listRowBackground(Color.bbCard)
-        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
         .bbPaperBackdrop()
         .tint(Color.bbAccent)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
-        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
         .toolbar(.hidden, for: .tabBar)
+        .refreshable {
+            timezoneSelection = TimezoneSelection.load()
+            await refreshRemoteState()
+        }
         .task {
             timezoneSelection = TimezoneSelection.load()
-            await loadModel()
+            await refreshRemoteState()
         }
         .navigationDestination(isPresented: $showEditProfile) {
             ProfileEditView(store: profile)
@@ -68,19 +62,23 @@ struct SettingsView: View {
         .navigationDestination(isPresented: $showIdentityManagement) {
             IdentityManagementView()
         }
-        .navigationDestination(isPresented: $showFeedback) {
-            FeedbackFormView { toast = BBToastMessage("已提交,感谢反馈") }
-        }
         .navigationDestination(isPresented: $showBarkSettings) {
             BarkSettingsView()
+                .onDisappear {
+                    Task { await loadBarkStatus() }
+                }
         }
         .navigationDestination(isPresented: $showTimezonePicker) {
-            TimezonePickerView()
+            TimezonePickerView { warning in
+                toast = BBToastMessage(warning, isError: false)
+            }
+            .onDisappear {
+                timezoneSelection = TimezoneSelection.load()
+            }
         }
-        .navigationDestination(isPresented: $showDebug) {
-            DebugView()
-        }
-        .sheet(item: $modelTask) { task in
+        .sheet(item: $modelTask, onDismiss: {
+            Task { await loadModels() }
+        }) { task in
             TaskModelView(task: task, client: appState.client, onSessionExpired: { appState.noteSessionExpired() })
         }
         .sheet(isPresented: $showServerSheet) {
@@ -89,21 +87,21 @@ struct SettingsView: View {
                 savedRaw: UserDefaults.standard.string(forKey: ServerEndpointStore.lane.savedURLKey)
             )
         }
-        .alert("退出登录?", isPresented: $showLogoutConfirm) {
+        .alert("退出登录？", isPresented: $showLogoutConfirm) {
             Button("退出登录", role: .destructive) {
                 Task { await signOut() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("本地缓存的会话与消息会保留在这台设备上,重新登录后还在")
+            Text("本地缓存的对话与消息会保留在这台设备上，重新登录后还在。")
         }
-        .alert("退出所有设备?", isPresented: $showLogoutAllConfirm) {
+        .alert("退出所有设备？", isPresented: $showLogoutAllConfirm) {
             Button("退出所有设备", role: .destructive) {
                 Task { await signOutEverywhere() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("包括这台设备在内,所有已登录的设备都会退出,需要重新登录")
+            Text("包括这台设备在内，所有已登录的设备都会退出，需要重新登录。")
         }
         .bbToast($toast)
     }
@@ -111,12 +109,17 @@ struct SettingsView: View {
     // MARK: - 账号
 
     private var accountSection: some View {
-        Section("账号") {
+        let current = appState.identity.current
+        let displayName = current?.username ?? profile.username
+        let displayAvatarUrl = current?.avatarUrl ?? profile.avatarUrl
+
+        return Section("账号") {
             Button { showEditProfile = true } label: {
                 HStack(spacing: 12) {
-                    CharacterAvatarView(name: profile.username, avatarUrl: profile.avatarUrl, size: 44)
+                    CharacterAvatarView(name: displayName, avatarUrl: displayAvatarUrl, size: 44)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(profile.username.isEmpty ? " " : profile.username)
+                        Text(displayName.isEmpty ? " " : displayName)
                             .font(.bbListTitle)
                             .foregroundStyle(Color.bbInk)
                         Text(profile.email)
@@ -129,70 +132,84 @@ struct SettingsView: View {
                         .foregroundStyle(Color.bbAccent)
                 }
                 .padding(.vertical, 4)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // §3:身份管理入口仅多身份用户可见(单身份用户零噪音)。
-            if appState.identity.showsIdentityUI {
-                Button { showIdentityManagement = true } label: {
-                    rowLabel("身份管理", systemImage: "person.2", showsChevron: true)
-                }
-                .buttonStyle(.plain)
-            }
-            Button { showLogoutAllConfirm = true } label: {
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+
+            Button { showIdentityManagement = true } label: {
                 rowLabel(
-                    isSigningOutAll ? "正在退出…" : "退出所有设备",
-                    systemImage: "rectangle.portrait.and.arrow.right",
-                    isDestructive: true
+                    "多身份",
+                    systemImage: "person.2",
+                    value: "\(appState.identity.identities.count) 个",
+                    showsChevron: true
                 )
             }
             .buttonStyle(.plain)
-            Button { showLogoutConfirm = true } label: {
-                rowLabel(
-                    isSigningOut ? "正在退出…" : "退出登录",
-                    systemImage: "rectangle.portrait.and.arrow.right",
-                    isDestructive: true
-                )
-            }
-            .buttonStyle(.plain)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
         }
     }
 
-    /// 分组列表行标签:图标 + 标题 + 可选值 / 箭头(与 BBSettingsRow 同一视觉,
-    /// 去掉卡片内边距,交给系统列表行)。破坏性行为标题与图标用陶红。
     private func rowLabel(
         _ title: String,
         systemImage: String,
         value: String? = nil,
         showsChevron: Bool = false,
-        isDestructive: Bool = false
+        isDestructive: Bool = false,
+        isErrorValue: Bool = false
     ) -> some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.body.weight(.regular))
                 .foregroundStyle(isDestructive ? Color.bbDanger : Color.bbSubtext)
-                .frame(width: 22)
+                .frame(width: iconColumnWidth)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.bbListTitle)
                 .foregroundStyle(isDestructive ? Color.bbDanger : Color.bbInk)
-            Spacer()
+            Spacer(minLength: 8)
             if let value {
                 Text(value)
                     .font(.bbCaption)
                     .monospacedDigit()
-                    .foregroundStyle(Color.bbSubtext)
-                    .lineLimit(1)
+                    .foregroundStyle(isErrorValue ? Color.bbDanger : Color.bbSubtext)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
             }
         }
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 
     // MARK: - 通用
+
+    private var barkStatusText: String {
+        switch barkEnabled {
+        case true: "已开启"
+        case false: "未开启"
+        case nil: "Bark 提醒"
+        }
+    }
+
+    private var serverDisplayValue: String {
+        let url = appState.client.baseURL
+        if let host = url.host() {
+            if let port = url.port {
+                return "\(host):\(port)"
+            }
+            return host
+        }
+        return url.absoluteString
+    }
 
     private var generalSection: some View {
         Section("通用") {
@@ -205,109 +222,195 @@ struct SettingsView: View {
                     Image(systemName: "moon")
                         .font(.body.weight(.regular))
                         .foregroundStyle(Color.bbSubtext)
-                        .frame(width: 22)
+                        .frame(width: iconColumnWidth)
+                        .accessibilityHidden(true)
                     Text("深色模式")
                         .font(.bbListTitle)
                         .foregroundStyle(Color.bbInk)
                 }
+                .frame(minHeight: 44)
             }
             .pickerStyle(.menu)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
 
             Toggle(isOn: $showTokenUsage) {
                 HStack(spacing: 12) {
                     Image(systemName: "sparkles")
                         .font(.body.weight(.regular))
                         .foregroundStyle(Color.bbSubtext)
-                        .frame(width: 22)
-                    Text("显示消耗")
-                        .font(.bbListTitle)
-                        .foregroundStyle(Color.bbInk)
+                        .frame(width: iconColumnWidth)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("消息下方显示用量")
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                        Text("在 TA 的回复下方显示本次 Token 消耗")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
                 }
+                .frame(minHeight: 44)
             }
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
 
             Button { showTimezonePicker = true } label: {
                 rowLabel("时区", systemImage: "clock", value: timezoneSelection.displayTitle, showsChevron: true)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("动态发布和日记的本地时间按它对齐")
+            .accessibilityHint("动态发布与日记时间按此时区对齐")
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
 
             Button { showBarkSettings = true } label: {
-                rowLabel("Bark 推送", systemImage: "bell", value: "通知", showsChevron: true)
+                rowLabel("离线推送", systemImage: "bell", value: barkStatusText, showsChevron: true)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("离线推送")
+            .accessibilityValue(barkStatusText)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
 
-            // 服务器地址:切换即重建 AppState(缓存与登录状态按服务器隔离)。
             Button { showServerSheet = true } label: {
                 rowLabel(
                     "服务器",
                     systemImage: "server.rack",
-                    value: appState.client.baseURL.host() ?? appState.client.baseURL.absoluteString,
+                    value: serverDisplayValue,
                     showsChevron: true
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityHint("换服务器后需要重新登录,本地缓存按服务器分开保存")
+            .accessibilityHint("更换服务器后需要重新登录")
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
         }
     }
 
-    // MARK: - 模型(只读)
+    // MARK: - 模型
 
     private var modelSection: some View {
         Section("模型") {
-            if modelLoadFailed {
-                Button {
-                    Task { await loadModel() }
-                } label: {
-                    rowLabel("当前模型", systemImage: "cpu", value: "没加载出来,点这里重试")
-                }
-                .buttonStyle(.plain)
-            } else {
-                rowLabel("当前模型", systemImage: "cpu", value: modelValue)
-            }
             ForEach(SocialModelTask.allCases) { task in
+                let state = modelStates[task] ?? .loading
                 Button { modelTask = task } label: {
-                    rowLabel(task.title, systemImage: task == .diary ? "book.closed" : "bubble.left.and.bubble.right", showsChevron: true)
+                    rowLabel(
+                        task.title,
+                        systemImage: iconName(for: task),
+                        value: modelValue(for: state),
+                        showsChevron: true,
+                        isErrorValue: state == .failed
+                    )
                 }
                 .buttonStyle(.plain)
+                .listRowBackground(Color.bbCard)
+                .listRowSeparatorTint(Color.bbSeparator)
             }
         }
     }
 
-    private var modelValue: String {
-        guard let modelName else { return "加载中…" }
-        return modelName ?? "未配置"
+    private func iconName(for task: SocialModelTask) -> String {
+        switch task {
+        case .chat: "bubble.left.and.bubble.right"
+        case .diary: "book.closed"
+        case .moment: "newspaper"
+        }
     }
 
-    // MARK: - 关于
+    private func modelValue(for state: ModelRowState) -> String {
+        switch state {
+        case .loading: "加载中…"
+        case let .loaded(name): name
+        case .failed: "未加载"
+        }
+    }
 
-    private var aboutSection: some View {
-        Section("关于") {
-            rowLabel("版本", systemImage: "info.circle", value: AppVersion.display)
-            Button { showFeedback = true } label: {
-                rowLabel("意见反馈", systemImage: "envelope", showsChevron: true)
+    // MARK: - 退出
+
+    private var signOutSection: some View {
+        Section("退出") {
+            Button(role: .destructive) {
+                showLogoutConfirm = true
+            } label: {
+                rowLabel(
+                    isSigningOut ? "正在退出…" : "退出登录",
+                    systemImage: "rectangle.portrait.and.arrow.right",
+                    isDestructive: true
+                )
             }
             .buttonStyle(.plain)
-#if DEBUG
-            Button { showDebug = true } label: {
-                rowLabel("开发者调试", systemImage: "wrench.and.screwdriver", showsChevron: true)
+            .disabled(isSigningOut || isSigningOutAll)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+
+            Button(role: .destructive) {
+                showLogoutAllConfirm = true
+            } label: {
+                rowLabel(
+                    isSigningOutAll ? "正在退出…" : "退出所有设备",
+                    systemImage: "rectangle.portrait.and.arrow.forward",
+                    isDestructive: true
+                )
             }
             .buttonStyle(.plain)
-#endif
+            .disabled(isSigningOut || isSigningOutAll)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
         }
     }
 
     // MARK: - 动作
 
-    private func loadModel() async {
-        modelLoadFailed = false
-        modelName = nil
+    private func refreshRemoteState() async {
+        async let modelsTask: Void = loadModels()
+        async let barkTask: Void = loadBarkStatus()
+        _ = await (modelsTask, barkTask)
+    }
+
+    private func loadBarkStatus() async {
         do {
-            let settings = try await appState.client.currentChatModel()
-            modelName = .some(settings.effectivePresetName ?? settings.model)
+            let me = try await appState.client.me()
+            barkEnabled = me.barkEnabled
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            modelLoadFailed = true
+            // 保留上次状态或回退默认标签「Bark 提醒」
+        }
+    }
+
+    private func loadModels() async {
+        for task in SocialModelTask.allCases where modelStates[task] == nil {
+            modelStates[task] = .loading
+        }
+        let client = appState.client
+        var sessionExpired = false
+        await withTaskGroup(of: (SocialModelTask, Result<Components.Schemas.SettingsModelResponse, any Error>).self) { group in
+            for task in SocialModelTask.allCases {
+                group.addTask {
+                    do {
+                        let settings = try await client.taskModel(taskType: task.rawValue)
+                        return (task, .success(settings))
+                    } catch {
+                        return (task, .failure(error))
+                    }
+                }
+            }
+            for await (task, result) in group {
+                switch result {
+                case let .success(settings):
+                    let name = settings.effectivePresetName ?? settings.model ?? "未配置"
+                    modelStates[task] = .loaded(name)
+                case let .failure(error):
+                    if case APIError.unauthenticated = error {
+                        sessionExpired = true
+                    } else {
+                        modelStates[task] = .failed
+                    }
+                }
+            }
+        }
+        if sessionExpired {
+            appState.noteSessionExpired()
         }
     }
 
@@ -318,12 +421,10 @@ struct SettingsView: View {
         do {
             try await appState.signOut()
         } catch {
-            toast = BBToastMessage("退出未完成: \(error.localizedDescription)", isError: true)
+            toast = BBToastMessage("退出未完成，请检查网络后重试", isError: true)
         }
     }
 
-    /// 退出所有设备:请求在飞时禁用重复进入;成功与 401 都会清理本机
-    /// (client 层语义),网络等瞬时错误保留本机会话,toast 提示重试。
     private func signOutEverywhere() async {
         guard !isSigningOutAll else { return }
         isSigningOutAll = true
@@ -331,7 +432,7 @@ struct SettingsView: View {
         do {
             try await appState.signOutEverywhere()
         } catch {
-            toast = BBToastMessage("操作没成功,检查网络后稍后再试")
+            toast = BBToastMessage("操作没成功，请检查网络后稍后再试", isError: true)
         }
     }
 }

@@ -113,16 +113,16 @@ final class ServerAddressDraftTests: XCTestCase {
     private var suiteName: String!
     private let defaultsURL = URL(string: "https://api.example.com")!
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         suiteName = "ServerAddressDraftTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suiteName)
         defaults = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     private func makeDraft(
@@ -257,6 +257,19 @@ final class ServerAddressDraftTests: XCTestCase {
         XCTAssertEqual(
             defaults.string(forKey: ServerEndpointStore.Lane.debug.savedURLKey),
             "http://192.168.1.5:8080"
+        )
+    }
+
+    func testSaveNormalizesBareDomainToHTTPS() throws {
+        let draft = makeDraft(defaultURL: nil)
+        draft.input = "mine.example.com"
+
+        XCTAssertTrue(draft.save())
+        XCTAssertEqual(draft.resolvedURL, try XCTUnwrap(URL(string: "https://mine.example.com")))
+        XCTAssertEqual(draft.input, "https://mine.example.com")
+        XCTAssertEqual(
+            defaults.string(forKey: ServerEndpointStore.Lane.production.savedURLKey),
+            "https://mine.example.com"
         )
     }
 }

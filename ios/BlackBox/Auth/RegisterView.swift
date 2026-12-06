@@ -16,14 +16,21 @@ struct RegisterView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     /// 区块错落入场标记(首次出现时置真,减弱动效下瞬时到位)。
+    private enum Field: Hashable {
+        case email
+        case password
+        case username
+    }
+
     @State private var appeared = false
+    @FocusState private var focusedField: Field?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 // 品牌落款:顶部极淡 ✦(签名纪律:淡、小,不做主视觉)。
                 Text("✦")
-                    .font(.system(size: 22))
+                    .font(.title2)
                     .foregroundStyle(Color.bbAccent.opacity(0.18))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
@@ -33,6 +40,7 @@ struct RegisterView: View {
                 Text("创建账号")
                     .font(.bbLargeTitle)
                     .foregroundStyle(Color.bbInk)
+                    .accessibilityAddTraits(.isHeader)
                     .bbStaggeredEntrance(appeared: appeared, order: 1, reduceMotion: reduceMotion)
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -41,21 +49,34 @@ struct RegisterView: View {
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focusedField, equals: .email)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .password }
                         .bbAuthField()
                     VStack(alignment: .leading, spacing: 6) {
-                        SecureField("密码", text: $password)
-                            .textContentType(.newPassword)
-                            .bbAuthField()
-                        Text("至少 \(Self.minPasswordLength) 位;请牢记密码,暂不支持找回")
+                        BBPasswordField(
+                            title: "密码",
+                            text: $password,
+                            contentType: .newPassword,
+                            submitLabel: .next
+                        ) {
+                            focusedField = .username
+                        }
+                        .focused($focusedField, equals: .password)
+                        Text("至少 \(Self.minPasswordLength) 位；请牢记密码，暂不支持找回")
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
                             .padding(.horizontal, 4)
                     }
-                    TextField("用户名", text: $username)
-                        .textContentType(.username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    TextField("你的称呼（TA 会这样叫你）", text: $username)
+                        .textContentType(.nickname)
+                        .focused($focusedField, equals: .username)
+                        .submitLabel(.go)
+                        .onSubmit {
+                            if isFormFilled { Task { await register() } }
+                        }
                         .bbAuthField()
+                        .accessibilityLabel("你的称呼")
                 }
                 // B1:加载中禁用整个表单(输入框也禁用),避免请求在飞时改动。
                 .disabled(isLoading)
@@ -66,18 +87,26 @@ struct RegisterView: View {
                 }
 
                 BBPrimaryButton("注册", isLoading: isLoading, isDisabled: !isFormFilled) {
+                    focusedField = nil
                     Task { await register() }
                 }
                 .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
 
-                Button("已有账号?登录") { dismiss() }
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbAccent)
-                    .frame(maxWidth: .infinity)
-                    .disabled(isLoading)
-                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
+                Button {
+                    dismiss()
+                } label: {
+                    Text("已有账号？登录")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoading)
+                .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
             }
             .padding(24)
+            .bbReadableWidth(520)
         }
         .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
@@ -123,8 +152,8 @@ struct RegisterView: View {
                 password: password,
                 username: trimmedUsername
             )
-            // F1:注册成功即登录,直接进主界面。
-            appState.didLogin(email: normalizedEmail)
+            // F1:注册成功即登录,直接进主界面(按钮保持加载态，不闪启动页)。
+            await appState.completeLogin(email: normalizedEmail)
         } catch {
             errorMessage = AuthErrorMapper.registerMessage(for: error)
         }

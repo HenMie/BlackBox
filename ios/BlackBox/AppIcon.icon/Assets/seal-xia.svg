@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g transform="translate(512,512) scale(1.2) translate(-512,-512)">
+    <g transform="translate(17,8)">
+      <path fill="#FAF7F2" fill-rule="nonzero" d="
+        M256 244 H768 V278 H256 Z
+        M232 216 L296 248 L256 248 Z
+        M256 244 H312 V768 H256 Z
+        M230 740 L258 730 L258 768 Z
+        M256 734 H768 V768 H256 Z
+        M700 764 L768 764 L768 802 Z
+        M692 248 C716 214 748 204 768 214 L768 248 Z
+        M392 340 H652 V372 H392 Z
+        M392 340 H440 V608 H392 Z
+        M652 308 L652 344 L604 344 Z
+        M604 340 H652 V608 H604 Z
+        M612 604 L652 604 L652 630 Z
+        M392 456 H652 V486 H392 Z
+        M392 576 H652 V608 H392 Z
+        M496 340 H550 V640 L523 722 L496 640 Z
+      "/>
+    </g>
+  </g>
+</svg>

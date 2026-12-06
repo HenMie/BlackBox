@@ -1,34 +1,25 @@
 import Foundation
 import Networking
 
-/// P6 伙伴主页数据层:记忆预览(3 条 + 总数,复用 MemoryListStore)+
-/// 日记预览(A1,DiaryStore 取回后视图只展示前 3 条)+
-/// "和 TA 聊天"入口(已有会话进会话,没有则建,F3 同款补建逻辑)。
+/// P6 伙伴主页数据层：记忆预览（3 条 + 总数，复用 MemoryListStore）+
+/// 日记预览（A1，DiaryPreviewStore 取回后视图只展示前 3 条）+
+/// 动态预览 + 「和 TA 聊天」入口（已有对话进对话，没有则建）。
 @Observable
 @MainActor
 final class CharacterDetailStore {
-    /// 内部可读:人格模板行进详情页时构造子 store 用(同模块)。
     let client: BlackBoxClient
     let onSessionExpired: () -> Void
 
-    /// 主页展示的角色资料(编辑保存后更新)。
+    /// 主页展示的角色资料（编辑保存或就地开启记忆后更新）。
     private(set) var character: CharacterSummary
-    /// 记忆区数据(三态 + disabled 由它承载)。
+    /// 记忆区数据（三态 + disabled 由它承载）。
     let memories: MemoryListStore
     /// 最新三篇日记摘要，与自动生成开关无关。
     let diary: DiaryPreviewStore
-    /// 动态区数据(三期):单伙伴过滤流,主页预览只拉一小页。
+    /// 动态区数据（三期）：单伙伴过滤流，主页预览只拉一小页。
     let moments: MomentsFeedStore
     private(set) var isStartingChat = false
-
-    /// 人格模板区(A4 查看层):当前生效模板名,点行进模板详情。
-    enum PersonaPhase: Equatable {
-        case loading
-        case loaded
-        case failed
-    }
-    private(set) var personaPhase: PersonaPhase = .loading
-    private(set) var personaTemplate: PromptTemplateSummary?
+    private(set) var isEnablingMemory = false
 
     init(
         character: CharacterSummary,
@@ -58,26 +49,29 @@ final class CharacterDetailStore {
     }
 
     func noteEdited(_ updated: CharacterSummary) {
+        let memoryChanged = updated.memoryEnabled != character.memoryEnabled
         character = updated
-        // 模板切换可能改了直绑,刷新"人格模板"行。
-        Task { await loadPersonaTemplate() }
+        if memoryChanged {
+            Task { await memories.load() }
+        }
     }
 
-    /// 人格模板:解析当前生效模板(直绑 > 默认),失败只影响该行。
-    func loadPersonaTemplate() async {
-        personaPhase = .loading
+    /// 就地重新开启记忆开关，并立即重载记忆预览区。
+    func enableMemory() async -> CharacterSummary? {
+        guard !isEnablingMemory else { return nil }
+        isEnablingMemory = true
+        defer { isEnablingMemory = false }
         do {
-            let templates = try await client.listPromptTemplates(scope: "chat").map(PromptTemplateSummary.init)
-            let currentId = PromptTemplateLogic.currentTemplateID(
-                promptTemplateID: character.promptTemplateId,
-                templates: templates
-            )
-            personaTemplate = templates.first(where: { $0.id == currentId })
-            personaPhase = .loaded
+            let updated = try await client.updateCharacter(id: character.id, memoryEnabled: true)
+            let summary = CharacterSummary(updated)
+            character = summary
+            await memories.load()
+            return summary
         } catch APIError.unauthenticated {
             onSessionExpired()
+            return nil
         } catch {
-            personaPhase = .failed
+            return nil
         }
     }
 

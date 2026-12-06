@@ -8,6 +8,7 @@ import DesignSystem
 /// 入口图标一律 SF Symbols,不用 emoji 当文案。
 struct DiscoverView: View {
     @Environment(AppState.self) private var appState
+    @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 28
 
     @State private var showMoments = false
     @State private var diaryTarget: CharacterSummary?
@@ -24,9 +25,13 @@ struct DiscoverView: View {
                     if let error = store?.errorMessage {
                         BBInlineError(error)
                         Button("重新加载伙伴") { Task { await store?.load() } }
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbAccent)
                             .frame(minHeight: 44)
-                    } else if store?.phase == .loading || store == nil {
+                    } else if store == nil || (store?.phase == .loading && store?.canOpenHistory != true) {
                         ProgressView("正在加载伙伴")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
                     }
                     VStack(spacing: 0) {
                         entryRow(
@@ -38,29 +43,53 @@ struct DiscoverView: View {
                         }
                         Divider()
                             .overlay(Color.bbSeparator)
-                            .padding(.leading, 54)
-                        entryRow(title: "日记", systemImage: "book") {
+                            .padding(.leading, 14 + iconColumnWidth + 12)
+                        entryRow(
+                            title: "日记",
+                            systemImage: "book",
+                            isDisabled: store?.canOpenHistory != true
+                        ) {
                             openDiary()
                         }
-                        .disabled(store?.canOpenHistory != true)
                         Divider()
                             .overlay(Color.bbSeparator)
-                            .padding(.leading, 54)
-                        entryRow(title: "日历", systemImage: "calendar") {
+                            .padding(.leading, 14 + iconColumnWidth + 12)
+                        entryRow(
+                            title: "日历",
+                            systemImage: "calendar",
+                            isDisabled: store?.canOpenHistory != true
+                        ) {
                             openCalendar()
                         }
-                        .disabled(store?.canOpenHistory != true)
                     }
-                    .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay {
-                        // 暖白分组卡落在纸面上的发丝线(勾边不投影)。
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    .bbCardSurface(cornerRadius: 16)
+
+                    if store?.phase == .loaded, store?.characters.isEmpty == true {
+                        HStack(spacing: 8) {
+                            Text("还没有伙伴，创建后就能看 TA 的日记和日历")
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbSubtext)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Button("去伙伴页") {
+                                appState.selectedTab = .characters
+                            }
+                            .font(.bbCaption.weight(.medium))
+                            .foregroundStyle(Color.bbAccent)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .bbCardSurface(cornerRadius: 16)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 20)
+                .bbReadableWidth(760)
             }
+            .refreshable { await store?.load() }
             .bbPaperBackdrop()
             .navigationTitle("发现")
             .navigationDestination(isPresented: $showMoments) {
@@ -87,7 +116,6 @@ struct DiscoverView: View {
             .bbToast($toast)
         }
         .task { await loadCharacters() }
-        .onDisappear { store?.invalidate() }
     }
 
     // MARK: - 入口行
@@ -96,6 +124,7 @@ struct DiscoverView: View {
         title: String,
         systemImage: String,
         showDot: Bool = false,
+        isDisabled: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -104,38 +133,44 @@ struct DiscoverView: View {
                 Image(systemName: systemImage)
                     .font(.bbMessage)
                     .foregroundStyle(Color.bbSubtext)
-                    .frame(width: 28)
+                    .frame(width: iconColumnWidth)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
+                    .foregroundStyle(isDisabled ? Color.bbSubtext : Color.bbInk)
                 if showDot {
-                    // 新内容红点(轻量语义,不做精确未读数):形状 + 位置双通道。
+                    // 新内容红点(轻量语义,不做精确未读数):视觉红点 + 按钮 accessibilityValue 双通道。
                     Circle()
                         .fill(Color.bbDanger)
                         .frame(width: 7, height: 7)
-                        .accessibilityLabel("有新动态")
+                        .accessibilityHidden(true)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .frame(minHeight: 44)
+            .opacity(isDisabled ? 0.5 : 1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .accessibilityValue(showDot ? "有新动态" : "")
     }
 
     // MARK: - 动作
 
-    /// 日记入口:单伙伴直进(个人产品常态),多伙伴弹选择,没有伙伴给引导。
+    /// 日记入口：单伙伴直进（个人产品常态），多伙伴弹选择，没有伙伴给轻提示。
     private func openDiary() {
         guard let store, store.canOpenHistory else { return }
         let characters = store.characters
         switch characters.count {
         case 0:
-            toast = BBToastMessage("先去伙伴页创建一个伙伴吧")
+            toast = BBToastMessage("还没有伙伴，先去伙伴页创建一个吧")
         case 1:
             diaryTarget = characters[0]
         default:
@@ -143,13 +178,13 @@ struct DiscoverView: View {
         }
     }
 
-    /// 日历入口(三期):与日记同款单/多伙伴分派。
+    /// 日历入口：与日记同款单/多伙伴分派。
     private func openCalendar() {
         guard let store, store.canOpenHistory else { return }
         let characters = store.characters
         switch characters.count {
         case 0:
-            toast = BBToastMessage("先去伙伴页创建一个伙伴吧")
+            toast = BBToastMessage("还没有伙伴，先去伙伴页创建一个吧")
         case 1:
             calendarTarget = characters[0]
         default:
@@ -163,8 +198,12 @@ struct DiscoverView: View {
             store = DiscoverStore(fetchCharacters: {
                 try await client.listCharacters().map(CharacterSummary.init)
             }, onSessionExpired: { appState.noteSessionExpired() })
+            await store?.load()
+        } else if store?.phase == .failed {
+            await store?.load()
+        } else if store?.phase == .loaded, store?.characters.isEmpty == true {
+            await store?.refreshSilently()
         }
-        await store?.load()
     }
 }
 

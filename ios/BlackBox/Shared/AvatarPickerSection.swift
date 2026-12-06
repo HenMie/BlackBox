@@ -16,22 +16,23 @@ struct AvatarPickerSection: View {
         VStack(spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
                 preview
+                    .accessibilityHidden(true)
                 PhotosPicker(selection: $pickedItem, matching: .images, photoLibrary: .shared()) {
                     Color.clear
                         .frame(width: 96, height: 96)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("更换头像")
+                .accessibilityHint("从相册选择图片")
                 Image(systemName: "camera.fill")
-                    .font(.system(size: 12))
+                    .font(.caption2)
                     .foregroundStyle(Color.bbOnAccent)
                     .padding(6)
                     .background(Color.bbAccent, in: Circle())
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            Text("头像可选,不选就用名字首字")
-                .font(.bbCaption)
-                .foregroundStyle(Color.bbSubtext)
         }
         .onChange(of: pickedItem) { _, newValue in
             Task { await loadPickedImage(newValue) }
@@ -55,8 +56,9 @@ struct AvatarPickerSection: View {
     private func loadPickedImage(_ item: PhotosPickerItem?) async {
         guard let item,
               let data = try? await item.loadTransferable(type: Data.self) else { return }
-        // 统一压成 jpeg 上传,控制体积。
-        if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) {
+        if let prepared = ChatImageCompressor.prepare(data) {
+            pickedImageData = prepared.data
+        } else if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) {
             pickedImageData = jpeg
         } else {
             pickedImageData = data

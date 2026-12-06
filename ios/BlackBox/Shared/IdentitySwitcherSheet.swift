@@ -20,38 +20,59 @@ struct IdentitySwitcherSheet: View {
                 } label: {
                     HStack(spacing: 12) {
                         CharacterAvatarView(name: identity.username, avatarUrl: identity.avatarUrl, size: 40)
-                        Text(identity.username)
-                            .font(.bbListTitle)
-                            .foregroundStyle(Color.bbInk)
-                        if identity.isDefault {
-                            Text("默认")
-                                .font(.caption2)
-                                .foregroundStyle(Color.bbSubtext)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(identity.username)
+                                    .font(.bbListTitle)
+                                    .foregroundStyle(Color.bbInk)
+                                if identity.isDefault {
+                                    Text("默认")
+                                        .font(.caption2)
+                                        .foregroundStyle(Color.bbSubtext)
+                                }
+                            }
+                            if let persona = identity.persona?.trimmingCharacters(in: .whitespacesAndNewlines),
+                               !persona.isEmpty
+                            {
+                                Text(persona)
+                                    .font(.bbCaption)
+                                    .foregroundStyle(Color.bbSubtext)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer()
                         if identity.id == currentId {
                             Image(systemName: "checkmark")
                                 .font(.footnote)
                                 .foregroundStyle(Color.bbAccent)
+                                .accessibilityHidden(true)
                         }
                     }
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(identity.username + (identity.isDefault ? ",默认身份" : ""))
+                .listRowBackground(Color.bbCard)
+                .listRowSeparatorTint(Color.bbSeparator)
+                .accessibilityLabel(identity.username + (identity.isDefault ? "，默认身份" : ""))
+                .accessibilityValue(identity.id == currentId ? "当前使用" : "")
+                .accessibilityAddTraits(identity.id == currentId ? .isSelected : [])
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(Color.bbBackground)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .foregroundStyle(Color.bbSubtext)
+                    Button(role: .close) { dismiss() }
+                        .accessibilityLabel("取消")
                 }
             }
         }
+        .tint(Color.bbAccent)
+        .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
     }
 }
 

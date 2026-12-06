@@ -70,6 +70,29 @@ protocol SocialGenerationClient: Sendable {
 
 extension BlackBoxClient: SocialGenerationClient {}
 
+/// 社交写作任务（日记 / 动态）面向用户的统一错误文案映射。
+enum SocialTaskCopy {
+    static func errorMessage(message: String?, code: String?) -> String {
+        switch code {
+        case "provider_result_unknown":
+            return "结果暂未确认，稍后刷新看看"
+        case "task_model_unavailable", "task_model_configuration_failed":
+            return "当前模型暂时不可用，请去设置里重新选择后再试。"
+        case "provider_http_error":
+            return "服务暂时开小差了，请稍后再试。"
+        default:
+            guard let message else { return "这次没写出来，稍后再试" }
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty
+                || trimmed.localizedCaseInsensitiveContains("provider request")
+                || trimmed.hasPrefix("HTTP ") {
+                return "服务暂时开小差了，请稍后再试。"
+            }
+            return trimmed
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class SocialGenerationStore {
@@ -109,7 +132,7 @@ final class SocialGenerationStore {
     func loadLocal() {
         guard !isSubmitting else { return }
         do { intents = try persistence.load(scope: scope); isLoaded = true; storageError = nil }
-        catch { isLoaded = false; storageError = "生成请求未读取，请重试读取" }
+        catch { isLoaded = false; storageError = "记录没读出来，请重试" }
     }
 
     func submit(targetDate: String? = nil) async {
@@ -137,7 +160,7 @@ final class SocialGenerationStore {
             isSubmitting = false
             await submit(targetDate: date)
         } catch APIError.unauthenticated { isSubmitting = false; onSessionExpired() }
-        catch { isSubmitting = false; errorMessage = "这一天的日记未读取，请重试" }
+        catch { isSubmitting = false; errorMessage = "这一天的日记没读出来，请重试" }
     }
 
     func openDiary(date: String) async {
@@ -149,7 +172,7 @@ final class SocialGenerationStore {
             openedDiary = DiaryEntrySummary(try await client.diaryEntry(characterId: scope.characterId, date: date))
             errorMessage = nil
         } catch APIError.unauthenticated { onSessionExpired() }
-        catch { errorMessage = "日记正文未读取，请重试" }
+        catch { errorMessage = "日记正文没读出来，请重试" }
     }
 
     func resend(_ intent: SocialGenerationIntent) async {
@@ -175,7 +198,7 @@ final class SocialGenerationStore {
             confirmed.task = task
             persist(confirmed)
         } catch APIError.unauthenticated { onSessionExpired() }
-        catch { errorMessage = "提交结果未确认，可重试原请求" }
+        catch { errorMessage = "请求状态未确认，可以再试一次" }
     }
 
     func retry(_ task: Components.Schemas.SocialGenerationTask) async {
@@ -187,7 +210,7 @@ final class SocialGenerationStore {
         defer { isSubmitting = false; revision += 1 }
         do { try accept(try await client.retrySocialTask(id: task.id)) }
         catch APIError.unauthenticated { onSessionExpired() }
-        catch { errorMessage = "重试结果未确认，请刷新任务状态" }
+        catch { errorMessage = "重试状态未确认，稍后刷新看看" }
     }
 
     func refresh() async {
@@ -209,7 +232,7 @@ final class SocialGenerationStore {
             errorMessage = nil
         } catch is CancellationError { return }
         catch APIError.unauthenticated { if expected == generation, !Task.isCancelled { onSessionExpired() } }
-        catch { if expected == generation, !Task.isCancelled { errorMessage = "任务状态未更新，请重试" } }
+        catch { if expected == generation, !Task.isCancelled { errorMessage = "状态没刷出来，请重试" } }
     }
 
     func loadMore() async {
@@ -225,7 +248,7 @@ final class SocialGenerationStore {
             hasMore = page.hasMore
             revision += 1
         } catch APIError.unauthenticated { if expected == generation, !Task.isCancelled { onSessionExpired() } }
-        catch { if expected == generation, !Task.isCancelled { errorMessage = "较早的任务未加载，请重试" } }
+        catch { if expected == generation, !Task.isCancelled { errorMessage = "更早的记录没加载出来，请重试" } }
     }
 
     func restartObservation() { revision += 1 }
@@ -250,7 +273,7 @@ final class SocialGenerationStore {
             storageError = nil
             return true
         } catch {
-            storageError = "生成请求未保存，请重试保存"
+            storageError = "记录没保存上，请重试"
             return false
         }
     }

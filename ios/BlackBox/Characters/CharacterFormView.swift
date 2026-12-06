@@ -37,12 +37,17 @@ struct CharacterFormView: View {
     @State private var isSaving = false
     @State private var isDeleting = false
     @State private var showDeleteConfirm = false
+    @State private var confirmingDiscard = false
+    @State private var saveFeedbackCount = 0
     @State private var toast: BBToastMessage?
-    /// A4 人格模板行(编辑模式):当前生效模板名;点开切换器弹层。
+    /// 编辑模式下的实时模板与方案绑定状态（避免二次打开表达风格选择器时回显旧快照）。
+    @State private var boundTemplateId: String?
+    @State private var boundChatSchemeId: String?
     @State private var personaTemplateName: String?
     @State private var personaTemplateFailed = false
     @State private var pickerStore: PromptTemplatePickerStore?
     @State private var showAutomation = false
+    @FocusState private var nameFocused: Bool
 
     private let existingAvatarUrl: String?
 
@@ -60,10 +65,14 @@ struct CharacterFormView: View {
             existingAvatarUrl = character.avatarUrl
             _name = State(initialValue: character.name)
             _memoryEnabled = State(initialValue: character.memoryEnabled)
+            _boundTemplateId = State(initialValue: character.promptTemplateId)
+            _boundChatSchemeId = State(initialValue: character.chatSchemeId)
         } else {
             existingAvatarUrl = nil
             _name = State(initialValue: "")
             _memoryEnabled = State(initialValue: true)
+            _boundTemplateId = State(initialValue: nil)
+            _boundChatSchemeId = State(initialValue: nil)
         }
     }
 
@@ -76,11 +85,14 @@ struct CharacterFormView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("名字", text: $name)
                         .bbAuthField()
+                        .focused($nameFocused)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if isNameValid { Task { await save() } }
+                        }
                         .onChange(of: name) { _, _ in hasEditedName = true }
                     if hasEditedName && !isNameValid {
-                        Text("名字不能为空")
-                            .font(.bbCaption)
-                            .foregroundStyle(Color.bbDanger)
+                        BBInlineError("名字不能为空")
                     }
                 }
 
@@ -90,7 +102,7 @@ struct CharacterFormView: View {
                             Text("TA 的记忆")
                                 .font(.bbListTitle)
                                 .foregroundStyle(Color.bbInk)
-                            Text("关闭后,TA 不会再记住新的对话")
+                            Text("关闭后，TA 不会再记住新的对话")
                                 .font(.bbCaption)
                                 .foregroundStyle(Color.bbSubtext)
                         }
@@ -98,63 +110,89 @@ struct CharacterFormView: View {
                     .tint(Color.bbAccent)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(
-                        Color.bbCard,
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-
-                    personaTemplateRow
-                    Button { showAutomation = true } label: {
-                        Label("自动日记与动态", systemImage: "calendar.badge.clock")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
+                    .bbCardSurface(cornerRadius: 12)
                 }
 
-                BBPrimaryButton("完成", isLoading: isSaving, isDisabled: !isNameValid) {
+                BBPrimaryButton(mode.isEditing ? "保存" : "完成", isLoading: isSaving, isDisabled: !isNameValid) {
                     Task { await save() }
                 }
 
                 if mode.isEditing {
+                    moreSettingsSection
+
                     Button(role: .destructive) {
                         showDeleteConfirm = true
                     } label: {
-                        if isDeleting {
-                            ProgressView()
-                        } else {
-                            Text("删除伙伴")
+                        Group {
+                            if isDeleting {
+                                ProgressView()
+                            } else {
+                                Text("删除伙伴")
+                            }
                         }
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                     }
                     .font(.bbListTitle)
                     .foregroundStyle(Color.bbDanger)
                     .disabled(isSaving || isDeleting)
-                    .padding(.top, 8)
+                    .padding(.top, 4)
                 }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
+            .bbReadableWidth(560)
         }
-        .bbPaperBackdrop()
+        .background {
+            if mode.isEditing {
+                Color.bbBackground.ignoresSafeArea()
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mode.isEditing ? "编辑伙伴" : "创建伙伴")
         .navigationBarTitleDisplayMode(.inline)
         // 编辑模式是 push 进来的二级页:隐藏底部 Tab 栏;
         // 创建模式是 sheet 呈现,此修饰符在 sheet 里没有 Tab 栏可作用,为无操作。
         .toolbar(.hidden, for: .tabBar)
+        // 编辑模式仅在存在未保存的基础资料改动时拦截返回，平时保持系统边缘左滑返回畅通。
+        .navigationBarBackButtonHidden(mode.isEditing && hasChanges)
         .toolbar {
             if !mode.isEditing {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .foregroundStyle(Color.bbSubtext)
+                    Button(role: .close) {
+                        if hasChanges {
+                            confirmingDiscard = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .accessibilityLabel("取消")
+                    .disabled(isSaving || isDeleting)
+                }
+            } else if hasChanges {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        confirmingDiscard = true
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                    }
+                    .accessibilityLabel("返回")
+                    .disabled(isSaving || isDeleting)
                 }
             }
         }
-        .alert("删除伙伴?", isPresented: $showDeleteConfirm) {
+        .confirmationDialog("放弃未保存的修改？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("放弃修改", role: .destructive) { dismiss() }
+            Button("继续编辑", role: .cancel) {}
+        }
+        .alert("删除伙伴？", isPresented: $showDeleteConfirm) {
             Button("删除", role: .destructive) {
                 Task { await deleteCharacter() }
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("删除伙伴将删除 TA 的全部记忆和所有会话")
+            Text("删除伙伴将删除 TA 的全部记忆和所有对话。")
         }
         .task {
             if mode.isEditing { await loadPersonaTemplateName() }
@@ -162,52 +200,99 @@ struct CharacterFormView: View {
         .sheet(isPresented: Binding(
             get: { pickerStore != nil },
             set: { if !$0 { pickerStore = nil } }
-        )) {
+        ), onDismiss: {
+            if mode.isEditing {
+                Task { await loadPersonaTemplateName() }
+            }
+        }) {
             if let pickerStore {
                 PromptTemplatePickerSheet(store: pickerStore) { updated in
-                    // 切换成功:行内名字立即更新,并同步上层(伙伴主页"人格模板"行会重载)。
-                    personaTemplateName = pickerStore.templates
-                        .first(where: { $0.id == pickerStore.currentTemplateID })?.name
+                    // 切换成功：更新实时模板绑定，避免二次打开选择器回显旧快照。
+                    boundTemplateId = updated.promptTemplateId
+                    boundChatSchemeId = updated.chatSchemeId
+                    if let matched = pickerStore.templates.first(where: { $0.id == pickerStore.currentTemplateID }) {
+                        personaTemplateName = matched.name
+                    }
                     onSaved?(updated)
                 }
             }
         }
         .bbToast($toast)
+        .sensoryFeedback(.success, trigger: saveFeedbackCount)
         .sheet(isPresented: $showAutomation) {
             if case let .edit(character) = mode {
                 CharacterAutomationView(characterId: character.id, client: appState.client,
                     onSessionExpired: { appState.noteSessionExpired() }) { updated in onSaved?(updated) }
             }
         }
-        .interactiveDismissDisabled(isSaving || isDeleting)
+        .interactiveDismissDisabled(hasChanges || isSaving || isDeleting)
     }
 
-    // MARK: - A4 人格模板(切换)
+    // MARK: - 更多设置（即时生效子流程）
 
-    /// 编辑模式的"人格模板"行:显示当前生效模板名(直绑 > 默认),
-    /// 点开切换器弹层(chat scope 模板列表,选中即 PATCH 直绑)。
+    /// 与上方「基础资料（需点保存）」明确分隔：表达风格与自动写日记/发动态进入独立子页，修改立即生效。
+    private var moreSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("更多设置")
+                    .font(.bbCaption.weight(.medium))
+                    .foregroundStyle(Color.bbSubtext)
+                Spacer()
+                Text("以下修改立即生效")
+                    .font(.caption2)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            .padding(.horizontal, 4)
+
+            VStack(alignment: .leading, spacing: 0) {
+                personaTemplateRow
+                Divider().overlay(Color.bbSeparator)
+                    .padding(.leading, 14)
+                automationRow
+            }
+            .bbCardSurface(cornerRadius: 16)
+        }
+        .padding(.top, 4)
+    }
+
+    /// 编辑模式的「表达风格」行：显示当前生效模板名（直绑 > 默认），
+    /// 点开表达模板选择器弹层（使用最新绑定状态构造）。
     private var personaTemplateRow: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 guard case let .edit(character) = mode else { return }
+                let freshCharacter = CharacterSummary(
+                    id: character.id,
+                    name: trimmedName.isEmpty ? character.name : trimmedName,
+                    avatarUrl: character.avatarUrl,
+                    memoryEnabled: memoryEnabled,
+                    diaryEnabled: character.diaryEnabled,
+                    createdAt: character.createdAt,
+                    promptTemplateId: boundTemplateId,
+                    chatSchemeId: boundChatSchemeId
+                )
                 pickerStore = PromptTemplatePickerStore(
-                    character: character,
+                    character: freshCharacter,
                     client: appState.client,
                     onSessionExpired: { appState.noteSessionExpired() }
                 )
             } label: {
-                HStack {
+                HStack(spacing: 10) {
+                    Image(systemName: "text.bubble")
+                        .font(.bbMessage)
+                        .foregroundStyle(Color.bbSubtext)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("人格模板")
+                        Text("表达风格")
                             .font(.bbListTitle)
                             .foregroundStyle(Color.bbInk)
-                        Text("决定 TA 怎么思考和说话")
+                        Text("调整 TA 的说话语气和风格")
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     if personaTemplateFailed {
-                        Text("没加载出来")
+                        Label("没加载出来", systemImage: "exclamationmark.triangle")
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbDanger)
                     } else if let personaTemplateName {
@@ -221,7 +306,11 @@ struct CharacterFormView: View {
                     Image(systemName: "chevron.right")
                         .font(.caption)
                         .foregroundStyle(Color.bbSubtext)
+                        .accessibilityHidden(true)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -233,26 +322,54 @@ struct CharacterFormView: View {
                     Text("点这里重试")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbAccent)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            Color.bbCard,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
+    }
+
+    private var automationRow: some View {
+        Button {
+            showAutomation = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.bbMessage)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自动写日记与发动态")
+                        .font(.bbListTitle)
+                        .foregroundStyle(Color.bbInk)
+                    Text("设定自动写作与发布时间")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func loadPersonaTemplateName() async {
-        guard case let .edit(character) = mode else { return }
+        guard case .edit = mode else { return }
         personaTemplateFailed = false
         do {
             let templates = try await appState.client.listPromptTemplates(scope: "chat")
                 .map(PromptTemplateSummary.init)
             let currentId = PromptTemplateLogic.currentTemplateID(
-                promptTemplateID: character.promptTemplateId,
+                promptTemplateID: boundTemplateId,
                 templates: templates
             )
             personaTemplateName = templates.first(where: { $0.id == currentId })?.name ?? "跟随默认"
@@ -284,6 +401,17 @@ struct CharacterFormView: View {
         !trimmedName.isEmpty
     }
 
+    private var hasChanges: Bool {
+        switch mode {
+        case .create:
+            return !trimmedName.isEmpty || pickedImageData != nil
+        case let .edit(character):
+            return trimmedName != character.name
+                || memoryEnabled != character.memoryEnabled
+                || pickedImageData != nil
+        }
+    }
+
     private func uploadAvatarIfNeeded() async throws -> String? {
         guard let pickedImageData else { return nil }
         let asset = try await appState.client.uploadFile(data: pickedImageData, filename: "avatar.jpg")
@@ -312,11 +440,12 @@ struct CharacterFormView: View {
                 characterId: character.id,
                 userProfileId: appState.identity.current?.id
             )
+            saveFeedbackCount += 1
             onCreated?(CharacterSummary(character), conversation.id)
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("没创建成功,稍后再试", isError: true)
+            toast = BBToastMessage("没创建成功，请稍后再试", isError: true)
         }
     }
 
@@ -335,12 +464,13 @@ struct CharacterFormView: View {
                 avatarUrl: avatarUrl,
                 memoryEnabled: memoryChanged ? memoryEnabled : nil
             )
+            saveFeedbackCount += 1
             onSaved?(CharacterSummary(updated))
             dismiss()
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("没保存成功,稍后再试", isError: true)
+            toast = BBToastMessage("没保存成功，请稍后再试", isError: true)
         }
     }
 
@@ -355,7 +485,7 @@ struct CharacterFormView: View {
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，请稍后再试", isError: true)
         }
     }
 }

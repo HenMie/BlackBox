@@ -64,7 +64,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         status = Status.fromServer(response.status)
         promptInspect = response.promptInspectSummary
         let metadata = response.metadata.value as? [String: Any]
-        errorMessage = status == .unknown ? "无法识别消息状态：\(response.status)"
+        errorMessage = status == .unknown ? "这条消息的状态暂时无法显示"
             : (metadata?["stream_error"] as? [String: Any])?["message"] as? String
         let usage = metadata?["token_usage"] as? [String: Any]
         promptTokens = (usage?["prompt_tokens"] as? NSNumber)?.intValue
@@ -83,7 +83,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
             role: cached.role == "user" ? .user : .assistant,
             text: cached.text, status: Status.fromServer(cached.status), createdAt: cached.createdAt
         )
-        errorMessage = status == .unknown ? "无法识别消息状态：\(cached.status)" : nil
+        errorMessage = status == .unknown ? "这条消息的状态暂时无法显示" : nil
     }
 
     /// 本地乐观消息(发送 / 流式占位)。

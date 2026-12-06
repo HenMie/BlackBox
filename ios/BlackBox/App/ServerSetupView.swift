@@ -77,8 +77,9 @@ final class ServerAddressDraft {
             input = defaultURL.absoluteString
             return true
         }
+        let normalized = ServerEndpointStore.normalizeUserInput(trimmed)
         do {
-            let url = try ServerEndpointStore.validate(trimmed, policy: policy)
+            let url = try ServerEndpointStore.validate(normalized, policy: policy)
             ServerEndpointStore.save(url, lane: lane, defaults: defaults)
             hasSavedOverride = true
             pendingRestore = nil
@@ -87,7 +88,7 @@ final class ServerAddressDraft {
         } catch {
             errorMessage = ServerAddressCopy.validationMessage(
                 for: (error as? AppConfiguration.ConfigurationError)
-                    ?? .invalidAPIBaseURL(trimmed),
+                    ?? .invalidAPIBaseURL(normalized),
                 policy: policy
             )
             return false
@@ -140,11 +141,12 @@ private struct ServerAddressFieldStyle: ViewModifier {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .padding(.horizontal, 14)
-            .frame(height: 50)
+            .padding(.vertical, 12)
+            .frame(minHeight: 50)
             .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.bbSeparator, lineWidth: 0.5)
+                    .strokeBorder(Color.bbSeparator, lineWidth: 0.5)
             }
     }
 }
@@ -172,7 +174,7 @@ struct ServerAddressForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            TextField("https://api.example.com", text: $draft.input)
+            TextField("https://example.com", text: $draft.input)
                 .bbServerAddressField()
                 .focused($isFocused)
                 .submitLabel(.done)
@@ -191,18 +193,30 @@ struct ServerAddressForm: View {
             BBPrimaryButton(
                 saveTitle,
                 isLoading: isSaving,
-                isDisabled: disablesSaveUntilValid && !isInputValid
+                isDisabled: disablesSaveUntilValid && draft.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ) {
                 submit()
             }
 
-            if let defaultURL = draft.defaultURL {
-                Button("恢复默认(\(defaultURL.host() ?? defaultURL.absoluteString))") {
+            if let defaultURL = draft.defaultURL,
+               !draft.hasPendingRestoreDefault,
+               draft.hasSavedOverride || draft.input.trimmingCharacters(in: .whitespacesAndNewlines) != defaultURL.absoluteString
+            {
+                Button {
                     draft.restoreDefault()
+                } label: {
+                    Text("恢复默认（\(defaultURL.host() ?? defaultURL.absoluteString)）")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-                .font(.bbCaption)
-                .foregroundStyle(Color.bbAccent)
+                .buttonStyle(.plain)
                 .disabled(isSaving)
+            } else if draft.hasPendingRestoreDefault {
+                Text("已填入默认地址，点「\(saveTitle)」生效")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
             }
         }
         .onAppear {
@@ -250,7 +264,7 @@ struct ServerSetupView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("✦")
-                    .font(.system(size: 22))
+                    .font(.title2)
                     .foregroundStyle(Color.bbAccent.opacity(0.18))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 24)
@@ -260,9 +274,10 @@ struct ServerSetupView: View {
                 Text("连接服务器")
                     .font(.bbLargeTitle)
                     .foregroundStyle(Color.bbInk)
+                    .accessibilityAddTraits(.isHeader)
                     .bbStaggeredEntrance(appeared: appeared, order: 1, reduceMotion: reduceMotion)
 
-                Text("BlackBox 的数据都存在你自己的服务器上。填好地址并保存后再登录;之后可在「设置 › 服务器」里修改。")
+                Text("连接你的黑匣子服务器，之后可随时在设置里更换。")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                     .fixedSize(horizontal: false, vertical: true)
@@ -292,14 +307,9 @@ struct ServerSetupView: View {
                     onConfirm(url)
                 }
                 .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
-
-                Text("保存后本机会按服务器隔离缓存与登录状态;换服务器需要重新登录。")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
             }
             .padding(24)
+            .bbReadableWidth(520)
         }
         .bbPaperBackdrop()
         .scrollDismissesKeyboard(.interactively)
@@ -321,26 +331,35 @@ struct ServerAddressSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                ServerAddressForm(
-                    draft: draft,
-                    saveTitle: "保存",
-                    requireExplicitInput: draft.defaultURL == nil
-                ) {
-                    dismiss()
+                VStack(alignment: .leading, spacing: 14) {
+                    ServerAddressForm(
+                        draft: draft,
+                        saveTitle: "保存",
+                        requireExplicitInput: draft.defaultURL == nil
+                    ) {
+                        dismiss()
+                    }
+                    Text("更换服务器后需要重新登录。")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(20)
+                .bbReadableWidth(520)
             }
-            .bbPaperBackdrop()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("服务器地址")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(role: .close) { dismiss() }
+                        .accessibilityLabel("取消")
                 }
             }
         }
+        .tint(Color.bbAccent)
         .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
     }
 }
 

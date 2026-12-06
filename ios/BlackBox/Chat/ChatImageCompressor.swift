@@ -30,6 +30,8 @@ enum ChatImageCompressor {
             source = image
         }
         guard let jpeg = source.jpegData(compressionQuality: jpegQuality) else { return nil }
-        return Prepared(data: jpeg, filename: "\(filename).jpg", mimeType: "image/jpeg")
+        let stem = (filename as NSString).deletingPathExtension
+        let normalizedName = stem.isEmpty ? filename : stem
+        return Prepared(data: jpeg, filename: "\(normalizedName).jpg", mimeType: "image/jpeg")
     }
 }

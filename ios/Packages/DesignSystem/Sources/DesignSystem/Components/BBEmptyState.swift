@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// 空状态(设计基调 §6/§8):SF Symbol 图标(默认 sparkles,后续换细线条插画)
-/// + 一句话文案 + 可选行动按钮。图标浓度纪律沿用 ✦ 签名位:透明度 ≤20%,
-/// 尺寸小,不做主视觉。禁止用 emoji 当页面文案。
+/// 空状态(设计基调):SF Symbol 细线条符号(默认 sparkles)
+/// + 一句话文案 + 可选行动按钮(≥44pt 命中区)。图标透明度 ≤20%, 不做主视觉。
 public struct BBEmptyState: View {
     /// SF Symbol 名称(不是 emoji / 文本符号)。
     let symbol: String
@@ -28,13 +27,14 @@ public struct BBEmptyState: View {
     public var body: some View {
         VStack(spacing: 14) {
             Image(systemName: symbol)
-                .font(.system(size: 28, weight: .light))
+                .font(.title.weight(.light))
                 .foregroundStyle(Color.bbAccent.opacity(0.18))
+                .accessibilityHidden(true)
             Text(title)
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
                 .multilineTextAlignment(.center)
-            if let message {
+            if let message, !message.isEmpty {
                 Text(message)
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
@@ -44,7 +44,10 @@ public struct BBEmptyState: View {
                 Button(actionTitle, action: action)
                     .font(.bbListTitle)
                     .foregroundStyle(Color.bbAccent)
-                    .padding(.top, 6)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .padding(.top, 2)
             }
         }
         .padding(32)
@@ -56,7 +59,7 @@ public struct BBEmptyState: View {
 
 #Preview("浅色") {
     BBEmptyState(
-        title: "这里还空着,TA 在等你",
+        title: "这里还空着，TA 在等你",
         message: "去创建你的第一个伙伴吧",
         actionTitle: "创建伙伴"
     ) {}
@@ -65,7 +68,7 @@ public struct BBEmptyState: View {
 
 #Preview("深色") {
     BBEmptyState(
-        title: "这里还空着,TA 在等你",
+        title: "这里还空着，TA 在等你",
         message: "去创建你的第一个伙伴吧",
         actionTitle: "创建伙伴"
     ) {}

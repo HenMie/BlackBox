@@ -1,18 +1,39 @@
 import SwiftUI
 import DesignSystem
 
-/// 「告诉 TA 要记住的事」提交弹层(P7 记忆页入口):
-/// 多行输入 + trim 后非空且 ≤ 4000 字符才可提交;来源身份取当前身份,
-/// retain 是异步的,受理后即 dismiss,列表延迟刷新由 MemoryListStore 负责。
+/// 手动提交记忆的结果：区分受理与具体错误原因（避免身份未就绪时误报网络错误）。
+enum ManualMemorySubmitResult: Equatable {
+    case accepted
+    case failed(String)
+}
+
+/// 「告诉 TA 要记住的事」提交弹层（P7 记忆页与伙伴主页共用）：
+/// 保留系统 Liquid Glass 弹层材质 + 弹层内就地错误提示 + 未保存防误滑保护。
 struct ManualMemorySheet: View {
     static let maxLength = 4000
 
-    /// 提交回调:参数为 trim 后的内容,返回是否已被受理(受理才 dismiss)。
-    var onSubmit: (String) async -> Bool
+    /// 提交回调：参数为 trim 后的内容，返回受理结果或具体错误信息。
+    var onSubmitResult: (String) async -> ManualMemorySubmitResult
+
+    init(onSubmitResult: @escaping (String) async -> ManualMemorySubmitResult) {
+        self.onSubmitResult = onSubmitResult
+    }
+
+    /// 兼容旧布尔回调签名。
+    init(onSubmit: @escaping (String) async -> Bool) {
+        self.onSubmitResult = { content in
+            let accepted = await onSubmit(content)
+            return accepted ? .accepted : .failed("没记下来，请检查网络后再试")
+        }
+    }
 
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var isSubmitting = false
+    @State private var submitError: String?
+    @State private var confirmingDiscard = false
+    @State private var successHaptic = 0
+    @FocusState private var isEditorFocused: Bool
 
     private var trimmed: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -22,70 +43,111 @@ struct ManualMemorySheet: View {
         text.count > Self.maxLength
     }
 
+    private var hasUnsavedText: Bool {
+        !trimmed.isEmpty
+    }
+
     private var canSubmit: Bool {
-        !trimmed.isEmpty && !isOverLimit && !isSubmitting
+        hasUnsavedText && !isOverLimit && !isSubmitting
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
+                if let submitError {
+                    BBInlineError(submitError)
+                }
+
                 TextEditor(text: $text)
+                    .focused($isEditorFocused)
                     .font(.bbMessage)
-                    .padding(8)
+                    .foregroundStyle(Color.bbInk)
+                    .padding(10)
                     .scrollContentBackground(.hidden)
-                    .background(
-                        Color.bbCard,
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-                    .overlay {
-                        // 暖白输入卡在纸面上的发丝线,与卡片同一笔法。
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.bbSeparator, lineWidth: 0.5)
-                    }
+                    .bbCardSurface(cornerRadius: 16)
+                    .accessibilityLabel("要让 TA 记住的内容")
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text("比如:我不吃香菜,生日是 3 月 12 日…")
+                            Text("比如：我不吃香菜，生日是 3 月 12 日…")
                                 .font(.bbMessage)
                                 .foregroundStyle(Color.bbSubtext)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 16)
+                                .padding(.horizontal, 15)
+                                .padding(.vertical, 18)
                                 .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                         }
                     }
-                // 字数提示保持轻:临近上限才出现,超限标红并禁提交。
+                    .onChange(of: text) { _, _ in
+                        if submitError != nil { submitError = nil }
+                    }
+
                 if text.count > Self.maxLength - 300 {
                     Text(isOverLimit ? "超出 \(text.count - Self.maxLength) 字" : "还可写 \(Self.maxLength - text.count) 字")
                         .font(.bbCaption)
                         .monospacedDigit()
                         .foregroundStyle(isOverLimit ? Color.bbDanger : Color.bbSubtext)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
                 }
             }
-            .bbPaperBackdrop()
+            .padding(16)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("告诉 TA 要记住的事")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button(role: .close) {
+                        if hasUnsavedText {
+                            confirmingDiscard = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .accessibilityLabel("取消")
+                    .disabled(isSubmitting)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("告诉 TA") { submit() }
-                        .foregroundStyle(Color.bbAccent)
-                        .disabled(!canSubmit)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        submit()
+                    } label: {
+                        if isSubmitting {
+                            ProgressView()
+                                .accessibilityLabel("正在提交")
+                        } else {
+                            Text("告诉 TA")
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(!canSubmit)
+                    .keyboardShortcut(.return, modifiers: .command)
                 }
             }
+            .confirmationDialog("放弃这条还未发出的记忆？", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+                Button("放弃输入", role: .destructive) { dismiss() }
+                Button("继续编辑", role: .cancel) {}
+            }
+            .onAppear { isEditorFocused = true }
+            .sensoryFeedback(.success, trigger: successHaptic)
         }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(hasUnsavedText || isSubmitting)
     }
 
     private func submit() {
         guard canSubmit else { return }
+        submitError = nil
         isSubmitting = true
         Task {
-            let accepted = await onSubmit(trimmed)
+            let result = await onSubmitResult(trimmed)
             isSubmitting = false
-            if accepted { dismiss() }
+            switch result {
+            case .accepted:
+                successHaptic += 1
+                dismiss()
+            case let .failed(message):
+                submitError = message
+            }
         }
     }
 }

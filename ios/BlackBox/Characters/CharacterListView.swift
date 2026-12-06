@@ -18,10 +18,18 @@ struct CharacterListView: View {
     @Environment(AppState.self) private var appState
 
     @State private var store: CharacterListStore?
+    @State private var searchText = ""
     @State private var showCreateSheet = false
     @State private var destination: Destination?
     @State private var chatTarget: ChatTarget?
     @State private var pendingChatTarget: ChatTarget?
+
+    private var filteredItems: [CharacterSummary] {
+        guard let store else { return [] }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.items }
+        return store.items.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -34,9 +42,9 @@ struct CharacterListView: View {
                             showCreateSheet = true
                         } label: {
                             Image(systemName: "plus")
-                                .foregroundStyle(Color.bbAccent)
                         }
                         .accessibilityLabel("创建伙伴")
+                        .keyboardShortcut("n", modifiers: .command)
                     }
                 }
                 .refreshable { await store?.refresh() }
@@ -59,6 +67,7 @@ struct CharacterListView: View {
                             showCreateSheet = false
                         }
                     }
+                    .presentationSizing(.form)
                 }
                 .navigationDestination(item: $destination) { destination in
                     switch destination {
@@ -67,7 +76,10 @@ struct CharacterListView: View {
                             character: character,
                             client: appState.client,
                             onSessionExpired: { appState.noteSessionExpired() },
-                            onEdited: { _ in Task { await store?.refresh() } },
+                            onEdited: { updated in
+                                store?.noteEdited(updated)
+                                Task { await store?.refresh() }
+                            },
                             onDeleted: {
                                 store?.noteDeleted(characterId: character.id)
                                 self.destination = nil
@@ -103,19 +115,26 @@ struct CharacterListView: View {
                 Spacer()
             }
             .padding(.top, 8)
+            .bbReadableWidth(760)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("正在加载伙伴")
         case .failed:
             VStack {
                 Spacer()
                 Button {
                     Task { await store?.refresh() }
                 } label: {
-                    Label("没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                    Label("没加载出来，点这里重试", systemImage: "arrow.clockwise")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 Spacer()
             }
-            .frame(maxWidth: .infinity)
+            .bbReadableWidth(760)
         case .loaded:
             if let store, !store.items.isEmpty {
                 characterList(store)
@@ -128,13 +147,14 @@ struct CharacterListView: View {
     private var emptyState: some View {
         VStack(spacing: 0) {
             BBEmptyState(
-                title: "这里还空着,TA 在等你",
-                message: "创建你的第一个伙伴,开始一段对话"
+                title: "这里还空着，TA 在等你",
+                message: "创建你的第一个伙伴，开始一段对话"
             )
             BBPrimaryButton("创建你的第一个伙伴") {
                 showCreateSheet = true
             }
             .padding(.horizontal, 48)
+            .bbReadableWidth(520)
             .padding(.bottom, 72)
         }
     }
@@ -148,37 +168,50 @@ struct CharacterListView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }
-            List(store.items) { character in
-                Button {
-                    destination = .detail(character)
-                } label: {
-                    // 与会话列表行同笔法:48 头像 + 名字 + 一行 13px 灰褐摘要。
-                    HStack(spacing: 12) {
-                        CharacterAvatarView(name: character.name, avatarUrl: character.avatarUrl, size: 48)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(character.name)
-                                .font(.bbListTitle)
-                                .foregroundStyle(Color.bbInk)
-                                .lineLimit(1)
-                            Text("相识于 \(character.createdAt.formatted(.dateTime.year().month().day()))")
-                                .font(.bbCaption)
-                                .monospacedDigit()
-                                .foregroundStyle(Color.bbSubtext)
-                                .lineLimit(1)
+            List {
+                if filteredItems.isEmpty && !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ContentUnavailableView.search(text: searchText)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else {
+                    ForEach(filteredItems) { character in
+                        Button {
+                            destination = .detail(character)
+                        } label: {
+                            // 与会话列表行同笔法:48 头像 + 名字 + 灰褐摘要。
+                            HStack(spacing: 12) {
+                                CharacterAvatarView(name: character.name, avatarUrl: character.avatarUrl, size: 48)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(character.name)
+                                        .font(.bbListTitle)
+                                        .foregroundStyle(Color.bbInk)
+                                        .lineLimit(2)
+                                    Text("相识于 \(character.createdAt.formatted(.dateTime.year().month().day()))")
+                                        .font(.bbCaption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.bbSubtext)
+                                        .lineLimit(2)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.bbSubtext)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.bbSubtext)
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(Color.bbSeparator)
                     }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
             .listStyle(.plain)
-            .listRowSeparatorTint(Color.bbSeparator)
             .scrollContentBackground(.hidden)
+            .bbReadableWidth(760)
+            .searchable(text: $searchText, prompt: "搜索伙伴")
         }
     }
 

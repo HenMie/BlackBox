@@ -74,23 +74,14 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
         return String(normalized.prefix(maxCharacters)) + "…"
     }
 
-    /// 展示用日期("2026年8月20日");解析失败回退原文。
+    /// 展示用日期（"2026年8月20日"）；解析失败回退原文。
     var displayDate: String {
         Self.displayDate(for: date)
     }
 
     static func displayDate(for date: String) -> String {
-        guard let parsed = Self.entryDateFormatter.date(from: date) else { return date }
-        return parsed.formatted(.dateTime.year().month().day())
+        CalendarGrid.displayDate(date)
     }
-
-    private static let entryDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
 }
 
 @Observable

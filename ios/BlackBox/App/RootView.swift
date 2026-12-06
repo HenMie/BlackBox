@@ -1,4 +1,5 @@
 import SwiftUI
+import DesignSystem
 
 /// 根视图:先确定服务器地址,再按登录态分流(P0 → F0)。
 /// 深色模式三档(P8)在这里统一生效:`bb.appearanceMode` 改变即全 App 切换。
@@ -10,6 +11,7 @@ struct RootView: View {
     @State private var setupContext: ServerSetupContext?
     /// 已确认的服务器地址;变即重建 AppState(地址切换按服务器隔离会话与缓存)。
     @State private var resolvedServer: URL?
+    @State private var showServerSheet = false
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode = AppearanceMode.system.rawValue
     /// 用户保存的服务器地址(Prod 用独立键;Dev 沿用 bb.customApiBaseURL)。
@@ -19,10 +21,17 @@ struct RootView: View {
 
     var body: some View {
         routed
+            .tint(Color.bbAccent)
             .preferredColorScheme(AppearanceMode.current(appearanceMode).colorScheme)
             .task(id: launchRouteID) { resolveLaunchRoute() }
             .onChange(of: scenePhase) { _, phase in
                 appState?.handleScenePhase(phase)
+            }
+            .sheet(isPresented: $showServerSheet) {
+                ServerAddressSheet(
+                    defaultURL: AppConfiguration.defaultEndpoint().url,
+                    savedRaw: savedServerURL
+                )
             }
     }
 
@@ -93,13 +102,24 @@ struct RootView: View {
     @ViewBuilder
     private var routed: some View {
         if let savedEndpointError {
-            ContentUnavailableView {
-                Label("服务器配置无效", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(savedEndpointError.error.errorDescription ?? "保存的服务器地址无法使用")
-            } actions: {
-                Button("重新设置服务器地址") { discardInvalidSavedValue() }
+            VStack(spacing: 16) {
+                BBEmptyState(
+                    symbol: "exclamationmark.triangle",
+                    title: "服务器配置无效",
+                    message: ServerAddressCopy.validationMessage(
+                        for: savedEndpointError.error,
+                        policy: ServerAddressPolicy.current
+                    )
+                )
+                BBPrimaryButton("重新设置服务器地址") {
+                    discardInvalidSavedValue()
+                }
+                .padding(.horizontal, 48)
+                .bbReadableWidth(520)
+                .padding(.bottom, 72)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .bbPaperBackdrop()
         } else if let setupContext {
             ServerSetupView(context: setupContext, onConfirm: confirmSetup)
         } else if let appState {
@@ -122,13 +142,43 @@ struct RootView: View {
             case .authenticated:
                 MainTabView()
             case let .failed(message):
-                ContentUnavailableView {
-                    Label("暂时无法打开", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("重试") { Task { await appState.start() } }
+                VStack(spacing: 12) {
+                    BBEmptyState(
+                        symbol: "exclamationmark.triangle",
+                        title: "暂时无法打开",
+                        message: message
+                    )
+                    BBPrimaryButton("重试") {
+                        Task { await appState.start() }
+                    }
+                    .padding(.horizontal, 48)
+                    .bbReadableWidth(520)
+
+                    Button {
+                        showServerSheet = true
+                    } label: {
+                        Text("修改服务器地址")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbAccent)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(role: .destructive) {
+                        Task { await appState.signOutLocally() }
+                    } label: {
+                        Text("退出当前账号")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 48)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .bbPaperBackdrop()
             }
         }
         // 按服务器地址区分 identity:切服后重建视图树,不沿用上一台服务器的 @State。

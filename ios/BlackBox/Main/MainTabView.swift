@@ -2,8 +2,8 @@ import SwiftUI
 import DesignSystem
 
 /// 主界面骨架:4 Tab(对话 / 伙伴 / 发现 / 我的),SF Symbols regular 字重。
-/// 对话 = 会话列表(P3),伙伴 = 伙伴列表(P5/P6),发现 = 功能聚合入口
-/// (动态 / 日记 / 后续新功能),我的 = P9 资料卡 + 设置入口。
+/// 对齐 iOS 26/27 HIG:iPhone 底部悬浮 Liquid Glass Tab 栏随滚动自动收拢,
+/// iPad 支持悬浮顶栏与侧栏自适应切换(.sidebarAdaptable)。
 struct MainTabView: View {
     @Environment(AppState.self) private var appState
 
@@ -19,18 +19,14 @@ struct MainTabView: View {
             Tab("发现", systemImage: "safari", value: .discover) {
                 DiscoverView()
             }
-            .badge(appState.momentsHasNew ? Text("•") : nil)
+            .badge(appState.momentsHasNew ? Text("新") : nil)
             Tab("我的", systemImage: "person.crop.circle", value: .profile) {
                 ProfileHomeView()
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
+        .tabBarMinimizeBehavior(.onScrollDown)
         .tint(Color.bbAccent)
-        .onChange(of: appState.selectedTab) { _, tab in
-            if tab == .discover {
-                // 进发现页即视为已读(动态行红点 + Tab badge 一起熄灭)。
-                appState.markMomentsSeen()
-            }
-        }
     }
 }
 

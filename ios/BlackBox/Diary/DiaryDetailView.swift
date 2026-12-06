@@ -53,8 +53,12 @@ struct DiaryDetailView: View {
                     }
                     .bbMessageTextStyle()
                     .textSelection(.enabled)
-                Divider().overlay(Color.bbSeparator)
-                memorySyncRow
+                if shouldShowMemorySyncRow {
+                    Divider().overlay(Color.bbSeparator)
+                    memorySyncRow
+                } else if store.errorMessage != nil || store.retryErrorMessage != nil {
+                    Divider().overlay(Color.bbSeparator)
+                }
                 if let error = store.errorMessage {
                     HStack(alignment: .top, spacing: 8) {
                         Label(error, systemImage: "exclamationmark.triangle")
@@ -75,21 +79,27 @@ struct DiaryDetailView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 26)
-            .padding(.bottom, 20)
+            .padding(.vertical, 20)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .scrollEdgeEffectHidden(true, for: .top)
         .bbPaperBackdrop()
         .navigationTitle("\(characterName)的日记")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .task(id: ObservationKey(active: scenePhase == .active, revision: store.observationRevision)) {
             guard scenePhase == .active else { store.invalidate(); return }
+            guard store.entry.memorySyncStatus != "completed" || store.entry.memorySyncError != nil else { return }
             await store.observe()
         }
         .onDisappear { store.invalidate() }
+    }
+
+    /// 成功静默原则：已开启记忆且同步完成无报错时，不在正文底部显示后台管道状态。
+    private var shouldShowMemorySyncRow: Bool {
+        guard memoryEnabled else { return true }
+        if store.entry.memorySyncError != nil { return true }
+        return store.entry.memorySyncStatus != "completed"
     }
 
     private var memorySyncRow: some View {

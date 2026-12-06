@@ -1,32 +1,38 @@
 import SwiftUI
+import Networking
 import DesignSystem
 
-/// P7 记忆列表页(F5 信任闭环:记忆永远可见、可删)。
-/// 每条:内容全文 + 形成时间;多身份用户另见来源身份小标(§6,tags `profile:{id}` 宽容解析);
-/// 手动写入(tags `source:manual`)的条目另标「你直接告诉 TA 的」。
-/// 右上角「告诉 TA 要记住的事」入口:弹层手动写入,归因当前身份,retain 异步。
-/// 左滑 / 长按 → 删除(二次确认:"删除后 TA 将不再记得这件事")。
-/// 三态:骨架 / 空态("TA 还没有记住什么" + 返回聊天引导)/ "记忆服务暂时不可用"(F8 单独故障)。
+/// P7 记忆列表页（F5 信任闭环：记忆永远可见、可删、可搜）。
 struct MemoryListView: View {
     let character: CharacterSummary
+    /// 就地重新开启记忆后的回调（供上层伙伴主页同步状态）。
+    var onMemoryEnabled: ((CharacterSummary) -> Void)?
 
     @Environment(AppState.self) private var appState
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var store: MemoryListStore?
     @State private var deleteTarget: MemoryItem?
     @State private var showManualMemorySheet = false
+    @State private var isEnablingMemory = false
+    @State private var searchText = ""
+    @State private var deleteHaptic = 0
+
+    init(
+        character: CharacterSummary,
+        onMemoryEnabled: ((CharacterSummary) -> Void)? = nil
+    ) {
+        self.character = character
+        self.onMemoryEnabled = onMemoryEnabled
+    }
 
     var body: some View {
         content
             .bbPaperBackdrop()
             .navigationTitle("TA 的记忆")
             .navigationBarTitleDisplayMode(.inline)
-            // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                // 「告诉 TA 要记住的事」入口:所有用户可用(单身份只是不显示归因标);
-                // 记忆已关闭时藏起来(提交会被 409 拒)。
                 if let store, !store.isMemoryDisabled {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
@@ -35,34 +41,43 @@ struct MemoryListView: View {
                             Label("告诉 TA 要记住的事", systemImage: "square.and.pencil")
                         }
                         .accessibilityLabel("告诉 TA 要记住的事")
+                        .keyboardShortcut("n", modifiers: .command)
                     }
                 }
             }
             .sheet(isPresented: $showManualMemorySheet) {
-                ManualMemorySheet { content in
-                    guard let store, let profileId = appState.identity.current?.id else { return false }
-                    return await store.addManualMemory(content: content, userProfileId: profileId)
-                }
+                ManualMemorySheet(onSubmitResult: { content in
+                    guard let profileId = appState.identity.current?.id else {
+                        return .failed("身份信息尚未准备好，请稍后再试")
+                    }
+                    guard let store else {
+                        return .failed("记忆列表还在加载中，请稍后再试")
+                    }
+                    let accepted = await store.addManualMemory(content: content, userProfileId: profileId)
+                    return accepted ? .accepted : .failed("没记下来，请检查网络后再试")
+                })
             }
             .task { await prepareAndLoad() }
-            .alert("删除这条记忆?", isPresented: Binding(
+            .alert("删除这条记忆？", isPresented: Binding(
                 get: { deleteTarget != nil },
                 set: { if !$0 { deleteTarget = nil } }
             )) {
                 Button("删除", role: .destructive) {
                     if let deleteTarget {
+                        deleteHaptic += 1
                         Task { await store?.delete(deleteTarget) }
                     }
                     deleteTarget = nil
                 }
                 Button("取消", role: .cancel) { deleteTarget = nil }
             } message: {
-                Text("删除后 TA 将不再记得这件事")
+                Text("删除后 TA 将不再记得这件事。")
             }
             .bbToast(Binding(
                 get: { store?.toast },
                 set: { store?.toast = $0 }
             ))
+            .sensoryFeedback(.warning, trigger: deleteHaptic)
     }
 
     @ViewBuilder
@@ -71,12 +86,11 @@ struct MemoryListView: View {
         case .loading:
             skeleton
         case .unavailable:
-            // F8:记忆是独立服务,可单独故障;错误态给重试,不弹窗。
             VStack {
                 Spacer()
                 BBEmptyState(
-                    title: "记忆服务暂时不可用",
-                    message: "稍后再试",
+                    title: "记忆暂时加载不出来",
+                    message: "请稍后重试",
                     actionTitle: "重试"
                 ) { Task { await store?.load() } }
                 Spacer()
@@ -84,23 +98,25 @@ struct MemoryListView: View {
         case .loaded:
             if let store, store.isMemoryDisabled {
                 BBEmptyState(
+                    symbol: "moon.zzz",
                     title: "TA 的记忆已关闭",
-                    message: "可以在编辑伙伴里重新打开"
-                )
+                    message: "开启后，TA 会在对话中记住你们的经历",
+                    actionTitle: isEnablingMemory ? "正在开启…" : "重新开启记忆"
+                ) {
+                    Task { await enableMemory() }
+                }
             } else if let store, !store.items.isEmpty {
                 memoryList(store)
             } else {
-                // 空态 + 返回聊天的引导(P7)。
                 BBEmptyState(
                     title: "TA 还没有记住什么",
-                    message: "多聊聊,TA 会慢慢记住你们的事",
-                    actionTitle: "回到聊天"
-                ) { dismiss() }
+                    message: "多聊聊，或主动告诉 TA 重要的小事",
+                    actionTitle: "告诉 TA 一件事"
+                ) { showManualMemorySheet = true }
             }
         }
     }
 
-    /// 加载态:骨架行 4 条。
     private var skeleton: some View {
         VStack(spacing: 14) {
             ForEach(0 ..< 4, id: \.self) { _ in
@@ -118,66 +134,76 @@ struct MemoryListView: View {
             Spacer()
         }
         .padding(.top, 20)
-        .accessibilityHidden(true)
+        .bbReadableWidth(760)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载记忆")
+    }
+
+    private func filteredItems(in store: MemoryListStore) -> [MemoryItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.items }
+        return store.items.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
     private func memoryList(_ store: MemoryListStore) -> some View {
-        List {
-            // 页首:✦ 是记忆语义符号(bbCaption + bbAccent),与伙伴主页的「共同记忆」呼应;
-            // 计数是元信息,bbCaption + 灰褐 + 等宽数字。
+        let displayed = filteredItems(in: store)
+        return List {
             HStack(spacing: 6) {
                 Text("✦")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
+                    .accessibilityHidden(true)
                 Text("共同记忆 \(max(store.totalCount, store.items.count)) 条")
                     .font(.bbCaption)
                     .monospacedDigit()
                     .foregroundStyle(Color.bbSubtext)
             }
             .listRowSeparator(.hidden)
-            // §6:多身份用户顶部说明(单身份零噪音不出现)。
+            .listRowBackground(Color.clear)
+
             if appState.identity.showsIdentityUI {
                 Text("TA 记得与你所有身份的共同经历")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                     .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
-            ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
+
+            let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if displayed.isEmpty, !trimmedQuery.isEmpty {
+                VStack(spacing: 6) {
+                    Text("没找到包含「\(trimmedQuery)」的记忆")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    if store.hasMore {
+                        Text("下滑加载更多后可扩大范围")
+                            .font(.caption2)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
+
+            ForEach(Array(displayed.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.text)
                         .bbMessageTextStyle()
                         .foregroundStyle(Color.bbInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 8) {
-                        // 手动来源小标:你直接告诉 TA 的;对话来源保持现状不另标(淡雅优先)。
-                        if item.source == .manual {
-                            Text("你直接告诉 TA 的")
-                                .font(.caption2)
-                                .foregroundStyle(Color.bbSubtext)
-                        }
-                        // 来源身份归因小标(§6):tag 解析不到 / 身份已删则不显示。
-                        if appState.identity.showsIdentityUI,
-                           let profileId = item.profileId,
-                           let source = appState.identity.identities.first(where: { $0.id == profileId }) {
-                            Text("来自 \(source.username)")
-                                .font(.caption2)
-                                .foregroundStyle(Color.bbSubtext)
-                        }
-                        if let formedAt = item.formedAt {
-                            Text(formedAt, format: .dateTime.year().month().day())
-                                .font(.bbCaption)
-                                .monospacedDigit()
-                                .foregroundStyle(Color.bbSubtext)
-                        }
-                    }
+                    metadataRow(for: item)
                 }
                 .padding(.vertical, 6)
+                .listRowBackground(Color.clear)
+                .listRowSeparatorTint(Color.bbSeparator)
                 .onAppear {
-                    if index >= store.items.count - 10 {
+                    if searchText.isEmpty, index >= store.items.count - 10 {
                         Task { await store.loadMoreIfAvailable() }
                     }
                 }
-                // observation 是派生印象,上游不允许作废(PATCH 400),不给删除入口。
                 .swipeActions(edge: .trailing) {
                     if !item.isObservation {
                         Button(role: .destructive) { deleteTarget = item } label: {
@@ -194,10 +220,12 @@ struct MemoryListView: View {
                     }
                 }
             }
+
             if store.isLoadingMore {
                 HStack {
                     Spacer()
                     ProgressView()
+                        .accessibilityLabel("正在加载更多记忆")
                     Spacer()
                 }
                 .padding(.vertical, 12)
@@ -206,9 +234,49 @@ struct MemoryListView: View {
             }
         }
         .listStyle(.plain)
-        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
+        .bbReadableWidth(760)
+        .searchable(text: $searchText, prompt: "搜索记忆")
         .refreshable { await store.load() }
+    }
+
+    @ViewBuilder
+    private func metadataRow(for item: MemoryItem) -> some View {
+        let sourceName: String? = appState.identity.showsIdentityUI
+            ? item.profileId.flatMap { pid in appState.identity.identities.first(where: { $0.id == pid })?.username }
+            : nil
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            if item.isObservation {
+                Text("自动归纳")
+                    .font(.caption2)
+                    .foregroundStyle(Color.bbSubtext)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.bbCard, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+                    }
+            }
+            if item.source == .manual {
+                Text("你直接告诉 TA 的")
+                    .font(.caption2)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            if let sourceName {
+                Text("来自 \(sourceName)")
+                    .font(.caption2)
+                    .foregroundStyle(Color.bbSubtext)
+            }
+            if let formedAt = item.formedAt {
+                Text(formedAt, format: .dateTime.year().month().day())
+                    .font(.bbCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.bbSubtext)
+            }
+        }
     }
 
     private func prepareAndLoad() async {
@@ -220,6 +288,23 @@ struct MemoryListView: View {
             )
         }
         await store?.load()
+    }
+
+    private func enableMemory() async {
+        guard !isEnablingMemory else { return }
+        isEnablingMemory = true
+        defer { isEnablingMemory = false }
+        do {
+            let updated = try await appState.client.updateCharacter(id: character.id, memoryEnabled: true)
+            let summary = CharacterSummary(updated)
+            onMemoryEnabled?(summary)
+            await store?.load()
+            store?.toast = BBToastMessage("已重新开启记忆")
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            store?.toast = BBToastMessage("没开启成功，请稍后再试", isError: true)
+        }
     }
 }
 

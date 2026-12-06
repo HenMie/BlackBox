@@ -44,12 +44,28 @@ struct MomentCardView: View {
     var isSyncingMemory = false
     var onRetryMemory: () async -> Void = {}
     var onRefreshMemory: () -> Void = {}
+    var onOpenCharacter: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showComments = false
+    @State private var showComposer = false
+    @State private var showAllComments = false
     @State private var contentExpanded = false
     @State private var contentWidth: CGFloat = 0
+    @State private var likeFeedbackCount = 0
     @FocusState private var draftFocused: Bool
+
+    private var hasPendingDraftOrError: Bool {
+        guard let draftStore else { return false }
+        return !draftStore.pending.isEmpty || draftStore.storageError != nil
+    }
+
+    private var shouldShowCommentSection: Bool {
+        !card.comments.isEmpty || showComposer || hasPendingDraftOrError
+    }
+
+    private var shouldShowComposer: Bool {
+        showComposer || hasPendingDraftOrError
+    }
 
     /// 按标准正文字号判断是否属于长动态：放大系统无障碍字号时不应把短动态强行折起裁切。
     private var isCollapsible: Bool {
@@ -88,8 +104,10 @@ struct MomentCardView: View {
                 .monospacedDigit()
                 .foregroundStyle(Color.bbSubtext)
             actionBar
-            memoryStatus
-            if showComments {
+            if shouldShowMemoryStatus {
+                memoryStatus
+            }
+            if shouldShowCommentSection {
                 commentSection
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
@@ -97,13 +115,10 @@ struct MomentCardView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边不投影)。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showComments)
+        .bbCardSurface(cornerRadius: 16)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: shouldShowComposer)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showAllComments)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: likeFeedbackCount)
     }
 
     // MARK: - 头部
@@ -117,25 +132,46 @@ struct MomentCardView: View {
             .textSelection(.enabled)
     }
 
+    @ViewBuilder
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
+        if let onOpenCharacter {
+            Button(action: onOpenCharacter) {
+                headerContent
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("查看伙伴主页")
+        } else {
+            headerContent
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var headerContent: some View {
+        HStack(alignment: .center, spacing: 10) {
             CharacterAvatarView(
                 name: character?.name ?? "伙伴",
                 avatarUrl: character?.avatarUrl,
                 size: 40
             )
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(character?.name ?? "伙伴")
-                    .font(.bbListTitle)
-                    .foregroundStyle(Color.bbInk)
-            }
+            Text(character?.name ?? "伙伴")
+                .font(.bbListTitle)
+                .foregroundStyle(Color.bbInk)
             Spacer()
         }
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - 互动行
+
+    /// 正常已完成同步属于安静成功的后台管线，不在关系卡片上制造额外技术噪音；
+    /// 进行中、已关闭、失败、待确认及重试路径保持显式可见。
+    private var shouldShowMemoryStatus: Bool {
+        if memoryError != nil || card.memorySyncError != nil { return true }
+        return card.memorySyncStatus != "completed"
+    }
 
     private var memoryStatus: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -191,6 +227,7 @@ struct MomentCardView: View {
     private var actionBar: some View {
         HStack(spacing: 20) {
             Button {
+                likeFeedbackCount += 1
                 Task { await onLike() }
             } label: {
                 HStack(spacing: 4) {
@@ -206,23 +243,27 @@ struct MomentCardView: View {
             .buttonStyle(.plain)
             .disabled(isLiking)
             .accessibilityValue(isLiking ? "正在更新" : "")
-            .accessibilityLabel(card.userLiked ? "取消点赞,当前 \(card.likeCount) 个赞" : "点赞,当前 \(card.likeCount) 个赞")
+            .accessibilityLabel(card.userLiked ? "取消点赞，当前 \(card.likeCount) 个赞" : "点赞，当前 \(card.likeCount) 个赞")
 
             Button {
-                showComments.toggle()
+                showComposer.toggle()
+                if showComposer {
+                    draftFocused = true
+                }
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: "bubble.left")
+                    Image(systemName: showComposer ? "bubble.left.fill" : "bubble.left")
                     Text("\(card.commentCount)")
                         .monospacedDigit()
                 }
                 .font(.bbCaption)
-                .foregroundStyle(Color.bbSubtext)
+                .foregroundStyle(showComposer ? Color.bbAccent : Color.bbSubtext)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("评论,当前 \(card.commentCount) 条评论")
+            .accessibilityLabel("评论，当前 \(card.commentCount) 条评论")
+            .accessibilityValue(showComposer ? "评论输入框已展开" : "")
 
             Spacer()
         }
@@ -233,19 +274,35 @@ struct MomentCardView: View {
     private var commentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             if card.comments.isEmpty {
-                Text("还没有评论,说点什么吧")
+                Text("还没有评论，说点什么吧")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
             } else {
+                let hiddenCount = showAllComments ? 0 : max(0, card.comments.count - 2)
+                let visibleComments = hiddenCount > 0 ? Array(card.comments.suffix(2)) : card.comments
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(card.comments) { comment in
+                    if hiddenCount > 0 {
+                        Button {
+                            showAllComments = true
+                        } label: {
+                            Text("展开全部 \(card.comments.count) 条评论")
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbAccent)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ForEach(visibleComments) { comment in
                         commentRow(comment)
                     }
                 }
             }
-            composer
+            if shouldShowComposer {
+                composer
+            }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -277,10 +334,10 @@ struct MomentCardView: View {
                 .foregroundStyle(Color.bbInk)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
             if let taskId = comment.replyTaskId {
-                replyStatus(taskId)
-                if replyTasks[taskId]?.status == .completed {
-                    SocialNotificationView(taskId: taskId)
+                if replyErrors[taskId] != nil || replyTasks[taskId]?.status != .completed {
+                    replyStatus(taskId)
                 }
             }
         }
@@ -322,8 +379,8 @@ struct MomentCardView: View {
         case .running: return "TA 正在回复"
         case .completed: return "TA 已回复"
         case .failed: return "回复失败"
-        case .skipped: return "本次未生成回复"
-        case .uncertain: return "回复结果待核实"
+        case .skipped: return "TA 这次没有回复"
+        case .uncertain: return "回复状态暂未确认"
         }
     }
 
@@ -347,7 +404,7 @@ struct MomentCardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(request.content).font(.bbMessage).textSelection(.enabled)
                     HStack(alignment: .top) {
-                        Text(draftStore.sendErrors[request.id] ?? "发送结果待确认")
+                        Text(draftStore.sendErrors[request.id] ?? "发送状态未确认")
                             .font(.bbCaption).foregroundStyle(Color.bbSubtext)
                         Spacer(minLength: 0)
                         Button {
@@ -360,42 +417,64 @@ struct MomentCardView: View {
                             .frame(width: 44, height: 44)
                         }
                         .disabled(draftStore.sendingIds.contains(request.id))
-                        .accessibilityLabel("重试发送原评论")
+                        .accessibilityLabel("再试一次发送评论")
                     }
                 }
             }
             draftComposer(draftStore)
         } else {
-            Label("评论身份或本地存储尚未就绪", systemImage: "exclamationmark.circle")
+            Label("暂时无法发表评论，请稍后再试", systemImage: "exclamationmark.circle")
                 .font(.bbCaption).foregroundStyle(Color.bbSubtext)
         }
     }
 
     private func draftComposer(_ draftStore: MomentCommentDraftStore) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("说点什么…", text: Binding(get: { draftStore.text }, set: { draftStore.edit($0) }), axis: .vertical)
-                .accessibilityLabel("评论内容")
-                .font(.bbMessage)
-                .disabled(!draftStore.isLoaded)
-                .focused($draftFocused)
-                .lineLimit(1 ... 4)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Button {
-                Task { await draftStore.send() }
-            } label: {
-                ZStack {
-                    if !draftStore.sendingIds.isEmpty { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+        let trimmedCount = draftStore.text.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let maxLength = MomentCommentValidation.maxLength
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("说点什么…", text: Binding(get: { draftStore.text }, set: { draftStore.edit($0) }), axis: .vertical)
+                    .accessibilityLabel("评论内容")
+                    .font(.bbMessage)
+                    .disabled(!draftStore.isLoaded)
+                    .focused($draftFocused)
+                    .lineLimit(1 ... 4)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        Color.bbBackground,
+                        in: ConcentricRectangle(corners: .concentric(minimum: 10), isUniform: true)
+                    )
+                    .overlay {
+                        ConcentricRectangle(corners: .concentric(minimum: 10), isUniform: true)
+                            .stroke(trimmedCount > maxLength ? Color.bbDanger : Color.bbSeparator, lineWidth: 0.5)
+                    }
+                Button {
+                    Task { await draftStore.send() }
+                } label: {
+                    ZStack {
+                        if !draftStore.sendingIds.isEmpty { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    }
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(MomentCommentValidation.isSubmittable(draftStore.text) ? Color.bbAccent : Color.bbSubtext)
+                    .contentShape(Rectangle())
                 }
-                .frame(width: 44, height: 44)
-                .foregroundStyle(MomentCommentValidation.isSubmittable(draftStore.text) ? Color.bbAccent : Color.bbSubtext)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .disabled(!draftStore.isLoaded || !draftStore.sendingIds.isEmpty || !MomentCommentValidation.isSubmittable(draftStore.text))
+                .accessibilityLabel("发送评论")
             }
-            .buttonStyle(.plain)
-            .disabled(!draftStore.isLoaded || !draftStore.sendingIds.isEmpty || !MomentCommentValidation.isSubmittable(draftStore.text))
-            .accessibilityLabel("发送评论")
+            if trimmedCount > 1800 {
+                Text(
+                    trimmedCount > maxLength
+                        ? "评论字数已超出上限（\(trimmedCount)/\(maxLength)）"
+                        : "还可以写 \(maxLength - trimmedCount) 字（\(trimmedCount)/\(maxLength)）"
+                )
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(trimmedCount > maxLength ? Color.bbDanger : Color.bbSubtext)
+                .padding(.leading, 4)
+            }
         }
     }
 
@@ -406,7 +485,7 @@ struct MomentCardView: View {
         card: MomentCard(
             id: "m1",
             characterId: "c1",
-            content: "今天路过我们上次说到的那家小店,门口的猫还是蹲在老位置。",
+            content: "今天路过我们上次说到的那家小店，门口的猫还是蹲在老位置。",
             likeCount: 2,
             commentCount: 1,
             userLiked: true,

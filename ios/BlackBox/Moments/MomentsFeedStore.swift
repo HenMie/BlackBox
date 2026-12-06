@@ -40,6 +40,7 @@ final class MomentsFeedStore {
     private(set) var isRefreshing = false
     private(set) var likingIds: Set<String> = []
     private(set) var errorMessage: String?
+    private(set) var errorRevision = 0
     private(set) var characters: [String: CharacterSummary] = [:]
     private(set) var replyTasks: [String: Components.Schemas.SocialGenerationTask] = [:]
     private(set) var replyErrors: [String: String] = [:]
@@ -64,6 +65,15 @@ final class MomentsFeedStore {
     }
 
     var hasMore: Bool { nextCursor != nil }
+
+    func updateCharacter(_ summary: CharacterSummary) {
+        characters[summary.id] = summary
+    }
+
+    private func reportError(_ message: String) {
+        errorMessage = message
+        errorRevision &+= 1
+    }
 
     func load() async {
         for id in memoryObservations.keys where !syncingMemoryIds.contains(id) {
@@ -109,7 +119,7 @@ final class MomentsFeedStore {
             onSessionExpired()
         } catch {
             guard generation == feedGeneration else { return }
-            errorMessage = "动态刷新失败，请重试"
+            reportError("动态刷新失败，请重试")
             phase = items.isEmpty ? .failed : .loaded
         }
     }
@@ -133,31 +143,46 @@ final class MomentsFeedStore {
             onSessionExpired()
         } catch {
             guard generation == feedGeneration else { return }
-            errorMessage = "更早的动态没加载出来，请重试"
+            reportError("更早的动态没加载出来，请重试")
         }
     }
 
     func toggleLike(_ card: MomentCard) async {
-        guard let current = items.first(where: { $0.id == card.id }), !likingIds.contains(card.id) else { return }
-        let targetLiked = !current.userLiked
+        guard let index = items.firstIndex(where: { $0.id == card.id }), !likingIds.contains(card.id) else { return }
+        let previousLiked = items[index].userLiked
+        let previousCount = items[index].likeCount
+        let targetLiked = !previousLiked
+        // 乐观更新点赞态，让轻触反馈即刻生效；接口失败时回滚并轻提示。
+        items[index].userLiked = targetLiked
+        items[index].likeCount = max(0, previousCount + (targetLiked ? 1 : -1))
         likingIds.insert(card.id)
         interactionRevision[card.id, default: 0] += 1
         defer { likingIds.remove(card.id) }
         do {
             let liked = try await client.setMomentLike(momentId: card.id, liked: targetLiked)
             interactionRevision[card.id, default: 0] += 1
-            guard let index = items.firstIndex(where: { $0.id == card.id }) else { return }
-            let delta = (liked ? 1 : 0) - (items[index].userLiked ? 1 : 0)
-            items[index].userLiked = liked
-            items[index].likeCount = max(0, items[index].likeCount + delta)
+            guard let currentIndex = items.firstIndex(where: { $0.id == card.id }) else { return }
+            let delta = (liked ? 1 : 0) - (items[currentIndex].userLiked ? 1 : 0)
+            items[currentIndex].userLiked = liked
+            items[currentIndex].likeCount = max(0, items[currentIndex].likeCount + delta)
             errorMessage = nil
         } catch is CancellationError {
+            revertLike(momentId: card.id, liked: previousLiked, count: previousCount)
             return
         } catch APIError.unauthenticated {
+            revertLike(momentId: card.id, liked: previousLiked, count: previousCount)
             onSessionExpired()
         } catch {
-            errorMessage = "点赞操作未确认，请刷新查看最新状态"
+            revertLike(momentId: card.id, liked: previousLiked, count: previousCount)
+            reportError("点赞没同步上，下拉刷新试试")
         }
+    }
+
+    private func revertLike(momentId: String, liked: Bool, count: Int) {
+        guard let currentIndex = items.firstIndex(where: { $0.id == momentId }) else { return }
+        items[currentIndex].userLiked = liked
+        items[currentIndex].likeCount = count
+        interactionRevision[momentId, default: 0] += 1
     }
 
     @discardableResult
@@ -178,7 +203,7 @@ final class MomentsFeedStore {
             onSessionExpired()
             return false
         } catch {
-            errorMessage = "评论未确认，请刷新查看后重试"
+            reportError("评论发送状态未确认，下拉刷新看看")
             return false
         }
     }
@@ -203,7 +228,7 @@ final class MomentsFeedStore {
             onSessionExpired()
         } catch {
             guard generation == feedGeneration, request == interactionRequests[momentId] else { return }
-            errorMessage = "互动刷新失败，请下拉重试"
+            reportError("互动刷新失败，请下拉重试")
         }
     }
 
@@ -232,7 +257,7 @@ final class MomentsFeedStore {
                             await refreshInteractions(momentId: momentId)
                             guard !Task.isCancelled, replyObservations[momentId] == generation else { return }
                             if !items.contains(where: { $0.id == momentId && $0.comments.contains(where: { $0.id == task.resultId }) }) {
-                                replyErrors[id] = "回复已生成，内容尚未加载，请刷新"
+                                replyErrors[id] = "TA 回复了，下拉刷新查看"
                             }
                         }
                         pending.remove(id)
@@ -247,7 +272,7 @@ final class MomentsFeedStore {
                     return
                 } catch {
                     guard !Task.isCancelled, replyObservations[momentId] == generation else { return }
-                    replyErrors[id] = "回复状态未刷新，请重试"
+                    replyErrors[id] = "回复状态没刷出来，点按重试"
                     pending.remove(id)
                 }
             }
@@ -256,7 +281,7 @@ final class MomentsFeedStore {
             catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled, replyObservations[momentId] == generation else { return }
-                for id in pending { replyErrors[id] = "回复状态刷新已中断，请重试" }
+                for id in pending { replyErrors[id] = "回复状态刷新中断了，点按重试" }
                 return
             }
         }
@@ -275,6 +300,12 @@ final class MomentsFeedStore {
 
     func observeMemory(momentId: String) async {
         guard !syncingMemoryIds.contains(momentId) else { return }
+        if let existing = items.first(where: { $0.id == momentId }),
+           existing.memorySyncStatus == "completed",
+           existing.memorySyncError == nil,
+           memoryErrors[momentId] == nil {
+            return
+        }
         memoryObservations[momentId, default: 0] += 1
         let generation = memoryObservations[momentId]
         while !Task.isCancelled && memoryObservations[momentId] == generation {
@@ -293,7 +324,7 @@ final class MomentsFeedStore {
                 return
             } catch {
                 guard !Task.isCancelled, memoryObservations[momentId] == generation else { return }
-                memoryErrors[momentId] = "记忆状态未刷新，请重试"
+                memoryErrors[momentId] = "记忆状态没刷出来，点按重试"
                 return
             }
         }
@@ -320,7 +351,7 @@ final class MomentsFeedStore {
             onSessionExpired()
         } catch {
             guard !Task.isCancelled, memoryObservations[momentId] == generation else { return }
-            memoryErrors[momentId] = "记忆同步重试未确认，请刷新状态"
+            memoryErrors[momentId] = "记忆同步还没确认，稍后刷新看看"
         }
     }
 
@@ -346,7 +377,7 @@ final class MomentsFeedStore {
             onSessionExpired()
         } catch {
             guard !Task.isCancelled, generation == feedGeneration else { return }
-            replyErrors[id] = "回复重试未确认，请刷新状态"
+            replyErrors[id] = "重试还没确认，稍后刷新看看"
         }
     }
 }

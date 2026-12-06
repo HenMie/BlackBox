@@ -2,12 +2,9 @@ import SwiftUI
 import UIKit
 import DesignSystem
 
-/// A3 备份管理页(完整闭环):备份列表 + [创建备份] / [导出数据] → 2s 轮询进度
-/// → 完成 toast,导出完成后系统分享 sheet(存文件 / AirDrop)。
-/// 三态:骨架 / 失败重试 / 空态("还没有备份")。
-///
-/// 安全决策:**不做 restore/import 的 UI**。恢复数据是用归档整体替换当前数据的
-/// 破坏性操作,手机上只读展示 + 导出,恢复留在 Web 端(见 BackupStore 头注)。
+/// 数据备份页：备份列表 + 单主按钮「立即备份」/ 次级描边按钮「导出到本机」→ 2s 轮询进度
+/// → 完成提示，导出完成后系统分享 sheet（存文件 / 隔空投送）。
+/// 安全决策：手机端不做破坏性恢复 UI，如需恢复请联系服务器管理员。
 struct BackupManagementView: View {
     @State private var store: BackupStore
 
@@ -65,7 +62,9 @@ struct BackupManagementView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 20)
-        .accessibilityHidden(true)
+        .bbReadableWidth(760)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在加载备份记录")
     }
 
     private var loaded: some View {
@@ -78,6 +77,7 @@ struct BackupManagementView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
+            .bbReadableWidth(760)
         }
     }
 
@@ -96,9 +96,18 @@ struct BackupManagementView: View {
                     }
                 } else if job.kind == .export, job.status == "completed", let error = job.errorMessage {
                     BBInlineError(error)
-                    Button("重试下载") { Task { await store.retryDownload() } }
+                    Button {
+                        Task { await store.retryDownload() }
+                    } label: {
+                        Text("重试下载")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbAccent)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 } else if job.status == "failed" {
-                    BBInlineError("\(job.kind == .backup ? "备份" : "导出")没成功:\(job.errorMessage ?? "未知原因")")
+                    BBInlineError("\(job.kind == .backup ? "备份" : "导出")没成功：\(job.errorMessage ?? "请稍后再试")")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -112,12 +121,16 @@ struct BackupManagementView: View {
             Text("备份")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
+                .accessibilityAddTraits(.isHeader)
+            Text("在服务器保存一份快照")
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbSubtext)
             if store.backups.isEmpty {
                 Text("还没有备份")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 8)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(store.backups, id: \.filename) { backup in
@@ -131,72 +144,92 @@ struct BackupManagementView: View {
                                     .font(.bbCaption)
                                     .foregroundStyle(Color.bbSubtext)
                                     .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
-                            Spacer()
+                            Spacer(minLength: 8)
                             Text(backup.sizeHuman)
                                 .font(.bbCaption)
                                 .monospacedDigit()
                                 .foregroundStyle(Color.bbSubtext)
                         }
                         .padding(.vertical, 10)
+                        .accessibilityElement(children: .combine)
                         if backup.filename != store.backups.last?.filename {
-                            BBRowDivider()
+                            Divider()
+                                .overlay(Color.bbSeparator)
                         }
                     }
                 }
             }
             BBPrimaryButton(
-                "创建备份",
-                isLoading: store.activeJob?.kind == .backup && store.activeJob?.isRunning == true
+                "立即备份",
+                isLoading: store.activeJob?.kind == .backup && store.activeJob?.isRunning == true,
+                isDisabled: store.activeJob?.isRunning == true || store.isStartingJob
             ) {
                 Task { await store.createBackup() }
             }
-            .disabled(store.activeJob?.isRunning == true || store.isStartingJob)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 暖白卡片落在纸面上的发丝线,与 TA 气泡同一笔法(勾边与阴影二选一)。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
     // MARK: - 导出
 
     private var exportSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let isExportLoading = store.activeJob?.kind == .export && store.activeJob?.isRunning == true
+        let isExportDisabled = store.activeJob?.isRunning == true || store.isStartingJob
+        let showsDisabledSurface = isExportDisabled && !isExportLoading
+
+        return VStack(alignment: .leading, spacing: 10) {
             Text("导出")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
-            Text("导出全部数据为 .tar.gz 归档,完成后可以存到文件或 AirDrop。")
+                .accessibilityAddTraits(.isHeader)
+            Text("打包全部数据保存到本机或隔空投送")
                 .font(.bbCaption)
                 .foregroundStyle(Color.bbSubtext)
-            BBPrimaryButton(
-                "导出数据",
-                isLoading: store.activeJob?.kind == .export && store.activeJob?.isRunning == true
-            ) {
+            Button {
                 Task { await store.startExport() }
+            } label: {
+                ZStack {
+                    Text("导出到本机")
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(isExportLoading ? 0 : 1)
+                    if isExportLoading {
+                        ProgressView()
+                            .tint(Color.bbAccent)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(showsDisabledSurface ? Color.bbSubtext : Color.bbAccent)
+                .background(showsDisabledSurface ? Color.bbSeparator.opacity(0.4) : Color.bbBackground, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(showsDisabledSurface ? Color.bbSeparator : Color.bbAccent, lineWidth: 1)
+                }
             }
-            .disabled(store.activeJob?.isRunning == true || store.isStartingJob)
+            .buttonStyle(.plain)
+            .disabled(isExportDisabled || isExportLoading)
+            .accessibilityLabel("导出到本机")
+            .accessibilityHint(isExportLoading ? "正在导出" : "")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            // 与备份区块同一笔法的发丝线。
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.bbSeparator, lineWidth: 0.5)
-        }
+        .bbCardSurface(cornerRadius: 16)
     }
 
-    /// 破坏性操作的安全提示(手机端刻意不做恢复 UI)。
+    /// 恢复说明（手机端刻意不做破坏性恢复 UI）。
     private var restoreNote: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "info.circle")
                 .font(.footnote)
-            Text("恢复备份会整体替换当前数据,是破坏性操作,请在网页端进行。")
+                .accessibilityHidden(true)
+            Text("备份已保存在服务器；如需从备份恢复数据，请联系服务器管理员处理。")
                 .font(.bbCaption)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -117,7 +117,7 @@ struct BlackBoxChatTransport: ChatTransporting {
     }
 }
 
-/// 本地历史缓存接口。缓存写入失败不影响服务端权威历史，但会向聊天页暴露错误。
+/// 本地历史缓存接口。缓存写入失败不影响服务端权威历史，静默降级。
 @MainActor
 protocol ChatMessageCaching {
     func loadMessages(conversationId: String) throws -> [CachedMessageLike]
@@ -243,8 +243,8 @@ enum PendingRunPersistenceError: LocalizedError {
         switch self {
         case .unavailable:
             "本机无法保存待恢复的聊天请求"
-        case let .invalidStoredState(value):
-            "待恢复聊天请求状态无法识别: \(value)"
+        case .invalidStoredState:
+            "待恢复聊天请求状态无法识别"
         case .invalidPartsData:
             "待恢复聊天请求的媒体数据损坏"
         }

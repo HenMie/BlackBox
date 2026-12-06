@@ -115,6 +115,7 @@ final class MemoryListStore {
     private let onSessionExpired: () -> Void
     private var nextOffset: Int32 = 0
     private var loadGeneration: Int = 0
+    private var manualRefreshTask: Task<Void, Never>?
 
     private(set) var phase: Phase = .loading
     private(set) var items: [MemoryItem] = []
@@ -140,6 +141,8 @@ final class MemoryListStore {
     }
 
     func load() async {
+        manualRefreshTask?.cancel()
+        manualRefreshTask = nil
         loadGeneration += 1
         let generation = loadGeneration
         phase = .loading
@@ -237,50 +240,85 @@ final class MemoryListStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，请稍后再试", isError: true)
         }
     }
 
-    /// 「告诉 TA 要记住的事」:手动写入一条记忆(归因当前身份)。
-    /// retain 是异步的(202 已受理):成功 toast 后延迟约 1.5s 静默补一次刷新,
-    /// 不做轮询。返回是否受理,供 sheet 决定是否 dismiss。
+    /// 「告诉 TA 要记住的事」：手动写入一条记忆（归因当前身份）。
+    /// retain 是异步的（202 已受理）：成功 toast 后在 1.5s 与 3.5s（若条数未变）
+    /// 各做一次静默补刷新，不做无限轮询。返回是否受理，供 sheet 决定是否 dismiss。
     func addManualMemory(content: String, userProfileId: String) async -> Bool {
+        let previousItemCount = items.count
+        let previousTotalCount = totalCount
         do {
             try await client.createManualMemory(
                 characterId: characterId,
                 content: content,
                 userProfileId: userProfileId
             )
-            toast = BBToastMessage("好,TA 会记住的")
-            Task { await refreshAfterManualSubmit() }
+            toast = BBToastMessage("好，TA 会记住的")
+            manualRefreshTask?.cancel()
+            manualRefreshTask = Task {
+                await refreshAfterManualSubmit(
+                    previousItemCount: previousItemCount,
+                    previousTotalCount: previousTotalCount
+                )
+            }
             return true
         } catch APIError.unauthenticated {
             onSessionExpired()
             return false
         } catch {
-            toast = BBToastMessage("没记下来,稍后再试", isError: true)
+            // 失败原因由 ManualMemorySheet 内联呈现，不在被弹层遮住的父列表弹 toast。
             return false
         }
     }
 
-    /// 手动提交后的延迟补刷新:静默(不动三态 / 不闪骨架),失败就等下次手动刷新。
-    private func refreshAfterManualSubmit() async {
-        try? await Task.sleep(for: .seconds(1.5))
-        guard !Task.isCancelled, !isMemoryDisabled else { return }
+    /// 手动提交后的延迟补刷新：1.5s 刷一次；若条数未变化，再等 2.0s（总计 3.5s）补刷一次。
+    /// 静默执行（不动三态 / 不闪骨架），失败就等下次手动刷新。
+    private func refreshAfterManualSubmit(previousItemCount: Int, previousTotalCount: Int) async {
         let generation = loadGeneration
+        try? await Task.sleep(for: .seconds(1.5))
+        guard !Task.isCancelled, !isMemoryDisabled, generation == loadGeneration else { return }
+        let changed = await silentReloadFirstPage(
+            generation: generation,
+            previousItemCount: previousItemCount,
+            previousTotalCount: previousTotalCount
+        )
+        guard !changed else { return }
+        try? await Task.sleep(for: .seconds(2.0))
+        guard !Task.isCancelled, !isMemoryDisabled, generation == loadGeneration else { return }
+        _ = await silentReloadFirstPage(
+            generation: generation,
+            previousItemCount: previousItemCount,
+            previousTotalCount: previousTotalCount
+        )
+    }
+
+    private func silentReloadFirstPage(
+        generation: Int,
+        previousItemCount: Int,
+        previousTotalCount: Int
+    ) async -> Bool {
         do {
             let pageSize = pageLimit ?? Self.defaultPageSize
             let page = try await client.listMemories(characterId: characterId, limit: pageSize, offset: 0)
-            guard generation == loadGeneration else { return }
+            guard !Task.isCancelled, generation == loadGeneration else { return true }
             let rawCount = page.items.count
-            items = Self.deduplicated(page.items.compactMap(MemoryItem.init))
+            let refreshed = Self.deduplicated(page.items.compactMap(MemoryItem.init))
+            items = refreshed
             nextOffset = Int32(rawCount)
+            totalCount = Int(page.total)
             if pageLimit == nil {
-                totalCount = Int(page.total)
                 hasMore = rawCount > 0 && Int(nextOffset) < totalCount
+            } else {
+                hasMore = false
             }
+            phase = .loaded
+            return refreshed.count != previousItemCount || totalCount != previousTotalCount
         } catch {
-            // 静默:用户下拉刷新仍可取到。
+            // 静默：用户下拉刷新仍可取到。
+            return false
         }
     }
 

@@ -124,11 +124,18 @@ final class CharacterListStore {
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch {
-            toast = BBToastMessage("没删掉,稍后再试", isError: true)
+            toast = BBToastMessage("没删掉，请稍后再试", isError: true)
         }
     }
 
-    /// 删除已在别处完成(编辑表单内)时的本地收尾:清缓存 + 移出列表。
+    /// 资料在别处已更新（伙伴主页 / 编辑页）时就地同步列表，保留实时模板绑定状态。
+    func noteEdited(_ updated: CharacterSummary) {
+        if let index = items.firstIndex(where: { $0.id == updated.id }) {
+            items[index] = updated
+        }
+    }
+
+    /// 删除已在别处完成（编辑表单内）时的本地收尾：清缓存 + 移出列表。
     func noteDeleted(characterId: String) {
         removeFromCache(characterId: characterId)
         items.removeAll { $0.id == characterId }
@@ -143,7 +150,23 @@ final class CharacterListStore {
         let cached = (try? context.fetch(FetchDescriptor<CachedCharacter>(
             sortBy: [SortDescriptor(\.createdAt)]
         ))) ?? []
-        items = cached.map(CharacterSummary.init)
+        // 本地 CachedCharacter 不保存 promptTemplateId / chatSchemeId，
+        // 读取缓存时保留内存中已有的实时模板绑定，避免离线回退覆写掉模板状态。
+        let liveById = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        items = cached.map { row in
+            let fallback = CharacterSummary(row)
+            guard let live = liveById[row.id] else { return fallback }
+            return CharacterSummary(
+                id: fallback.id,
+                name: fallback.name,
+                avatarUrl: fallback.avatarUrl,
+                memoryEnabled: fallback.memoryEnabled,
+                diaryEnabled: fallback.diaryEnabled,
+                createdAt: fallback.createdAt,
+                promptTemplateId: live.promptTemplateId,
+                chatSchemeId: live.chatSchemeId
+            )
+        }
         if !cached.isEmpty { phase = .loaded }
     }
 

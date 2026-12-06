@@ -2,12 +2,12 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// A4 第 2 层(切换):伙伴编辑页"人格模板"行的弹层。
-/// chat scope 模板列表(名字 / 默认标记 / "N 个伙伴在用"),勾选 = 当前生效;
-/// 选中即 PATCH 直绑,成功 toast;"管理模板"行进模板管理(编辑器)。
+/// A4 第 2 层（切换）：伙伴编辑页「表达风格」行的弹层。
+/// chat scope 模板列表（名字 / 默认标记 / 「N 个伙伴在用」），勾选 = 当前生效；
+/// 选中即 PATCH 直绑，成功 toast；「管理模板」行进模板管理（编辑器），返回自动刷新列表。
 struct PromptTemplatePickerSheet: View {
     @State var store: PromptTemplatePickerStore
-    /// 切换成功:回传更新后的角色,调用方同步上层并刷新行显示。
+    /// 切换成功：回传更新后的角色，调用方同步上层并刷新行显示。
     var onSwitched: (CharacterSummary) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -16,22 +16,36 @@ struct PromptTemplatePickerSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .bbPaperBackdrop()
-                .navigationTitle("人格模板")
+                .navigationTitle("表达模板")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("完成") { dismiss() }
+                        Button(role: .close) { dismiss() }
+                            .accessibilityLabel("完成")
                     }
                 }
                 .navigationDestination(isPresented: $showManagement) {
                     PromptTemplateListView(store: PromptTemplateListStore(
                         client: store.client,
+                        initialScope: "chat",
+                        characterId: store.characterId,
+                        characterName: store.characterName,
+                        onAppliedToCharacter: { updated in
+                            store.noteExternalSwitch(to: updated)
+                            onSwitched(updated)
+                        },
                         onSessionExpired: store.onSessionExpired
                     ))
                 }
+                .onChange(of: showManagement) { wasShowing, isShowing in
+                    if wasShowing && !isShowing {
+                        Task { await store.load() }
+                    }
+                }
         }
+        .tint(Color.bbAccent)
         .presentationDetents([.medium, .large])
+        .presentationSizing(.form)
         .task { await store.load() }
         .bbToast(Binding(
             get: { store.toast },
@@ -47,22 +61,28 @@ struct PromptTemplatePickerSheet: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.bbSeparator)
                     .frame(height: 18)
+                    .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDisabled(true)
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("正在加载表达模板")
         case .failed:
             VStack {
                 Spacer()
                 Button {
                     Task { await store.load() }
                 } label: {
-                    Label("没加载出来,点这里重试", systemImage: "arrow.clockwise")
+                    Label("没加载出来，点这里重试", systemImage: "arrow.clockwise")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 Spacer()
             }
             .frame(maxWidth: .infinity)
@@ -73,50 +93,59 @@ struct PromptTemplatePickerSheet: View {
 
     private var loadedList: some View {
         List {
-            if store.hasSchemeBinding {
-                Text("这位伙伴目前经方案绑定模板;在这里选择会改为直接绑定。")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-            }
-            ForEach(store.templates) { template in
-                Button {
-                    Task {
-                        if let updated = await store.select(template) {
-                            onSwitched(updated)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(template.name)
-                                    .font(.bbListTitle)
-                                    .foregroundStyle(Color.bbInk)
-                                if template.isDefault {
-                                    Text("默认")
-                                        .font(.caption2)
-                                        .foregroundStyle(Color.bbSubtext)
-                                }
-                            }
-                            Text("\(template.boundCharacterCount) 个伙伴在用")
-                                .font(.bbCaption)
-                                .monospacedDigit()
-                                .foregroundStyle(Color.bbSubtext)
-                        }
-                        Spacer()
-                        if store.switchingTemplateID == template.id {
-                            ProgressView().controlSize(.small)
-                        } else if template.id == store.currentTemplateID {
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(Color.bbAccent)
-                        }
-                    }
-                    .contentShape(Rectangle())
+            Section {
+                if store.hasSchemeBinding {
+                    Text("当前使用旧版方案；在这里选择新模板后会直接生效。")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
                 }
-                .buttonStyle(.plain)
-                .disabled(store.switchingTemplateID != nil)
+                ForEach(store.templates) { template in
+                    let isSelected = template.id == store.currentTemplateID
+                    Button {
+                        Task {
+                            if let updated = await store.select(template) {
+                                onSwitched(updated)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(template.name)
+                                        .font(.bbListTitle)
+                                        .foregroundStyle(Color.bbInk)
+                                    if template.isDefault {
+                                        Text("默认")
+                                            .font(.caption2)
+                                            .foregroundStyle(Color.bbSubtext)
+                                    }
+                                }
+                                Text("\(template.boundCharacterCount) 个伙伴在用")
+                                    .font(.bbCaption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.bbSubtext)
+                            }
+                            Spacer()
+                            if store.switchingTemplateID == template.id {
+                                ProgressView().controlSize(.small)
+                            } else if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(Color.bbAccent)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.switchingTemplateID != nil)
+                    .accessibilityValue(isSelected ? "当前使用" : "")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
             }
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+
             Section {
                 Button {
                     showManagement = true
@@ -127,9 +156,10 @@ struct PromptTemplatePickerSheet: View {
                 }
                 .buttonStyle(.plain)
             }
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
         }
         .listStyle(.insetGrouped)
-        .listRowSeparatorTint(Color.bbSeparator)
         .scrollContentBackground(.hidden)
         .refreshable { await store.load() }
     }

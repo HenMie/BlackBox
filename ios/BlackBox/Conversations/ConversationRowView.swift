@@ -40,6 +40,7 @@ struct ConversationRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             CharacterAvatarView(name: item.displayName, avatarUrl: item.characterAvatarUrl, size: 48)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -54,7 +55,7 @@ struct ConversationRowView: View {
                             .accessibilityLabel("已置顶")
                     }
                 }
-                Text(item.lastMessage ?? "还没有消息,去和 TA 说点什么")
+                Text(previewText)
                     .font(.bbCaption)
                     // 未读的会话摘要提到正文色:列表轻重一眼可辨;已读退回灰褐。
                     .foregroundStyle(item.unreadCount > 0 ? Color.bbInk : Color.bbSubtext)
@@ -73,6 +74,14 @@ struct ConversationRowView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+
+    private var previewText: String {
+        let trimmed = item.lastMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        return item.messageCount > 0 ? "[图片或贴纸]" : "还没有消息，去和 TA 说点什么"
     }
 
     @ViewBuilder
@@ -176,7 +185,7 @@ extension ConversationListStore.Item {
             userProfileId: UUID().uuidString,
             userProfileName: "身份",
             title: nil,
-            lastMessage: "周末去的那家茶馆,下次一起去吧",
+            lastMessage: "周末去的那家茶馆，下次一起去吧",
             updatedAt: .now,
             messageCount: 12,
             pinnedAt: pinned ? .now : nil,
