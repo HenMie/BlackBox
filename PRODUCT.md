@@ -59,7 +59,11 @@ chat tool with a settings page.
 
 ## Capabilities and Constraints
 
-- iOS stack: Swift 6, SwiftUI, iOS 26 minimum; `ios/project.yml` (XcodeGen) is
+- iOS stack: Swift 6, SwiftUI, iOS 26 minimum with iOS 27 HIG & Liquid Glass
+  conformance (native `.glassEffect` floating chrome, `ConcentricRectangle`
+  nested geometry, `.sidebarAdaptable` tab bar, `horizontalSizeClass`-driven
+  readable-width adaptivity, hardware keyboard shortcuts, and Increase Contrast
+  / Reduce Transparency color support); `ios/project.yml` (XcodeGen) is
   the single source of truth for the Xcode project. Local SPM packages:
   DesignSystem, Networking, Persistence; MarkdownUI for diary detail
   rendering.

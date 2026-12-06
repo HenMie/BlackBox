@@ -57,15 +57,16 @@
   曾被用户指出偏下后改为此法;
 - 圆角与裁切由 iOS 系统蒙版处理,图标本体为满幅方形,**无自带圆角**。
 
-## 3. 变体
+## 3. 变体与分层图标（Icon Composer `.icon`）
 
 | 变体 | 文件 | 构成 |
 | --- | --- | --- |
 | default | `AppIcon.png` | 陶土 `#A95536` 底 + 米白 `#FAF7F2` 字 |
 | dark | `AppIcon-Dark.png` | 暖深灰 `#1C1A17` 底 + 浅陶土 `#D98F6B` 字 |
 | tinted | `AppIcon-Tinted.png` | 浅色主图按亮度转灰阶(脚本自动),系统上色 |
+| Liquid Glass 分层包（iOS 26+/27） | `ios/BlackBox/AppIcon.icon/` | `icon.json`（fill + 镜面/玻璃分层）+ `Assets/seal-xia.svg`（统一顺时针绕向手工矢量「匣」），支持 Default / Dark / Tinted / Clear 动态镜面高光与视差 |
 
-单尺寸 1024²,系统自行降采样,无遗留尺寸表。
+`Assets.xcassets/AppIcon.appiconset/` 与 `AppIcon.icon` 并存：`AppIcon.icon` 由 XcodeGen 自动纳入资源并供 iOS 26+/27 系统渲染分层 Liquid Glass 图标，单尺寸 1024² PNG 资产目录继续满足 `scripts/archive-ios.sh` 门禁与旧版回退。
 
 ## 4. 落库流程
 

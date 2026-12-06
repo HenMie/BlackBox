@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-09-07T00:00:00Z",
+  "generatedAt": "2026-12-06T23:55:00+08:00",
   "title": "Design System: BlackBox",
   "extensions": {
     "colorMeta": {
@@ -15,6 +15,12 @@
         "displayName": "苔绿 Moss",
         "canonical": "#7A8B6F",
         "tonalRamp": ["oklch(15% 0.015 133.2)", "oklch(26% 0.046 133.2)", "oklch(38% 0.046 133.2)", "oklch(49% 0.046 133.2)", "oklch(61% 0.046 133.2)", "oklch(72% 0.046 133.2)", "oklch(84% 0.046 133.2)", "oklch(95% 0.009 133.2)"]
+      },
+      "clay-red": {
+        "role": "tertiary",
+        "displayName": "陶红 Clay Red",
+        "canonical": "#A23E2B",
+        "tonalRamp": ["oklch(15% 0.046 31.2)", "oklch(26% 0.132 31.2)", "oklch(38% 0.132 31.2)", "oklch(49% 0.132 31.2)", "oklch(61% 0.132 31.2)", "oklch(72% 0.132 31.2)", "oklch(84% 0.132 31.2)", "oklch(95% 0.026 31.2)"]
       },
       "ink": {
         "role": "neutral",
@@ -31,36 +37,42 @@
       "grey-brown": {
         "role": "neutral",
         "displayName": "灰褐 Grey Brown",
-        "canonical": "#746B64",
-        "tonalRamp": ["oklch(15% 0.006 61.2)", "oklch(26% 0.017 61.2)", "oklch(38% 0.017 61.2)", "oklch(49% 0.017 61.2)", "oklch(61% 0.017 61.2)", "oklch(72% 0.017 61.2)", "oklch(84% 0.017 61.2)", "oklch(95% 0.003 61.2)"]
+        "canonical": "#635B55",
+        "tonalRamp": ["oklch(15% 0.006 60.8)", "oklch(26% 0.016 60.8)", "oklch(38% 0.016 60.8)", "oklch(49% 0.016 60.8)", "oklch(61% 0.016 60.8)", "oklch(72% 0.016 60.8)", "oklch(84% 0.016 60.8)", "oklch(95% 0.003 60.8)"]
       },
-      "clay-red": {
-        "role": "tertiary",
-        "displayName": "陶红 Clay Red",
-        "canonical": "#B0523F",
-        "tonalRamp": ["oklch(15% 0.042 32.9)", "oklch(26% 0.127 32.9)", "oklch(38% 0.127 32.9)", "oklch(49% 0.127 32.9)", "oklch(61% 0.127 32.9)", "oklch(72% 0.127 32.9)", "oklch(84% 0.127 32.9)", "oklch(95% 0.025 32.9)"]
+      "hairline": {
+        "role": "neutral",
+        "displayName": "极浅暖灰 Hairline",
+        "canonical": "#E8E2D9",
+        "tonalRamp": ["oklch(15% 0.004 75.0)", "oklch(26% 0.012 75.0)", "oklch(38% 0.012 75.0)", "oklch(49% 0.012 75.0)", "oklch(61% 0.012 75.0)", "oklch(72% 0.012 75.0)", "oklch(84% 0.012 75.0)", "oklch(95% 0.004 75.0)"]
       }
     },
     "typographyMeta": {
-      "display": { "displayName": "Display", "purpose": "伙伴主页名字等大标题,少用。" },
-      "title": { "displayName": "Title", "purpose": "顶部栏伙伴名字。" },
-      "list-title": { "displayName": "List Title", "purpose": "会话列表标题、空状态标题、行动按钮文字。" },
-      "body": { "displayName": "Body", "purpose": "消息正文,1.45 行高是长文阅读硬指标。" },
-      "caption": { "displayName": "Caption", "purpose": "时间、消耗、记忆提示等元信息,永远配灰褐色。" }
+      "display": { "displayName": "Display", "purpose": "伙伴主页名字、用量主数字等大标题，少用。" },
+      "title": { "displayName": "Title", "purpose": "顶部栏伙伴名字与主按钮文字。" },
+      "list-title": { "displayName": "List Title", "purpose": "会话列表标题、空状态标题、卡片标题。" },
+      "body": { "displayName": "Body", "purpose": "消息正文与日记正文，1.45 行高是长文阅读硬指标。" },
+      "caption": { "displayName": "Caption", "purpose": "时间、消耗、记忆提示与禁用按钮文案，永远配灰褐色。" }
     },
     "shadows": [
-      { "name": "toast-lift", "value": "0 2px 8px rgba(43, 38, 34, 0.08)", "purpose": "Toast 等浮层胶囊的唯一许可投影,把浮层从纸面上轻轻托起。" }
+      { "name": "web-toast-lift", "value": "0 2px 8px rgba(43, 38, 34, 0.08)", "purpose": "仅用于 Web 管理端悬浮胶囊；iOS 原生端由 Liquid Glass (.glassEffect) 表达悬浮层。" }
     ],
     "motion": [
-      { "name": "spring-standard", "value": "cubic-bezier(0.35, 1.1, 0.4, 1) / 0.25-0.4s", "purpose": "全部动效的基调:弹簧动画,时长 0.25-0.4s,无线性硬切。" },
-      { "name": "toast-enter", "value": "spring 0.3s", "purpose": "Toast 从顶部落位;减弱动效时降级为淡入淡出。" },
-      { "name": "stream-fade", "value": "fade-in per segment", "purpose": "流式回复逐段淡入,像有人在写而不是打印机在吐。" },
-      { "name": "zoom-nav", "value": "system .zoom navigation transition", "purpose": "聊天页头像 → 伙伴主页:头像放大展开成主页,像翻开 TA 的笔记本。" },
-      { "name": "message-grow", "value": "spring 0.3s, move+fade+scale(0.92)", "purpose": "新消息从输入栏方向长出来;历史分页插入的行不吃定向转场。" },
-      { "name": "staggered-entrance", "value": "spring 0.5s, 50ms steps", "purpose": "空态元素与伙伴主页区块首次出现错落入场。" },
-      { "name": "halo-breathe", "value": "ease-in-out 2.8s repeatForever, scale 1.0-1.05", "purpose": "伙伴主页杏茶光环的慢呼吸;减弱动效时常亮。" },
-      { "name": "haptics", "value": "impact(light) on send; success on stream done", "purpose": "发送 = 轻点触;一轮流式落地 = 成功轻触。" },
-      { "name": "reduce-motion", "value": "opacity-only", "purpose": "系统减弱动效打开时,所有装饰性动效降级为简单淡入淡出(硬要求)。" }
+      { "name": "spring-standard", "value": "cubic-bezier(0.35, 1.1, 0.4, 1) / 0.25-0.4s", "purpose": "全部动效的基调：弹簧动画，时长 0.25-0.4s，无线性硬切。" },
+      { "name": "toast-enter", "value": "spring 0.3s + VoiceOver announcement", "purpose": "Liquid Glass Toast 从顶部落位并主动向 VoiceOver 播报；减弱动效时降级为淡入淡出。" },
+      { "name": "stream-fade", "value": "fade-in per segment", "purpose": "流式回复逐段淡入，像有人在写而不是打印机在吐。" },
+      { "name": "zoom-nav", "value": "system .zoom navigation transition", "purpose": "聊天页头像 → 伙伴主页：头像放大展开成主页，像翻开 TA 的笔记本。" },
+      { "name": "message-grow", "value": "spring 0.3s, move+fade+scale(0.92)", "purpose": "新消息从悬浮玻璃输入栏方向长出来；历史分页插入的行不吃定向转场。" },
+      { "name": "staggered-entrance", "value": "spring 0.5s, 50ms steps on loaded", "purpose": "空态与伙伴主页区块在数据加载完成后错落入场。" },
+      { "name": "halo-breathe", "value": "ease-in-out 2.8s repeatForever, scale 1.0-1.05", "purpose": "伙伴主页杏茶光环的慢呼吸；减弱动效时常亮。" },
+      { "name": "haptics", "value": "sensoryFeedback (.impact/.selection/.success/.warning)", "purpose": "发送、流式落地、点赞、选日与保存删除各有克制轻触觉反馈。" },
+      { "name": "reduce-motion", "value": "opacity-only or instant", "purpose": "系统减弱动态效果打开时，所有装饰性动效降级为淡入淡出或瞬时到位（硬要求）。" }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "375px-440px (iPhone & iPad Slide Over)" },
+      { "name": "form-readable", "value": "520px max centered measure (Auth / Setup / Focused Forms)" },
+      { "name": "reading-readable", "value": "760px max centered measure (Chat / Moments / Diary / Calendar / Lists)" },
+      { "name": "regular-wide", "value": "834px-1366px (iPad Portrait / Landscape & Resizable Windows)" }
     ]
   },
   "components": [
@@ -68,47 +80,55 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "杏茶实心胶囊主按钮,全宽 50px 高,禁用/加载时降至 55% 不透明度。",
-      "html": "<button class=\"ds-btn-primary\">登录</button>",
-      "css": ".ds-btn-primary { display: block; width: 100%; height: 50px; padding: 0 24px; border: none; border-radius: 999px; background: #A95536; color: #FFFFFF; font: 600 17px/1.3 -apple-system, 'PingFang SC', sans-serif; cursor: pointer; transition: opacity 0.25s, background 0.25s; } .ds-btn-primary:hover { background: #8F472E; } .ds-btn-primary:focus-visible { outline: 2px solid #A95536; outline-offset: 3px; } .ds-btn-primary:active { opacity: 0.85; } .ds-btn-primary:disabled { opacity: 0.55; cursor: default; }"
+      "description": "杏茶实心胶囊主按钮，minHeight 50px 随动态字体弹性增高；禁用态采用高对比中性暖灰底+灰褐字（AA ≥ 4.5:1）。",
+      "html": "<div style=\"display:flex;gap:12px;flex-wrap:wrap;\"><button class=\"ds-btn-primary\">登录</button><button class=\"ds-btn-primary\" disabled>登录</button></div>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; min-width: 140px; min-height: 50px; padding: 13px 24px; border: none; border-radius: 999px; background: #A95536; color: #FFFFFF; font: 600 17px/1.3 -apple-system, 'PingFang SC', sans-serif; cursor: pointer; transition: background 0.25s, transform 0.2s; } .ds-btn-primary:hover:not(:disabled) { background: #8E4429; } .ds-btn-primary:focus-visible { outline: 2px solid #A95536; outline-offset: 3px; } .ds-btn-primary:active:not(:disabled) { transform: scale(0.985); } .ds-btn-primary:disabled { background: #E8E2D9; color: #635B55; cursor: default; }"
     },
     {
       "name": "Chat Bubble — Outgoing",
       "kind": "custom",
       "refersTo": "bubble-outgoing",
-      "description": "我的气泡:杏茶 15% 淡染底 + 墨灰文字,18px 连续圆角,右对齐使用。",
-      "html": "<div class=\"ds-bubble ds-bubble-out\">还不错,下午喝了一杯杏茶。</div>",
+      "description": "我的气泡：杏茶 15% 淡染底 + 墨灰文字，18px 连续圆角，内容层绝不上玻璃。",
+      "html": "<div class=\"ds-bubble-out\">还不错，下午喝了一杯杏茶。</div>",
       "css": ".ds-bubble-out { display: inline-block; max-width: 78%; padding: 10px 14px; border-radius: 18px; background: rgba(169, 85, 54, 0.15); color: #2B2622; font: 400 17px/1.45 -apple-system, 'PingFang SC', sans-serif; }"
     },
     {
       "name": "Chat Bubble — Incoming",
       "kind": "custom",
       "refersTo": "bubble-incoming",
-      "description": "TA 的气泡:暖白纯色 + 墨灰文字,消息流不用玻璃。",
-      "html": "<div class=\"ds-bubble ds-bubble-in\">今天过得怎么样?</div>",
+      "description": "TA 的气泡：暖白纯色 + 墨灰文字 + 0.5pt 发丝线内描边，消息流不用玻璃。",
+      "html": "<div class=\"ds-bubble-in\">今天过得怎么样？</div>",
       "css": ".ds-bubble-in { display: inline-block; max-width: 78%; padding: 10px 14px; border-radius: 18px; background: #FFFFFF; border: 0.5px solid #E8E2D9; color: #2B2622; font: 400 17px/1.45 -apple-system, 'PingFang SC', sans-serif; }"
     },
     {
-      "name": "Toast",
+      "name": "Floating Glass Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "悬浮于消息流之上的 Liquid Glass 输入栏（24px 连续圆角），按钮命中区域 ≥ 44×44px。",
+      "html": "<div class=\"ds-composer\"><div class=\"ds-composer-input\">和 TA 说点什么…</div><div class=\"ds-composer-bar\"><span class=\"ds-composer-pill\">默认模型</span><button class=\"ds-composer-send\" aria-label=\"发送\">↑</button></div></div>",
+      "css": ".ds-composer { width: 100%; max-width: 420px; border-radius: 24px; padding: 10px 12px 8px; background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(20px) saturate(140%); border: 0.5px solid rgba(232, 226, 217, 0.9); font-family: -apple-system, 'PingFang SC', sans-serif; } .ds-composer-input { font-size: 17px; line-height: 1.45; color: #635B55; padding: 2px 4px 8px; } .ds-composer-bar { display: flex; align-items: center; justify-content: space-between; } .ds-composer-pill { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border-radius: 999px; background: rgba(250, 247, 242, 0.88); border: 0.5px solid #E8E2D9; color: #635B55; font-size: 13px; } .ds-composer-send { width: 34px; height: 34px; border-radius: 999px; border: none; background: #A95536; color: #FFFFFF; font-size: 16px; font-weight: 600; cursor: pointer; }"
+    },
+    {
+      "name": "Liquid Glass Toast",
       "kind": "custom",
       "refersTo": "toast",
-      "description": "顶部轻量反馈胶囊,图标 + 13px 文案,约 2.4s 自动消失;唯一带极淡投影的元素。",
-      "html": "<div class=\"ds-toast\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"7\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M5 8.2l2 2 4-4.4\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>已删除</div>",
-      "css": ".ds-toast { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: #FFFFFF; color: #2B2622; font: 400 13px/1.35 -apple-system, 'PingFang SC', sans-serif; box-shadow: 0 2px 8px rgba(43, 38, 34, 0.08); } .ds-toast svg { flex: none; }"
+      "description": "顶部悬浮 Liquid Glass 轻反馈胶囊，支持 VoiceOver 播报与点按关闭，降低透明度时回退为暖白卡片。",
+      "html": "<div class=\"ds-toast\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"7\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M5 8.2l2 2 4-4.4\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>已保存</div>",
+      "css": ".ds-toast { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(18px) saturate(140%); border: 0.5px solid rgba(232, 226, 217, 0.85); color: #2B2622; font: 400 13px/1.35 -apple-system, 'PingFang SC', sans-serif; box-shadow: 0 2px 8px rgba(43, 38, 34, 0.08); } .ds-toast svg { flex: none; }"
     },
     {
       "name": "Inline Error",
       "kind": "custom",
       "refersTo": "inline-error",
-      "description": "行内错误条:陶红 8% 底 + 图标与文案同现,不做颜色单通道。",
+      "description": "行内错误条：陶红 8% 底 + 图标与文案同现，模态 Sheet 提交失败时就地呈现。",
       "html": "<div class=\"ds-inline-error\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 16 16\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8 1a7 7 0 100 14A7 7 0 008 1zm-.75 4a.75.75 0 011.5 0v3.5a.75.75 0 01-1.5 0V5zM8 12a.9.9 0 110-1.8A.9.9 0 018 12z\"/></svg><span>邮箱或密码不对</span></div>",
-      "css": ".ds-inline-error { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(176, 82, 63, 0.08); color: #B0523F; font: 400 13px/1.35 -apple-system, 'PingFang SC', sans-serif; } .ds-inline-error svg { flex: none; align-self: center; }"
+      "css": ".ds-inline-error { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(162, 62, 43, 0.08); color: #A23E2B; font: 400 13px/1.35 -apple-system, 'PingFang SC', sans-serif; } .ds-inline-error svg { flex: none; align-self: center; }"
     },
     {
       "name": "Avatar — Fallback",
       "kind": "custom",
       "refersTo": "avatar-fallback",
-      "description": "无图头像兜底:正圆 + 首字 + 杏茶淡染底。",
+      "description": "无图头像兜底：正圆 + 首字 + 杏茶淡染底。",
       "html": "<div class=\"ds-avatar\">小</div>",
       "css": ".ds-avatar { width: 44px; height: 44px; border-radius: 50%; background: rgba(169, 85, 54, 0.15); color: #A95536; display: flex; align-items: center; justify-content: center; font: 500 18px/1 -apple-system, 'PingFang SC', sans-serif; }"
     },
@@ -116,48 +136,49 @@
       "name": "Empty State",
       "kind": "custom",
       "refersTo": "empty-state",
-      "description": "空状态:淡符号 + 一句话标题 + 一句说明 + 可选文字行动按钮,不说教。",
-      "html": "<div class=\"ds-empty\"><svg class=\"ds-empty-icon\" width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><path d=\"M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3z\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/></svg><div class=\"ds-empty-title\">这里还空着,TA 在等你</div><div class=\"ds-empty-msg\">去创建你的第一个伙伴吧</div><button class=\"ds-empty-action\">创建伙伴</button></div>",
-      "css": ".ds-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px; background: #FAF7F2; text-align: center; font-family: -apple-system, 'PingFang SC', sans-serif; } .ds-empty-icon { color: rgba(169, 85, 54, 0.18); } .ds-empty-title { font-size: 16px; font-weight: 500; color: #2B2622; } .ds-empty-msg { font-size: 13px; color: #746B64; } .ds-empty-action { margin-top: 6px; border: none; background: none; padding: 4px 8px; color: #A95536; font: 500 16px/1.35 inherit; cursor: pointer; border-radius: 8px; } .ds-empty-action:focus-visible { outline: 2px solid #A95536; outline-offset: 2px; } .ds-empty-action:hover { background: rgba(169, 85, 54, 0.08); }"
+      "description": "空状态：淡符号 + 一句话标题 + 一句说明 + ≥ 44px 文字行动按钮，不说教。",
+      "html": "<div class=\"ds-empty\"><svg class=\"ds-empty-icon\" width=\"28\" height=\"28\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><path d=\"M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3z\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\"/></svg><div class=\"ds-empty-title\">这里还空着，TA 在等你</div><div class=\"ds-empty-msg\">去创建你的第一个伙伴吧</div><button class=\"ds-empty-action\">创建伙伴</button></div>",
+      "css": ".ds-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px; background: #FAF7F2; text-align: center; font-family: -apple-system, 'PingFang SC', sans-serif; } .ds-empty-icon { color: rgba(169, 85, 54, 0.18); } .ds-empty-title { font-size: 16px; font-weight: 500; color: #2B2622; } .ds-empty-msg { font-size: 13px; color: #635B55; } .ds-empty-action { margin-top: 6px; min-height: 44px; border: none; background: none; padding: 8px 16px; color: #A95536; font: 500 16px/1.35 inherit; cursor: pointer; border-radius: 10px; } .ds-empty-action:focus-visible { outline: 2px solid #A95536; outline-offset: 2px; } .ds-empty-action:hover { background: rgba(169, 85, 54, 0.08); }"
     }
   ],
   "narrative": {
-    "northStar": "装帧素雅的笔记本(The Quiet Notebook)",
-    "overview": "BlackBox 是一个长期陪伴的关系型对话产品,视觉系统像一本装帧素雅的笔记本:信息密度宁低勿高,留白是功能而不是浪费。温暖来自色彩(杏茶)和圆角,可信来自一致与透明——状态、记忆、消耗永远如实呈现,不用颜色遮掩,也不靠装饰性主题撑气场。\n\n材质纪律是系统的骨架:底层是纯色纸面,Liquid Glass 只留给导航栏、输入栏、Tab 栏和弹层,消息流本身不用玻璃。阴影几乎不用,层级靠材质和留白区分。动效是呼吸不是表演:全部弹簧动画(0.25-0.4s),流式回复逐段淡入;系统减弱动效打开时,装饰性动效一律降级为淡入淡出。\n\n标志性时刻有三个:聊天页顶栏头像 tap 进伙伴主页用系统 zoom 转场(头像放大展开成主页,像翻开 TA 的笔记本);新消息从输入栏方向\"长\"出来(上浮 + 淡入 + 角落展开);发送与流式落地各有一次轻触觉反馈。页面与区块首次出现错落入场(50ms 步进),伙伴主页的杏茶光环带 2.8s 慢呼吸。",
+    "northStar": "冬日茶室里的浮光素笺（Warm Paper Beneath Liquid Glass）",
+    "overview": "黑匣子是一个长期陪伴的关系型对话与陪伴产品，视觉体验优先服务于继续对话、阅读近况与维系连续记忆：层级清楚、触达自然、留白克制、日常久看而不疲倦。温暖来自低饱和的杏茶陶土与纸面呼吸感；可信来自状态、记忆、消耗与错误恢复路径的明确呈现。\n\n材质纪律是整套系统对齐 iOS 27 HIG 的骨架：底层内容画布坚持纯色暖纸（#FAF7F2 / #1C1A17），Apple 的原生 Liquid Glass（.glassEffect、系统导航栏、悬浮输入栏、可折叠 Tab 栏与半屏弹层）严格留给悬浮控制与导航层，绝不侵占消息流、卡片与列表内容。系统不再覆盖导航栏底色（禁用已废弃的 .toolbarBackground(_:for:)），让系统透明度滑块、边缘扩散与高光折射自然生效。动效是呼吸而非表演：全部弹簧动画（0.25–0.4s），流式回复逐段淡入；开启「减弱动态效果」时装饰性动效一律降级为淡入淡出或瞬时到位。\n\n标志性时刻有三个：聊天页顶栏头像点按进伙伴主页走系统 .zoom 共享元素转场；新消息从悬浮玻璃输入栏下方柔和上浮长出；发送、流式落地、点赞与关键保存均伴随克制的 .sensoryFeedback 轻触觉反馈。页面与区块按数据加载完成时机错落入场（50ms 步进），伙伴主页的杏茶光环以 2.8s 慢呼吸。",
     "keyCharacteristics": [
-      "杏茶暖调纸面 + 单一陶土杏点缀,每屏主色不超过 2 处装饰性使用",
-      "Liquid Glass 只做导航/输入栏/弹层,内容区保持纯色纸感",
-      "深色模式是重新设计的暖深灰,不是浅色的简单反色",
-      "系统字体 + 动态字体,数字等宽,可信感来自\"不装\"",
-      "关键状态双通道表达:图标/符号 + 文案,绝不只靠颜色",
-      "品牌签名是极淡的 ✦(透明度 ≤20%),只做页脚落款,不做主视觉"
+      "杏茶暖调纸面 + 单一陶土杏点缀，每屏主色装饰性出现不超过 2 处",
+      "原生 iOS 27 Liquid Glass 严格限定在导航栏、悬浮输入栏、Tab 栏、轻浮层与半屏弹层，内容区保持纯色纸感",
+      "深色模式是逐 token 定值的暖深灰（#1C1A17），并配备高对比度（Increase Contrast）与降低透明度（Reduce Transparency）回退方案",
+      "全套系统动态字体（Dynamic Type）+ 同心圆角几何（ConcentricRectangle）+ ≥ 44×44pt 触控底线",
+      "关键状态双通道表达：图形/符号 + 文案，绝不只靠颜色",
+      "品牌签名是极淡的 ✦（透明度 ≤ 20%），只做页脚与空态落款，不做主视觉"
     ],
     "rules": [
-      { "name": "The Two-Touch Rule(主色克制纪律)", "body": "每屏主色的装饰性出现不超过 2 处(如:发送按钮 + 自己的气泡)。功能性状态豁免此纪律:未读数字胶囊、流式呼吸点、开关 tint、选中态是功能不是装饰。", "section": "colors" },
-      { "name": "The Dual-Channel Rule(不靠颜色单通道)", "body": "在线 = 圆点 + 文字;错误 = 图标 + 文案;记忆召回 = ✦ + 文字。任何关键状态去掉颜色后必须仍然成立。", "section": "colors" },
-      { "name": "The Warm Dark Rule(深色不是反色)", "body": "深色模式逐 token 定值(暖深灰底、杏茶提亮),禁止机械反色或纯黑背景。", "section": "colors" },
-      { "name": "The No-Costume Rule(不装原则)", "body": "只用系统字体。任何\"品牌字体\"提案默认拒绝;个性靠色彩、圆角和留白表达。", "section": "typography" },
-      { "name": "The Quiet Metadata Rule(元信息退后)", "body": "时间/消耗/记忆提示一律 13px + 灰褐,不做主色变体、不加粗、不上主色。", "section": "typography" },
-      { "name": "The Glass Discipline(材质分层纪律)", "body": "Liquid Glass 只属于导航栏、输入栏、Tab 栏和弹层。消息流、卡片、列表项保持纯色——内容一上玻璃,笔记本就变成了控制台。", "section": "elevation" }
+      { "name": "The Two-Touch Rule（主色克制纪律）", "body": "每屏主色的装饰性出现不超过 2 处（如：发送按钮 + 自己的气泡）；且每张卡片/页面只保留一颗主按钮。功能性状态豁免此纪律：未读数字胶囊、流式呼吸点、开关 tint、选中态是功能不是装饰。", "section": "colors" },
+      { "name": "The Dual-Channel Rule（不靠颜色单通道）", "body": "在线 = 圆点 + 文字；错误 = 图标 + 文案；日历事件 = 区分形状（心形/星形/圆点）+ 当日详情文案；记忆召回 = ✦ + 文字。任何关键状态去掉颜色后必须仍然成立。", "section": "colors" },
+      { "name": "The Warm Dark & Contrast Rule（暖深与高对比纪律）", "body": "深色模式与增强对比度模式均逐 token 定值，禁止机械反色或纯黑背景；降低透明度（Reduce Transparency）开启时，所有 .glassEffect 浮层回退至纯色暖白/暖灰卡片 + 0.5pt 发丝线。", "section": "colors" },
+      { "name": "The No-Costume Rule（不装原则）", "body": "只用系统字体。任何「品牌字体」提案默认拒绝；个性靠色彩、同心圆角、材质分层与留白表达。", "section": "typography" },
+      { "name": "The Fluid Floor Rule（弹性底线原则）", "body": "严禁对承载正文或按钮文字的控件写死 .frame(height:) 或 .font(.system(size:))；最低字号不低于 11pt（.caption2），最低触控命中面积不低于 44×44pt。", "section": "typography" },
+      { "name": "The Glass Discipline（材质分层纪律）", "body": "Liquid Glass 只属于导航栏、悬浮输入栏、Tab 栏、轻浮层与弹层。消息流、卡片、列表项保持纯色——内容一上玻璃，素笺就变成了控制台；且绝不把玻璃叠在玻璃上。", "section": "elevation" },
+      { "name": "The No-Override Bar Rule（系统栏不覆写纪律）", "body": "严禁使用 iOS 27 已废弃的 .toolbarBackground(_:for:) 强涂导航栏底色或旧 .regularMaterial；工具栏动作使用系统语义角色（Button(role: .close) / Button(role: .confirm) / .cancellationAction / .confirmationAction）并依托 .tint(Color.bbAccent)。", "section": "elevation" },
+      { "name": "The Concentricity Rule（同心圆角纪律）", "body": "容器内嵌子元素不得随意手写冲突圆角；外容器挂 .containerShape，内容器走 ConcentricRectangle 或满足 R_inner = max(8, R_outer - padding)。", "section": "shapes" }
     ],
     "dos": [
-      "Do 浅色优先设计,再为深色模式逐 token 定值(暖深灰 #1C1A17,不反色、不纯黑)。",
-      "Do 暖白气泡/卡片/玻璃输入栏落在暖米白底上时,勾 0.5pt 发丝线(#E8E2D9);勾边与阴影二选一。",
-      "Do 消息流按\"同侧成簇\"排布:簇内收紧、簇间松开,TA 头像只落簇尾。",
-      "Do 每屏主色装饰性使用控制在 2 处以内;状态用途(未读、呼吸点、开关、选中、置顶淡染)不计入。",
-      "Do 关键状态永远双通道:图标/符号 + 文案,颜色只是加成。",
-      "Do 元信息(时间、消耗、记忆提示)统一 13px + 灰褐。",
-      "Do 动效只用 0.25–0.4s 弹簧动画;流式回复逐段淡入;尊重系统\"减弱动效\"并降级为淡入淡出。",
-      "Do 把 ✦ 当作页脚落款:启动页、空状态、加载动画三处,透明度 ≤20%。",
-      "Do 按 130% 动态字重验收布局,数字一律等宽。"
+      "Do 浅色优先设计，并为深色模式与增强对比度（Increase Contrast）逐 token 定值，确保浅/深/高对比全量满足 WCAG AA。",
+      "Do 在悬浮导航、输入栏、Toast、贴纸推荐条与半屏弹层使用原生 Liquid Glass（.glassEffect），并在 accessibilityReduceTransparency 开启时平滑回退到暖纸卡片 + 0.5pt 发丝线。",
+      "Do 为所有外层卡片声明 .containerShape 并用 ConcentricRectangle 保证嵌套同心圆角；暖白内容卡落在暖米白底上时勾 0.5pt 发丝线。",
+      "Do 保证所有可交互控件命中区域 ≥ 44×44pt，承载文本的按钮与输入框使用 minHeight 而非固定 height。",
+      "Do 关键状态永远双通道（图形/符号 + 文案），日历多事件区分几何图形，所有动态数值/时间/Token 统一 .monospacedDigit()。",
+      "Do 为所有可编辑/提交中的 Sheet 配置 .interactiveDismissDisabled、显式关闭按钮与弹层内 BBInlineError。",
+      "Do 用 horizontalSizeClass 与 520pt/760pt 可读宽度约束适配 iPhone、iPad 与可缩放窗口，并补全常用 .keyboardShortcut。",
+      "Do 尊重系统「减弱动态效果」，并在聊天发送、流式落地、点赞、选日与保存等关键节点提供克制的 .sensoryFeedback。"
     ],
     "donts": [
-      "Don't 在消息流、卡片或列表项上使用玻璃材质——玻璃只给导航/输入栏/弹层。",
-      "Don't 引入自定义字体、品牌字体或 bold 字重的 SF Symbols。",
-      "Don't 用 emoji 当页面文案或状态图标;语义符号保持极简线条。",
-      "Don't 给 Toast 以外的元素加投影;不用阴影堆层级。",
-      "Don't 让错误、成功等语义色大面积铺底或单独靠颜色表达。",
-      "Don't 把 ✦ 放大、加粗或做成 logo 墙;它永远是淡的、小的。",
+      "Don't 在消息流、卡片或列表项等正文内容层使用玻璃材质，也不把玻璃叠在玻璃上。",
+      "Don't 使用已废弃的 .toolbarBackground(_:for:) 强涂导航栏底色，或用旧 .regularMaterial 替代 .glassEffect。",
+      "Don't 把不透明 Color.bbBackground 整面覆盖到 .medium 半屏 Liquid Glass Sheet 上。",
+      "Don't 在 Button 内嵌套 Button、用 .onTapGesture 替代可访问按钮、或把错误 Toast 挂在被当前 Sheet 遮住的父视图上。",
+      "Don't 在容器外层写无效的 .listRowBackground / .listRowSeparatorTint，或对 TextEditor 漏加 .scrollContentBackground(.hidden)。",
+      "Don't 引入自定义字体、粗体 SF Symbols、emoji 充当状态图标、或把后台管道术语（如「通知已提交 Bark」「已同步到记忆」）暴露在正常社交信息流中。",
       "Don't 做紫白 AI 风、霓虹、重玻璃拟态或对微信/Instagram 的视觉克隆。"
     ]
   }
