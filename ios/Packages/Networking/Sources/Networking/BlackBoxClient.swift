@@ -1106,18 +1106,36 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 记忆列表。上游可能夹带已作废(state = invalidated)的条目,调用方自行过滤。
+    /// 记忆列表（支持可选服务端搜索 `q`）。上游可能夹带已作废(state = invalidated)的条目,调用方自行过滤。
     public func listMemories(
         characterId: String,
         limit: Int32? = nil,
-        offset: Int32? = nil
+        offset: Int32? = nil,
+        q: String? = nil
     ) async throws -> Components.Schemas.MemoryListResponse {
         let output = try await client.listMemories(.init(
             path: .init(characterId: characterId),
-            query: .init(limit: limit, offset: offset)
+            query: .init(q: q, limit: limit, offset: offset)
         ))
         switch output {
         case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 修改/纠偏一条事实记忆正文（PATCH `text`；observation 派生记忆上游会以 400 拒绝）。
+    public func updateMemoryText(characterId: String, memoryId: String, text: String) async throws {
+        let output = try await client.updateMemory(.init(
+            path: .init(characterId: characterId, resourceId: memoryId),
+            body: .json(.init(text: text))
+        ))
+        switch output {
+        case .ok(_): return
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)

@@ -86,7 +86,8 @@ struct MemoryItem: Identifiable, Equatable {
 
 protocol MemoryTransporting: Sendable {
     func memoryOverview(characterId: String) async throws -> Components.Schemas.MemoryOverviewResponse
-    func listMemories(characterId: String, limit: Int32?, offset: Int32?) async throws -> Components.Schemas.MemoryListResponse
+    func listMemories(characterId: String, limit: Int32?, offset: Int32?, q: String?) async throws -> Components.Schemas.MemoryListResponse
+    func updateMemoryText(characterId: String, memoryId: String, text: String) async throws
     func invalidateMemory(characterId: String, memoryId: String) async throws
     @discardableResult
     func createManualMemory(characterId: String, content: String, userProfileId: String) async throws -> String
@@ -126,6 +127,11 @@ final class MemoryListStore {
     /// 分页状态(仅完整列表模式生效;pageLimit 预览模式始终为 false)。
     private(set) var hasMore = false
     private(set) var isLoadingMore = false
+    /// 服务端搜索状态（仅完整列表模式使用）。
+    private(set) var activeQuery: String = ""
+    private(set) var isSearching = false
+    private(set) var searchError: String?
+    private(set) var searchResultCount: Int = 0
     var toast: BBToastMessage?
 
     init(
@@ -147,6 +153,10 @@ final class MemoryListStore {
         let generation = loadGeneration
         phase = .loading
         isLoadingMore = false
+        isSearching = false
+        searchError = nil
+        activeQuery = ""
+        searchResultCount = 0
         hasMore = false
         nextOffset = 0
         do {
@@ -161,7 +171,7 @@ final class MemoryListStore {
             }
             isMemoryDisabled = false
             let pageSize = pageLimit ?? Self.defaultPageSize
-            let page = try await client.listMemories(characterId: characterId, limit: pageSize, offset: 0)
+            let page = try await client.listMemories(characterId: characterId, limit: pageSize, offset: 0, q: nil)
             guard generation == loadGeneration else { return }
             let rawCount = page.items.count
             items = Self.deduplicated(page.items.compactMap(MemoryItem.init))
@@ -192,11 +202,57 @@ final class MemoryListStore {
         }
     }
 
+    /// 服务端全量搜索（空词恢复完整列表）；失败时就地提示错误，不打断已加载视图。
+    func search(_ rawQuery: String, force: Bool = false) async {
+        guard pageLimit == nil, phase == .loaded, !isMemoryDisabled else { return }
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !force, trimmed == activeQuery, searchError == nil { return }
+        manualRefreshTask?.cancel()
+        manualRefreshTask = nil
+        loadGeneration += 1
+        let generation = loadGeneration
+        activeQuery = trimmed
+        searchError = nil
+        isSearching = true
+        isLoadingMore = false
+        defer {
+            if generation == loadGeneration {
+                isSearching = false
+            }
+        }
+        do {
+            let page = try await client.listMemories(
+                characterId: characterId,
+                limit: Self.defaultPageSize,
+                offset: 0,
+                q: trimmed.isEmpty ? nil : trimmed
+            )
+            guard generation == loadGeneration else { return }
+            let rawCount = page.items.count
+            items = Self.deduplicated(page.items.compactMap(MemoryItem.init))
+            nextOffset = Int32(rawCount)
+            if trimmed.isEmpty {
+                totalCount = Int(page.total)
+                searchResultCount = 0
+                hasMore = rawCount > 0 && Int(nextOffset) < totalCount
+            } else {
+                searchResultCount = Int(page.total)
+                hasMore = rawCount > 0 && Int(nextOffset) < searchResultCount
+            }
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            guard generation == loadGeneration else { return }
+            searchError = "搜索暂时没响应，请重试"
+        }
+    }
+
     /// 完整记忆列表分页加载(预览模式 `pageLimit != nil` 直接返回)。
     /// 按上游原始条目数推进 offset，即使某页全是被过滤掉的 `invalidated` 条目也能顺畅续拉。
     func loadMoreIfAvailable() async {
-        guard pageLimit == nil, phase == .loaded, !isMemoryDisabled, hasMore, !isLoadingMore else { return }
+        guard pageLimit == nil, phase == .loaded, !isMemoryDisabled, !isSearching, hasMore, !isLoadingMore else { return }
         let generation = loadGeneration
+        let query = activeQuery.isEmpty ? nil : activeQuery
         isLoadingMore = true
         defer { isLoadingMore = false }
 
@@ -206,17 +262,23 @@ final class MemoryListStore {
                 let page = try await client.listMemories(
                     characterId: characterId,
                     limit: Self.defaultPageSize,
-                    offset: nextOffset
+                    offset: nextOffset,
+                    q: query
                 )
                 guard generation == loadGeneration else { return }
                 let rawCount = page.items.count
-                totalCount = Int(page.total)
+                let currentTotal = Int(page.total)
+                if query == nil {
+                    totalCount = currentTotal
+                } else {
+                    searchResultCount = currentTotal
+                }
                 guard rawCount > 0 else {
                     hasMore = false
                     return
                 }
                 nextOffset += Int32(rawCount)
-                hasMore = Int(nextOffset) < totalCount
+                hasMore = Int(nextOffset) < currentTotal
                 let fresh = page.items.compactMap(MemoryItem.init).filter { seen.insert($0.id).inserted }
                 if !fresh.isEmpty {
                     items.append(contentsOf: fresh)
@@ -230,12 +292,58 @@ final class MemoryListStore {
         }
     }
 
+    /// 纠偏/修改一条普通事实记忆的正文（派生归纳 `observation` 上游不支持修改）。
+    func edit(_ item: MemoryItem, newText: String) async -> ManualMemorySubmitResult {
+        guard !item.isObservation else {
+            return .failed("自动归纳的记忆暂不支持直接修改")
+        }
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .failed("记忆内容不能为空")
+        }
+        guard trimmed.count <= ManualMemorySheet.maxLength else {
+            return .failed("内容过长，请精简后再保存")
+        }
+        if trimmed == item.text {
+            return .accepted
+        }
+        do {
+            try await client.updateMemoryText(
+                characterId: characterId,
+                memoryId: item.id,
+                text: trimmed
+            )
+            if let index = items.firstIndex(where: { $0.id == item.id }) {
+                items[index] = MemoryItem(
+                    id: item.id,
+                    text: trimmed,
+                    formedAt: item.formedAt,
+                    isObservation: item.isObservation,
+                    profileId: item.profileId,
+                    source: item.source
+                )
+            }
+            toast = BBToastMessage("已更新记忆")
+            return .accepted
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return .failed("登录状态已失效，请重新登录")
+        } catch APIError.http(statusCode: 400, code: _, message: _, retryable: _) {
+            return .failed("这条记忆不支持直接修改")
+        } catch {
+            return .failed("没改成功，请稍后再试")
+        }
+    }
+
     /// 删除(P7:二次确认后执行):PATCH 作废,本地即时移除 + toast。
     func delete(_ item: MemoryItem) async {
         do {
             try await client.invalidateMemory(characterId: characterId, memoryId: item.id)
             items.removeAll { $0.id == item.id }
             totalCount = max(0, totalCount - 1)
+            if !activeQuery.isEmpty {
+                searchResultCount = max(0, searchResultCount - 1)
+            }
             toast = BBToastMessage("已删除")
         } catch APIError.unauthenticated {
             onSessionExpired()
@@ -300,9 +408,10 @@ final class MemoryListStore {
         previousItemCount: Int,
         previousTotalCount: Int
     ) async -> Bool {
+        guard activeQuery.isEmpty else { return true }
         do {
             let pageSize = pageLimit ?? Self.defaultPageSize
-            let page = try await client.listMemories(characterId: characterId, limit: pageSize, offset: 0)
+            let page = try await client.listMemories(characterId: characterId, limit: pageSize, offset: 0, q: nil)
             guard !Task.isCancelled, generation == loadGeneration else { return true }
             let rawCount = page.items.count
             let refreshed = Self.deduplicated(page.items.compactMap(MemoryItem.init))

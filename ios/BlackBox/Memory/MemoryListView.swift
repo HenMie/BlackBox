@@ -13,6 +13,7 @@ struct MemoryListView: View {
 
     @State private var store: MemoryListStore?
     @State private var deleteTarget: MemoryItem?
+    @State private var editTarget: MemoryItem?
     @State private var showManualMemorySheet = false
     @State private var isEnablingMemory = false
     @State private var searchText = ""
@@ -57,7 +58,24 @@ struct MemoryListView: View {
                     return accepted ? .accepted : .failed("没记下来，请检查网络后再试")
                 })
             }
+            .sheet(item: $editTarget) { item in
+                EditMemorySheet(originalText: item.text) { updatedText in
+                    guard let store else {
+                        return .failed("记忆列表还在加载中，请稍后再试")
+                    }
+                    return await store.edit(item, newText: updatedText)
+                }
+            }
             .task { await prepareAndLoad() }
+            .task(id: searchText) {
+                guard let store, store.phase == .loaded, !store.isMemoryDisabled else { return }
+                let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(280))
+                    guard !Task.isCancelled else { return }
+                }
+                await store.search(trimmed)
+            }
             .alert("删除这条记忆？", isPresented: Binding(
                 get: { deleteTarget != nil },
                 set: { if !$0 { deleteTarget = nil } }
@@ -105,7 +123,7 @@ struct MemoryListView: View {
                 ) {
                     Task { await enableMemory() }
                 }
-            } else if let store, !store.items.isEmpty {
+            } else if let store, !store.items.isEmpty || !store.activeQuery.isEmpty || store.isSearching || store.searchError != nil {
                 memoryList(store)
             } else {
                 BBEmptyState(
@@ -139,29 +157,32 @@ struct MemoryListView: View {
         .accessibilityLabel("正在加载记忆")
     }
 
-    private func filteredItems(in store: MemoryListStore) -> [MemoryItem] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return store.items }
-        return store.items.filter { $0.text.localizedCaseInsensitiveContains(query) }
-    }
-
     private func memoryList(_ store: MemoryListStore) -> some View {
-        let displayed = filteredItems(in: store)
+        let isSearchMode = !store.activeQuery.isEmpty
         return List {
             HStack(spacing: 6) {
                 Text("✦")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
                     .accessibilityHidden(true)
-                Text("共同记忆 \(max(store.totalCount, store.items.count)) 条")
-                    .font(.bbCaption)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.bbSubtext)
+                Text(
+                    isSearchMode
+                        ? "找到 \(max(store.searchResultCount, store.items.count)) 条相关记忆"
+                        : "共同记忆 \(max(store.totalCount, store.items.count)) 条"
+                )
+                .font(.bbCaption)
+                .monospacedDigit()
+                .foregroundStyle(Color.bbSubtext)
+                if store.isSearching {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("正在搜索记忆")
+                }
             }
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
 
-            if appState.identity.showsIdentityUI {
+            if appState.identity.showsIdentityUI, !isSearchMode {
                 Text("TA 记得与你所有身份的共同经历")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
@@ -169,56 +190,62 @@ struct MemoryListView: View {
                     .listRowBackground(Color.clear)
             }
 
-            let trimmedQuery = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if displayed.isEmpty, !trimmedQuery.isEmpty {
-                VStack(spacing: 6) {
-                    Text("没找到包含「\(trimmedQuery)」的记忆")
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbSubtext)
-                    if store.hasMore {
-                        Text("下滑加载更多后可扩大范围")
-                            .font(.caption2)
-                            .foregroundStyle(Color.bbSubtext)
+            if let searchError = store.searchError {
+                VStack(alignment: .leading, spacing: 8) {
+                    BBInlineError(searchError)
+                    Button("重试") {
+                        Task { await store.search(searchText, force: true) }
                     }
+                    .font(.bbCaption.weight(.medium))
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
                 }
-                .multilineTextAlignment(.center)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, alignment: .center)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+            } else if store.items.isEmpty, isSearchMode, !store.isSearching {
+                Text("没找到包含「\(store.activeQuery)」的记忆")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
 
-            ForEach(Array(displayed.enumerated()), id: \.element.id) { index, item in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.text)
-                        .bbMessageTextStyle()
-                        .foregroundStyle(Color.bbInk)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    metadataRow(for: item)
-                }
-                .padding(.vertical, 6)
-                .listRowBackground(Color.clear)
-                .listRowSeparatorTint(Color.bbSeparator)
-                .onAppear {
-                    if searchText.isEmpty, index >= store.items.count - 10 {
-                        Task { await store.loadMoreIfAvailable() }
-                    }
-                }
-                .swipeActions(edge: .trailing) {
-                    if !item.isObservation {
-                        Button(role: .destructive) { deleteTarget = item } label: {
-                            Label("删除", systemImage: "trash")
-                        }
-                        .tint(Color.bbDanger)
-                    }
-                }
-                .contextMenu {
-                    if !item.isObservation {
-                        Button(role: .destructive) { deleteTarget = item } label: {
-                            Label("删除", systemImage: "trash")
+            ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
+                memoryRow(item)
+                    .padding(.vertical, 6)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(Color.bbSeparator)
+                    .onAppear {
+                        if index >= store.items.count - 10 {
+                            Task { await store.loadMoreIfAvailable() }
                         }
                     }
-                }
+                    .swipeActions(edge: .trailing) {
+                        if !item.isObservation {
+                            Button(role: .destructive) { deleteTarget = item } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                            .tint(Color.bbDanger)
+                            Button { editTarget = item } label: {
+                                Label("修改", systemImage: "pencil")
+                            }
+                            .tint(Color.bbAccent)
+                        }
+                    }
+                    .contextMenu {
+                        if !item.isObservation {
+                            Button { editTarget = item } label: {
+                                Label("修改记忆", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) { deleteTarget = item } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
             }
 
             if store.isLoadingMore {
@@ -236,8 +263,38 @@ struct MemoryListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .bbReadableWidth(760)
-        .searchable(text: $searchText, prompt: "搜索记忆")
-        .refreshable { await store.load() }
+        .searchable(text: $searchText, prompt: "搜索全部记忆")
+        .refreshable {
+            if store.activeQuery.isEmpty {
+                await store.load()
+            } else {
+                await store.search(store.activeQuery, force: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func memoryRow(_ item: MemoryItem) -> some View {
+        let body = VStack(alignment: .leading, spacing: 6) {
+            Text(item.text)
+                .bbMessageTextStyle()
+                .foregroundStyle(Color.bbInk)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            metadataRow(for: item)
+        }
+        if item.isObservation {
+            body
+        } else {
+            Button {
+                editTarget = item
+            } label: {
+                body
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("点按修改这条记忆")
+        }
     }
 
     @ViewBuilder

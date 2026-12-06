@@ -46,11 +46,14 @@ final class MemoryListStorePaginationTests: XCTestCase {
     private actor StubMemoryTransport: MemoryTransporting {
         let total: Int64
         let rawItems: [Components.Schemas.MemoryListItem]
-        private(set) var recordedRequests: [(limit: Int32?, offset: Int32?)] = []
+        private(set) var recordedRequests: [(limit: Int32?, offset: Int32?, q: String?)] = []
+        private(set) var recordedEdits: [(memoryId: String, text: String)] = []
+        var editError: APIError?
 
-        init(rawItems: [Components.Schemas.MemoryListItem], total: Int64? = nil) {
+        init(rawItems: [Components.Schemas.MemoryListItem], total: Int64? = nil, editError: APIError? = nil) {
             self.rawItems = rawItems
             self.total = total ?? Int64(rawItems.count)
+            self.editError = editError
         }
 
         func memoryOverview(characterId: String) async throws -> Components.Schemas.MemoryOverviewResponse {
@@ -61,13 +64,27 @@ final class MemoryListStorePaginationTests: XCTestCase {
             )
         }
 
-        func listMemories(characterId: String, limit: Int32?, offset: Int32?) async throws -> Components.Schemas.MemoryListResponse {
-            recordedRequests.append((limit: limit, offset: offset))
+        func listMemories(characterId: String, limit: Int32?, offset: Int32?, q: String?) async throws -> Components.Schemas.MemoryListResponse {
+            recordedRequests.append((limit: limit, offset: offset, q: q))
+            let source: [Components.Schemas.MemoryListItem]
+            let reportedTotal: Int64
+            if let q, !q.isEmpty {
+                source = rawItems.filter { ($0.text ?? "").localizedCaseInsensitiveContains(q) }
+                reportedTotal = Int64(source.count)
+            } else {
+                source = rawItems
+                reportedTotal = total
+            }
             let start = max(0, Int(offset ?? 0))
             let count = max(0, Int(limit ?? 50))
-            let end = min(rawItems.count, start + count)
-            let slice = start < end ? Array(rawItems[start..<end]) : []
-            return .init(items: slice, limit: limit, offset: offset, total: total)
+            let end = min(source.count, start + count)
+            let slice = start < end ? Array(source[start..<end]) : []
+            return .init(items: slice, limit: limit, offset: offset, total: reportedTotal)
+        }
+
+        func updateMemoryText(characterId: String, memoryId: String, text: String) async throws {
+            if let editError { throw editError }
+            recordedEdits.append((memoryId: memoryId, text: text))
         }
 
         func invalidateMemory(characterId: String, memoryId: String) async throws {}
@@ -151,5 +168,65 @@ final class MemoryListStorePaginationTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(requests.first?.limit, 3)
         XCTAssertEqual(requests.first?.offset, 0)
+    }
+
+    func testServerSearchQueriesBackendAndRestoresFullList() async {
+        var raw = (1...60).map { makeRawItem(id: "m-\($0)", text: "日常记忆 \($0)") }
+        raw.append(makeRawItem(id: "deep-cat", text: "家里养了一只橘猫叫阿橘"))
+        let transport = StubMemoryTransport(rawItems: raw, total: Int64(raw.count))
+        let store = MemoryListStore(client: transport, characterId: "char-1", onSessionExpired: {})
+
+        await store.load()
+        XCTAssertEqual(store.items.count, 50)
+        XCTAssertFalse(store.items.contains { $0.id == "deep-cat" })
+
+        await store.search("橘猫")
+        XCTAssertEqual(store.activeQuery, "橘猫")
+        XCTAssertEqual(store.searchResultCount, 1)
+        XCTAssertEqual(store.totalCount, 61)
+        XCTAssertEqual(store.items.map(\.id), ["deep-cat"])
+        XCTAssertFalse(store.hasMore)
+
+        await store.search("")
+        XCTAssertEqual(store.activeQuery, "")
+        XCTAssertEqual(store.items.count, 50)
+        XCTAssertTrue(store.hasMore)
+
+        let requests = await transport.recordedRequests
+        XCTAssertEqual(requests.map(\.q), [nil, "橘猫", nil])
+    }
+
+    func testEditMemoryUpdatesTextInPlaceAndRejectsObservation() async {
+        let fact = makeRawItem(id: "m-1", text: "喜欢喝美式")
+        let obs = Components.Schemas.MemoryListItem(
+            createdAt: "2026-09-01T12:00:00Z",
+            factType: "observation",
+            id: "obs-1",
+            state: "valid",
+            text: "偏好苦味饮品"
+        )
+        let transport = StubMemoryTransport(rawItems: [fact, obs], total: 2)
+        let store = MemoryListStore(client: transport, characterId: "char-1", onSessionExpired: {})
+        await store.load()
+
+        let factItem = store.items[0]
+        let obsItem = store.items[1]
+
+        let obsResult = await store.edit(obsItem, newText: "改成别的")
+        if case .failed = obsResult {} else { XCTFail("observation 不应允许修改") }
+
+        let unchangedResult = await store.edit(factItem, newText: "  喜欢喝美式  ")
+        XCTAssertEqual(unchangedResult, .accepted)
+        let editsAfterNoOp = await transport.recordedEdits
+        XCTAssertTrue(editsAfterNoOp.isEmpty)
+
+        let editedResult = await store.edit(factItem, newText: "现在更喜欢拿铁")
+        XCTAssertEqual(editedResult, .accepted)
+        XCTAssertEqual(store.items[0].text, "现在更喜欢拿铁")
+        XCTAssertEqual(store.toast?.text, "已更新记忆")
+        let edits = await transport.recordedEdits
+        XCTAssertEqual(edits.count, 1)
+        XCTAssertEqual(edits.first?.memoryId, "m-1")
+        XCTAssertEqual(edits.first?.text, "现在更喜欢拿铁")
     }
 }

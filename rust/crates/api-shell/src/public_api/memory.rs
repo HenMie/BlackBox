@@ -336,8 +336,15 @@ async fn bank_for_request(
 }
 
 fn push_list_query(query: &ListQuery, output: &mut Vec<(String, String)>) {
+    if let Some(q) = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        output.push(("q".to_string(), q.to_string()));
+    }
     for (name, value) in [
-        ("q", query.q.as_ref()),
         ("tags_match", query.tags_match.as_ref()),
         ("status", query.status.as_ref()),
         ("type", query.operation_type.as_ref()),
@@ -529,6 +536,7 @@ pub async fn query_memory(
     tag = "memory",
     params(
         ("character_id" = Uuid, Path, description = "Character id"),
+        ("q" = Option<String>, Query, description = "Optional server-side text search query"),
         ("limit" = Option<u32>, Query, description = "Page size (clamped to 1-100 upstream)"),
         ("offset" = Option<u32>, Query, description = "Page offset"),
     ),
@@ -1229,5 +1237,37 @@ mod tests {
             requests.lock().expect("requests lock").is_empty(),
             "no Hindsight request may be issued when ownership cannot be verified"
         );
+    }
+
+    #[test]
+    fn push_list_query_trims_and_omits_blank_search_query() {
+        let mut params = Vec::new();
+        super::push_list_query(
+            &super::ListQuery {
+                q: Some("  香菜  ".to_string()),
+                limit: Some(50),
+                offset: Some(0),
+                ..super::ListQuery::default()
+            },
+            &mut params,
+        );
+        assert_eq!(
+            params,
+            vec![
+                ("q".to_string(), "香菜".to_string()),
+                ("limit".to_string(), "50".to_string()),
+                ("offset".to_string(), "0".to_string()),
+            ]
+        );
+
+        let mut blank_params = Vec::new();
+        super::push_list_query(
+            &super::ListQuery {
+                q: Some("   ".to_string()),
+                ..super::ListQuery::default()
+            },
+            &mut blank_params,
+        );
+        assert!(blank_params.is_empty());
     }
 }
