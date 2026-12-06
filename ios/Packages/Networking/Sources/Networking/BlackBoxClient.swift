@@ -1029,6 +1029,20 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 请求停止当前在途的聊天生成。返回服务端确认状态（`cancel_requested` / `cancelled` / 既有终态）。
+    @discardableResult
+    public func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String {
+        let output = try await client.cancelRun(.init(
+            path: .init(conversationId: conversationId, assistantMessageId: assistantMessageId)
+        ))
+        switch output {
+        case let .accepted(response): return try response.body.json.status
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     // MARK: - Media
 
     @discardableResult

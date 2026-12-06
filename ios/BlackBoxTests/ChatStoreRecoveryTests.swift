@@ -1,6 +1,7 @@
 import XCTest
 import Networking
 import Persistence
+import OpenAPIRuntime
 @testable import BlackBox
 
 @MainActor
@@ -175,6 +176,80 @@ final class ChatStoreRecoveryTests: XCTestCase {
         XCTAssertNotEqual(transport.streamCalls.first?.idempotencyKey, transport.streamCalls.last?.idempotencyKey)
     }
 
+    func testStopStreamingPreservesPartialTextAndClearsPendingRun() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "cancel-partial", onSessionExpired: {})
+        store.send(text: "讲个长故事")
+        await waitUntil { store.streamPhase == .streaming && store.messages.last?.text == "第一段👋" }
+        let call = try XCTUnwrap(transport.streamCalls.first)
+        let emptyMetadata = try JSONDecoder().decode(OpenAPIValueContainer.self, from: Data("{}".utf8))
+        transport.setHistoryMessages([
+            .init(conversationId: "cancel-partial", createdAt: .now, formatVersion: 1, id: call.userMessageId,
+                  metadata: emptyMetadata, parentId: nil, parts: [.text("讲个长故事")], role: "user", status: "complete", updatedAt: .now),
+            .init(conversationId: "cancel-partial", createdAt: .now, formatVersion: 1, id: call.assistantMessageId,
+                  metadata: emptyMetadata, parentId: call.userMessageId, parts: [.text("第一段👋")], role: "assistant", status: "cancelled", updatedAt: .now),
+        ])
+        transport.cancelBehavior = .emitCancelledDone
+
+        await store.stopStreaming()
+        await waitUntil { store.streamPhase == .idle && !store.isCancelling }
+
+        XCTAssertEqual(transport.cancelCalls, [call.assistantMessageId])
+        let stopped = try XCTUnwrap(store.messages.first { $0.id == call.assistantMessageId })
+        XCTAssertEqual(stopped.text, "第一段👋")
+        XCTAssertEqual(stopped.status, .cancelled)
+        XCTAssertNil(store.lastModelError)
+        XCTAssertTrue(try pending.pendingRuns(ownerUserId: "user-a", conversationId: "cancel-partial").isEmpty)
+    }
+
+    func testStopStreamingBeforeFirstChunkRemovesEmptyPlaceholder() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.held])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "cancel-empty", onSessionExpired: {})
+        store.send(text: "先停一下")
+        await waitUntil { store.streamPhase == .awaitingReply && transport.streamCalls.count == 1 }
+        let call = try XCTUnwrap(transport.streamCalls.first)
+        let emptyMetadata = try JSONDecoder().decode(OpenAPIValueContainer.self, from: Data("{}".utf8))
+        transport.setHistoryMessages([
+            .init(conversationId: "cancel-empty", createdAt: .now, formatVersion: 1, id: call.userMessageId,
+                  metadata: emptyMetadata, parentId: nil, parts: [.text("先停一下")], role: "user", status: "complete", updatedAt: .now),
+            .init(conversationId: "cancel-empty", createdAt: .now, formatVersion: 1, id: call.assistantMessageId,
+                  metadata: emptyMetadata, parentId: call.userMessageId, parts: [], role: "assistant", status: "cancelled", updatedAt: .now),
+        ])
+        transport.cancelBehavior = .returnTerminal("cancelled")
+
+        await store.stopStreaming()
+        await waitUntil { store.streamPhase == .idle && !store.isCancelling }
+
+        XCTAssertEqual(transport.cancelCalls, [call.assistantMessageId])
+        XCTAssertFalse(store.messages.contains { $0.id == call.assistantMessageId })
+        XCTAssertEqual(store.headId, call.userMessageId)
+        XCTAssertEqual(store.toast?.text, "已停止回复")
+        XCTAssertTrue(try pending.pendingRuns(ownerUserId: "user-a", conversationId: "cancel-empty").isEmpty)
+    }
+
+    func testStopStreamingTransportErrorShowsToastWithoutFakingStop() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld])
+        transport.cancelBehavior = .fail(APIError.transport("offline"))
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "cancel-error", onSessionExpired: {})
+        store.send(text: "测试停止失败")
+        await waitUntil { store.streamPhase == .streaming }
+
+        await store.stopStreaming()
+
+        XCTAssertEqual(store.streamPhase, .streaming)
+        XCTAssertFalse(store.isCancelling)
+        XCTAssertEqual(store.toast?.isError, true)
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
@@ -215,13 +290,30 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         let idempotencyKey: String
     }
 
+    enum CancelBehavior {
+        case emitCancelledDone
+        case returnTerminal(String)
+        case fail(APIError)
+    }
+
     private let lock = NSLock()
     private var plans: [Plan]
     private var heldContinuation: AsyncThrowingStream<RunEvent, any Error>.Continuation?
+    private var heldAssistantId: String?
+    private var heldNextEventId = 3
+    private var historyMessages: [Components.Schemas.StoredMessageResponse] = []
     private(set) var streamCalls: [StreamCall] = []
+    private(set) var cancelCalls: [String] = []
+    var cancelBehavior: CancelBehavior = .returnTerminal("cancelled")
 
     init(plans: [Plan]) {
         self.plans = plans
+    }
+
+    func setHistoryMessages(_ messages: [Components.Schemas.StoredMessageResponse]) {
+        lock.lock()
+        historyMessages = messages
+        lock.unlock()
     }
 
     func listMessages(
@@ -230,7 +322,8 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         limit _: Int32?,
         order _: Components.Schemas.MessageHistoryOrder?
     ) async throws -> Components.Schemas.MessageHistoryResponse {
-        Components.Schemas.MessageHistoryResponse(hasMore: false, messages: [])
+        let items = lock.withLock { historyMessages }
+        return Components.Schemas.MessageHistoryResponse(hasMore: false, headId: items.last?.id, messages: items.reversed())
     }
 
     func uploadFile(data _: Data, filename _: String) async throws -> Components.Schemas.MediaAssetResponse {
@@ -276,6 +369,8 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
             case .held:
                 lock.lock()
                 heldContinuation = continuation
+                heldAssistantId = assistantMessageId
+                heldNextEventId = 1
                 lock.unlock()
             case .modelError:
                 continuation.yield(event(1, "message_start"))
@@ -289,6 +384,8 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
                 case .partialHeld:
                     lock.lock()
                     heldContinuation = continuation
+                    heldAssistantId = assistantMessageId
+                    heldNextEventId = 3
                     lock.unlock()
                 case .partialFailure:
                     continuation.finish(throwing: APIError.transport("部分正文后断线"))
@@ -334,4 +431,31 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
     }
 
     func deleteMessage(conversationId _: String, messageId _: String) async throws {}
+
+    @discardableResult
+    func cancelRun(conversationId _: String, assistantMessageId: String) async throws -> String {
+        let (behavior, continuation, nextId) = lock.withLock {
+            cancelCalls.append(assistantMessageId)
+            return (cancelBehavior, heldContinuation, heldNextEventId)
+        }
+
+        switch behavior {
+        case .emitCancelledDone:
+            continuation?.yield(RunEvent(
+                eventId: nextId,
+                type: "done",
+                data: .object([
+                    "message_id": .string(assistantMessageId),
+                    "status": .string("cancelled"),
+                    "finishReason": .string("cancelled"),
+                ])
+            ))
+            continuation?.finish()
+            return "cancel_requested"
+        case let .returnTerminal(status):
+            return status
+        case let .fail(error):
+            throw error
+        }
+    }
 }

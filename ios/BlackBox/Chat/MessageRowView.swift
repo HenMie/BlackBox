@@ -136,7 +136,24 @@ struct MessageRowView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("正在回复")
             }
-            if !message.isMine, let failureDescription {
+            if !message.isMine, message.status == .cancelled, modelError == nil {
+                HStack(spacing: 8) {
+                    Label("已停止回复", systemImage: "stop.circle")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    Button(action: onRegenerate) {
+                        Label("重新生成", systemImage: "arrow.clockwise")
+                            .font(.bbCaption.weight(.medium))
+                            .foregroundStyle(Color.bbAccent)
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isStreaming)
+                }
+                .padding(.horizontal, 4)
+            } else if !message.isMine, let failureDescription {
                 VStack(alignment: .leading, spacing: 4) {
                     BBInlineError(failureDescription)
                     if message.status != .unknown {
@@ -161,7 +178,6 @@ struct MessageRowView: View {
         switch message.status {
         case .error: return message.errorMessage ?? "回复失败，已保留已收到的内容"
         case .incomplete: return message.errorMessage ?? "回复未完成，已保留已收到的内容"
-        case .cancelled: return "已停止回复"
         case .unknown: return message.errorMessage ?? "这条消息的状态暂时无法显示"
         default: return nil
         }

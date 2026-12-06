@@ -116,13 +116,21 @@ struct ChatView: View {
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
             }
 
-            ChatInputBar(text: $draft) { image in
+            ChatInputBar(
+                text: $draft,
+                isStreaming: store?.isStreaming == true,
+                isCancelling: store?.isCancelling == true
+            ) { image in
                 previewImage = image
             } onSend: {
                 guard let store else { return }
                 store.send(text: draft)
                 draft = ""
                 sendHaptic += 1
+            } onStop: {
+                guard let store else { return }
+                sendHaptic += 1
+                Task { await store.stopStreaming() }
             } onSticker: {
                 showStickerPicker = true
             }

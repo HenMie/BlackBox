@@ -8,8 +8,11 @@ import DesignSystem
 /// 支持 iPad 外接键盘 ⌘Return 发送。
 struct ChatInputBar<Accessory: View>: View {
     @Binding var text: String
+    var isStreaming: Bool = false
+    var isCancelling: Bool = false
     var onPickImage: (ChatStore.PendingImage) -> Void
     var onSend: () -> Void
+    var onStop: () -> Void = {}
     var onSticker: () -> Void = {}
     @ViewBuilder var accessory: () -> Accessory
 
@@ -63,23 +66,14 @@ struct ChatInputBar<Accessory: View>: View {
 
                 Spacer(minLength: 8)
 
-                Button(action: onSend) {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(canSend ? Color.bbOnAccent : Color.bbSubtext)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            canSend ? Color.bbAccent : Color.bbSeparator,
-                            in: Circle()
-                        )
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                if isStreaming && !canSend {
+                    stopButton(prominent: true)
+                } else {
+                    if isStreaming {
+                        stopButton(prominent: false)
+                    }
+                    sendButton
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .keyboardShortcut(.return, modifiers: .command)
-                .animation(reduceMotion ? nil : .spring(duration: 0.25), value: canSend)
-                .accessibilityLabel("发送")
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 6)
@@ -92,6 +86,59 @@ struct ChatInputBar<Accessory: View>: View {
             pickedItem = nil
             Task { await loadPicked(item) }
         }
+    }
+
+    private var sendButton: some View {
+        Button(action: onSend) {
+            Image(systemName: "arrow.up")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(canSend ? Color.bbOnAccent : Color.bbSubtext)
+                .frame(width: 34, height: 34)
+                .background(
+                    canSend ? Color.bbAccent : Color.bbSeparator,
+                    in: Circle()
+                )
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .keyboardShortcut(.return, modifiers: .command)
+        .animation(reduceMotion ? nil : .spring(duration: 0.25), value: canSend)
+        .accessibilityLabel(isStreaming ? "排队发送" : "发送")
+    }
+
+    private func stopButton(prominent: Bool) -> some View {
+        Button(action: onStop) {
+            Group {
+                if isCancelling {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(prominent ? Color.bbBackground : Color.bbSubtext)
+                } else if prominent {
+                    Image(systemName: "stop.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.bbBackground)
+                } else {
+                    Image(systemName: "stop.circle")
+                        .font(.body)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+            }
+            .frame(width: prominent ? 34 : 44, height: prominent ? 34 : 44)
+            .background {
+                if prominent {
+                    Circle().fill(Color.bbInk)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isCancelling)
+        .keyboardShortcut(.escape, modifiers: [])
+        .animation(reduceMotion ? nil : .spring(duration: 0.25), value: isCancelling)
+        .accessibilityLabel(isCancelling ? "正在停止回复" : "停止回复")
     }
 
     private func loadPicked(_ item: PhotosPickerItem) async {
@@ -114,11 +161,22 @@ struct ChatInputBar<Accessory: View>: View {
 extension ChatInputBar where Accessory == EmptyView {
     init(
         text: Binding<String>,
+        isStreaming: Bool = false,
+        isCancelling: Bool = false,
         onPickImage: @escaping (ChatStore.PendingImage) -> Void,
         onSend: @escaping () -> Void,
+        onStop: @escaping () -> Void = {},
         onSticker: @escaping () -> Void = {}
     ) {
-        self.init(text: text, onPickImage: onPickImage, onSend: onSend, onSticker: onSticker) {
+        self.init(
+            text: text,
+            isStreaming: isStreaming,
+            isCancelling: isCancelling,
+            onPickImage: onPickImage,
+            onSend: onSend,
+            onStop: onStop,
+            onSticker: onSticker
+        ) {
             EmptyView()
         }
     }

@@ -38,6 +38,8 @@ protocol ChatTransporting: Sendable {
         parts: [Components.Schemas.MessagePart]
     ) async throws -> Components.Schemas.StoredMessageResponse
     func deleteMessage(conversationId: String, messageId: String) async throws
+    @discardableResult
+    func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String
 }
 
 /// 生产 transport：只把 ChatStore 所需调用转发给既有 BlackBoxClient。
@@ -114,6 +116,11 @@ struct BlackBoxChatTransport: ChatTransporting {
 
     func deleteMessage(conversationId: String, messageId: String) async throws {
         try await client.deleteMessage(conversationId: conversationId, messageId: messageId)
+    }
+
+    @discardableResult
+    func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String {
+        try await client.cancelRun(conversationId: conversationId, assistantMessageId: assistantMessageId)
     }
 }
 

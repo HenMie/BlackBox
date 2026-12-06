@@ -99,6 +99,8 @@ final class ChatStore {
 
     /// 当前 run 的 assistant 消息 id(占位 / 错误卡定位)。
     private(set) var streamingAssistantId: String?
+    /// 正在向服务端请求停止当前生成。
+    private(set) var isCancelling = false
 
     /// 会话级衍生信息(本次运行内有效;历史消息从自身 metadata 读)。
     private(set) var recallCountByMessage: [String: Int] = [:]
@@ -140,6 +142,8 @@ final class ChatStore {
     private var streamTask: Task<Void, Never>?
     /// 409 still-in-progress 在前台继续以同一幂等键拉转录，不设置额外次数上限。
     private var pendingRecoveryTask: Task<Void, Never>?
+    /// 主动停止流式生成时的兜底对账定时器。
+    private var cancelFallbackTask: Task<Void, Never>?
     /// 每次启动或取消一个 SSE 消费任务都会递增。旧任务即使晚到，也不能
     /// 覆盖同一 ChatStore 中已经开始的新 run。
     private var streamGeneration = 0
@@ -315,7 +319,10 @@ final class ChatStore {
             let localRunMessages = activeRun.map { run in
                 messages.filter { $0.id == run.userMessageId || $0.id == run.assistantMessageId }
             } ?? []
-            messages = fresh.reversed().map(ChatMessage.init)
+            messages = fresh
+                .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
+                .reversed()
+                .map(ChatMessage.init)
             // Running history can lag the journal. Keep text paired with our
             // saved event cursor until replay or a terminal history row catches up.
             for local in localRunMessages {
@@ -389,6 +396,110 @@ final class ChatStore {
     /// 点排队气泡取消。
     func cancelQueued(_ queued: QueuedMessage) {
         queue.removeAll { $0.id == queued.id }
+    }
+
+    /// 主动停止正在生成的 TA 回复（调用服务端 cancel_run，半截保留内容、空态撤回占位）。
+    func stopStreaming() async {
+        guard isStreaming, !isCancelling,
+              let run = activeRun,
+              currentOwnerUserId == run.ownerUserId else { return }
+        let generation = streamGeneration
+        isCancelling = true
+        defer {
+            if streamGeneration == generation || !isStreaming {
+                isCancelling = false
+            }
+        }
+        do {
+            let status: String
+            do {
+                status = try await transport.cancelRun(
+                    conversationId: conversationId,
+                    assistantMessageId: run.assistantMessageId
+                )
+            } catch APIError.http(statusCode: 404, code: _, message: _, retryable: _)
+                where isCurrentRun(run, generation: generation) && run.progress.lastEventId == 0 {
+                // 刚发送瞬间可能尚未写入 chat_run_records，短暂等待后重查一次。
+                try? await Task.sleep(for: .milliseconds(250))
+                guard isCurrentRun(run, generation: generation), isStreaming else { return }
+                status = try await transport.cancelRun(
+                    conversationId: conversationId,
+                    assistantMessageId: run.assistantMessageId
+                )
+            }
+            guard isCurrentRun(run, generation: generation) else { return }
+            if status == "cancel_requested" {
+                if streamPhase == .reconnecting {
+                    await reconcileCancelledRun(run, generation: generation)
+                } else {
+                    scheduleCancelFallback(for: run, generation: generation)
+                }
+            } else {
+                // 服务端已落终态：给正在收尾的 SSE 短暂时间自然抵达 done，否则直接对账收口。
+                try? await Task.sleep(for: .milliseconds(150))
+                guard isCurrentRun(run, generation: generation), isStreaming else { return }
+                await reconcileCancelledRun(run, generation: generation)
+            }
+        } catch APIError.http(statusCode: 404, code: _, message: _, retryable: _) {
+            guard isCurrentRun(run, generation: generation) else { return }
+            await reconcileCancelledRun(run, generation: generation)
+        } catch APIError.unauthenticated {
+            guard isCurrentRun(run, generation: generation) else { return }
+            onSessionExpired()
+        } catch {
+            guard isCurrentRun(run, generation: generation) else { return }
+            toast = BBToastMessage("暂时没能停止回复，请稍后再试", isError: true)
+        }
+    }
+
+    private func scheduleCancelFallback(for run: ActiveRun, generation: Int) {
+        cancelFallbackTask?.cancel()
+        cancelFallbackTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            guard let self, self.isCurrentRun(run, generation: generation), self.isStreaming else { return }
+            await self.reconcileCancelledRun(run, generation: generation)
+        }
+    }
+
+    private func reconcileCancelledRun(_ run: ActiveRun, generation: Int) async {
+        guard isCurrentRun(run, generation: generation) else { return }
+        cancelFallbackTask?.cancel()
+        cancelFallbackTask = nil
+        pendingRecoveryTask?.cancel()
+        pendingRecoveryTask = nil
+        checkpointTask?.cancel()
+        checkpointTask = nil
+        streamGeneration &+= 1
+        streamTask?.cancel()
+        streamTask = nil
+        isCancelling = false
+        streamPhase = .idle
+        onStreamingChange(false)
+
+        let hadPartialText = !(activeRun?.progress.text.isEmpty ?? true)
+        if !hadPartialText {
+            removeLocal(id: run.assistantMessageId)
+            headId = run.userMessageId
+        } else if var current = activeRun {
+            current.progress.terminalStatus = "cancelled"
+            activeRun = current
+            applyProgress(current)
+        }
+        lastModelError = nil
+        recoveryFailureReason = nil
+        streamingAssistantId = nil
+        failedRunPayload = nil
+
+        isReconcilingRun = true
+        let didReconcile = await refreshFromNetwork()
+        isReconcilingRun = false
+        if didReconcile {
+            removePendingRun(for: run)
+            activeRun = nil
+            if !hadPartialText && !messages.contains(where: { $0.id == run.assistantMessageId }) {
+                toast = BBToastMessage("已停止回复")
+            }
+        }
     }
 
     private func performSend(text: String, image: PendingImage?, stickerMediaId: String? = nil) async {
@@ -796,15 +907,25 @@ final class ChatStore {
             discardStaleRunIfAccountChanged(expectedRun)
             return
         }
+        cancelFallbackTask?.cancel()
+        cancelFallbackTask = nil
         checkpointTask?.cancel()
         checkpointTask = nil
-        let error = terminalError(for: run.progress)
+        isCancelling = false
+        let isCancelled = run.progress.terminalStatus == "cancelled"
+        let isEmptyCancelled = isCancelled && run.progress.text.isEmpty
+        let error = isCancelled ? nil : terminalError(for: run.progress)
         run.recoveryState = error == nil ? .recovering : .modelError
         run.failureReason = error
         activeRun = run
         _ = persist(run: run, state: run.recoveryState, failureReason: error)
         updateLocal(id: run.userMessageId) { $0.status = .complete }
-        applyProgress(run)
+        if isEmptyCancelled {
+            removeLocal(id: run.assistantMessageId)
+            headId = run.userMessageId
+        } else {
+            applyProgress(run)
+        }
         onStreamingChange(false)
         streamPhase = .idle
         lastModelError = error
@@ -815,12 +936,18 @@ final class ChatStore {
         let didReconcile = await refreshFromNetwork()
         let canFinish = currentOwnerUserId == run.ownerUserId && streamGeneration == generation
         if canFinish, didReconcile,
-           serverMessageStatusById[run.assistantMessageId] == run.progress.terminalStatus {
+           serverMessageStatusById[run.assistantMessageId] == run.progress.terminalStatus
+            || (isEmptyCancelled && serverMessageStatusById[run.assistantMessageId] == nil) {
             removePendingRun(for: run)
         }
         isReconcilingRun = false
         guard canFinish else { return }
-        if error == nil {
+        if isCancelled {
+            activeRun = nil
+            if isEmptyCancelled {
+                toast = BBToastMessage("已停止回复")
+            }
+        } else if error == nil {
             activeRun = nil
             if !queue.isEmpty {
                 let next = queue.removeFirst()
@@ -872,7 +999,12 @@ final class ChatStore {
             streamingAssistantId = run.assistantMessageId
         } else { headId = run.userMessageId }
         if run.progress.terminalStatus != nil {
-            lastModelError = terminalError(for: run.progress)
+            let isCancelled = run.progress.terminalStatus == "cancelled"
+            if isCancelled && run.progress.text.isEmpty {
+                removeLocal(id: run.assistantMessageId)
+                headId = run.userMessageId
+            }
+            lastModelError = isCancelled ? nil : terminalError(for: run.progress)
             recoveryFailureReason = lastModelError
             if lastModelError == nil {
                 activeRun = nil
@@ -929,12 +1061,15 @@ final class ChatStore {
 
     private func cancelInFlightRunForRecovery() {
         streamGeneration &+= 1
+        cancelFallbackTask?.cancel()
+        cancelFallbackTask = nil
         pendingRecoveryTask?.cancel()
         pendingRecoveryTask = nil
         streamTask?.cancel()
         streamTask = nil
         checkpointTask?.cancel()
         checkpointTask = nil
+        isCancelling = false
         guard let run = activeRun, currentOwnerUserId == run.ownerUserId else { return }
         _ = persist(run: run, state: run.recoveryState, failureReason: run.failureReason)
         applyProgress(run)
