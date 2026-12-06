@@ -39,6 +39,12 @@ struct TaskModelView: View {
                     }
                 }
                 .foregroundStyle(Color.bbInk, Color.bbSubtext)
+                .listRowBackground(Color.bbCard)
+                .listRowSeparatorTint(Color.bbSeparator)
+                .scrollContentBackground(.hidden)
+                .scrollEdgeEffectHidden(true, for: .top)
+                .contentMargins(.top, 30, for: .scrollContent)
+                .background(Color.bbBackground.ignoresSafeArea())
                 .disabled(store.isSaving)
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle(store.task.title)
@@ -51,13 +57,14 @@ struct TaskModelView: View {
                         .accessibilityLabel("取消")
                         .disabled(store.isSaving)
                     }
-                    ToolbarItem(placement: .confirmationAction) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             focusedParameter = nil
                             Task { if await store.save() { dismiss() } }
                         } label: {
-                            if store.isSaving { ProgressView() } else { Label("保存", systemImage: "checkmark") }
+                            if store.isSaving { ProgressView() } else { Text("保存").fontWeight(.semibold) }
                         }
+                        .foregroundStyle(Color.bbAccent)
                         .disabled(store.draft == nil || store.loadError != nil || store.isSaving)
                     }
                 }
@@ -72,6 +79,7 @@ struct TaskModelView: View {
             }
         }
         .tint(Color.bbAccent)
+        .presentationSizing(.page)
         .interactiveDismissDisabled(store.hasChanges || store.isSaving)
     }
 
@@ -98,7 +106,8 @@ struct TaskModelView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(Color.bbDanger)
-                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.vertical, 4)
             }
             if let settings = store.settings {
                 LabeledContent("已生效模型", value: settings.effectivePresetName ?? settings.model ?? "未配置")
@@ -108,7 +117,7 @@ struct TaskModelView: View {
                         .font(.footnote).foregroundStyle(Color.bbDanger)
                 }
             }
-        } header: { Text("模型").foregroundStyle(Color.bbSubtext) }
+        } header: { Text("模型配置").foregroundStyle(Color.bbSubtext) }
     }
 
     private func binding(_ path: WritableKeyPath<TaskModelDraft, String>) -> Binding<String> {
@@ -121,21 +130,30 @@ struct TaskModelView: View {
                 LabeledContent("温度") {
                     TextField("模型默认", text: binding(\.temperature), prompt: Text("模型默认").foregroundStyle(Color.bbSubtext))
                         .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                         .focused($focusedParameter, equals: .temperature)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { focusedParameter = .temperature }
             }
             if store.capabilities?.top_p == true || store.draft?.topP.isEmpty == false {
                 LabeledContent("Top P") {
                     TextField("模型默认", text: binding(\.topP), prompt: Text("模型默认").foregroundStyle(Color.bbSubtext))
                         .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                         .focused($focusedParameter, equals: .topP)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { focusedParameter = .topP }
             }
             LabeledContent("最大输出 Token") {
                 TextField("必填", text: binding(\.maxTokens), prompt: Text("必填").foregroundStyle(Color.bbSubtext))
                     .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                     .focused($focusedParameter, equals: .maxTokens)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { focusedParameter = .maxTokens }
             if let preset = store.selectedPreset {
                 LabeledContent("模型输出上限", value: String(preset.maxOutputTokens)).foregroundStyle(Color.bbSubtext)
             }

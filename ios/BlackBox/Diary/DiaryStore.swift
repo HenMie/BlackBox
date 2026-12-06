@@ -63,6 +63,17 @@ struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
         return String(plain.prefix(140))
     }
 
+    /// 预览卡片摘要：按字符上限干净截断并允许完整换行，避免大字体下触发 `.lineLimit` 文本裁切。
+    static func previewSummary(_ raw: String, maxCharacters: Int) -> String {
+        let normalized = raw
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard normalized.count > maxCharacters else { return normalized }
+        return String(normalized.prefix(maxCharacters)) + "…"
+    }
+
     /// 展示用日期("2026年8月20日");解析失败回退原文。
     var displayDate: String {
         Self.displayDate(for: date)

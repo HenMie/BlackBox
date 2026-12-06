@@ -39,7 +39,7 @@ private struct BBToastModifier: ViewModifier {
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
             }
-            .animation(.spring(duration: 0.3), value: message != nil)
+            .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(duration: 0.3), value: message != nil)
             .onChange(of: message) { _, newValue in
                 guard newValue != nil else { return }
                 Task { @MainActor in

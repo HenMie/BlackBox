@@ -1,6 +1,27 @@
 import SwiftUI
+import CoreText
+import UIKit
 import DesignSystem
 import Networking
+
+enum MomentCardTextMetrics {
+    static func exceedsLineLimit(
+        _ text: String,
+        maxLines: Int,
+        width: CGFloat,
+        dynamicTypeSize: DynamicTypeSize
+    ) -> Bool {
+        guard width > 0, maxLines > 0, !text.isEmpty else { return false }
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let attributed = NSAttributedString(string: text, attributes: [.font: font])
+        let framesetter = CTFramesetterCreateWithAttributedString(attributed)
+        let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100_000), transform: nil)
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
+        let lines = CTFrameGetLines(frame) as NSArray
+        return lines.count > maxLines
+    }
+}
 
 /// 动态卡片(朋友圈式):伙伴头像+名字 / 正文 / 相对时间 / 点赞+评论行;
 /// 点「评论」在卡片内展开评论区(用户评论 + TA 的回复)与行内输入,
@@ -27,30 +48,29 @@ struct MomentCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showComments = false
     @State private var contentExpanded = false
-    @State private var collapsedContentHeight: CGFloat = 0
-    @State private var fullContentHeight: CGFloat = 0
+    @State private var contentWidth: CGFloat = 0
     @FocusState private var draftFocused: Bool
+
+    /// 按标准正文字号判断是否属于长动态：放大系统无障碍字号时不应把短动态强行折起裁切。
+    private var isCollapsible: Bool {
+        MomentCardTextMetrics.exceedsLineLimit(
+            card.content,
+            maxLines: 6,
+            width: contentWidth,
+            dynamicTypeSize: .large
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            contentText
-                .lineLimit(contentExpanded ? nil : 6)
-                .accessibilityElement()
-                .accessibilityLabel(card.content)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if !contentExpanded { collapsedContentHeight = height }
-                }
-                .background {
-                    Text(card.content)
-                        .font(.bbMessage)
-                        .foregroundStyle(Color.bbInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .hidden()
-                        .accessibilityHidden(true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullContentHeight = $0 }
-                }
-            if contentExpanded || fullContentHeight > collapsedContentHeight + 1 {
+            if !contentExpanded && isCollapsible {
+                contentText
+                    .lineLimit(6)
+            } else {
+                contentText
+            }
+            if contentExpanded || isCollapsible {
                 Button {
                     contentExpanded.toggle()
                 } label: {
@@ -74,6 +94,7 @@ struct MomentCardView: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { contentWidth = $0 }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.bbCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -89,9 +110,11 @@ struct MomentCardView: View {
 
     private var contentText: some View {
         Text(card.content)
-            .font(.bbMessage)
+            .bbMessageTextStyle()
             .foregroundStyle(Color.bbInk)
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
     }
 
     private var header: some View {

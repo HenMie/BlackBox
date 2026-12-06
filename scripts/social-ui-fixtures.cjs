@@ -1,6 +1,6 @@
 const http = require("node:http");
 const { execFileSync } = require("node:child_process");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { controlledProvider } = require("./social-ui-provider.cjs");
 
 const required = (name) => {
@@ -17,11 +17,22 @@ if (apiBase.protocol !== "http:" || apiBase.hostname !== "127.0.0.1") {
 const owned = new Map();
 const quote = (text) => `'${String(text).replaceAll("'", "''")}'`;
 const db = (sql) => execFileSync("docker", ["exec", "-i", container, "psql", "-U", databaseUser, "-d", database, "-At", "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8" });
+const uuidBytes = (uuid) => Buffer.from(String(uuid).replaceAll("-", ""), "hex");
+const memoryBankId = (userId, characterId) => {
+  const hash = createHash("sha256");
+  hash.update(Buffer.from("blackbox-memory-bank-v1\0", "utf8"));
+  hash.update(uuidBytes(userId));
+  hash.update(uuidBytes(characterId));
+  return `bb-${hash.digest("hex").slice(0, 32)}`;
+};
 
 function remove(userId) {
   if (!owned.has(userId)) return false;
   db(`DELETE FROM users WHERE id=${quote(userId)}`);
-  const { proxy, presetId, provider } = owned.get(userId);
+  const { proxy, presetId, provider, memoryBank } = owned.get(userId);
+  if (memoryBank && process.env.HINDSIGHT_API_URL) {
+    fetch(new URL(`/test/seed?bank=${encodeURIComponent(memoryBank)}&count=0`, process.env.HINDSIGHT_API_URL), { method: "POST" }).catch(() => {});
+  }
   if (provider) provider.close();
   if (presetId) db(`DELETE FROM model_presets WHERE id=${quote(presetId)}`);
   if (proxy) { proxy.closeAllConnections(); proxy.close(); }
@@ -30,7 +41,7 @@ function remove(userId) {
 }
 
 async function create({ longMoment = false, settings = false, lifecycle = false, seedContent = false,
-  templates = false, longList = false, characterName = "小禾与安静的九月" } = {}) {
+  templates = false, longList = false, memoryCount = 0, characterName = "小禾与安静的九月" } = {}) {
   const password = randomUUID();
   const email = `ui-social-${randomUUID()}@example.com`;
   let token;
@@ -46,12 +57,19 @@ async function create({ longMoment = false, settings = false, lifecycle = false,
   token = auth.access_token;
   const userId = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub;
   const state = { proxy: null, presetId: null, api, characterId: null, taskReads: 0, feedCursors: [],
+    memoryCount, memoryBank: null, memoryOffsets: [],
     network: { mode: "online", blocked: 0, logins: 0, writes: [] } };
   owned.set(userId, state);
   try {
-    const character = await api("/characters", { name: characterName, memory_enabled: false, diary_enabled: false, moment_enabled: false,
+    const character = await api("/characters", { name: characterName, memory_enabled: memoryCount > 0, diary_enabled: false, moment_enabled: false,
       diary_auto_rule: { time: "23:00" }, moment_auto_rule: { mode: "fixed_time", daily_max_posts: 2, fixed_time: { time: "20:00" } } });
     state.characterId = character.id;
+    if (memoryCount > 0) {
+      const hindsightBase = new URL(required("HINDSIGHT_API_URL"));
+      state.memoryBank = memoryBankId(userId, character.id);
+      const seedResponse = await fetch(new URL(`/test/seed?bank=${encodeURIComponent(state.memoryBank)}&count=${memoryCount}`, hindsightBase), { method: "POST" });
+      if (!seedResponse.ok) throw new Error(`Seed Hindsight failed: HTTP ${seedResponse.status}`);
+    }
     const diaryTemplate = templates ? await api("/prompts/templates", { name: `原生日记模板 ${randomUUID().slice(0, 8)}`, scope: "diary", character_id: character.id }) : null;
     const momentTemplate = templates ? await api("/prompts/templates", { name: `原生动态模板 ${randomUUID().slice(0, 8)}`, scope: "moment", character_id: character.id }) : null;
     if (settings || lifecycle) {
@@ -101,6 +119,13 @@ async function create({ longMoment = false, settings = false, lifecycle = false,
       if (incoming.method === "GET" && pathname === "/api/v1/moments/feed") {
         state.feedCursors.push(new URL(incoming.url, apiBase).searchParams.get("cursor") ?? "");
       }
+      if (incoming.method === "GET" && /^\/api\/v1\/memory\/[^/]+\/memories$/.test(pathname)) {
+        const parsed = new URL(incoming.url, apiBase);
+        state.memoryOffsets.push({
+          limit: Number(parsed.searchParams.get("limit") ?? "0"),
+          offset: Number(parsed.searchParams.get("offset") ?? "0"),
+        });
+      }
       if (incoming.method === "POST" && pathname === "/api/v1/auth/login") state.network.logins += 1;
       const isSocialWrite = incoming.method === "POST" && (
         ["/api/v1/moments/generate", "/api/v1/diary/generate"].includes(pathname)
@@ -134,7 +159,8 @@ const server = http.createServer(async (request, response) => {
       const fixture = await create({ longMoment: url.searchParams.get("long") === "1",
         settings: url.searchParams.get("settings") === "1", lifecycle: url.searchParams.get("lifecycle") === "1",
         seedContent: url.searchParams.get("seed") === "1", templates: url.searchParams.get("templates") === "1",
-        longList: url.searchParams.get("longList") === "1", characterName: url.searchParams.get("name") ?? undefined });
+        longList: url.searchParams.get("longList") === "1", memoryCount: Number(url.searchParams.get("memoryCount") ?? "0"),
+        characterName: url.searchParams.get("name") ?? undefined });
       response.writeHead(201, { "Content-Type": "application/json" }).end(JSON.stringify(fixture));
     } else if (request.method === "POST" && /^\/fixtures\/[^/]+\/network\/(online|offline|drop-writes)$/.test(url.pathname)) {
       const parts = url.pathname.split("/");
@@ -172,6 +198,11 @@ const server = http.createServer(async (request, response) => {
       if (!state) { response.writeHead(404).end(); return; }
       const count = Number(db(`SELECT count(*) FROM ai_moments WHERE user_id=${quote(userId)}`));
       response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count, cursors: state.feedCursors }));
+    } else if (request.method === "GET" && /^\/fixtures\/[^/]+\/memories$/.test(url.pathname)) {
+      const userId = url.pathname.split("/")[2];
+      const state = owned.get(userId);
+      if (!state) { response.writeHead(404).end(); return; }
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count: state.memoryCount, requests: state.memoryOffsets }));
     } else if (request.method === "GET" && /^\/fixtures\/[^/]+\/settings$/.test(url.pathname)) {
       const state = owned.get(url.pathname.split("/")[2]);
       if (!state) { response.writeHead(404).end(); return; }

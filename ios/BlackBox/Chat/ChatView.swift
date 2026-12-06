@@ -286,21 +286,21 @@ struct ChatView: View {
             Text("✦")
                 .font(.system(size: 22))
                 .foregroundStyle(Color.bbAccent.opacity(0.18))
-                .opacity(emptyAppeared ? 1 : 0)
+                .opacity(reduceMotion || emptyAppeared ? 1 : 0)
                 .animation(reduceMotion ? nil : .spring(duration: 0.45), value: emptyAppeared)
             CharacterAvatarView(
                 name: target.characterName,
                 avatarUrl: target.characterAvatarUrl,
                 size: 64
             )
-            .opacity(emptyAppeared ? 1 : 0)
-            .offset(y: emptyAppeared ? 0 : 10)
+            .opacity(reduceMotion || emptyAppeared ? 1 : 0)
+            .offset(y: reduceMotion || emptyAppeared ? 0 : 10)
             .animation(reduceMotion ? nil : .spring(duration: 0.45).delay(0.06), value: emptyAppeared)
             Text("和 \(target.characterName) 说点什么吧")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
-                .opacity(emptyAppeared ? 1 : 0)
-                .offset(y: emptyAppeared ? 0 : 10)
+                .opacity(reduceMotion || emptyAppeared ? 1 : 0)
+                .offset(y: reduceMotion || emptyAppeared ? 0 : 10)
                 .animation(reduceMotion ? nil : .spring(duration: 0.45).delay(0.12), value: emptyAppeared)
             VStack(spacing: 10) {
                 ForEach(Array(Self.icebreakers.enumerated()), id: \.element) { index, prompt in
@@ -323,7 +323,7 @@ struct ChatView: View {
                             }
                     }
                     .buttonStyle(.plain)
-                    .opacity(emptyAppeared ? 1 : 0)
+                    .opacity(reduceMotion || emptyAppeared ? 1 : 0)
                     .offset(y: reduceMotion || emptyAppeared ? 0 : 12)
                     .animation(
                         reduceMotion ? nil : .spring(duration: 0.45).delay(0.18 + Double(index) * 0.06),

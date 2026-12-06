@@ -59,6 +59,14 @@ struct CharacterAutomationView: View {
                 }
             }
             .foregroundStyle(Color.bbInk, Color.bbSubtext)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+            .scrollContentBackground(.hidden)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .contentMargins(.top, 30, for: .scrollContent)
+            .background(Color.bbBackground.ignoresSafeArea())
+            .toolbarBackground(Color.bbBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .disabled(store.isSaving)
             .environment(\.timeZone, appState.timezoneSelection.timeZone)
             .scrollDismissesKeyboard(.interactively)
@@ -72,12 +80,13 @@ struct CharacterAutomationView: View {
                     .accessibilityLabel("取消")
                     .disabled(store.isSaving)
                 }
-                ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { if let updated = await store.save() { onSaved(updated); dismiss() } }
                     } label: {
-                        if store.isSaving { ProgressView() } else { Label("保存", systemImage: "checkmark") }
+                        if store.isSaving { ProgressView() } else { Text("保存").fontWeight(.semibold) }
                     }
+                    .foregroundStyle(Color.bbAccent)
                     .disabled(!store.isLoaded || store.diary == nil || store.moment == nil || store.isSaving)
                 }
             }
@@ -88,6 +97,7 @@ struct CharacterAutomationView: View {
             .task { if !store.isLoaded { await store.load() } }
         }
         .tint(Color.bbAccent)
+        .presentationSizing(.page)
         .interactiveDismissDisabled(store.hasChanges || store.isSaving)
     }
 
@@ -98,7 +108,13 @@ struct CharacterAutomationView: View {
             if store.diaryEnabled {
                 clockPicker("写日记时间", minute: Binding(get: { store.diary!.time.minute }, set: { store.diary!.time.minute = $0 }))
             }
-        } header: { Text("日记").foregroundStyle(Color.bbSubtext) }
+        } header: {
+            HStack {
+                Text("日记").foregroundStyle(Color.bbSubtext)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .contain)
+        }
     }
 
     private var momentSection: some View {
@@ -133,7 +149,13 @@ struct CharacterAutomationView: View {
             if let error = store.moment?.validationError {
                 Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color.bbDanger)
             }
-        } header: { Text("动态").foregroundStyle(Color.bbSubtext) }
+        } header: {
+            HStack {
+                Text("动态").foregroundStyle(Color.bbSubtext)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .contain)
+        }
     }
 
     private func templatePicker(scope: String, selection: Binding<AutomationTemplateSelection>) -> some View {
@@ -171,7 +193,16 @@ struct CharacterAutomationView: View {
             if let error = store.scheduleError {
                 Label(error, systemImage: "exclamationmark.triangle")
                 Button("刷新状态") { Task { await store.loadSchedules() } }
-            } else if store.schedules.isEmpty { Text("暂无调度记录").foregroundStyle(Color.bbSubtext) }
+            } else if store.schedules.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .foregroundStyle(Color.bbSubtext)
+                        .accessibilityHidden(true)
+                    Text("暂无调度记录").foregroundStyle(Color.bbSubtext)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .contain)
+            }
             ForEach(store.schedules, id: \.kind) { state in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(state.kind == .diary ? "日记" : "动态")
@@ -179,7 +210,13 @@ struct CharacterAutomationView: View {
                     Text(state.checkedAt, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(Color.bbSubtext)
                 }
             }
-        } header: { Text("最近调度").foregroundStyle(Color.bbSubtext) }
+        } header: {
+            HStack {
+                Text("最近调度").foregroundStyle(Color.bbSubtext)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .contain)
+        }
     }
 
     private func scheduleLabel(_ value: String) -> String {

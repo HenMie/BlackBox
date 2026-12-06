@@ -7,16 +7,16 @@ colors:
   moss: "#7A8B6F"
   ink: "#2B2622"
   ink-dark: "#EDE8E0"
-  grey-brown: "#746B64"
-  grey-brown-dark: "#9A9188"
+  grey-brown: "#635B55"
+  grey-brown-dark: "#ADA49B"
   warm-paper: "#FAF7F2"
   warm-ink-dark: "#1C1A17"
   warm-white: "#FFFFFF"
   card-dark: "#26231F"
   hairline: "#E8E2D9"
   hairline-dark: "#3B352E"
-  clay-red: "#B0523F"
-  clay-red-dark: "#D0826B"
+  clay-red: "#A23E2B"
+  clay-red-dark: "#DB8E77"
 typography:
   display:
     fontFamily: "-apple-system, 'PingFang SC', sans-serif"
@@ -115,6 +115,8 @@ BlackBox 是一个长期陪伴的关系型对话产品。界面优先服务于�
 
 2026-09-07 无障碍校准：浅色主色调整为 `#A95536`、辅助文字为 `#746B64`，使主按钮白字和普通辅助文字达到 WCAG AA。深色 token 不变；颜色资源与自动化对比度测试为验收依据。
 
+2026-12-06 无障碍校准：辅助文字收紧至 `#635B55`（深色 `#ADA49B`）、错误色调整为 `#A23E2B`（深色 `#DB8E77`），确保在浅色/深色基础表面及系统分组/弹层抬升表面均满足 WCAG AA（灰褐 ≥ 6.2:1，陶红 ≥ 4.5:1），并由 `DesignAccessibilityTests` 覆盖基础与抬升双层级校验；主色 `#A95536` / `#D98F6B` 保持不变。
+
 色板气质:冬日下午的茶馆——暖米白纸面上一点陶土杏,温暖但不甜腻。
 
 ### Primary
@@ -169,7 +171,7 @@ BlackBox 是一个长期陪伴的关系型对话产品。界面优先服务于�
 
 空间按沟通和阅读任务组织：iPhone 以自然单列为主，iPad 支持四个方向，正文宽度需约束，不能将手机表单横向拉满。当前日记阅读和动态流以 760pt 为最大内容宽度。间距节奏以 8 为基础网格，常见值为气泡内边距 14×10、浮层 16×10、空状态整版 32。布局必须在辅助功能字体下检查换行、裁切和操作可达性。
 
-页面底色不是平涂:聊天页与伙伴主页的纸面带一丝纵向微光泽(暖米白向下沉一丝暖灰,`bbPaperBackdrop`),像纸在光下的自然深浅;深色模式用深色分隔线变体自动适配。
+页面底层采用统一纯色暖纸底色（`bbPaperBackdrop` → `Color.bbBackground`），深色模式自动切换至暖深灰 `#1C1A17`，避免渐变底色在导航栏与弹层边缘降低辅助文案对比度，并与 Liquid Glass 层保持清晰材质边界。
 
 ## Elevation & Depth
 

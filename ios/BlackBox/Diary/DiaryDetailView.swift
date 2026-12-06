@@ -74,10 +74,13 @@ struct DiaryDetailView: View {
                         .foregroundStyle(Color.bbDanger)
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 26)
+            .padding(.bottom, 20)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        .scrollEdgeEffectHidden(true, for: .top)
         .bbPaperBackdrop()
         .navigationTitle("\(characterName)的日记")
         .navigationBarTitleDisplayMode(.inline)

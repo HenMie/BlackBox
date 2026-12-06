@@ -56,11 +56,13 @@ struct DiaryListView: View {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("取消", systemImage: "xmark") { showDateSelection = false }
                             }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("查看", systemImage: "checkmark") {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("查看") {
                                     showDateSelection = false
                                     Task { await store?.selectMonth(containing: selectedDate) }
                                 }
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.bbAccent)
                             }
                         }
                 }
@@ -199,10 +201,10 @@ struct DiaryListView: View {
                                 .font(.bbCaption)
                                 .monospacedDigit()
                                 .foregroundStyle(Color.bbSubtext)
-                            Text(entry.excerpt)
+                            Text(DiaryEntrySummary.previewSummary(entry.excerpt, maxCharacters: 96))
                                 .font(.bbMessage)
                                 .foregroundStyle(Color.bbInk)
-                                .lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

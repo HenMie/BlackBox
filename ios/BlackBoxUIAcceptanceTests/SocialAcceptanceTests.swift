@@ -113,7 +113,7 @@ final class SocialAcceptanceTests: XCTestCase {
 
     private func createFixture(longMoment: Bool = false, settings: Bool = false, lifecycle: Bool = false,
                                seedContent: Bool = false, templates: Bool = false, characterName: String? = nil,
-                               longList: Bool = false) async throws -> Fixture {
+                               longList: Bool = false, memoryCount: Int = 0) async throws -> Fixture {
         var url = URLComponents(string: "http://127.0.0.1:18082/fixtures")!
         url.queryItems = [URLQueryItem(name: "long", value: longMoment ? "1" : "0"),
                           URLQueryItem(name: "settings", value: settings ? "1" : "0"),
@@ -121,6 +121,7 @@ final class SocialAcceptanceTests: XCTestCase {
                           URLQueryItem(name: "seed", value: seedContent ? "1" : "0")]
         url.queryItems?.append(URLQueryItem(name: "templates", value: templates ? "1" : "0"))
         url.queryItems?.append(URLQueryItem(name: "longList", value: longList ? "1" : "0"))
+        if memoryCount > 0 { url.queryItems?.append(URLQueryItem(name: "memoryCount", value: String(memoryCount))) }
         if let characterName { url.queryItems?.append(URLQueryItem(name: "name", value: characterName)) }
         var request = URLRequest(url: try XCTUnwrap(url.url))
         request.httpMethod = "POST"
@@ -133,10 +134,11 @@ final class SocialAcceptanceTests: XCTestCase {
 
     private func launchFixture(darkLarge: Bool, longMoment: Bool = false, settings: Bool = false, lifecycle: Bool = false,
                                seedContent: Bool = false, templates: Bool = false, characterName: String? = nil,
-                               longList: Bool = false) async throws -> XCUIApplication {
+                               longList: Bool = false, memoryCount: Int = 0) async throws -> XCUIApplication {
         continueAfterFailure = false
         let fixture = try await createFixture(longMoment: longMoment, settings: settings, lifecycle: lifecycle,
-                                               seedContent: seedContent, templates: templates, characterName: characterName, longList: longList)
+                                               seedContent: seedContent, templates: templates, characterName: characterName,
+                                               longList: longList, memoryCount: memoryCount)
         self.fixture = fixture
         let app = XCUIApplication()
         let baseURL = fixture.baseURL
@@ -1038,6 +1040,181 @@ final class SocialAcceptanceTests: XCTestCase {
         attachment.name = "thousand-moment-feed-evidence"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    func testLargeMemoryListScrollPerformanceAndPagination() async throws {
+        struct MemoryEvidence: Codable {
+            struct PageRequest: Codable { let limit: Int; let offset: Int }
+            let count: Int
+            let requests: [PageRequest]
+        }
+        let app = try await launchFixture(darkLarge: false, memoryCount: 500)
+        try openPartner(in: app)
+        let countLabel = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "共同记忆 500 条")).firstMatch
+        try require(countLabel, in: app)
+        let previewRow = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "共同记忆条目 0001")).firstMatch
+        reveal(previewRow, in: app)
+        try require(previewRow, in: app)
+        capture(app, "large-memory-partner-preview")
+
+        let seeAll = app.buttons["character-memory-see-all"]
+        reveal(seeAll, in: app)
+        try require(seeAll, in: app)
+        seeAll.tap()
+        try require(app.navigationBars["TA 的记忆"], in: app)
+        try require(app.staticTexts["共同记忆 500 条"], in: app)
+        try require(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "共同记忆条目 0001")).firstMatch, in: app)
+        capture(app, "large-memory-list-before-scroll")
+
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTClockMetric(), XCTCPUMetric(application: app), XCTMemoryMetric(application: app)],
+                options: options) {
+            for _ in 0..<8 { app.swipeUp() }
+        }
+
+        let account = try XCTUnwrap(fixture)
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:18082/fixtures/\(account.userId)/memories"))
+        let (data, response) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        let evidence = try JSONDecoder().decode(MemoryEvidence.self, from: data)
+        XCTAssertEqual(evidence.count, 500)
+        XCTAssertTrue(evidence.requests.contains { $0.limit == 3 && $0.offset == 0 }, "Partner preview must request only 3 items")
+        XCTAssertTrue(evidence.requests.contains { $0.offset == 0 && $0.limit >= 50 }, "Memory list must fetch first page")
+        XCTAssertTrue(evidence.requests.contains { $0.offset > 0 }, "Scrolling 500 memories must request paginated offsets")
+        XCTAssertTrue(app.navigationBars["TA 的记忆"].buttons.element(boundBy: 0).isHittable)
+        capture(app, "large-memory-list-after-scroll")
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        attachment.name = "large-memory-list-evidence"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testDarkLargeLandscapeAndKeyboardReachability() async throws {
+        let app = try await launchFixture(darkLarge: true, settings: true, seedContent: true)
+        let input = try openCommentDraft(in: app)
+        try await setOrientation(.landscapeLeft, in: app, name: "dark-large-comment-landscape")
+        let scroller = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+        for _ in 0..<6 where !input.isHittable { scroller.swipeUp() }
+        try require(input, in: app)
+        input.tap()
+        input.typeText("深色大字横屏键盘输入")
+        XCTAssertEqual(input.value as? String, "深色大字横屏键盘输入")
+        let send = app.buttons["发送评论"]
+        try require(send, in: app)
+        XCTAssertTrue(send.isHittable)
+        XCTAssertGreaterThanOrEqual(send.frame.width.rounded(), 44)
+        XCTAssertGreaterThanOrEqual(send.frame.height.rounded(), 44)
+        let landscapeWindow = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(send.frame.minX.rounded(), landscapeWindow.minX.rounded())
+        XCTAssertLessThanOrEqual(send.frame.maxX.rounded(), landscapeWindow.maxX.rounded())
+        capture(app, "dark-large-landscape-comment-keyboard")
+
+        try await setOrientation(.portrait, in: app, name: "dark-large-comment-portrait")
+        XCTAssertEqual(input.value as? String, "深色大字横屏键盘输入")
+        for _ in 0..<4 where !send.isHittable { scroller.swipeUp() }
+        XCTAssertTrue(send.isHittable)
+        capture(app, "dark-large-portrait-comment-keyboard")
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["日记"].firstMatch.tap()
+        let entry = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天的小事")).firstMatch
+        try require(entry, in: app)
+        entry.tap()
+        try require(app.staticTexts["今天的小事"], in: app)
+        try await setOrientation(.landscapeLeft, in: app, name: "dark-large-diary-landscape")
+        XCTAssertTrue(app.staticTexts["今天的小事"].isHittable)
+        XCTAssertLessThanOrEqual(app.staticTexts["今天的小事"].frame.width, 760)
+        capture(app, "dark-large-landscape-diary")
+        try await setOrientation(.portrait, in: app, name: "dark-large-diary-portrait")
+        XCTAssertTrue(app.staticTexts["今天的小事"].isHittable)
+        capture(app, "dark-large-portrait-diary")
+
+        app.terminate()
+        app.launch()
+        try openModel("日记模型", in: app)
+        try await setOrientation(.landscapeLeft, in: app, name: "dark-large-task-model-landscape")
+        let tokens = app.textFields["必填"]
+        let formScroller = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+        for _ in 0..<7 where !tokens.isHittable { formScroller.swipeUp() }
+        try require(tokens, in: app)
+        XCTAssertTrue(tokens.isHittable)
+        tokens.tap()
+        tokens.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "1024")
+        XCTAssertEqual(tokens.value as? String, "1024")
+        let save = app.buttons["保存"]
+        XCTAssertTrue(save.isHittable)
+        capture(app, "dark-large-landscape-task-model-keyboard")
+        try await setOrientation(.portrait, in: app, name: "dark-large-task-model-portrait")
+        XCTAssertTrue(save.isHittable)
+    }
+
+    func testReduceMotionFlowAndLongMomentReversibility() async throws {
+        struct ReduceMotionEvidence: Codable {
+            let reduceMotionEnabled: Bool
+            let deviceName: String
+        }
+        let reduceMotionEnabled = UIAccessibility.isReduceMotionEnabled
+        if ProcessInfo.processInfo.environment["BLACKBOX_EXPECT_REDUCE_MOTION"] == "1" {
+            XCTAssertTrue(reduceMotionEnabled, "Expected simulator Reduce Motion to be enabled")
+        }
+
+        let app = try await launchFixture(darkLarge: false, longMoment: true)
+        app.buttons["动态"].firstMatch.tap()
+        let expand = app.buttons["展开全文"]
+        try require(expand, in: app)
+        let content = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "长文起点")).firstMatch
+        let collapsedHeight = content.frame.height
+        expand.tap()
+        let collapse = app.buttons["收起全文"]
+        try require(collapse, in: app)
+        XCTAssertGreaterThan(content.frame.height, collapsedHeight)
+        capture(app, "reduce-motion-long-moment-expanded")
+        reveal(collapse, in: app)
+        collapse.tap()
+        try require(expand, in: app)
+        XCTAssertEqual(content.frame.height, collapsedHeight, accuracy: 1)
+
+        let comments = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "评论,当前")).firstMatch
+        try require(comments, in: app)
+        comments.tap()
+        try require(app.textFields["评论内容"], in: app)
+        capture(app, "reduce-motion-moment-comments-expanded")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        try openPartner(in: app)
+        capture(app, "reduce-motion-partner-detail")
+        app.buttons["自动日记与动态"].tap()
+        try require(app.switches["自动写日记"], in: app)
+        capture(app, "reduce-motion-automation")
+        app.buttons["取消"].tap()
+        let diary = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "今天的小事")).firstMatch
+        reveal(diary, in: app)
+        try require(diary, in: app)
+        diary.tap()
+        try require(app.staticTexts["今天的小事"], in: app)
+        capture(app, "reduce-motion-diary-detail")
+
+        let evidence = ReduceMotionEvidence(reduceMotionEnabled: reduceMotionEnabled, deviceName: UIDevice.current.name)
+        let attachment = XCTAttachment(data: try JSONEncoder().encode(evidence), uniformTypeIdentifier: "public.json")
+        attachment.name = "reduce-motion-evidence"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func setOrientation(_ orientation: UIDeviceOrientation, in app: XCUIApplication, name: String) async throws {
+        XCUIDevice.shared.orientation = orientation
+        let isLandscape = orientation.isLandscape
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline {
+            let frame = app.windows.firstMatch.frame
+            if isLandscape ? frame.width > frame.height : frame.height > frame.width {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        capture(app, "\(name)-not-settled")
+        throw failure("\(name): orientation did not settle")
     }
 
     func testMainPagesRemainReachableAcrossRotation() async throws {

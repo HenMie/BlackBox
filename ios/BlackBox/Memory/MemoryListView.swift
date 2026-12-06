@@ -129,7 +129,7 @@ struct MemoryListView: View {
                 Text("✦")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
-                Text("共同记忆 \(store.items.count) 条")
+                Text("共同记忆 \(max(store.totalCount, store.items.count)) 条")
                     .font(.bbCaption)
                     .monospacedDigit()
                     .foregroundStyle(Color.bbSubtext)
@@ -142,7 +142,7 @@ struct MemoryListView: View {
                     .foregroundStyle(Color.bbSubtext)
                     .listRowSeparator(.hidden)
             }
-            ForEach(store.items) { item in
+            ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.text)
                         .bbMessageTextStyle()
@@ -172,6 +172,11 @@ struct MemoryListView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .onAppear {
+                    if index >= store.items.count - 10 {
+                        Task { await store.loadMoreIfAvailable() }
+                    }
+                }
                 // observation 是派生印象,上游不允许作废(PATCH 400),不给删除入口。
                 .swipeActions(edge: .trailing) {
                     if !item.isObservation {
@@ -188,6 +193,16 @@ struct MemoryListView: View {
                         }
                     }
                 }
+            }
+            if store.isLoadingMore {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+                .padding(.vertical, 12)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

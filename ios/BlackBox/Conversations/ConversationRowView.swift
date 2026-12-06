@@ -103,9 +103,21 @@ struct BreathingDot: View {
             .frame(width: 8, height: 8)
             .opacity(reduceMotion ? 1 : (isBreathing ? 1 : 0.3))
             .onAppear {
-                guard !reduceMotion else { return }
+                guard !reduceMotion else {
+                    isBreathing = false
+                    return
+                }
                 withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
                     isBreathing = true
+                }
+            }
+            .onChange(of: reduceMotion) { _, reduced in
+                if reduced {
+                    isBreathing = false
+                } else {
+                    withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
+                        isBreathing = true
+                    }
                 }
             }
             .accessibilityLabel("正在输入")

@@ -13,7 +13,7 @@ public extension Color {
     static let bbMoss = Color("bbMoss", bundle: .module)
     /// 正文墨灰 #2B2622 / #EDE8E0。
     static let bbInk = Color("bbInk", bundle: .module)
-    /// 次要文字灰褐 #746B64 / #9A9188，普通文字对比度至少 4.5:1。
+    /// 次要文字灰褐 #635B55 / #ADA49B，在纸面、卡片与表单分组底色上留足 AA 抗锯齿余量。
     static let bbSubtext = Color("bbSubtext", bundle: .module)
     /// 分隔线 #E8E2D9,几乎看不见,只起节奏作用;深色为衍生值。
     static let bbSeparator = Color("bbSeparator", bundle: .module)
@@ -30,15 +30,8 @@ public extension Color {
 }
 
 public extension View {
-    /// 纸面微光泽背景:暖米白向下沉一丝暖灰,像纸在光下的自然深浅。
-    /// 用于聊天页、伙伴主页等"笔记本页面"底色;深色模式自动用深色分隔线变体。
+    /// 纯色纸面背景（对齐 DESIGN.md「底层是纯色纸面」），避免半透明渐变导致底色漂移与对比度误判。
     func bbPaperBackdrop() -> some View {
-        background(
-            LinearGradient(
-                colors: [Color.bbBackground, Color.bbSeparator.opacity(0.35)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        background(Color.bbBackground.ignoresSafeArea())
     }
 }

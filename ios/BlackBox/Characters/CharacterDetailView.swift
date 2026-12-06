@@ -110,9 +110,21 @@ struct CharacterDetailView: View {
         .bbPaperBackdrop()
         .onAppear {
             appeared = true
-            guard !reduceMotion else { return }
+            guard !reduceMotion else {
+                haloBreathing = false
+                return
+            }
             withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
                 haloBreathing = true
+            }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced {
+                haloBreathing = false
+            } else {
+                withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
+                    haloBreathing = true
+                }
             }
         }
         .navigationTitle(store.character.name)
@@ -214,7 +226,7 @@ struct CharacterDetailView: View {
                 Circle()
                     .fill(Color.bbAccentTint(for: colorScheme))
                     .frame(width: 116, height: 116)
-                    .scaleEffect(haloBreathing ? 1.05 : 1.0)
+                    .scaleEffect(reduceMotion ? 1.0 : (haloBreathing ? 1.05 : 1.0))
             }
             Text(store.character.name)
                 .font(.bbLargeTitle)
@@ -343,6 +355,7 @@ struct CharacterDetailView: View {
                         .foregroundStyle(Color.bbAccent)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("character-memory-see-all")
                 }
             }
 
@@ -401,10 +414,11 @@ struct CharacterDetailView: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(store.memories.items) { item in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.text)
+                    Text(DiaryEntrySummary.previewSummary(item.text, maxCharacters: 64))
                         .font(.bbMessage)
                         .foregroundStyle(Color.bbInk)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let formedAt = item.formedAt {
                         Text(formedAt, format: .dateTime.year().month().day())
@@ -503,10 +517,10 @@ struct CharacterDetailView: View {
                             }
                             .frame(width: 20, height: 20)
                         }
-                        Text(entry.excerpt)
+                        Text(DiaryEntrySummary.previewSummary(entry.excerpt, maxCharacters: 64))
                             .font(.bbMessage)
                             .foregroundStyle(Color.bbInk)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -574,10 +588,10 @@ struct CharacterDetailView: View {
                     showMomentsList = true
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(moment.content)
+                        Text(DiaryEntrySummary.previewSummary(moment.content, maxCharacters: 64))
                             .font(.bbMessage)
                             .foregroundStyle(Color.bbInk)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(MomentTimeText.string(for: moment.publishedAt))

@@ -15,8 +15,8 @@ public struct BBStaggeredEntrance: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : 14)
+            .opacity(reduceMotion || appeared ? 1 : 0)
+            .offset(y: reduceMotion || appeared ? 0 : 14)
             .animation(
                 reduceMotion ? nil : .spring(duration: 0.5).delay(0.05 * Double(order)),
                 value: appeared
