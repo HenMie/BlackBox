@@ -43,9 +43,9 @@
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell hindsight",
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell bark"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 1,
+      "commit_sha": "56e8a294"
     },
     {
       "id": "EVO-RUST-03",

@@ -1,23 +1,24 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T04:39:07+08:00`
-- **Generations Logged**: `1` (`BASELINE`: 1, `KEEP`: 0, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`293.13`** / `1000.00` (**`+0.00`**)
-- **Mechanical Invariants**: **`3/34`** passing (`P0=15`, `P1=12`, `P2=4`)
-- **Backlog Closure**: **`0/13`** verified closed (13 remaining)
+- **Generated**: `2026-12-12T05:00:44+08:00`
+- **Generations Logged**: `2` (`BASELINE`: 1, `KEEP`: 1, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`337.26`** / `1000.00` (**`+44.13`**)
+- **Mechanical Invariants**: **`8/34`** passing (`P0=10`, `P1=12`, `P2=4`)
+- **Backlog Closure**: **`1/13`** verified closed (12 remaining)
 
 ## Generation Ledger
 
 | Gen | Target | Island | Verdict | Score | Delta | Invariants | Tests | Commit | Summary |
 |---:|---|---|---|---:|---:|---|---:|---|---|
 | 0 | `BASELINE` | `all` | **BASELINE** | 293.13 | +0.00 | 3/34 | 680 | `c85e64ba` | Initial Gen 0 baseline before EvoLoop practice (3/34 invariants, 680 passed / 2 failed tests) |
+| 1 | `EVO-RUST-02` | `rust-security` | **KEEP** | 337.26 | +44.13 | 8/34 | 737 | `56e8a294` | Hardened provider SSRF (IPv4-mapped IPv6/.local/.localhost), moved Gemini probe key to header + redaction, disabled Bark redirects + 502 mapping, bounded Hindsight timeouts/wait + resource_id validation, audited legacy preset decrypt |
 
 ## Backlog Status
 
 | ID | Severity | Island | Status | Gen | Commit | Title |
 |---|---|---|---|---:|---|---|
 | `EVO-RUST-01` | `P0` | `rust-security` | **open** | - | - | Enforce same-user storage_key confinement on restore/import, media serve, and sticker auto-tag |
-| `EVO-RUST-02` | `P0` | `rust-security` | **open** | - | - | Harden SSRF checks, disable redirects/add timeouts on Bark & Hindsight, stop Gemini key leakage in errors, audit legacy preset decrypt |
+| `EVO-RUST-02` | `P0` | `rust-security` | **done** | 1 | `56e8a294` | Harden SSRF checks, disable redirects/add timeouts on Bark & Hindsight, stop Gemini key leakage in errors, audit legacy preset decrypt |
 | `EVO-RUST-03` | `P0` | `rust-reliability` | **open** | - | - | Fix backup cron distributed lock key (prevent 1440 backups/day) and unbounded iteration_summaries memory leak |
 | `EVO-RUST-04` | `P1` | `rust-reliability` | **open** | - | - | Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors |
 | `EVO-RUST-05` | `P1` | `rust-reliability` | **open** | - | - | Restore Hindsight banks in async /data/restore, add archive decompression bomb limits, remove dead empty memory-rag crate |
@@ -40,12 +41,12 @@
 | **FAIL** | `P0` | `rust-security` | `security.rust_sticker_storage_confinement` | stickers::auto_tag must resolve media through confined storage resolver, never raw PathBuf::join |
 | **FAIL** | `P0` | `rust-security` | `security.rust_media_serve_same_user_check` | media::serve_media_file enforces validate_media_upload_same_user_storage_path |
 | **FAIL** | `P0` | `rust-security` | `security.rust_import_storage_key_validation` | Restore/import rejects cross-tenant or traversal media_assets.storage_key values |
-| **FAIL** | `P0` | `rust-security` | `security.rust_provider_ssrf_hardening` | provider-gateway validation blocks IPv4-mapped IPv6 and .localhost/.local hosts |
-| **FAIL** | `P0` | `rust-security` | `security.rust_no_gemini_query_key_leak` | Gemini provider validation sends key via header (x-goog-api-key), never ?key= URL query param |
-| **FAIL** | `P0` | `rust-security` | `security.rust_bark_no_bare_client` | Bark push HTTP clients disable redirects and enforce timeouts (zero bare reqwest::Client::new()) |
-| **FAIL** | `P0` | `rust-security` | `security.rust_legacy_preset_decrypt_audited` | POST /admin/model-presets/{id}/decrypt writes an admin audit log row |
+| **PASS** | `P0` | `rust-security` | `security.rust_provider_ssrf_hardening` | provider-gateway validation blocks IPv4-mapped IPv6 and .localhost/.local hosts |
+| **PASS** | `P0` | `rust-security` | `security.rust_no_gemini_query_key_leak` | Gemini provider validation sends key via header (x-goog-api-key), never ?key= URL query param |
+| **PASS** | `P0` | `rust-security` | `security.rust_bark_no_bare_client` | Bark push HTTP clients disable redirects and enforce timeouts (zero bare reqwest::Client::new()) |
+| **PASS** | `P0` | `rust-security` | `security.rust_legacy_preset_decrypt_audited` | POST /admin/model-presets/{id}/decrypt writes an admin audit log row |
 | **FAIL** | `P0` | `rust-reliability` | `reliability.rust_backup_cron_lock_deterministic` | Daily backup cron lock key is deterministic per target_date (never timestamp_millis()) |
-| **FAIL** | `P0` | `rust-security` | `reliability.rust_hindsight_timeouts_and_path_safety` | Hindsight client configures timeouts & bounded operation wait; memory routes reject dot/slash resource_id |
+| **PASS** | `P0` | `rust-security` | `reliability.rust_hindsight_timeouts_and_path_safety` | Hindsight client configures timeouts & bounded operation wait; memory routes reject dot/slash resource_id |
 | **FAIL** | `P1` | `rust-reliability` | `reliability.rust_chat_import_body_limit` | POST /conversations/{id}/import overrides Axum 2 MiB DefaultBodyLimit to match 50 MiB limit |
 | **FAIL** | `P1` | `rust-reliability` | `reliability.rust_sse_decoder_bounded` | provider-gateway SseDecoder uses a finite byte bound instead of NonZeroUsize::MAX |
 | **FAIL** | `P1` | `rust-reliability` | `security.rust_error_sanitizes_db_redis` | ApiError From<sqlx::Error>/From<RedisError> never leaks raw driver internals in HTTP responses |
