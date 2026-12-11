@@ -132,8 +132,8 @@ pub fn decode_token(
     Ok(data.claims)
 }
 
-pub fn exp_to_utc(exp: i64) -> chrono::DateTime<Utc> {
-    Utc.timestamp_opt(exp, 0).single().expect("valid unix ts")
+pub fn exp_to_utc(exp: i64) -> Option<chrono::DateTime<Utc>> {
+    Utc.timestamp_opt(exp, 0).single()
 }
 
 pub fn refresh_replay_key(jti: &str) -> String {
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(claims.token_type, "access");
         assert_eq!(claims.role, "user");
         assert!(!claims.jti.is_empty());
-        assert!(exp_to_utc(claims.exp) > Utc::now());
+        assert!(exp_to_utc(claims.exp).expect("valid access exp") > Utc::now());
     }
 
     #[test]
@@ -191,7 +191,22 @@ mod tests {
         let claims = decode_token(&token, &settings()).expect("token should decode");
         assert_eq!(claims.token_type, "refresh");
         assert_eq!(claims.role, "admin");
-        assert!(exp_to_utc(claims.exp) > Utc::now() + chrono::Duration::hours(1));
+        assert!(
+            exp_to_utc(claims.exp).expect("valid refresh exp")
+                > Utc::now() + chrono::Duration::hours(1)
+        );
+    }
+
+    #[test]
+    fn exp_to_utc_handles_out_of_range_timestamps_without_panicking() {
+        assert_eq!(exp_to_utc(i64::MAX), None);
+        assert_eq!(exp_to_utc(i64::MIN), None);
+        assert_eq!(
+            exp_to_utc(0)
+                .expect("unix epoch should convert")
+                .timestamp(),
+            0
+        );
     }
 
     #[test]

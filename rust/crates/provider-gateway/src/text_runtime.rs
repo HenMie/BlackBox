@@ -787,7 +787,9 @@ pub(crate) fn text_generation_request(
     };
     let streaming = matches!(mode, TextResponseMode::Stream);
     match resolved.adapter_kind {
-        AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
+        AdapterKind::OfficialOpenAi
+        | AdapterKind::OpenAiCompat
+        | AdapterKind::OpenAiCompatLiteLlm => {
             let mut payload = openai_generate_payload(resolved, prompt, images, options)?;
             if streaming {
                 payload["stream"] = serde_json::json!(true);
@@ -908,10 +910,15 @@ pub(crate) fn text_generation_request(
                 .header("anthropic-version", CLAUDE_API_VERSION)
                 .json(&payload))
         }
-        AdapterKind::OpenAiCompatLiteLlm | AdapterKind::NovelAi => Err(
-            TextRuntimeError::UnsupportedAdapter(resolved.adapter_kind.as_str()),
-        ),
+        AdapterKind::NovelAi => Err(TextRuntimeError::UnsupportedAdapter(
+            resolved.adapter_kind.as_str(),
+        )),
     }
+}
+
+fn checked_usage_sum(left: u32, right: u32) -> Result<u32, TextRuntimeError> {
+    left.checked_add(right)
+        .ok_or_else(|| TextRuntimeError::StreamProtocol("provider token usage overflow".into()))
 }
 
 async fn execute_text_runtime_with_images_and_thinking_mode(
@@ -936,7 +943,9 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
         return Err(parse_http_error(response, &resolved.api_key).await.into());
     }
     let response = match resolved.adapter_kind {
-        AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
+        AdapterKind::OfficialOpenAi
+        | AdapterKind::OpenAiCompat
+        | AdapterKind::OpenAiCompatLiteLlm => {
             let payload: OpenAiGenerateResponse = response
                 .json()
                 .await
@@ -958,11 +967,6 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
                 completion_tokens: payload.usage.completion_tokens,
                 total_tokens: payload.usage.total_tokens,
             }
-        }
-        AdapterKind::OpenAiCompatLiteLlm => {
-            return Err(
-                TextRuntimeError::UnsupportedAdapter(resolved.adapter_kind.as_str()).into(),
-            );
         }
         AdapterKind::OpenAiResponses => {
             let payload: OpenAiResponsesResponse = response
@@ -1008,13 +1012,10 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
                 prompt_tokens: payload.usage_metadata.prompt_token_count,
                 cache_write_prompt_tokens: 0,
                 cache_read_prompt_tokens: payload.usage_metadata.cached_content_token_count,
-                completion_tokens: payload
-                    .usage_metadata
-                    .candidates_token_count
-                    .checked_add(payload.usage_metadata.thoughts_token_count)
-                    .ok_or_else(|| {
-                        TextRuntimeError::StreamProtocol("provider token usage overflow".into())
-                    })?,
+                completion_tokens: checked_usage_sum(
+                    payload.usage_metadata.candidates_token_count,
+                    payload.usage_metadata.thoughts_token_count,
+                )?,
                 total_tokens: payload.usage_metadata.total_token_count,
             }
         }
@@ -1033,20 +1034,23 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
             if content.trim().is_empty() {
                 return Err(TextRuntimeError::MissingContent.into());
             }
+            let prompt_tokens = checked_usage_sum(
+                checked_usage_sum(
+                    payload.usage.input_tokens,
+                    payload.usage.cache_creation_input_tokens,
+                )?,
+                payload.usage.cache_read_input_tokens,
+            )?;
+            let total_tokens = checked_usage_sum(prompt_tokens, payload.usage.output_tokens)?;
             TextRuntimeResponse {
                 provider: resolved.provider.clone(),
                 model: resolved.model.clone(),
                 content,
-                prompt_tokens: payload.usage.input_tokens
-                    + payload.usage.cache_creation_input_tokens
-                    + payload.usage.cache_read_input_tokens,
+                prompt_tokens,
                 cache_write_prompt_tokens: payload.usage.cache_creation_input_tokens,
                 cache_read_prompt_tokens: payload.usage.cache_read_input_tokens,
                 completion_tokens: payload.usage.output_tokens,
-                total_tokens: payload.usage.input_tokens
-                    + payload.usage.cache_creation_input_tokens
-                    + payload.usage.cache_read_input_tokens
-                    + payload.usage.output_tokens,
+                total_tokens,
             }
         }
         AdapterKind::NovelAi => {
@@ -1386,5 +1390,156 @@ mod tests {
             .to_string();
         assert!(!sanitized.contains(sentinel_key));
         assert!(!sanitized.contains("?key=") && !sanitized.contains("debug=leak"));
+    }
+
+    fn loopback_test_client() -> reqwest::Client {
+        reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("loopback test client")
+    }
+
+    fn basic_options() -> TextRuntimeGenerationOptions<'static> {
+        TextRuntimeGenerationOptions {
+            max_tokens: 128,
+            temperature: Some(0.5),
+            top_p: None,
+            presence_penalty: None,
+            frequency_penalty: None,
+            seed: None,
+            top_k: None,
+            reasoning_effort: None,
+            reasoning_budget: None,
+            reasoning_enabled: None,
+            response_format: None,
+            parallel_tool_calls: None,
+            interleaved_field: None,
+            thinking_mode: "auto",
+        }
+    }
+
+    async fn spawn_single_json_response_server(
+        body: serde_json::Value,
+    ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback server");
+        let addr = listener.local_addr().expect("local addr");
+        let serialized = body.to_string();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept connection");
+            let mut buf = [0u8; 8192];
+            let count = socket.read(&mut buf).await.expect("read request");
+            assert!(count > 0);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                serialized.len(),
+                serialized
+            );
+            socket
+                .write_all(response.as_bytes())
+                .await
+                .expect("write response");
+        });
+        (addr, handle)
+    }
+
+    #[tokio::test]
+    async fn openai_compat_litellm_executes_via_openai_compat_path() {
+        let (addr, server) = spawn_single_json_response_server(serde_json::json!({
+            "choices": [{"message": {"content": "LiteLLM reply"}}],
+            "usage": {
+                "prompt_tokens": 11,
+                "completion_tokens": 5,
+                "total_tokens": 16,
+                "prompt_tokens_details": {"cached_tokens": 2}
+            }
+        }))
+        .await;
+
+        let resolved = resolve_text_runtime_request(
+            sample_request(
+                "openai",
+                "deepseek-chat",
+                "main_chat",
+                Some(&format!("http://{addr}")),
+            ),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            true,
+        )
+        .expect("resolve should succeed");
+        assert_eq!(resolved.adapter_kind, AdapterKind::OpenAiCompatLiteLlm);
+
+        let executed = super::execute_text_runtime_with_images(
+            &loopback_test_client(),
+            resolved,
+            "Hello",
+            &[],
+            basic_options(),
+        )
+        .await
+        .expect("OpenAiCompatLiteLlm must execute via OpenAI-compat path");
+
+        assert_eq!(executed.response.content, "LiteLLM reply");
+        assert_eq!(executed.response.prompt_tokens, 11);
+        assert_eq!(executed.response.cache_read_prompt_tokens, 2);
+        assert_eq!(executed.response.completion_tokens, 5);
+        assert_eq!(executed.response.total_tokens, 16);
+        server.await.expect("mock server should complete");
+    }
+
+    #[tokio::test]
+    async fn claude_non_stream_usage_addition_handles_u32_overflow_safely() {
+        for usage_payload in [
+            serde_json::json!({
+                "input_tokens": u32::MAX,
+                "cache_creation_input_tokens": 1,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+            }),
+            serde_json::json!({
+                "input_tokens": u32::MAX,
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "output_tokens": 1
+            }),
+        ] {
+            let (addr, server) = spawn_single_json_response_server(serde_json::json!({
+                "content": [{"type": "text", "text": "Overflow test"}],
+                "usage": usage_payload
+            }))
+            .await;
+
+            let resolved = resolve_text_runtime_request(
+                sample_request(
+                    "claude",
+                    "claude-3-7-sonnet",
+                    "main_chat",
+                    Some(&format!("http://{addr}")),
+                ),
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                false,
+            )
+            .expect("resolve should succeed");
+
+            let err = super::execute_text_runtime_with_images(
+                &loopback_test_client(),
+                resolved,
+                "Hello",
+                &[],
+                basic_options(),
+            )
+            .await
+            .expect_err("u32::MAX usage overflow must fail cleanly without panicking");
+
+            assert!(matches!(
+                err,
+                super::TextRuntimeServiceError::Runtime(TextRuntimeError::StreamProtocol(ref msg))
+                    if msg.contains("overflow")
+            ));
+            server.await.expect("mock server should complete");
+        }
     }
 }

@@ -12,6 +12,10 @@ use super::*;
 use crate::model_policy::Pricing;
 use crate::text_runtime::TextRuntimePricing;
 
+fn test_client() -> Client {
+    Client::builder().no_proxy().build().expect("test client")
+}
+
 fn event(value: Value) -> String {
     format!("data: {value}\n\n")
 }
@@ -106,7 +110,11 @@ async fn openai_preserves_multiple_deltas_and_final_usage() {
             json!({"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":7,"total_tokens":27,"prompt_tokens_details":{"cached_tokens":5}}}),
         )
         + "data: [DONE]\n\n";
-    for adapter in [AdapterKind::OfficialOpenAi, AdapterKind::OpenAiCompat] {
+    for adapter in [
+        AdapterKind::OfficialOpenAi,
+        AdapterKind::OpenAiCompat,
+        AdapterKind::OpenAiCompatLiteLlm,
+    ] {
         let output = fixture(adapter, transcript.clone())
             .try_collect::<Vec<_>>()
             .await
@@ -291,7 +299,7 @@ async fn stream_error_after_content_stays_a_failure() {
 
 #[test]
 fn streaming_and_complete_requests_share_model_settings_and_images() {
-    let client = Client::new();
+    let client = test_client();
     let images = [TextRuntimeImage {
         media_type: "image/png".into(),
         data: "AQID".into(),
@@ -299,6 +307,7 @@ fn streaming_and_complete_requests_share_model_settings_and_images() {
     for adapter in [
         AdapterKind::OfficialOpenAi,
         AdapterKind::OpenAiCompat,
+        AdapterKind::OpenAiCompatLiteLlm,
         AdapterKind::Claude,
         AdapterKind::Gemini,
     ] {
@@ -391,7 +400,7 @@ async fn real_http_path_yields_content_before_provider_finishes() {
             .unwrap();
     });
     let mut stream = execute_text_runtime_stream(
-        &Client::new(),
+        &test_client(),
         resolved(AdapterKind::OpenAiCompat, Some(format!("http://{address}"))),
         "prompt",
         &[],
@@ -454,7 +463,7 @@ async fn gemini_complete_response_matches_streaming_thought_and_usage_semantics(
         socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
     });
     let execution = crate::text_runtime::execute_text_runtime_with_images(
-        &Client::new(),
+        &test_client(),
         resolved(AdapterKind::Gemini, Some(format!("http://{address}"))),
         "prompt",
         &[],
@@ -466,4 +475,99 @@ async fn gemini_complete_response_matches_streaming_thought_and_usage_semantics(
     assert_eq!(execution.response.completion_tokens, 10);
     assert_eq!(execution.response.total_tokens, 30);
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn openai_compat_litellm_streams_over_http_via_openai_compat_path() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buffer = [0u8; 8192];
+        let count = socket.read(&mut buffer).await.unwrap();
+        assert!(count > 0);
+        let body = openai_delta("LiteLLM ") + &openai_delta("stream") + &openai_end();
+        socket
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+    });
+
+    let stream = execute_text_runtime_stream(
+        &test_client(),
+        resolved(
+            AdapterKind::OpenAiCompatLiteLlm,
+            Some(format!("http://{address}")),
+        ),
+        "prompt",
+        &[],
+        options(),
+    )
+    .await
+    .expect("OpenAiCompatLiteLlm streaming request must succeed");
+
+    let events = stream.events.try_collect::<Vec<_>>().await.unwrap();
+    assert_eq!(
+        events,
+        vec![
+            TextStreamEvent::ContentDelta("LiteLLM ".into()),
+            TextStreamEvent::ContentDelta("stream".into()),
+            TextStreamEvent::Finished {
+                reason: "stop".into()
+            },
+        ]
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn sse_decoder_rejects_oversized_frame_exceeding_limit() {
+    let oversized_len = MAX_SSE_EVENT_BYTES + 64;
+    let mut payload = Vec::with_capacity(oversized_len + 16);
+    payload.extend_from_slice(b"data: ");
+    payload.resize(payload.len() + oversized_len, b'a');
+    payload.extend_from_slice(b"\n\n");
+
+    let events = decode_text_stream(
+        AdapterKind::OpenAiCompat,
+        stream::iter([Ok::<_, io::Error>(Bytes::from(payload))]),
+    )
+    .collect::<Vec<_>>()
+    .await;
+
+    assert!(matches!(
+        events.first(),
+        Some(Err(TextRuntimeError::StreamProtocol(_)))
+    ));
+}
+
+#[tokio::test]
+async fn stream_transport_error_redacts_api_key_and_strips_url() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_address = listener.local_addr().unwrap();
+    drop(listener);
+
+    let sentinel_key = "sk-stream-sentinel-secret-999";
+    let mut runtime = resolved(
+        AdapterKind::OpenAiCompat,
+        Some(format!("http://{closed_address}/v1?token={sentinel_key}")),
+    );
+    runtime.api_key = sentinel_key.to_owned();
+
+    let err = match execute_text_runtime_stream(&test_client(), runtime, "prompt", &[], options())
+        .await
+    {
+        Ok(_) => panic!("closed loopback port must fail"),
+        Err(err) => err,
+    };
+
+    let displayed = err.to_string();
+    assert!(!displayed.contains(sentinel_key));
+    assert!(!displayed.contains("?token="));
 }

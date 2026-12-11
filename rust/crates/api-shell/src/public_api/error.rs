@@ -117,18 +117,76 @@ impl IntoResponse for ApiError {
 
 impl From<sqlx::Error> for ApiError {
     fn from(err: sqlx::Error) -> Self {
-        Self::internal(format!("database error: {err}"))
+        eprintln!("public_api database error: {err}");
+        Self::internal("Database operation failed")
     }
 }
 
 impl From<redis::RedisError> for ApiError {
     fn from(err: redis::RedisError) -> Self {
-        Self::unavailable(format!("redis error: {err}"))
+        eprintln!("public_api cache error: {err}");
+        Self::unavailable("Cache service unavailable")
     }
 }
 
 impl From<blackbox_auth::AuthTokenError> for ApiError {
     fn from(_: blackbox_auth::AuthTokenError) -> Self {
         Self::unauthorized("Invalid or expired token")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use axum::{body::to_bytes, http::StatusCode, response::IntoResponse};
+    use serde_json::Value;
+
+    use super::ApiError;
+
+    #[tokio::test]
+    async fn sqlx_error_returns_500_with_static_message_and_hides_sql_details() {
+        let raw_detail = "relation \"secret_credentials_table\" does not exist in SELECT * FROM secret_credentials_table";
+        let api_err = ApiError::from(sqlx::Error::Protocol(raw_detail.to_string()));
+        assert_eq!(api_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(api_err.detail, "Database operation failed");
+
+        let response = api_err.into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body_bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body should read");
+        let body_text = String::from_utf8(body_bytes.to_vec()).expect("valid utf8");
+        let payload: Value = serde_json::from_str(&body_text).expect("valid json");
+
+        assert_eq!(payload["message"], "Database operation failed");
+        assert_eq!(payload["detail"], "Database operation failed");
+        assert!(!body_text.contains("secret_credentials_table"));
+        assert!(!body_text.contains("SELECT"));
+    }
+
+    #[tokio::test]
+    async fn redis_error_returns_503_with_static_message_and_hides_redis_details() {
+        let io_err = io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            "connection refused to redis://internal-redis.prod:6379/0",
+        );
+        let api_err = ApiError::from(redis::RedisError::from(io_err));
+        assert_eq!(api_err.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(api_err.detail, "Cache service unavailable");
+
+        let response = api_err.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body_bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body should read");
+        let body_text = String::from_utf8(body_bytes.to_vec()).expect("valid utf8");
+        let payload: Value = serde_json::from_str(&body_text).expect("valid json");
+
+        assert_eq!(payload["message"], "Cache service unavailable");
+        assert_eq!(payload["detail"], "Cache service unavailable");
+        assert!(!body_text.contains("internal-redis.prod"));
+        assert!(!body_text.contains("6379"));
+        assert!(!body_text.contains("connection refused"));
     }
 }

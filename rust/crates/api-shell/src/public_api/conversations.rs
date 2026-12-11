@@ -8,7 +8,7 @@ use std::{
 use axum::{
     Json,
     body::{Body, Bytes},
-    extract::{Multipart, Path, Query, State},
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
     http::{HeaderMap, HeaderName, StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -38,10 +38,11 @@ use super::{
     middleware::AuthUser,
 };
 use crate::{
-    BackendTextGenerateRequest, ConversationChatImportPreflightError,
-    ConversationChatImportPreflightRequest, ConversationCreatePreflightRequest,
-    ConversationDeletePreflightError, ConversationDeletePreflightRequest,
-    ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
+    BackendTextGenerateRequest, CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL,
+    ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
+    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
+    ConversationDeletePreflightRequest, ConversationUpdatePreflightError,
+    ConversationUpdatePreflightRequest,
     app::AppState,
     hindsight::{HindsightError, memory_bank_id},
     preflight_conversation_chat_import, preflight_conversation_create,
@@ -563,6 +564,9 @@ fn message_history_prompt_rows_query() -> &'static str {
 }
 
 const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_IMPORT_MULTIPART_ENVELOPE_BYTES: usize = 1024 * 1024;
+const MAX_IMPORT_BODY_LIMIT_BYTES: usize =
+    MAX_IMPORT_SIZE_BYTES + MAX_IMPORT_MULTIPART_ENVELOPE_BYTES;
 const MAX_IMPORT_MESSAGES: usize = 10_000;
 const MAX_SWIPE_ALTERNATIVES: usize = 50;
 
@@ -852,31 +856,77 @@ fn expected_import_extension(import_format: &str) -> Option<&'static str> {
     }
 }
 
+async fn parse_chat_import_multipart(mut request: Request) -> Result<Multipart, ApiError> {
+    DefaultBodyLimit::max(MAX_IMPORT_BODY_LIMIT_BYTES).apply(&mut request);
+    Multipart::from_request(request, &())
+        .await
+        .map_err(|err| ApiError::bad_request(format!("Invalid multipart upload: {err}")))
+}
+
+async fn ensure_owned_conversation_for_chat_import(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
+    let row = sqlx::query(CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL)
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|err| {
+            map_chat_import_preflight_error(ConversationChatImportPreflightError::Database(err))
+        })?;
+    let owned_conversation_exists: bool = row.get("owned_conversation_exists");
+    if !owned_conversation_exists {
+        return Err(map_chat_import_preflight_error(
+            ConversationChatImportPreflightError::ConversationNotFound,
+        ));
+    }
+    Ok(())
+}
+
+async fn load_chat_import_upload_after_ownership_check<F, Fut>(
+    request: Request,
+    verify_ownership: F,
+) -> Result<(String, Vec<u8>), ApiError>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<(), ApiError>>,
+{
+    verify_ownership().await?;
+    let multipart = parse_chat_import_multipart(request).await?;
+    read_chat_import_multipart_file(multipart).await
+}
+
 async fn read_chat_import_multipart_file(
     mut multipart: Multipart,
 ) -> Result<(String, Vec<u8>), ApiError> {
-    while let Some(mut field) = multipart
-        .next_field()
-        .await
-        .map_err(|err| ApiError::bad_request(format!("Invalid multipart upload: {err}")))?
-    {
+    while let Some(mut field) = multipart.next_field().await.map_err(|err| {
+        if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            ApiError::bad_request("File too large. Maximum size is 50 MB")
+        } else {
+            ApiError::bad_request(format!("Invalid multipart upload: {err}"))
+        }
+    })? {
         if field.name() != Some("file") {
             continue;
         }
 
         let filename = field.file_name().unwrap_or("").to_ascii_lowercase();
         let mut raw = Vec::new();
-        while let Some(chunk) = field
-            .chunk()
-            .await
-            .map_err(|err| ApiError::bad_request(format!("Invalid multipart upload: {err}")))?
-        {
-            raw.extend_from_slice(&chunk);
-            if raw.len() > MAX_IMPORT_SIZE_BYTES {
+        while let Some(chunk) = field.chunk().await.map_err(|err| {
+            if err.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                ApiError::bad_request("File too large. Maximum size is 50 MB")
+            } else {
+                ApiError::bad_request(format!("Invalid multipart upload: {err}"))
+            }
+        })? {
+            if raw.len().saturating_add(chunk.len()) > MAX_IMPORT_SIZE_BYTES {
                 return Err(ApiError::bad_request(
                     "File too large. Maximum size is 50 MB",
                 ));
             }
+            raw.extend_from_slice(&chunk);
         }
         return Ok((filename, raw));
     }
@@ -906,7 +956,8 @@ fn map_chat_import_preflight_error(err: ConversationChatImportPreflightError) ->
         | ConversationChatImportPreflightError::InvalidFileSize => {
             ApiError::bad_request(err.public_message())
         }
-        ConversationChatImportPreflightError::Database(_) => {
+        ConversationChatImportPreflightError::Database(db_err) => {
+            eprintln!("conversation chat import preflight database error: {db_err}");
             ApiError::internal("Failed to preflight conversation chat import")
         }
     }
@@ -3570,7 +3621,7 @@ pub async fn import_chat_history(
     Query(query): Query<ChatImportQuery>,
     State(state): State<AppState>,
     user: AuthUser,
-    multipart: Multipart,
+    request: Request,
 ) -> Result<Json<ChatImportResponse>, ApiError> {
     let import_format = normalized_import_format(&query.import_format);
     if expected_import_extension(&import_format).is_none() {
@@ -3578,7 +3629,10 @@ pub async fn import_chat_history(
     }
 
     let pool = db_pool(&state)?;
-    let (filename, raw) = read_chat_import_multipart_file(multipart).await?;
+    let (filename, raw) = load_chat_import_upload_after_ownership_check(request, || {
+        ensure_owned_conversation_for_chat_import(pool, conversation_id, user.id)
+    })
+    .await?;
     let file_size_bytes =
         i64::try_from(raw.len()).map_err(|_| ApiError::bad_request("Invalid import file size"))?;
 
@@ -5052,6 +5106,200 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    fn build_chat_import_multipart_body(boundary: &str, filename: &str, payload: &[u8]) -> Vec<u8> {
+        let mut body = Vec::with_capacity(payload.len() + 256);
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(payload);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        body
+    }
+
+    #[tokio::test]
+    async fn chat_import_route_accepts_multipart_upload_larger_than_2_mib() {
+        use axum::{Router, body::to_bytes, extract::Request, routing::post};
+        use tower::ServiceExt;
+
+        let boundary = "blackbox-chat-import-25mib";
+        let payload_len = 2 * 1024 * 1024 + 512 * 1024; // 2.5 MiB (> Axum's 2 MiB default limit)
+        let payload = vec![b'x'; payload_len];
+        let body = build_chat_import_multipart_body(boundary, "History.JSONL", &payload);
+
+        assert_eq!(
+            super::MAX_IMPORT_BODY_LIMIT_BYTES,
+            super::MAX_IMPORT_SIZE_BYTES + 1024 * 1024
+        );
+
+        let app = Router::new().route(
+            "/api/v1/conversations/{conversation_id}/import",
+            post(|request: Request| async move {
+                let (filename, raw) =
+                    super::load_chat_import_upload_after_ownership_check(request, || async {
+                        Ok(())
+                    })
+                    .await?;
+                Ok::<_, super::ApiError>(Json(json!({
+                    "filename": filename,
+                    "size": raw.len(),
+                })))
+            }),
+        );
+
+        let conversation_id = Uuid::new_v4();
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/api/v1/conversations/{conversation_id}/import?format=sillytavern"
+            ))
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(axum::body::Body::from(body))
+            .expect("request should build");
+
+        let response = app.oneshot(req).await.expect("router should respond");
+        assert_eq!(response.status(), StatusCode::OK);
+        let response_bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body should read");
+        let parsed: Value = serde_json::from_slice(&response_bytes).expect("valid json");
+        assert_eq!(parsed["filename"], "history.jsonl");
+        assert_eq!(parsed["size"], payload_len);
+    }
+
+    #[tokio::test]
+    async fn chat_import_rejects_unowned_conversation_before_buffering_multipart_body() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use axum::{Router, body::to_bytes, extract::Request, routing::post};
+        use futures_util::stream;
+        use tower::ServiceExt;
+
+        let boundary = "blackbox-chat-import-unowned";
+        let payload = vec![b'y'; 2 * 1024 * 1024 + 512 * 1024];
+        let full_body = build_chat_import_multipart_body(boundary, "history.jsonl", &payload);
+
+        let polled_chunks = Arc::new(AtomicUsize::new(0));
+        let polled_chunks_for_stream = Arc::clone(&polled_chunks);
+        let body_stream = stream::unfold(Some(full_body), move |state| {
+            let counter = Arc::clone(&polled_chunks_for_stream);
+            async move {
+                let bytes = state?;
+                counter.fetch_add(1, Ordering::SeqCst);
+                Some((
+                    Ok::<_, std::io::Error>(axum::body::Bytes::from(bytes)),
+                    None,
+                ))
+            }
+        });
+
+        let app = Router::new().route(
+            "/api/v1/conversations/{conversation_id}/import",
+            post(|request: Request| async move {
+                let (_filename, _raw) =
+                    super::load_chat_import_upload_after_ownership_check(request, || async {
+                        Err(super::map_chat_import_preflight_error(
+                            super::ConversationChatImportPreflightError::ConversationNotFound,
+                        ))
+                    })
+                    .await?;
+                Ok::<_, super::ApiError>(StatusCode::OK)
+            }),
+        );
+
+        let conversation_id = Uuid::new_v4();
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/api/v1/conversations/{conversation_id}/import?format=sillytavern"
+            ))
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(axum::body::Body::from_stream(body_stream))
+            .expect("request should build");
+
+        let response = app.oneshot(req).await.expect("router should respond");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            polled_chunks.load(Ordering::SeqCst),
+            0,
+            "unowned conversation must reject before reading or buffering any multipart chunks"
+        );
+        let response_bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body should read");
+        let parsed: Value = serde_json::from_slice(&response_bytes).expect("valid json");
+        assert_eq!(parsed["detail"], "Conversation not found");
+    }
+
+    #[tokio::test]
+    async fn import_chat_history_does_not_buffer_body_before_db_boundary() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use futures_util::stream;
+
+        let boundary = "blackbox-chat-import-direct";
+        let full_body = build_chat_import_multipart_body(boundary, "history.jsonl", b"hello");
+        let polled_chunks = Arc::new(AtomicUsize::new(0));
+        let polled_chunks_for_stream = Arc::clone(&polled_chunks);
+        let body_stream = stream::unfold(Some(full_body), move |state| {
+            let counter = Arc::clone(&polled_chunks_for_stream);
+            async move {
+                let bytes = state?;
+                counter.fetch_add(1, Ordering::SeqCst);
+                Some((
+                    Ok::<_, std::io::Error>(axum::body::Bytes::from(bytes)),
+                    None,
+                ))
+            }
+        });
+
+        let request = axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/v1/conversations/00000000-0000-0000-0000-000000000010/import?format=sillytavern")
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(axum::body::Body::from_stream(body_stream))
+            .expect("request should build");
+
+        let err = super::import_chat_history(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            Query(super::ChatImportQuery {
+                import_format: "sillytavern".to_string(),
+            }),
+            State(AppState::test_stub()),
+            sample_user(),
+            request,
+        )
+        .await
+        .expect_err("import should fail at DB boundary when pool is unconfigured");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+        assert_eq!(
+            polled_chunks.load(Ordering::SeqCst),
+            0,
+            "multipart body must not be buffered before DB ownership check"
+        );
     }
 }
 

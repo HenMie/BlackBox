@@ -13,6 +13,10 @@ use crate::text_runtime::{
     TextRuntimeImage, TextRuntimeServiceError, parse_http_error, text_generation_request,
 };
 
+pub(crate) const MAX_SSE_EVENT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SSE_EVENT_LIMIT: NonZeroUsize =
+    NonZeroUsize::new(MAX_SSE_EVENT_BYTES).expect("MAX_SSE_EVENT_BYTES must be non-zero");
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextRuntimeUsage {
     pub prompt_tokens: u32,
@@ -55,11 +59,10 @@ pub async fn execute_text_runtime_stream(
     .send()
     .await
     .map_err(|error| {
-        eprintln!(
-            "provider stream transport failed: {}",
-            format!("{error:?}").replace(&resolved.api_key, "[redacted]")
-        );
-        TextRuntimeError::from(error)
+        let error = error.without_url();
+        let runtime_error = TextRuntimeError::from(error).redact(&resolved.api_key);
+        eprintln!("provider stream transport failed: {runtime_error}");
+        runtime_error
     })?;
     if !response.status().is_success() {
         return Err(parse_http_error(response, &resolved.api_key).await.into());
@@ -91,8 +94,8 @@ where
     E: std::error::Error + Send + Sync + 'static,
 {
     async_stream::try_stream! {
-        // Do not inherit the parser's application-size ceiling or retry policy.
-        let mut frames = SseStream::with_decoder(SseDecoder::with_limit(NonZeroUsize::MAX));
+        // Bound individual SSE frames so a misbehaving upstream cannot exhaust memory.
+        let mut frames = SseStream::with_decoder(SseDecoder::with_limit(MAX_SSE_EVENT_LIMIT));
         frames.attach(body);
         futures_util::pin_mut!(frames);
         let mut decoder = ProviderStreamDecoder::new(adapter);
@@ -151,7 +154,9 @@ impl ProviderStreamDecoder {
     fn parse(&mut self, data: &str) -> Result<Vec<TextStreamEvent>, TextRuntimeError> {
         if matches!(
             self.adapter,
-            AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat
+            AdapterKind::OfficialOpenAi
+                | AdapterKind::OpenAiCompat
+                | AdapterKind::OpenAiCompatLiteLlm
         ) && data.trim() == "[DONE]"
         {
             return self.finish_events();
@@ -165,7 +170,9 @@ impl ProviderStreamDecoder {
             return Err(protocol_message(format!("upstream error: {message}")));
         }
         match self.adapter {
-            AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => self.openai(value),
+            AdapterKind::OfficialOpenAi
+            | AdapterKind::OpenAiCompat
+            | AdapterKind::OpenAiCompatLiteLlm => self.openai(value),
             AdapterKind::OpenAiResponses => self.responses(value),
             AdapterKind::Claude => self.claude(value),
             AdapterKind::Gemini => self.gemini(value),
