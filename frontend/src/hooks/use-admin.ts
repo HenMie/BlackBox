@@ -60,6 +60,12 @@ export interface AdminSystemSettings {
   updated_at: string;
 }
 
+function resolveHookError(err: unknown, fallback = "Request failed"): string {
+  if (err instanceof ApiError && err.message.trim()) return err.message;
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return fallback;
+}
+
 // ── Hooks ────────────────────────────────────────────────────────
 
 export function useAdminUsers(params: {
@@ -71,6 +77,7 @@ export function useAdminUsers(params: {
 }) {
   const [data, setData] = useState<AdminUserListResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const paramsKey = JSON.stringify([
     params.page ?? null,
     params.per_page ?? null,
@@ -87,6 +94,7 @@ export function useAdminUsers(params: {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams();
       if (params.page) qs.set("page", String(params.page));
@@ -98,10 +106,9 @@ export function useAdminUsers(params: {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
-    } catch (error) {
+    } catch (err) {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
-
-      throw error;
+      setError(resolveHookError(err, "Failed to load users"));
     } finally {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
@@ -113,6 +120,7 @@ export function useAdminUsers(params: {
     const reset = () => {
       requestSeqRef.current += 1;
       setData(null);
+      setError(null);
       if (getAccessToken()) {
         void fetch();
       } else {
@@ -128,20 +136,23 @@ export function useAdminUsers(params: {
     };
   }, [fetch]);
 
-  return { data, loading, refetch: fetch };
+  return { data, loading, error, refetch: fetch };
 }
 
 export function useAdminAuditLogs(params: {
   page?: number;
   per_page?: number;
   action?: string;
+  admin_id?: string;
 }) {
   const [data, setData] = useState<AdminAuditLogListResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const paramsKey = JSON.stringify([
     params.page ?? null,
     params.per_page ?? null,
     params.action ?? null,
+    params.admin_id ?? null,
   ]);
   const latestParamsKeyRef = useRef(paramsKey);
   const requestSeqRef = useRef(0);
@@ -152,30 +163,32 @@ export function useAdminAuditLogs(params: {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams();
       if (params.page) qs.set("page", String(params.page));
       if (params.per_page) qs.set("per_page", String(params.per_page));
       if (params.action) qs.set("action", params.action);
+      if (params.admin_id) qs.set("admin_id", params.admin_id);
       const res = await api<AdminAuditLogListResponse>(`/v1/admin/audit-logs?${qs}`);
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
-    } catch (error) {
+    } catch (err) {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
-
-      throw error;
+      setError(resolveHookError(err, "Failed to load audit logs"));
     } finally {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       setLoading(false);
     }
-  }, [params.page, params.per_page, params.action, paramsKey]);
+  }, [params.page, params.per_page, params.action, params.admin_id, paramsKey]);
 
   useEffect(() => {
     const reset = () => {
       requestSeqRef.current += 1;
       setData(null);
+      setError(null);
       if (getAccessToken()) {
         void fetch();
       } else {
@@ -191,27 +204,28 @@ export function useAdminAuditLogs(params: {
     };
   }, [fetch]);
 
-  return { data, loading, refetch: fetch };
+  return { data, loading, error, refetch: fetch };
 }
 
 export function useAdminStats() {
   const [data, setData] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
 
   const fetch = useCallback(async () => {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     setLoading(true);
+    setError(null);
     try {
       const res = await api<AdminStats>("/v1/admin/stats");
       if (requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
-    } catch (error) {
+    } catch (err) {
       if (requestSeqRef.current !== requestSeq) return;
-
-      throw error;
+      setError(resolveHookError(err, "Failed to load stats"));
     } finally {
       if (requestSeqRef.current === requestSeq) {
         setLoading(false);
@@ -223,6 +237,7 @@ export function useAdminStats() {
     const reset = () => {
       requestSeqRef.current += 1;
       setData(null);
+      setError(null);
       if (getAccessToken()) {
         void fetch();
       } else {
@@ -238,7 +253,7 @@ export function useAdminStats() {
     };
   }, [fetch]);
 
-  return { data, loading };
+  return { data, loading, error, refetch: fetch };
 }
 
 export function useAdminSystemSettings() {
@@ -264,11 +279,7 @@ export function useAdminSystemSettings() {
       if (requestSeqRef.current !== requestSeq) return;
 
       setData(null);
-      if (err instanceof ApiError) {
-        setError(err.message || "Request failed");
-      } else {
-        setError("Request failed");
-      }
+      setError(resolveHookError(err));
     } finally {
       if (requestSeqRef.current === requestSeq) {
         setLoading(false);
@@ -321,6 +332,16 @@ export async function adminUpdateUser(
     method: "PATCH",
     body: JSON.stringify(body),
   }))!;
+}
+
+export async function adminResetUserPassword(
+  userId: string,
+  password: string,
+): Promise<void> {
+  await api(`/v1/admin/users/${userId}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
 }
 
 export async function adminDeleteUser(userId: string): Promise<void> {

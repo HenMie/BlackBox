@@ -9,8 +9,10 @@ import { runSessionResets } from "@/lib/session-reset";
 const mocks = vi.hoisted(() => ({
   createUser: vi.fn(),
   deleteUser: vi.fn(),
+  getSessionSubject: vi.fn<() => string | null>(() => "current-admin"),
   refetchSettings: vi.fn(),
   refetchUsers: vi.fn(),
+  resetUserPassword: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   updateSettings: vi.fn(),
@@ -25,11 +27,13 @@ const adminUsersState = vi.hoisted(() => ({
     per_page: 20,
   },
   loading: false,
+  error: null as string | null,
 }));
 
 const adminSystemSettingsState = vi.hoisted(() => ({
   data: {
     allow_public_registration: true,
+    model_catalog_sync_interval_hours: 24,
     created_at: "2026-03-01T00:00:00Z",
     updated_at: "2026-03-01T00:00:00Z",
   },
@@ -44,14 +48,20 @@ vi.mock("sonner", () => ({
   },
 }));
 
+vi.mock("@/lib/auth", () => ({
+  getSessionSubject: () => mocks.getSessionSubject(),
+}));
+
 vi.mock("@/hooks/use-admin", () => ({
   useAdminUsers: () => ({
     data: adminUsersState.data,
     loading: adminUsersState.loading,
+    error: adminUsersState.error,
     refetch: mocks.refetchUsers,
   }),
   adminCreateUser: (...args: unknown[]) => mocks.createUser(...args),
   adminUpdateUser: (...args: unknown[]) => mocks.updateUser(...args),
+  adminResetUserPassword: (...args: unknown[]) => mocks.resetUserPassword(...args),
   adminDeleteUser: (...args: unknown[]) => mocks.deleteUser(...args),
   useAdminSystemSettings: () => ({
     data: adminSystemSettingsState.data,
@@ -94,15 +104,19 @@ describe("AdminUsersPage", () => {
       per_page: 20,
     };
     adminUsersState.loading = false;
+    adminUsersState.error = null;
     adminSystemSettingsState.data = {
       allow_public_registration: true,
+      model_catalog_sync_interval_hours: 24,
       created_at: "2026-03-01T00:00:00Z",
       updated_at: "2026-03-01T00:00:00Z",
     };
     adminSystemSettingsState.loading = false;
     adminSystemSettingsState.error = "";
+    mocks.getSessionSubject.mockReturnValue("current-admin");
     mocks.createUser.mockReset();
     mocks.deleteUser.mockReset();
+    mocks.resetUserPassword.mockReset().mockResolvedValue(undefined);
     mocks.refetchSettings.mockReset().mockResolvedValue(undefined);
     mocks.refetchUsers.mockReset().mockResolvedValue(undefined);
     mocks.toastError.mockReset();
@@ -128,7 +142,6 @@ describe("AdminUsersPage", () => {
     });
     expect(mocks.refetchSettings).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith("saved");
-    expect(screen.queryByText("本页适合做什么")).not.toBeInTheDocument();
   });
 
   it("announces public registration saving state", async () => {
@@ -190,9 +203,11 @@ describe("AdminUsersPage", () => {
     expect(within(dialog).getByRole("combobox", { name: "role" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "create" }));
 
-    expect(await within(dialog).findByRole("alert", {
-      name: "createFailed",
-    })).toHaveAccessibleDescription("email already exists");
+    expect(
+      await within(dialog).findByRole("alert", {
+        name: "createFailed",
+      }),
+    ).toHaveAccessibleDescription("email already exists");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(mocks.toastError).toHaveBeenCalledWith("email already exists");
     expect(mocks.refetchUsers).not.toHaveBeenCalled();
@@ -300,9 +315,11 @@ describe("AdminUsersPage", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
-    expect(await within(dialog).findByRole("alert", {
-      name: "deleteFailed",
-    })).toHaveAccessibleDescription("cannot delete active owner");
+    expect(
+      await within(dialog).findByRole("alert", {
+        name: "deleteFailed",
+      }),
+    ).toHaveAccessibleDescription("cannot delete active owner");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mocks.deleteUser).toHaveBeenCalledWith("user-1");
     expect(mocks.refetchUsers).not.toHaveBeenCalled();
@@ -356,67 +373,111 @@ describe("AdminUsersPage", () => {
   it.each([
     { kind: "role", menuItem: "promoteAdmin", payload: { role: "admin" } },
     { kind: "status", menuItem: "disable", payload: { status: "disabled" } },
-  ])("announces admin user $kind updates while the request is running", async ({ menuItem, payload }) => {
+  ])(
+    "confirms and announces admin user $kind updates while the request is running",
+    async ({ menuItem, payload }) => {
+      const user = userEvent.setup();
+      const updateRequest = createDeferred<void>();
+      const adminUser = makeAdminUser();
+      adminUsersState.data = {
+        items: [adminUser],
+        total: 1,
+        page: 1,
+        per_page: 20,
+      };
+      mocks.updateUser.mockReturnValueOnce(updateRequest.promise);
+
+      render(<AdminUsersPage />);
+
+      const table = screen.getByRole("table");
+      const tableActions = within(table).getByRole("button", {
+        name: "actionsFor",
+      });
+      await user.click(tableActions);
+      await user.click(await screen.findByRole("menuitem", { name: menuItem }));
+
+      expect(mocks.updateUser).not.toHaveBeenCalled();
+      const confirmDialog = await screen.findByRole("alertdialog");
+      await user.click(within(confirmDialog).getByRole("button", { name: "confirm" }));
+
+      await waitFor(() => {
+        expect(mocks.updateUser).toHaveBeenCalledWith("user-1", payload);
+      });
+      const savingActions = await within(table).findByRole("button", {
+        name: "saving",
+        hidden: true,
+      });
+      expect(savingActions).toBeDisabled();
+      expect(savingActions).toHaveAttribute("aria-busy", "true");
+      expect(within(confirmDialog).getByRole("button", { name: "saving" })).toBeDisabled();
+
+      await act(async () => {
+        updateRequest.resolve();
+        await updateRequest.promise;
+      });
+
+      await waitFor(() => {
+        expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
+      });
+    },
+  );
+
+  it("supports editing username and resetting password, and protects the current admin row", async () => {
     const user = userEvent.setup();
-    const updateRequest = createDeferred<void>();
-    const adminUser = makeAdminUser();
     adminUsersState.data = {
-      items: [adminUser],
-      total: 1,
+      items: [
+        makeAdminUser({ id: "current-admin", email: "me@example.test", role: "admin" }),
+        makeAdminUser({ id: "user-2", email: "member@example.test", username: "old-name" }),
+      ],
+      total: 2,
       page: 1,
       per_page: 20,
     };
-    mocks.updateUser.mockReturnValueOnce(updateRequest.promise);
+    mocks.updateUser.mockResolvedValue({});
 
     render(<AdminUsersPage />);
 
+    expect(screen.getAllByText("currentUserBadge").length).toBeGreaterThanOrEqual(1);
+
     const table = screen.getByRole("table");
-    const tableActions = within(table).getByRole("button", {
-      name: "actionsFor",
-    });
-    await user.click(tableActions);
-    await user.click(await screen.findByRole("menuitem", { name: menuItem }));
+    const actionButtons = within(table).getAllByRole("button", { name: "actionsFor" });
 
-    await waitFor(() => {
-      expect(mocks.updateUser).toHaveBeenCalledWith("user-1", payload);
-    });
-    const savingActions = await within(table).findByRole("button", {
-      name: "saving",
-    });
-    expect(savingActions).toBeDisabled();
-    expect(savingActions).toHaveAttribute("aria-busy", "true");
-    expect(savingActions).toHaveAttribute("aria-live", "polite");
-    expect(savingActions).toHaveAttribute("aria-atomic", "true");
-    expect(savingActions.querySelector(".animate-spin")).toHaveAttribute(
-      "aria-hidden",
-      "true",
+    // Self row disables demote/disable/delete
+    await user.click(actionButtons[0]);
+    expect(await screen.findByRole("menuitem", { name: "demoteUser" })).toHaveAttribute(
+      "data-disabled",
     );
+    expect(screen.getByRole("menuitem", { name: "disable" })).toHaveAttribute("data-disabled");
+    expect(screen.getByRole("menuitem", { name: "delete" })).toHaveAttribute("data-disabled");
+    await user.keyboard("{Escape}");
 
-    await act(async () => {
-      updateRequest.resolve();
-      await updateRequest.promise;
-    });
-
+    // Edit username for user-2
+    await user.click(actionButtons[1]);
+    await user.click(await screen.findByRole("menuitem", { name: "editUser" }));
+    const editDialog = await screen.findByRole("dialog");
+    const usernameInput = within(editDialog).getByLabelText("username");
+    await user.clear(usernameInput);
+    await user.type(usernameInput, "new-name");
+    await user.click(within(editDialog).getByRole("button", { name: "save" }));
     await waitFor(() => {
-      expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
+      expect(mocks.updateUser).toHaveBeenCalledWith("user-2", { username: "new-name" });
     });
+
+    // Reset password for user-2
+    await user.click(actionButtons[1]);
+    await user.click(await screen.findByRole("menuitem", { name: "resetPassword" }));
+    const resetDialog = await screen.findByRole("dialog");
+    await user.type(within(resetDialog).getByLabelText("newPassword"), "resetpass123");
+    await user.click(within(resetDialog).getByRole("button", { name: "confirm" }));
+    await waitFor(() => {
+      expect(mocks.resetUserPassword).toHaveBeenCalledWith("user-2", "resetpass123");
+    });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("passwordResetSuccess");
   });
 
   it("names pagination controls", () => {
     adminUsersState.data = {
-      items: [
-        {
-          id: "user-1",
-          email: "person@example.test",
-          username: "person",
-          role: "user",
-          status: "active",
-          timezone: "Asia/Shanghai",
-          last_online_at: null,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        },
-      ],
+      items: [makeAdminUser()],
       total: 25,
       page: 1,
       per_page: 20,
@@ -427,19 +488,15 @@ describe("AdminUsersPage", () => {
     expect(screen.getByRole("textbox", { name: "search" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "allRoles" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "allStatuses" })).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "compactList" })).getByRole("listitem")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "compactList" })).getByRole("listitem"),
+    ).toBeInTheDocument();
     expect(
       within(screen.getByRole("list", { name: "compactList" })).getByRole("button", {
         name: "actionsFor",
       }),
     ).toHaveAttribute("title", "actionsFor");
-    expect(screen.getByRole("button", { name: "prev" })).toHaveAttribute(
-      "title",
-      "prev",
-    );
-    expect(screen.getByRole("button", { name: "next" })).toHaveAttribute(
-      "title",
-      "next",
-    );
+    expect(screen.getByRole("button", { name: "prev" })).toHaveAttribute("title", "prev");
+    expect(screen.getByRole("button", { name: "next" })).toHaveAttribute("title", "next");
   });
 });

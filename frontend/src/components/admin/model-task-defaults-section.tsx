@@ -23,10 +23,10 @@ import {
 import {
   filterPresetsByType,
   isModelPresetAssignable,
+  PROVIDERS,
   type CanonicalPresetType,
   type NormalizedModelPreset,
-} from "@/hooks/use-model-presets";
-import { PROVIDERS } from "@/hooks/use-providers";
+} from "@/lib/admin-models";
 
 const UNSELECTED_VALUE = "__unselected__";
 
@@ -212,11 +212,12 @@ function AdminTaskDefaultRow({
       <div className="mb-3 space-y-1">
         <p className="text-sm font-medium">{label}</p>
         <p className="text-xs text-muted-foreground">
-          {t("currentDefault")}
-          {"："}
-          {current?.is_configured && current.provider && current.model_name
-            ? `${current.preset_name ?? t("name")} · ${current.provider} / ${current.model_name}`
-            : t("noDefault")}
+          {t("currentDefault", {
+            value:
+              current?.is_configured && current.provider && current.model_name
+                ? `${current.preset_name ?? t("name")} · ${current.provider} / ${current.model_name}`
+                : t("noDefault"),
+          })}
         </p>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">

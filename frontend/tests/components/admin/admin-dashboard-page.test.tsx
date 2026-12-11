@@ -7,15 +7,22 @@ import AdminDashboardPage from "@/app/admin/page";
 const useAdminStatsMock = vi.fn();
 const useAdminErrorStatsMock = vi.fn();
 const useAdminAuditLogsMock = vi.fn();
+const useAdminHindsightConfigMock = vi.fn();
+const useAdminModelProvidersMock = vi.fn();
 const formatAuditActionLabelMock = vi.fn();
 const formatAuditTargetMock = vi.fn();
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "zh-CN",
   useTranslations: (ns: string) => {
-    const translator = ((key: string) => `${ns}.${key}`) as ((key: string) => string) & {
+    const translator = ((key: string, values?: Record<string, unknown>) =>
+      values ? `${ns}.${key}:${JSON.stringify(values)}` : `${ns}.${key}`) as ((
+      key: string,
+      values?: Record<string, unknown>,
+    ) => string) & {
       raw: (key: string) => Record<string, string>;
     };
-    translator.raw = () => ({ "user.create": "创建用户" });
+    translator.raw = () => ({ user_create: "创建用户" });
     return translator;
   },
 }));
@@ -27,6 +34,14 @@ vi.mock("@/hooks/use-admin", () => ({
 
 vi.mock("@/hooks/use-admin-error-logs", () => ({
   useAdminErrorStats: () => useAdminErrorStatsMock(),
+}));
+
+vi.mock("@/hooks/use-admin-hindsight-config", () => ({
+  useAdminHindsightConfig: () => useAdminHindsightConfigMock(),
+}));
+
+vi.mock("@/hooks/use-admin-model-providers", () => ({
+  useAdminModelProviders: () => useAdminModelProvidersMock(),
 }));
 
 vi.mock("@/components/motion", () => ({
@@ -53,6 +68,7 @@ vi.mock("framer-motion", () => ({
 vi.mock("@/lib/admin-audit-log", () => ({
   formatAuditActionLabel: (...args: unknown[]) => formatAuditActionLabelMock(...args),
   formatAuditTarget: (...args: unknown[]) => formatAuditTargetMock(...args),
+  formatTaskTypeLabel: (value: string) => value,
 }));
 
 describe("AdminDashboardPage", () => {
@@ -67,10 +83,14 @@ describe("AdminDashboardPage", () => {
         total_messages: 188,
       },
       loading: false,
+      error: null,
+      refetch: vi.fn(),
     });
     useAdminErrorStatsMock.mockReturnValue({
       data: { total: 4, by_level: {}, last_24h: 2 },
       loading: false,
+      error: null,
+      refetch: vi.fn(),
     });
     useAdminAuditLogsMock.mockReturnValue({
       data: {
@@ -81,27 +101,69 @@ describe("AdminDashboardPage", () => {
             created_at: "2026-03-18T01:02:03Z",
           },
         ],
+        total: 42,
+        page: 1,
+        per_page: 8,
       },
       loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    useAdminHindsightConfigMock.mockReturnValue({
+      config: {
+        runtime_status: "healthy",
+        llm: { model: "gpt-4o-mini" },
+      },
+      loading: false,
+      error: "",
+      refresh: vi.fn(),
+    });
+    useAdminModelProvidersMock.mockReturnValue({
+      providers: [
+        { id: "p-1", is_enabled: true, is_valid: true },
+        { id: "p-2", is_enabled: false, is_valid: false },
+      ],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
     });
     formatAuditActionLabelMock.mockReturnValue("创建用户");
     formatAuditTargetMock.mockReturnValue("用户 Alice");
   });
 
-  it("renders admin summary metrics and recent activity links without instructional callouts", () => {
+  it("renders admin summary metrics, total audit count, provider & hindsight health, and links", () => {
     render(<AdminDashboardPage />);
 
     expect(screen.getByRole("heading", { name: "admin.dashboard" })).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.getByText("9")).toBeInTheDocument();
-    expect(screen.getAllByText("2").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("42")).toBeInTheDocument();
     expect(screen.getByText("admin.errorTable.last24h")).toBeInTheDocument();
+    expect(screen.getByText("admin.modelPresets.hindsightHealthy")).toBeInTheDocument();
     expect(screen.getByText("创建用户")).toBeInTheDocument();
     expect(screen.getByText("用户 Alice")).toBeInTheDocument();
-    expect(screen.queryByText("今日收束顺序")).not.toBeInTheDocument();
-    expect(screen.queryByText("本页适合做什么")).not.toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: /admin.errorLogs/i })).toHaveAttribute("href", "/admin/errors");
-    expect(screen.getByRole("link", { name: /admin.viewAllLogs/i })).toHaveAttribute("href", "/admin/logs");
+    expect(screen.getByRole("link", { name: /admin.errorLogs/i })).toHaveAttribute(
+      "href",
+      "/admin/errors",
+    );
+    expect(screen.getByRole("link", { name: /admin.viewAllLogs/i })).toHaveAttribute(
+      "href",
+      "/admin/logs",
+    );
+  });
+
+  it("displays an inline retry alert when dashboard data fails to load", () => {
+    useAdminStatsMock.mockReturnValue({
+      data: null,
+      loading: false,
+      error: "stats backend unavailable",
+      refetch: vi.fn(),
+    });
+
+    render(<AdminDashboardPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("stats backend unavailable");
+    expect(screen.getByRole("button", { name: "common.retry" })).toBeInTheDocument();
   });
 });

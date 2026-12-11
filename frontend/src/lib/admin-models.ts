@@ -1,11 +1,3 @@
-"use client";
-
-import { useMemo } from "react";
-import { api } from "@/lib/api";
-import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
-
-// --- Types ---
-
 export interface ModelPreset {
   id: string;
   name: string;
@@ -41,6 +33,13 @@ export interface NormalizedModelPreset extends ModelPreset {
   preset_type: CanonicalPresetType;
 }
 
+export const PROVIDERS = [
+  { key: "openai", label: "OpenAI" },
+  { key: "gemini", label: "Gemini" },
+  { key: "claude", label: "Claude" },
+  { key: "novelai", label: "NovelAI" },
+] as const;
+
 export function normalizePresetType(raw: string): CanonicalPresetType {
   if (raw === "text" || raw === "image_generation") {
     return raw;
@@ -70,35 +69,4 @@ export function filterPresetsByType(
   return presets
     .map(normalizeModelPreset)
     .filter((preset) => preset.preset_type === targetType);
-}
-
-// --- Hook ---
-
-function loadModelPresets() {
-  return api<ModelPreset[]>("/v1/model-presets");
-}
-
-function normalizeModelPresets(presets: readonly ModelPreset[]) {
-  return presets.map(normalizeModelPreset);
-}
-
-export function useModelPresets() {
-  const { items, loading, error, refresh } = useSessionScopedCollection(
-    loadModelPresets,
-    normalizeModelPresets,
-  );
-
-  return useMemo(
-    () => ({ presets: items, loading, error, refresh }),
-    [items, loading, error, refresh],
-  );
-}
-
-// --- API functions ---
-
-export async function validatePreset(id: string) {
-  return api<{ id: string; is_valid: boolean; message: string }>(
-    `/v1/model-presets/${id}/validate`,
-    { method: "POST" },
-  );
 }

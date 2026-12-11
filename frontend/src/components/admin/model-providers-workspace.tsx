@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
   Check,
+  Copy,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Pencil,
   Plus,
@@ -49,10 +51,12 @@ import {
 } from "@/components/ui/select";
 import { HindsightEnvironmentSection } from "@/components/admin/hindsight-environment-section";
 import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
+import { useAdminSystemSettings, updateAdminSystemSettings } from "@/hooks/use-admin";
 import { useAdminModelCatalog } from "@/hooks/use-admin-model-catalog";
 import {
   createAdminModelEntry,
   createAdminModelProvider,
+  decryptAdminModelProviderKey,
   deleteAdminModelEntry,
   deleteAdminModelProvider,
   type ModelEntry,
@@ -101,6 +105,7 @@ type ModelForm = {
   model_id: string;
   preset_type: string;
   max_output_tokens: string;
+  is_enabled: boolean;
   temperature: boolean;
   reasoning: boolean;
   topK: string;
@@ -109,6 +114,8 @@ type ModelForm = {
   responseFormat: string;
   extensions: string;
   input_price_per_million: string;
+  cache_write_input_price_per_million: string;
+  cache_read_input_price_per_million: string;
   output_price_per_million: string;
 };
 
@@ -117,6 +124,7 @@ const EMPTY_MODEL: ModelForm = {
   model_id: "",
   preset_type: "text",
   max_output_tokens: "65535",
+  is_enabled: true,
   temperature: true,
   reasoning: false,
   topK: "",
@@ -125,6 +133,8 @@ const EMPTY_MODEL: ModelForm = {
   responseFormat: "",
   extensions: "{}",
   input_price_per_million: "0",
+  cache_write_input_price_per_million: "0",
+  cache_read_input_price_per_million: "0",
   output_price_per_million: "0",
 };
 
@@ -134,6 +144,7 @@ function modelFormFromEntry(entry: ModelEntry): ModelForm {
     model_id: entry.model_name,
     preset_type: entry.preset_type,
     max_output_tokens: String(entry.max_output_tokens),
+    is_enabled: entry.is_enabled,
     temperature: entry.capabilities.temperature !== false,
     reasoning: entry.capabilities.reasoning === true,
     topK:
@@ -155,6 +166,12 @@ function modelFormFromEntry(entry: ModelEntry): ModelForm {
       2,
     ),
     input_price_per_million: String(entry.input_price_per_million),
+    cache_write_input_price_per_million: String(
+      entry.cache_write_input_price_per_million ?? 0,
+    ),
+    cache_read_input_price_per_million: String(
+      entry.cache_read_input_price_per_million ?? 0,
+    ),
     output_price_per_million: String(entry.output_price_per_million),
   };
 }
@@ -165,6 +182,7 @@ function numeric(value: string, fallback = 0) {
 }
 
 export default function ModelProvidersWorkspace() {
+  const locale = useLocale();
   const t = useTranslations("admin.modelProviders");
   const tc = useTranslations("common");
   const {
@@ -173,36 +191,70 @@ export default function ModelProvidersWorkspace() {
     error: providersError,
     refresh: refreshProviders,
   } = useAdminModelProviders();
-  const { presets } = useAdminModelPresets();
+  const { presets, refresh: refreshPresets } = useAdminModelPresets();
   const catalog = useAdminModelCatalog();
+  const { data: systemSettings, refetch: refetchSystemSettings } =
+    useAdminSystemSettings();
+
+  const [presetsRevision, setPresetsRevision] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [providerQuery, setProviderQuery] = useState("");
   const [modelQuery, setModelQuery] = useState("");
   const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogProviderId, setCatalogProviderId] = useState("");
+  const [syncIntervalDraft, setSyncIntervalDraft] = useState("24");
+  const [savingSyncInterval, setSavingSyncInterval] = useState(false);
+
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [editingModel, setEditingModel] = useState<ModelEntry | null>(null);
   const [savingProvider, setSavingProvider] = useState(false);
   const [validatingProvider, setValidatingProvider] = useState(false);
+  const [decryptingKey, setDecryptingKey] = useState(false);
+  const [revealedStoredKey, setRevealedStoredKey] = useState<string | null>(
+    null,
+  );
   const [deletingProvider, setDeletingProvider] = useState(false);
   const [deletingModel, setDeletingModel] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
+  const [pendingDelete, setPendingDelete] =
+    useState<PendingDeleteTarget | null>(null);
   const [savingModel, setSavingModel] = useState(false);
+  const [providerFormError, setProviderFormError] = useState("");
+  const [createProviderError, setCreateProviderError] = useState("");
   const [extensionsError, setExtensionsError] = useState("");
-  const [providerForm, setProviderForm] = useState<ProviderForm>(DEFAULT_PROVIDER_FORM);
-  const [createProviderForm, setCreateProviderForm] = useState<ProviderForm>(DEFAULT_PROVIDER_FORM);
+  const [providerForm, setProviderForm] = useState<ProviderForm>(
+    DEFAULT_PROVIDER_FORM,
+  );
+  const [createProviderForm, setCreateProviderForm] = useState<ProviderForm>(
+    DEFAULT_PROVIDER_FORM,
+  );
   const [providerSecretVisible, setProviderSecretVisible] = useState(false);
   const [modelForm, setModelForm] = useState<ModelForm>(EMPTY_MODEL);
+
   const selectedProvider =
     providers.find((provider) => provider.id === selectedId) ?? null;
   const entries = useAdminModelEntries(selectedId);
   const selectedProviderId = selectedProvider?.id ?? null;
   const selectedProviderKey = selectedProvider?.provider_key ?? "";
   const selectedProviderDisplayName = selectedProvider?.display_name ?? "";
-  const selectedProviderAdapterKind = selectedProvider?.adapter_kind ?? "openai";
+  const selectedProviderAdapterKind =
+    selectedProvider?.adapter_kind ?? "openai";
   const selectedProviderBaseUrl = selectedProvider?.base_url ?? "";
   const selectedProviderEnabled = selectedProvider?.is_enabled ?? true;
   const deletingTarget = deletingProvider || deletingModel;
+
+  const syncPresets = useCallback(async () => {
+    await refreshPresets();
+    setPresetsRevision((current) => current + 1);
+  }, [refreshPresets]);
+
+  useEffect(() => {
+    if (systemSettings) {
+      setSyncIntervalDraft(
+        String(systemSettings.model_catalog_sync_interval_hours),
+      );
+    }
+  }, [systemSettings]);
 
   useEffect(() => {
     if (!selectedId && providers[0]) setSelectedId(providers[0].id);
@@ -211,6 +263,8 @@ export default function ModelProvidersWorkspace() {
   }, [providers, selectedId]);
 
   useEffect(() => {
+    setRevealedStoredKey(null);
+    setProviderFormError("");
     if (!selectedProviderId) return;
     setProviderForm({
       provider_key: selectedProviderKey,
@@ -255,35 +309,53 @@ export default function ModelProvidersWorkspace() {
             .toLowerCase()
             .includes(catalogQuery.trim().toLowerCase()),
         )
-        .slice(0, 30),
+        .slice(0, 40),
     [catalog.models, catalogQuery],
   );
 
   async function saveProvider(mode: "create" | "update") {
     const form = mode === "create" ? createProviderForm : providerForm;
+    if (!form.display_name.trim() || !form.provider_key.trim()) {
+      const message = t("requiredFieldsError");
+      if (mode === "create") setCreateProviderError(message);
+      else setProviderFormError(message);
+      return;
+    }
     if (
-      !form.display_name.trim() ||
-      !form.provider_key.trim() ||
       (mode === "create" && !form.api_key.trim()) ||
       (mode === "update" && !selectedProvider)
-    )
+    ) {
       return;
+    }
+
+    setCreateProviderError("");
+    setProviderFormError("");
     setSavingProvider(true);
     try {
       const next =
         mode === "update" && selectedProvider
           ? await updateAdminModelProvider(selectedProvider.id, {
               ...form,
+              display_name: form.display_name.trim(),
+              provider_key: form.provider_key.trim(),
               api_key: form.api_key || undefined,
             })
-          : await createAdminModelProvider(form);
+          : await createAdminModelProvider({
+              ...form,
+              display_name: form.display_name.trim(),
+              provider_key: form.provider_key.trim(),
+            });
       await refreshProviders();
+      await syncPresets();
       if (mode === "create") {
         setSelectedId(next.id);
         setProviderDialogOpen(false);
         setCreateProviderForm(DEFAULT_PROVIDER_FORM);
       } else {
         setProviderForm((current) => ({ ...current, api_key: "" }));
+        if (form.api_key) {
+          setRevealedStoredKey(null);
+        }
       }
       toast.success(t("saved"));
     } catch (cause) {
@@ -301,10 +373,34 @@ export default function ModelProvidersWorkspace() {
       toast[result.is_valid ? "success" : "error"](result.message);
       await refreshProviders();
       await entries.refresh();
+      await syncPresets();
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : t("validateFailed"));
     } finally {
       setValidatingProvider(false);
+    }
+  }
+
+  async function handleDecryptStoredKey() {
+    if (!selectedProvider || decryptingKey) return;
+    setDecryptingKey(true);
+    try {
+      const result = await decryptAdminModelProviderKey(selectedProvider.id);
+      setRevealedStoredKey(result.api_key);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : t("decryptFailed"));
+    } finally {
+      setDecryptingKey(false);
+    }
+  }
+
+  async function handleCopyStoredKey() {
+    if (!revealedStoredKey) return;
+    try {
+      await navigator.clipboard.writeText(revealedStoredKey);
+      toast.success(tc("copied"));
+    } catch {
+      toast.error(tc("copyFailed"));
     }
   }
 
@@ -334,6 +430,7 @@ export default function ModelProvidersWorkspace() {
       try {
         await deleteAdminModelProvider(pendingDelete.id);
         await refreshProviders();
+        await syncPresets();
         setPendingDelete(null);
         toast.success(t("deleted"));
       } catch (cause) {
@@ -349,6 +446,7 @@ export default function ModelProvidersWorkspace() {
       await deleteAdminModelEntry(pendingDelete.providerId, pendingDelete.id);
       await entries.refresh();
       await refreshProviders();
+      await syncPresets();
       setPendingDelete(null);
       toast.success(t("modelDeleted"));
     } catch (cause) {
@@ -417,8 +515,14 @@ export default function ModelProvidersWorkspace() {
             : undefined,
           provider_extensions: providerExtensions as Record<string, unknown>,
         },
-        is_enabled: editingModel?.is_enabled ?? true,
+        is_enabled: modelForm.is_enabled,
         input_price_per_million: numeric(modelForm.input_price_per_million),
+        cache_write_input_price_per_million: numeric(
+          modelForm.cache_write_input_price_per_million,
+        ),
+        cache_read_input_price_per_million: numeric(
+          modelForm.cache_read_input_price_per_million,
+        ),
         output_price_per_million: numeric(modelForm.output_price_per_million),
       };
 
@@ -427,6 +531,7 @@ export default function ModelProvidersWorkspace() {
       else await createAdminModelEntry(selectedProvider.id, body);
       await entries.refresh();
       await refreshProviders();
+      await syncPresets();
       setModelDialogOpen(false);
       toast.success(t("modelSaved"));
     } catch (cause) {
@@ -450,6 +555,7 @@ export default function ModelProvidersWorkspace() {
       });
       await entries.refresh();
       await refreshProviders();
+      await syncPresets();
       toast.success(t("modelImported"));
     } catch (cause) {
       toast.error(
@@ -457,6 +563,40 @@ export default function ModelProvidersWorkspace() {
       );
     }
   }
+
+  async function handleSyncCatalog() {
+    try {
+      await catalog.syncNow(catalogQuery, catalogProviderId);
+      toast.success(t("syncCatalogSuccess"));
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error ? cause.message : t("syncCatalogFailed"),
+      );
+    }
+  }
+
+  async function handleSaveSyncInterval() {
+    const parsed = Math.max(0, Math.min(720, Math.round(Number(syncIntervalDraft) || 0)));
+    setSyncIntervalDraft(String(parsed));
+    setSavingSyncInterval(true);
+    try {
+      await updateAdminSystemSettings({
+        model_catalog_sync_interval_hours: parsed,
+      });
+      await refetchSystemSettings();
+      toast.success(t("catalogIntervalSaved"));
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : tc("saveFailed"));
+    } finally {
+      setSavingSyncInterval(false);
+    }
+  }
+
+  const catalogStatusLabel = catalog.status
+    ? t(
+        `catalogStatus_${catalog.status.status}` as Parameters<typeof t>[0],
+      )
+    : t("catalogStatus_never");
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 md:px-6 md:py-6">
@@ -470,11 +610,12 @@ export default function ModelProvidersWorkspace() {
           </div>
           <Button
             onClick={() => {
+              setCreateProviderError("");
               setCreateProviderForm(DEFAULT_PROVIDER_FORM);
               setProviderDialogOpen(true);
             }}
           >
-            <Plus className="size-4" />
+            <Plus className="size-4" aria-hidden="true" />
             {t("addProvider")}
           </Button>
         </div>
@@ -485,7 +626,10 @@ export default function ModelProvidersWorkspace() {
           <CardHeader className="space-y-3 pb-3">
             <CardTitle className="text-base">{t("providers")}</CardTitle>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
               <Input
                 aria-label={t("searchProviders")}
                 value={providerQuery}
@@ -551,12 +695,12 @@ export default function ModelProvidersWorkspace() {
                     {selectedProvider.display_name}
                     {selectedProvider.is_valid ? (
                       <Badge variant="outline">
-                        <Check className="mr-1 size-3.5" />
+                        <Check className="mr-1 size-3.5" aria-hidden="true" />
                         {t("valid")}
                       </Badge>
                     ) : (
                       <Badge variant="secondary">
-                        <XCircle className="mr-1 size-3.5" />
+                        <XCircle className="mr-1 size-3.5" aria-hidden="true" />
                         {t("unverified")}
                       </Badge>
                     )}
@@ -574,9 +718,9 @@ export default function ModelProvidersWorkspace() {
                     disabled={validatingProvider}
                   >
                     {validatingProvider ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                     ) : (
-                      <RefreshCw className="size-4" />
+                      <RefreshCw className="size-4" aria-hidden="true" />
                     )}
                     {t("validate")}
                   </Button>
@@ -588,35 +732,49 @@ export default function ModelProvidersWorkspace() {
                     aria-label={t("deleteProvider")}
                     title={t("deleteProvider")}
                   >
-                    <Trash2 className="size-4 text-destructive" />
+                    <Trash2 className="size-4 text-destructive" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-6 pt-5">
+              {providerFormError ? (
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
+                  {providerFormError}
+                </p>
+              ) : null}
               <section className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label>{t("displayName")}</Label>
+                  <Label htmlFor="provider-edit-display-name">
+                    {t("displayName")}
+                  </Label>
                   <Input
+                    id="provider-edit-display-name"
                     value={providerForm.display_name}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      if (providerFormError) setProviderFormError("");
                       setProviderForm((current) => ({
                         ...current,
                         display_name: event.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{t("providerKey")}</Label>
+                  <Label htmlFor="provider-edit-key">{t("providerKey")}</Label>
                   <Input
+                    id="provider-edit-key"
                     value={providerForm.provider_key}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      if (providerFormError) setProviderFormError("");
                       setProviderForm((current) => ({
                         ...current,
                         provider_key: event.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -630,7 +788,7 @@ export default function ModelProvidersWorkspace() {
                       }))
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger aria-label={t("adapter")}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -643,8 +801,9 @@ export default function ModelProvidersWorkspace() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{t("baseUrl")}</Label>
+                  <Label htmlFor="provider-edit-base-url">{t("baseUrl")}</Label>
                   <Input
+                    id="provider-edit-base-url"
                     value={providerForm.base_url}
                     onChange={(event) =>
                       setProviderForm((current) => ({
@@ -656,9 +815,11 @@ export default function ModelProvidersWorkspace() {
                   />
                 </div>
                 <div className="space-y-1.5 md:col-span-2">
-                  <Label>{t("apiKey")}</Label>
-                  <div className="flex gap-2">
+                  <Label htmlFor="provider-edit-api-key">{t("apiKey")}</Label>
+                  <div className="flex flex-wrap gap-2">
                     <Input
+                      id="provider-edit-api-key"
+                      className="min-w-[200px] flex-1"
                       type={providerSecretVisible ? "text" : "password"}
                       value={providerForm.api_key}
                       onChange={(event) =>
@@ -686,12 +847,62 @@ export default function ModelProvidersWorkspace() {
                       }
                     >
                       {providerSecretVisible ? (
-                        <EyeOff className="size-4" />
+                        <EyeOff className="size-4" aria-hidden="true" />
                       ) : (
-                        <Eye className="size-4" />
+                        <Eye className="size-4" aria-hidden="true" />
                       )}
                     </Button>
+                    {selectedProvider.key_hint ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={decryptingKey}
+                        onClick={() => void handleDecryptStoredKey()}
+                        className="gap-1.5"
+                      >
+                        {decryptingKey ? (
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <KeyRound className="size-4" aria-hidden="true" />
+                        )}
+                        {t("decryptStoredKey")}
+                      </Button>
+                    ) : null}
                   </div>
+                  {revealedStoredKey ? (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-paper-border/50 bg-paper-muted/50 px-3 py-2 text-xs">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-muted-foreground">
+                          {t("storedKeyRevealed")}
+                        </p>
+                        <p className="break-all font-mono text-foreground">
+                          {revealedStoredKey}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleCopyStoredKey()}
+                          className="h-7 gap-1 px-2 text-xs"
+                        >
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          {tc("copy")}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setRevealedStoredKey(null)}
+                          className="h-7 px-2 text-xs"
+                        >
+                          {t("hideStoredKey")}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </section>
               <div className="flex items-center justify-between gap-3 border-t border-paper-border/35 pt-4">
@@ -712,9 +923,9 @@ export default function ModelProvidersWorkspace() {
                   disabled={savingProvider}
                 >
                   {savingProvider ? (
-                    <Loader2 className="size-4 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Save className="size-4" />
+                    <Save className="size-4" aria-hidden="true" />
                   )}
                   {t("save")}
                 </Button>
@@ -729,12 +940,15 @@ export default function ModelProvidersWorkspace() {
                     </p>
                   </div>
                   <Button size="sm" onClick={() => openModelDialog()}>
-                    <Plus className="size-4" />
+                    <Plus className="size-4" aria-hidden="true" />
                     {t("addModel")}
                   </Button>
                 </div>
                 <div className="relative mt-4">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
                   <Input
                     aria-label={t("searchModels")}
                     value={modelQuery}
@@ -747,6 +961,10 @@ export default function ModelProvidersWorkspace() {
                   {entries.loading ? (
                     <p className="p-4 text-sm text-muted-foreground">
                       {tc("loading")}
+                    </p>
+                  ) : entries.error ? (
+                    <p role="alert" className="p-4 text-sm text-destructive">
+                      {entries.error}
                     </p>
                   ) : (
                     visibleModels.map((model) => (
@@ -780,7 +998,7 @@ export default function ModelProvidersWorkspace() {
                             aria-label={t("editModel", { name: model.name })}
                             title={t("editModel", { name: model.name })}
                           >
-                            <Pencil className="size-4" />
+                            <Pencil className="size-4" aria-hidden="true" />
                           </Button>
                           <Button
                             variant="ghost"
@@ -789,13 +1007,15 @@ export default function ModelProvidersWorkspace() {
                             aria-label={t("deleteModel", { name: model.name })}
                             title={t("deleteModel", { name: model.name })}
                           >
-                            <Trash2 className="size-4 text-destructive" />
+                            <Trash2 className="size-4 text-destructive" aria-hidden="true" />
                           </Button>
                         </div>
                       </div>
                     ))
                   )}
-                  {!entries.loading && visibleModels.length === 0 ? (
+                  {!entries.loading &&
+                  !entries.error &&
+                  visibleModels.length === 0 ? (
                     <p className="p-4 text-sm text-muted-foreground">
                       {t("noModels")}
                     </p>
@@ -805,63 +1025,163 @@ export default function ModelProvidersWorkspace() {
 
               <section className="border-t border-paper-border/35 pt-5">
                 <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
+                  <div className="space-y-1">
                     <h2 className="text-base font-semibold">{t("catalog")}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       {t("catalogDescription")}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("catalogStatusSummary", {
+                        status: catalogStatusLabel,
+                        providers: catalog.status?.provider_count ?? 0,
+                        models: catalog.status?.model_count ?? 0,
+                      })}
+                      {catalog.status?.last_success_at
+                        ? ` · ${t("catalogLastSynced", {
+                            time: new Date(
+                              catalog.status.last_success_at,
+                            ).toLocaleString(locale),
+                          })}`
+                        : ""}
                     </p>
                   </div>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void catalog.syncNow()}
-                    disabled={catalog.loading}
+                    onClick={() => void handleSyncCatalog()}
+                    disabled={catalog.loading || catalog.syncing}
                   >
                     <RefreshCw
-                      className={`size-4 ${catalog.loading ? "animate-spin" : ""}`}
+                      className={`size-4 ${catalog.loading || catalog.syncing ? "animate-spin" : ""}`}
+                      aria-hidden="true"
                     />
                     {t("syncCatalog")}
                   </Button>
                 </div>
-                <div className="mt-3 flex gap-2">
+
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-paper-border/35 bg-paper-muted/35 px-3 py-2">
+                  <Label
+                    htmlFor="catalog-sync-interval"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t("catalogIntervalLabel")}
+                  </Label>
+                  <Input
+                    id="catalog-sync-interval"
+                    type="number"
+                    min={0}
+                    max={720}
+                    value={syncIntervalDraft}
+                    onChange={(event) =>
+                      setSyncIntervalDraft(event.target.value)
+                    }
+                    className="h-8 w-20 text-xs tabular-nums"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={savingSyncInterval}
+                    onClick={() => void handleSaveSyncInterval()}
+                    className="h-8 px-3 text-xs"
+                  >
+                    {savingSyncInterval ? tc("saving") : tc("save")}
+                  </Button>
+                </div>
+
+                {catalog.error || catalog.status?.error ? (
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                  >
+                    {catalog.error || catalog.status?.error}
+                  </p>
+                ) : null}
+
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void catalog.refresh(catalogQuery, catalogProviderId);
+                  }}
+                  className="mt-3 flex flex-col gap-2 sm:flex-row"
+                >
+                  {catalog.providers.length > 0 ? (
+                    <Select
+                      value={catalogProviderId || "all"}
+                      onValueChange={(value) => {
+                        const next = value === "all" ? "" : value;
+                        setCatalogProviderId(next);
+                        void catalog.refresh(catalogQuery, next);
+                      }}
+                    >
+                      <SelectTrigger
+                        className="w-full sm:w-[200px]"
+                        aria-label={t("catalogProviderAll")}
+                      >
+                        <SelectValue placeholder={t("catalogProviderAll")} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">
+                          {t("catalogProviderAll")}
+                        </SelectItem>
+                        {catalog.providers.map((provider) => (
+                          <SelectItem
+                            key={provider.provider_id}
+                            value={provider.provider_id}
+                          >
+                            {provider.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : null}
                   <Input
                     aria-label={t("searchCatalog")}
                     value={catalogQuery}
                     onChange={(event) => setCatalogQuery(event.target.value)}
                     placeholder={t("searchCatalog")}
+                    className="flex-1"
                   />
-                  <Button
-                    variant="outline"
-                    onClick={() => void catalog.refresh(catalogQuery)}
-                  >
-                    <Search className="size-4" />
+                  <Button type="submit" variant="outline">
+                    <Search className="size-4" aria-hidden="true" />
                     {t("search")}
                   </Button>
-                </div>
+                </form>
+
                 <div className="mt-3 max-h-64 divide-y divide-paper-border/25 overflow-y-auto rounded-lg border border-paper-border/35">
-                  {visibleCatalogModels.map((model) => (
-                    <div
-                      key={`${model.provider_id}:${model.model_id}`}
-                      className="flex items-center justify-between gap-3 px-3 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {model.name}
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {model.provider_name} · {model.model_id}
-                        </p>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void importCatalogModel(model)}
+                  {catalog.loading ? (
+                    <p className="p-4 text-sm text-muted-foreground">
+                      {tc("loading")}
+                    </p>
+                  ) : visibleCatalogModels.length === 0 ? (
+                    <p className="p-4 text-sm text-muted-foreground">
+                      {t("catalogEmpty")}
+                    </p>
+                  ) : (
+                    visibleCatalogModels.map((model) => (
+                      <div
+                        key={`${model.provider_id}:${model.model_id}`}
+                        className="flex items-center justify-between gap-3 px-3 py-2.5"
                       >
-                        <Plus className="size-4" />
-                        {t("import")}
-                      </Button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {model.name}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {model.provider_name} · {model.model_id}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void importCatalogModel(model)}
+                        >
+                          <Plus className="size-4" aria-hidden="true" />
+                          {t("import")}
+                        </Button>
+                      </div>
+                    ))
+                  )}
                 </div>
               </section>
             </CardContent>
@@ -881,10 +1201,17 @@ export default function ModelProvidersWorkspace() {
       <HindsightEnvironmentSection />
       <ModelTaskDefaultsSection
         presets={presets}
-        presetsVersion={providers.length + entries.models.length}
+        presetsVersion={presetsRevision}
       />
 
-      <Dialog open={providerDialogOpen} onOpenChange={setProviderDialogOpen}>
+      <Dialog
+        open={providerDialogOpen}
+        onOpenChange={(open) => {
+          if (savingProvider) return;
+          setProviderDialogOpen(open);
+          if (!open) setCreateProviderError("");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("addProvider")}</DialogTitle>
@@ -892,29 +1219,43 @@ export default function ModelProvidersWorkspace() {
               {t("description")}
             </DialogDescription>
           </DialogHeader>
+          {createProviderError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {createProviderError}
+            </p>
+          ) : null}
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label>{t("displayName")}</Label>
+              <Label htmlFor="provider-create-display-name">
+                {t("displayName")}
+              </Label>
               <Input
+                id="provider-create-display-name"
                 value={createProviderForm.display_name}
-                onChange={(event) =>
+                onChange={(event) => {
+                  if (createProviderError) setCreateProviderError("");
                   setCreateProviderForm((current) => ({
                     ...current,
                     display_name: event.target.value,
-                  }))
-                }
+                  }));
+                }}
               />
             </div>
             <div className="space-y-1.5">
-              <Label>{t("providerKey")}</Label>
+              <Label htmlFor="provider-create-key">{t("providerKey")}</Label>
               <Input
+                id="provider-create-key"
                 value={createProviderForm.provider_key}
-                onChange={(event) =>
+                onChange={(event) => {
+                  if (createProviderError) setCreateProviderError("");
                   setCreateProviderForm((current) => ({
                     ...current,
                     provider_key: event.target.value,
-                  }))
-                }
+                  }));
+                }}
               />
             </div>
             <div className="space-y-1.5">
@@ -928,7 +1269,7 @@ export default function ModelProvidersWorkspace() {
                   }))
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label={t("adapter")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -941,8 +1282,9 @@ export default function ModelProvidersWorkspace() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>{t("baseUrl")}</Label>
+              <Label htmlFor="provider-create-base-url">{t("baseUrl")}</Label>
               <Input
+                id="provider-create-base-url"
                 value={createProviderForm.base_url}
                 onChange={(event) =>
                   setCreateProviderForm((current) => ({
@@ -953,8 +1295,9 @@ export default function ModelProvidersWorkspace() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>{t("apiKey")}</Label>
+              <Label htmlFor="provider-create-api-key">{t("apiKey")}</Label>
               <Input
+                id="provider-create-api-key"
                 type="password"
                 value={createProviderForm.api_key}
                 onChange={(event) =>
@@ -979,9 +1322,9 @@ export default function ModelProvidersWorkspace() {
               disabled={savingProvider || !createProviderForm.api_key.trim()}
             >
               {savingProvider ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Plus className="size-4" />
+                <Plus className="size-4" aria-hidden="true" />
               )}
               {t("create")}
             </Button>
@@ -1008,7 +1351,9 @@ export default function ModelProvidersWorkspace() {
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="model-display-name">{t("modelDisplayName")}</Label>
+              <Label htmlFor="model-display-name">
+                {t("modelDisplayName")}
+              </Label>
               <Input
                 id="model-display-name"
                 value={modelForm.name}
@@ -1046,7 +1391,7 @@ export default function ModelProvidersWorkspace() {
                   }))
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label={t("modelType")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1058,7 +1403,9 @@ export default function ModelProvidersWorkspace() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="model-max-output-tokens">{t("maxOutputTokens")}</Label>
+              <Label htmlFor="model-max-output-tokens">
+                {t("maxOutputTokens")}
+              </Label>
               <Input
                 id="model-max-output-tokens"
                 type="number"
@@ -1089,7 +1436,9 @@ export default function ModelProvidersWorkspace() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="model-reasoning-budget">{t("reasoningBudget")}</Label>
+                <Label htmlFor="model-reasoning-budget">
+                  {t("reasoningBudget")}
+                </Label>
                 <Input
                   id="model-reasoning-budget"
                   type="number"
@@ -1116,7 +1465,9 @@ export default function ModelProvidersWorkspace() {
                 {t("parallelToolCalls")}
               </label>
               <div className="space-y-1.5">
-                <Label htmlFor="model-response-format">{t("responseFormat")}</Label>
+                <Label htmlFor="model-response-format">
+                  {t("responseFormat")}
+                </Label>
                 <Input
                   id="model-response-format"
                   value={modelForm.responseFormat}
@@ -1153,31 +1504,48 @@ export default function ModelProvidersWorkspace() {
                 ) : null}
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:col-span-2">
-              <Checkbox
-                checked={modelForm.temperature}
-                onCheckedChange={(checked) =>
-                  setModelForm((current) => ({
-                    ...current,
-                    temperature: checked === true,
-                  }))
-                }
-              />
-              <Label>{t("temperature")}</Label>
-              <Checkbox
-                checked={modelForm.reasoning}
-                onCheckedChange={(checked) =>
-                  setModelForm((current) => ({
-                    ...current,
-                    reasoning: checked === true,
-                  }))
-                }
-              />
-              <Label>{t("reasoning")}</Label>
+            <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={modelForm.is_enabled}
+                  onCheckedChange={(checked) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      is_enabled: checked === true,
+                    }))
+                  }
+                />
+                {t("modelEnabled")}
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={modelForm.temperature}
+                  onCheckedChange={(checked) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      temperature: checked === true,
+                    }))
+                  }
+                />
+                {t("temperature")}
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={modelForm.reasoning}
+                  onCheckedChange={(checked) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      reasoning: checked === true,
+                    }))
+                  }
+                />
+                {t("reasoning")}
+              </label>
             </div>
             <div className="space-y-1.5">
-              <Label>{t("inputPrice")}</Label>
+              <Label htmlFor="model-input-price">{t("inputPrice")}</Label>
               <Input
+                id="model-input-price"
                 type="number"
                 min={0}
                 step="any"
@@ -1191,8 +1559,9 @@ export default function ModelProvidersWorkspace() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>{t("outputPrice")}</Label>
+              <Label htmlFor="model-output-price">{t("outputPrice")}</Label>
               <Input
+                id="model-output-price"
                 type="number"
                 min={0}
                 step="any"
@@ -1201,6 +1570,42 @@ export default function ModelProvidersWorkspace() {
                   setModelForm((current) => ({
                     ...current,
                     output_price_per_million: event.target.value,
+                  }))
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="model-cache-write-price">
+                {t("cacheWritePrice")}
+              </Label>
+              <Input
+                id="model-cache-write-price"
+                type="number"
+                min={0}
+                step="any"
+                value={modelForm.cache_write_input_price_per_million}
+                onChange={(event) =>
+                  setModelForm((current) => ({
+                    ...current,
+                    cache_write_input_price_per_million: event.target.value,
+                  }))
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="model-cache-read-price">
+                {t("cacheReadPrice")}
+              </Label>
+              <Input
+                id="model-cache-read-price"
+                type="number"
+                min={0}
+                step="any"
+                value={modelForm.cache_read_input_price_per_million}
+                onChange={(event) =>
+                  setModelForm((current) => ({
+                    ...current,
+                    cache_read_input_price_per_million: event.target.value,
                   }))
                 }
               />
@@ -1223,9 +1628,9 @@ export default function ModelProvidersWorkspace() {
               }
             >
               {savingModel ? (
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Save className="size-4" />
+                <Save className="size-4" aria-hidden="true" />
               )}
               {tc("save")}
             </Button>

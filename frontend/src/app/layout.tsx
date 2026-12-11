@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
-import { DisplayPreferencesProvider } from "@/components/settings/display-preferences-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { MotionProvider } from "@/components/motion";
 import { SessionResetBoundary } from "@/components/session-reset-boundary";
 import { Toaster } from "sonner";
 import "./globals.css";
@@ -32,8 +32,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: appName,
     description: isZh
-      ? "黑匣子管理后台，用于管理用户、服务商与模型及运行日志。"
-      : "BlackBox Admin Console for managing users, model providers, and operational logs.",
+      ? "黑匣子管理员后台，用于管理用户、服务商与模型及系统运行日志。普通用户请使用黑匣子 App。"
+      : "BlackBox Admin Console for managing users, model providers, and operational logs. Regular users use the BlackBox app.",
   };
 }
 
@@ -42,8 +42,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4ede1" },
-    { media: "(prefers-color-scheme: dark)", color: "#3c3128" },
+    { media: "(prefers-color-scheme: light)", color: "#FAF7F2" },
+    { media: "(prefers-color-scheme: dark)", color: "#1C1A17" },
   ],
 };
 
@@ -62,7 +62,7 @@ export default async function RootLayout({
       >
         <NextIntlClientProvider messages={messages}>
           <SessionResetBoundary>
-            <DisplayPreferencesProvider>
+            <MotionProvider>
               <ThemeProvider>
                 <ErrorBoundary>
                   <div className="relative min-h-dvh">
@@ -84,7 +84,7 @@ export default async function RootLayout({
                   }}
                 />
               </ThemeProvider>
-            </DisplayPreferencesProvider>
+            </MotionProvider>
           </SessionResetBoundary>
         </NextIntlClientProvider>
       </body>

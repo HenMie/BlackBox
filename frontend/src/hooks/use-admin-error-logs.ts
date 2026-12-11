@@ -60,6 +60,7 @@ export function useAdminErrorLogs(params: {
 }) {
   const [data, setData] = useState<ErrorLogListResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const paramsKey = JSON.stringify([
     params.page ?? null,
     params.per_page ?? null,
@@ -78,6 +79,7 @@ export function useAdminErrorLogs(params: {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     setLoading(true);
+    setError(null);
     try {
       const qs = new URLSearchParams();
       if (params.page) qs.set("page", String(params.page));
@@ -91,10 +93,9 @@ export function useAdminErrorLogs(params: {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
-    } catch (error) {
+    } catch (err) {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
-
-      throw error;
+      setError(resolveAdminErrorLogError(err, "Failed to load error logs"));
     } finally {
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 
@@ -115,6 +116,7 @@ export function useAdminErrorLogs(params: {
     const reset = () => {
       requestSeqRef.current += 1;
       setData(null);
+      setError(null);
       if (getAccessToken()) {
         void fetch();
       } else {
@@ -130,7 +132,7 @@ export function useAdminErrorLogs(params: {
     };
   }, [fetch]);
 
-  return { data, loading, refetch: fetch };
+  return { data, loading, error, refetch: fetch };
 }
 
 export function useAdminErrorLogDetail(id: string | null) {
@@ -157,10 +159,10 @@ export function useAdminErrorLogDetail(id: string | null) {
       if (requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
-    } catch (error) {
+    } catch (err) {
       if (requestSeqRef.current !== requestSeq) return;
 
-      setError(resolveAdminErrorLogError(error, "Failed to load error detail"));
+      setError(resolveAdminErrorLogError(err, "Failed to load error detail"));
     } finally {
       if (requestSeqRef.current !== requestSeq) return;
 
@@ -196,21 +198,22 @@ export function useAdminErrorLogDetail(id: string | null) {
 export function useAdminErrorStats() {
   const [data, setData] = useState<ErrorLogStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
 
   const fetch = useCallback(async () => {
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
     setLoading(true);
+    setError(null);
     try {
       const res = await api<ErrorLogStats>("/v1/admin/error-logs/stats");
       if (requestSeqRef.current !== requestSeq) return;
 
       if (res) setData(res);
-    } catch (error) {
+    } catch (err) {
       if (requestSeqRef.current !== requestSeq) return;
-
-      throw error;
+      setError(resolveAdminErrorLogError(err, "Failed to load error stats"));
     } finally {
       if (requestSeqRef.current === requestSeq) {
         setLoading(false);
@@ -222,6 +225,7 @@ export function useAdminErrorStats() {
     const reset = () => {
       requestSeqRef.current += 1;
       setData(null);
+      setError(null);
       if (getAccessToken()) {
         void fetch();
       } else {
@@ -237,7 +241,7 @@ export function useAdminErrorStats() {
     };
   }, [fetch]);
 
-  return { data, loading };
+  return { data, loading, error, refetch: fetch };
 }
 
 // ── Mutations ────────────────────────────────────────────────────

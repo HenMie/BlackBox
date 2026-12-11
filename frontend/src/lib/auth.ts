@@ -2,6 +2,7 @@ import { advanceSessionEpoch, getSessionEpoch } from "@/lib/session-reset";
 
 const TOKEN_KEY = "blackbox_access_token";
 const REFRESH_KEY = "blackbox_refresh_token";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 export const AUTH_STATE_CHANGED_EVENT = "blackbox:auth-state-changed";
 
 function emitAuthStateChanged() {
@@ -75,8 +76,7 @@ function reportUserRoleParseError(error: unknown) {
   console.error("Failed to parse access token role", error);
 }
 
-export function getUserRole(): string | null {
-  const token = getAccessToken();
+export function getTokenRole(token: string | null): string | null {
   if (!token) return null;
   try {
     const payload = decodeTokenPayload(token);
@@ -85,6 +85,47 @@ export function getUserRole(): string | null {
     reportUserRoleParseError(error);
     return null;
   }
+}
+
+export function getUserRole(): string | null {
+  return getTokenRole(getAccessToken());
+}
+
+export async function revokeRefreshToken(refreshToken: string | null): Promise<void> {
+  if (!refreshToken) return;
+  try {
+    await fetch(`${API_BASE}/v1/auth/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  } catch {
+    // Best-effort revocation; local cleanup still proceeds.
+  }
+}
+
+export async function logoutSession(): Promise<void> {
+  const refreshToken = getRefreshToken();
+  clearTokens();
+  await revokeRefreshToken(refreshToken);
+}
+
+export async function logoutAllSessions(): Promise<void> {
+  const accessToken = getAccessToken();
+  const refreshToken = getRefreshToken();
+  if (accessToken) {
+    try {
+      await fetch(`${API_BASE}/v1/auth/logout-all`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+    } catch {
+      await revokeRefreshToken(refreshToken);
+    }
+  } else {
+    await revokeRefreshToken(refreshToken);
+  }
+  clearTokens();
 }
 
 export function onAuthStateChanged(listener: () => void): () => void {

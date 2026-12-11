@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Eye, EyeOff } from "lucide-react";
-import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,14 @@ import {
 } from "@/components/ui/card";
 import { MOTION_DURATION, MOTION_EASE, collapseVariants } from "@/components/motion";
 import { api, ApiError } from "@/lib/api";
-import { getUserRole, setTokens } from "@/lib/auth";
+import {
+  getTokenRole,
+  getUserRole,
+  isAuthenticated,
+  logoutSession,
+  revokeRefreshToken,
+  setTokens,
+} from "@/lib/auth";
 import { resolveLoginErrorKey } from "@/lib/login-error";
 import { AuthInlineAlert } from "@/components/auth-inline-alert";
 
@@ -31,6 +38,15 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated()) return;
+    if (getUserRole() === "admin") {
+      router.replace("/admin");
+    } else {
+      void logoutSession();
+    }
+  }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,8 +63,14 @@ export default function LoginPage() {
         skipAuth: true,
       });
 
+      if (getTokenRole(data.access_token) !== "admin") {
+        void revokeRefreshToken(data.refresh_token);
+        setError(t("adminRoleRequired"));
+        return;
+      }
+
       setTokens(data.access_token, data.refresh_token);
-      router.push(getUserRole() === "admin" ? "/admin" : "/forbidden");
+      router.push("/admin");
     } catch (err) {
       if (err instanceof ApiError) {
         setError(t(resolveLoginErrorKey(err)));
@@ -63,95 +85,88 @@ export default function LoginPage() {
   const passwordToggleLabel = showPassword ? t("hidePassword") : t("showPassword");
 
   return (
-    <MotionConfig reducedMotion="user">
-      <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
-      >
-        <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/92 shadow-none">
-          <CardHeader className="space-y-3 pb-4 text-left">
-            <div className="space-y-3">
-              <div className="space-y-2">
-                <CardTitle className="text-[1.75rem] font-semibold tracking-[0.01em]">{t("login")}</CardTitle>
-                <CardDescription className="max-w-sm leading-6">{t("loginDesc")}</CardDescription>
+    <motion.div
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
+    >
+      <Card className="rounded-[1.75rem] border-paper-border/35 bg-paper shadow-none">
+        <CardHeader className="space-y-3 pb-4 text-left">
+          <div className="space-y-2">
+            <CardTitle className="text-[1.65rem] font-semibold tracking-tight">{t("login")}</CardTitle>
+            <CardDescription className="max-w-sm leading-6">{t("loginDesc")}</CardDescription>
+          </div>
+        </CardHeader>
+        <form onSubmit={handleSubmit}>
+          <CardContent className="space-y-5 pt-2">
+            <AnimatePresence>
+              {error ? (
+                <motion.div
+                  variants={collapseVariants}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
+                >
+                  <AuthInlineAlert title={t("loginErrorTitle")} detail={error} />
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
+            <div className="space-y-2">
+              <Label htmlFor="email" className="text-sm font-medium text-foreground/90">
+                {t("email")}
+              </Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                placeholder={t("emailPlaceholder")}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                className="h-11 rounded-[0.875rem]"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
+                {t("password")}
+              </Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="current-password"
+                  className="h-11 rounded-[0.875rem] pr-12"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-gold-soft hover:text-foreground"
+                  aria-label={passwordToggleLabel}
+                  title={passwordToggleLabel}
+                >
+                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
               </div>
             </div>
-          </CardHeader>
-          <form onSubmit={handleSubmit}>
-            <CardContent className="space-y-5 pt-4">
-              <AnimatePresence>
-                {error && (
-                  <motion.div
-                    variants={collapseVariants}
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                    transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
-                    style={{ animationIterationCount: 1 }}
-                  >
-                    <AuthInlineAlert title={t("loginErrorTitle")} detail={error} />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              <div className="space-y-2.5">
-                <Label htmlFor="email" className="text-sm font-medium text-foreground/90">
-                  {t("email")}
-                </Label>
-                <Input
-                  id="email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder={t("emailPlaceholder")}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="h-12 rounded-[1rem]"
-                />
-              </div>
-              <div className="space-y-2.5">
-                <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
-                  {t("password")}
-                </Label>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    autoComplete="current-password"
-                    className="h-12 rounded-[1rem] pr-12"
-                  />
-                  <motion.button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2 text-muted-foreground transition-colors hover:bg-gold-soft hover:text-foreground"
-                    aria-label={passwordToggleLabel}
-                    title={passwordToggleLabel}
-                    whileTap={{ scale: 0.9, rotate: 10 }}
-                    transition={{ duration: 0.15 }}
-                  >
-                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </motion.button>
-                </div>
-              </div>
-            </CardContent>
-            <CardFooter className="flex flex-col gap-4 pt-4">
-              <Button
-                type="submit"
-                className={cn("h-12 w-full text-sm font-semibold tracking-[0.02em]", loading && "animate-pulse")}
-                disabled={loading}
-              >
-                {loading ? t("signingIn") : t("signIn")}
-              </Button>
-              <p className="text-sm leading-6 text-muted-foreground">{t("adminOnlyNotice")}</p>
-            </CardFooter>
-          </form>
-        </Card>
-      </motion.div>
-    </MotionConfig>
+          </CardContent>
+          <CardFooter className="flex flex-col items-start gap-3 pt-4">
+            <Button
+              type="submit"
+              className={cn("h-11 w-full rounded-full text-sm font-semibold", loading && "opacity-90")}
+              disabled={loading}
+            >
+              {loading ? t("signingIn") : t("signIn")}
+            </Button>
+            <p className="text-xs leading-6 text-muted-foreground">{t("adminOnlyNotice")}</p>
+          </CardFooter>
+        </form>
+      </Card>
+    </motion.div>
   );
 }

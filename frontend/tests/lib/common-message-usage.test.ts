@@ -74,6 +74,18 @@ function collectCommonMessageUsages() {
   return usages;
 }
 
+function flattenKeys(record: Record<string, unknown>, prefix = ""): string[] {
+  return Object.entries(record)
+    .flatMap(([key, value]) => {
+      const nextKey = prefix ? `${prefix}.${key}` : key;
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        return flattenKeys(value as Record<string, unknown>, nextKey);
+      }
+      return [nextKey];
+    })
+    .sort();
+}
+
 describe("common message usage", () => {
   it("provides every statically referenced key in supported locales", () => {
     const usages = collectCommonMessageUsages();
@@ -92,5 +104,11 @@ describe("common message usage", () => {
 
       expect(missingOrEmpty, locale).toEqual([]);
     }
+  });
+
+  it("keeps 1:1 key parity between en and zh-CN catalogs", () => {
+    expect(flattenKeys(enMessages as Record<string, unknown>)).toEqual(
+      flattenKeys(zhMessages as Record<string, unknown>),
+    );
   });
 });

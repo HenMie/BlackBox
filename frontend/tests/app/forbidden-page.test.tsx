@@ -1,19 +1,43 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const isAuthenticatedMock = vi.fn();
+const getUserRoleMock = vi.fn();
+const logoutSessionMock = vi.fn();
+
+vi.mock("@/lib/auth", () => ({
+  isAuthenticated: () => isAuthenticatedMock(),
+  getUserRole: () => getUserRoleMock(),
+  logoutSession: () => logoutSessionMock(),
+}));
 
 import ForbiddenPage from "@/app/forbidden/page";
 
 describe("ForbiddenPage", () => {
-  it("renders scrapbook-style Chinese access notice with home CTA", () => {
+  beforeEach(() => {
+    isAuthenticatedMock.mockReset().mockReturnValue(true);
+    getUserRoleMock.mockReset().mockReturnValue("user");
+    logoutSessionMock.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("renders localized admin-only access notice and clears non-admin sessions", () => {
     render(<ForbiddenPage />);
 
-    expect(screen.getByText("权限提示")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "当前页面仅限管理员访问" })).toBeInTheDocument();
-    expect(
-      screen.getByText("你的账号暂时没有查看此页所需的管理权限。若你认为这是误判，请联系管理员确认角色配置后再重试。"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("subtitle")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "title" })).toBeInTheDocument();
+    expect(screen.getByText("description")).toBeInTheDocument();
+    expect(screen.getByText("hint")).toBeInTheDocument();
+    expect(logoutSessionMock).toHaveBeenCalledTimes(1);
 
-    const loginLink = screen.getByRole("link", { name: "返回管理员登录" });
+    const loginLink = screen.getByRole("link", { name: "action" });
     expect(loginLink).toHaveAttribute("href", "/auth/login");
+  });
+
+  it("keeps existing admin sessions intact", () => {
+    getUserRoleMock.mockReturnValue("admin");
+
+    render(<ForbiddenPage />);
+
+    expect(logoutSessionMock).not.toHaveBeenCalled();
   });
 });

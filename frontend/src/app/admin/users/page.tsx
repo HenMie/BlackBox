@@ -1,9 +1,19 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import {
+  Plus,
+  Search,
+  MoreHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Eye,
+  EyeOff,
+  RefreshCw,
+} from "lucide-react";
 import { PublicRegistrationCard } from "@/components/admin/public-registration-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,11 +21,49 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { useAdminUsers, adminCreateUser, adminUpdateUser, adminDeleteUser, useAdminSystemSettings, updateAdminSystemSettings, type AdminUser } from "@/hooks/use-admin";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  useAdminUsers,
+  adminCreateUser,
+  adminUpdateUser,
+  adminResetUserPassword,
+  adminDeleteUser,
+  useAdminSystemSettings,
+  updateAdminSystemSettings,
+  type AdminUser,
+} from "@/hooks/use-admin";
+import { getSessionSubject } from "@/lib/auth";
 import { registerSessionReset } from "@/lib/session-reset";
 
 const EMPTY_CREATE_FORM = { email: "", password: "", username: "", role: "user" };
@@ -37,15 +85,17 @@ function AdminUserInlineAlert({
       aria-describedby={detailId}
       className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
     >
-      <p id={titleId} className="sr-only">{title}</p>
+      <p id={titleId} className="sr-only">
+        {title}
+      </p>
       <p id={detailId}>{detail}</p>
     </div>
   );
 }
 
-function formatTimestamp(value: string | null): string {
+function formatTimestamp(value: string | null, locale: string): string {
   if (!value) return "-";
-  return new Date(value).toLocaleString();
+  return new Date(value).toLocaleString(locale);
 }
 
 function resolveAdminUserActionError(error: unknown, fallback: string) {
@@ -58,7 +108,10 @@ function resolveAdminUserActionError(error: unknown, fallback: string) {
   return fallback;
 }
 
-type PendingUserAction = "role" | "status";
+type PendingUserAction = "role" | "status" | "edit" | "reset";
+type PendingConfirmAction =
+  | { kind: "role"; user: AdminUser; nextRole: "admin" | "user" }
+  | { kind: "status"; user: AdminUser; nextStatus: "active" | "disabled" };
 
 function removePendingUserAction(
   current: Readonly<Record<string, PendingUserAction>>,
@@ -70,29 +123,57 @@ function removePendingUserAction(
 }
 
 export default function AdminUsersPage() {
+  const locale = useLocale();
   const t = useTranslations("admin");
   const tUser = useTranslations("admin.userTable");
+  const tAuth = useTranslations("auth");
   const tCommon = useTranslations("common");
   const tPag = useTranslations("admin.pagination");
 
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [page, setPage] = useState(1);
 
-  const { data, loading, refetch } = useAdminUsers({
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(searchInput.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  const { data, loading, error: usersError, refetch } = useAdminUsers({
     page,
     per_page: 20,
     search: search || undefined,
     role: roleFilter || undefined,
     status: statusFilter || undefined,
   });
-  const { data: systemSettings, loading: systemSettingsLoading, error: systemSettingsError, refetch: refetchSystemSettings } = useAdminSystemSettings();
+  const {
+    data: systemSettings,
+    loading: systemSettingsLoading,
+    error: systemSettingsError,
+    refetch: refetchSystemSettings,
+  } = useAdminSystemSettings();
 
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM);
   const [createError, setCreateError] = useState("");
   const [creating, setCreating] = useState(false);
+
+  const [editTarget, setEditTarget] = useState<AdminUser | null>(null);
+  const [editUsername, setEditUsername] = useState("");
+  const [editError, setEditError] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [resetTarget, setResetTarget] = useState<AdminUser | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [resetting, setResetting] = useState(false);
+
+  const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
   const [savingRegistration, setSavingRegistration] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -101,6 +182,7 @@ export default function AdminUsersPage() {
     Readonly<Record<string, PendingUserAction>>
   >({});
   const sessionGenerationRef = useRef(0);
+  const currentAdminId = getSessionSubject();
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
   const createSubmitLabel = creating ? tCommon("creating") : tCommon("create");
   const deleteSubmitLabel = deleting ? tCommon("deleting") : tCommon("delete");
@@ -109,6 +191,7 @@ export default function AdminUsersPage() {
     () =>
       registerSessionReset(() => {
         sessionGenerationRef.current += 1;
+        setSearchInput("");
         setSearch("");
         setRoleFilter("");
         setStatusFilter("");
@@ -117,6 +200,16 @@ export default function AdminUsersPage() {
         setCreateForm(EMPTY_CREATE_FORM);
         setCreateError("");
         setCreating(false);
+        setEditTarget(null);
+        setEditUsername("");
+        setEditError("");
+        setSavingEdit(false);
+        setResetTarget(null);
+        setResetPassword("");
+        setShowResetPassword(false);
+        setResetError("");
+        setResetting(false);
+        setConfirmAction(null);
         setSavingRegistration(false);
         setDeleteTarget(null);
         setDeleteError("");
@@ -126,12 +219,26 @@ export default function AdminUsersPage() {
     [],
   );
 
-  async function handleCreate() {
+  async function handleCreate(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (
+      creating ||
+      !createForm.email.trim() ||
+      !createForm.password ||
+      !createForm.username.trim()
+    ) {
+      return;
+    }
     const sessionGeneration = sessionGenerationRef.current;
     setCreating(true);
     setCreateError("");
     try {
-      await adminCreateUser(createForm);
+      await adminCreateUser({
+        email: createForm.email.trim(),
+        password: createForm.password,
+        username: createForm.username.trim(),
+        role: createForm.role,
+      });
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
       setShowCreate(false);
@@ -151,38 +258,109 @@ export default function AdminUsersPage() {
     }
   }
 
-  async function handleToggleRole(user: AdminUser) {
+  function openEditDialog(user: AdminUser) {
+    setEditError("");
+    setEditUsername(user.username);
+    setEditTarget(user);
+  }
+
+  async function handleSaveEdit(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!editTarget || savingEdit || !editUsername.trim()) return;
     const sessionGeneration = sessionGenerationRef.current;
-    setPendingUserActions((current) => ({ ...current, [user.id]: "role" }));
+    setSavingEdit(true);
+    setEditError("");
+    setPendingUserActions((current) => ({ ...current, [editTarget.id]: "edit" }));
     try {
-      const newRole = user.role === "admin" ? "user" : "admin";
-      await adminUpdateUser(user.id, { role: newRole });
+      await adminUpdateUser(editTarget.id, { username: editUsername.trim() });
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
+      setEditTarget(null);
+      setEditUsername("");
       void refetch();
+      toast.success(tCommon("saved"));
     } catch (error: unknown) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
-      toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
+      const message = resolveAdminUserActionError(error, tCommon("saveFailed"));
+      setEditError(message);
+      toast.error(message);
     } finally {
       if (sessionGeneration === sessionGenerationRef.current) {
-        setPendingUserActions((current) => removePendingUserAction(current, user.id));
+        setSavingEdit(false);
+        setPendingUserActions((current) => removePendingUserAction(current, editTarget.id));
       }
     }
   }
 
-  async function handleToggleStatus(user: AdminUser) {
+  function openResetPasswordDialog(user: AdminUser) {
+    setResetError("");
+    setResetPassword("");
+    setShowResetPassword(false);
+    setResetTarget(user);
+  }
+
+  async function handleResetPassword(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!resetTarget || resetting || resetPassword.length < 8) return;
     const sessionGeneration = sessionGenerationRef.current;
-    setPendingUserActions((current) => ({ ...current, [user.id]: "status" }));
+    setResetting(true);
+    setResetError("");
+    setPendingUserActions((current) => ({ ...current, [resetTarget.id]: "reset" }));
     try {
-      const newStatus = user.status === "active" ? "disabled" : "active";
-      await adminUpdateUser(user.id, { status: newStatus });
+      await adminResetUserPassword(resetTarget.id, resetPassword);
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
-      void refetch();
+      setResetTarget(null);
+      setResetPassword("");
+      setShowResetPassword(false);
+      toast.success(tUser("passwordResetSuccess"));
     } catch (error: unknown) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
+      const message = resolveAdminUserActionError(error, tCommon("saveFailed"));
+      setResetError(message);
+      toast.error(message);
+    } finally {
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setResetting(false);
+        setPendingUserActions((current) => removePendingUserAction(current, resetTarget.id));
+      }
+    }
+  }
+
+  function requestToggleRole(user: AdminUser) {
+    const nextRole = user.role === "admin" ? "user" : "admin";
+    setConfirmAction({ kind: "role", user, nextRole });
+  }
+
+  function requestToggleStatus(user: AdminUser) {
+    const nextStatus = user.status === "active" ? "disabled" : "active";
+    setConfirmAction({ kind: "status", user, nextStatus });
+  }
+
+  async function executeConfirmAction() {
+    if (!confirmAction) return;
+    const { user } = confirmAction;
+    const sessionGeneration = sessionGenerationRef.current;
+    setPendingUserActions((current) => ({
+      ...current,
+      [user.id]: confirmAction.kind === "role" ? "role" : "status",
+    }));
+    try {
+      if (confirmAction.kind === "role") {
+        await adminUpdateUser(user.id, { role: confirmAction.nextRole });
+        if (sessionGeneration !== sessionGenerationRef.current) return;
+        toast.success(tUser("roleUpdated"));
+      } else {
+        await adminUpdateUser(user.id, { status: confirmAction.nextStatus });
+        if (sessionGeneration !== sessionGenerationRef.current) return;
+        toast.success(tUser("statusUpdated"));
+      }
+      setConfirmAction(null);
+      void refetch();
+    } catch (error: unknown) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     } finally {
       if (sessionGeneration === sessionGenerationRef.current) {
@@ -201,6 +379,7 @@ export default function AdminUsersPage() {
       if (sessionGeneration !== sessionGenerationRef.current) return;
 
       setDeleteTarget(null);
+      toast.success(tUser("userDeleted"));
       void refetch();
     } catch (error: unknown) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
@@ -240,6 +419,8 @@ export default function AdminUsersPage() {
     setDeleteTarget(user);
   }
 
+  const confirmBusy = Boolean(confirmAction && pendingUserActions[confirmAction.user.id]);
+
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
       <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
@@ -253,36 +434,64 @@ export default function AdminUsersPage() {
             }}
             className="gap-1.5"
           >
-            <Plus className="size-4" />
+            <Plus className="size-4" aria-hidden="true" />
             {tUser("createUser")}
           </Button>
         </div>
       </section>
 
-      <PublicRegistrationCard error={systemSettingsError} loading={systemSettingsLoading} onToggle={handleTogglePublicRegistration} saving={savingRegistration} settings={systemSettings} />
+      <PublicRegistrationCard
+        error={systemSettingsError}
+        loading={systemSettingsLoading}
+        onToggle={handleTogglePublicRegistration}
+        saving={savingRegistration}
+        settings={systemSettings}
+      />
 
       <section className="paper-note rounded-[1.75rem] border-transparent px-4 py-4 shadow-none">
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search
+              className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               placeholder={tUser("search")}
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(1);
+              }}
               aria-label={tUser("search")}
               className="pl-9"
             />
           </div>
-          <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[140px]" aria-label={tUser("allRoles")}><SelectValue placeholder={tUser("allRoles")} /></SelectTrigger>
+          <Select
+            value={roleFilter || "all"}
+            onValueChange={(v) => {
+              setRoleFilter(v === "all" ? "" : v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-[140px]" aria-label={tUser("allRoles")}>
+              <SelectValue placeholder={tUser("allRoles")} />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tUser("allRoles")}</SelectItem>
               <SelectItem value="user">{tUser("roleUser")}</SelectItem>
               <SelectItem value="admin">{tUser("roleAdmin")}</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[140px]" aria-label={tUser("allStatuses")}><SelectValue placeholder={tUser("allStatuses")} /></SelectTrigger>
+          <Select
+            value={statusFilter || "all"}
+            onValueChange={(v) => {
+              setStatusFilter(v === "all" ? "" : v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-[140px]" aria-label={tUser("allStatuses")}>
+              <SelectValue placeholder={tUser("allStatuses")} />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tUser("allStatuses")}</SelectItem>
               <SelectItem value="active">{tUser("statusActive")}</SelectItem>
@@ -292,10 +501,27 @@ export default function AdminUsersPage() {
         </div>
       </section>
 
+      {usersError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[1.25rem] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <span>{usersError}</span>
+          <Button variant="outline" size="sm" onClick={() => void refetch()} className="gap-1.5">
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+            {tCommon("retry")}
+          </Button>
+        </div>
+      ) : null}
+
       <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none">
         <CardContent className="p-0">
           {loading ? (
-            <div className="space-y-3 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+            <div className="space-y-3 p-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
           ) : !data?.items.length ? (
             <div className="py-12 text-center">
               <p className="text-sm font-medium text-foreground">{tUser("noUsers")}</p>
@@ -305,7 +531,7 @@ export default function AdminUsersPage() {
             </div>
           ) : (
             <>
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-paper-border/60 text-left text-muted-foreground">
@@ -319,60 +545,142 @@ export default function AdminUsersPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.items.map((user) => (
-                      <tr key={user.id} className="border-b border-paper-border/45 hover:bg-paper-muted/35 transition-colors">
-                        <td className="px-4 py-4 font-medium">{user.email}</td>
-                        <td className="px-4 py-4 text-muted-foreground">{user.username}</td>
-                        <td className="px-4 py-4"><Badge variant={user.role === "admin" ? "default" : "secondary"} className="text-xs">{user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}</Badge></td>
-                        <td className="px-4 py-4"><Badge variant="outline" className={user.status === "active" ? "border-primary/20 bg-gold-soft/45 text-foreground" : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"}>{user.status === "active" ? tUser("statusActive") : tUser("statusDisabled")}</Badge></td>
-                        <td className="px-4 py-4 text-xs text-muted-foreground">{new Date(user.created_at).toLocaleDateString()}</td>
-                        <td className="px-4 py-4 text-xs text-muted-foreground">{formatTimestamp(user.last_online_at)}</td>
-                        <td className="px-4 py-4 text-right">
-                          <UserActions
-                            user={user}
-                            pendingAction={pendingUserActions[user.id]}
-                            onToggleRole={handleToggleRole}
-                            onToggleStatus={handleToggleStatus}
-                            onDelete={openDeleteDialog}
-                          />
-                        </td>
-                      </tr>
-                    ))}
+                    {data.items.map((user) => {
+                      const isSelf = Boolean(currentAdminId && user.id === currentAdminId);
+                      return (
+                        <tr
+                          key={user.id}
+                          className="border-b border-paper-border/45 transition-colors hover:bg-paper-muted/35"
+                        >
+                          <td className="px-4 py-4 font-medium">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>{user.email}</span>
+                              {isSelf ? (
+                                <Badge variant="outline" className="text-[11px]">
+                                  {tUser("currentUserBadge")}
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-4 text-muted-foreground">{user.username}</td>
+                          <td className="px-4 py-4">
+                            <Badge
+                              variant={user.role === "admin" ? "default" : "secondary"}
+                              className="text-xs"
+                            >
+                              {user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-4">
+                            <Badge
+                              variant="outline"
+                              className={
+                                user.status === "active"
+                                  ? "border-primary/20 bg-gold-soft/45 text-foreground"
+                                  : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+                              }
+                            >
+                              {user.status === "active"
+                                ? tUser("statusActive")
+                                : tUser("statusDisabled")}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-4 text-xs text-muted-foreground">
+                            {new Date(user.created_at).toLocaleDateString(locale)}
+                          </td>
+                          <td className="px-4 py-4 text-xs text-muted-foreground">
+                            {formatTimestamp(user.last_online_at, locale)}
+                          </td>
+                          <td className="px-4 py-4 text-right">
+                            <UserActions
+                              user={user}
+                              isSelf={isSelf}
+                              pendingAction={pendingUserActions[user.id]}
+                              onEdit={openEditDialog}
+                              onResetPassword={openResetPasswordDialog}
+                              onToggleRole={requestToggleRole}
+                              onToggleStatus={requestToggleStatus}
+                              onDelete={openDeleteDialog}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
 
-              <div className="divide-y divide-paper-border/45 md:hidden" role="list" aria-label={tUser("compactList")}>
-                {data.items.map((user) => (
-                  <div key={user.id} className="space-y-3 px-4 py-4" role="listitem">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-medium">{user.email}</p>
-                        <p className="text-xs text-muted-foreground">{user.username}</p>
+              <div
+                className="divide-y divide-paper-border/45 md:hidden"
+                role="list"
+                aria-label={tUser("compactList")}
+              >
+                {data.items.map((user) => {
+                  const isSelf = Boolean(currentAdminId && user.id === currentAdminId);
+                  return (
+                    <div key={user.id} className="space-y-3 px-4 py-4" role="listitem">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-sm font-medium">{user.email}</p>
+                            {isSelf ? (
+                              <Badge variant="outline" className="text-[11px]">
+                                {tUser("currentUserBadge")}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{user.username}</p>
+                        </div>
+                        <UserActions
+                          user={user}
+                          isSelf={isSelf}
+                          pendingAction={pendingUserActions[user.id]}
+                          onEdit={openEditDialog}
+                          onResetPassword={openResetPasswordDialog}
+                          onToggleRole={requestToggleRole}
+                          onToggleStatus={requestToggleStatus}
+                          onDelete={openDeleteDialog}
+                        />
                       </div>
-                      <UserActions
-                        user={user}
-                        pendingAction={pendingUserActions[user.id]}
-                        onToggleRole={handleToggleRole}
-                        onToggleStatus={handleToggleStatus}
-                        onDelete={openDeleteDialog}
-                      />
+                      <div className="flex flex-wrap gap-2">
+                        <Badge
+                          variant={user.role === "admin" ? "default" : "secondary"}
+                          className="text-xs"
+                        >
+                          {user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className={
+                            user.status === "active"
+                              ? "border-primary/20 bg-gold-soft/45 text-foreground"
+                              : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+                          }
+                        >
+                          {user.status === "active"
+                            ? tUser("statusActive")
+                            : tUser("statusDisabled")}
+                        </Badge>
+                      </div>
+                      <div className="rounded-[1rem] bg-paper-muted/35 px-3 py-2 text-xs leading-5 text-muted-foreground">
+                        <p>
+                          {tUser("lastOnlineAt")}: {formatTimestamp(user.last_online_at, locale)}
+                        </p>
+                        <p>
+                          {tUser("createdAt")}:{" "}
+                          {new Date(user.created_at).toLocaleDateString(locale)}
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Badge variant={user.role === "admin" ? "default" : "secondary"} className="text-xs">{user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}</Badge>
-                      <Badge variant="outline" className={user.status === "active" ? "border-primary/20 bg-gold-soft/45 text-foreground" : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"}>{user.status === "active" ? tUser("statusActive") : tUser("statusDisabled")}</Badge>
-                    </div>
-                    <div className="rounded-[1rem] bg-paper-muted/35 px-3 py-2 text-xs leading-5 text-muted-foreground">
-                      <p>{tUser("lastOnlineAt")}: {formatTimestamp(user.last_online_at)}</p>
-                      <p>{tUser("createdAt")}: {new Date(user.created_at).toLocaleDateString()}</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {totalPages > 1 ? (
                 <div className="flex items-center justify-between border-t border-paper-border/60 px-4 py-3">
-                  <span className="text-xs text-muted-foreground">{tPag("page", { current: page, total: totalPages })}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {tPag("page", { current: page, total: totalPages })}
+                  </span>
                   <div className="flex gap-1">
                     <Button
                       variant="outline"
@@ -383,7 +691,7 @@ export default function AdminUsersPage() {
                       disabled={page <= 1}
                       onClick={() => setPage(page - 1)}
                     >
-                      <ChevronLeft className="size-4" />
+                      <ChevronLeft className="size-4" aria-hidden="true" />
                     </Button>
                     <Button
                       variant="outline"
@@ -394,7 +702,7 @@ export default function AdminUsersPage() {
                       disabled={page >= totalPages}
                       onClick={() => setPage(page + 1)}
                     >
-                      <ChevronRight className="size-4" />
+                      <ChevronRight className="size-4" aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
@@ -418,35 +726,265 @@ export default function AdminUsersPage() {
             <DialogDescription className="sr-only">{tUser("createUserDesc")}</DialogDescription>
           </DialogHeader>
           {createError ? (
-            <AdminUserInlineAlert
-              title={tCommon("createFailed")}
-              detail={createError}
-            />
+            <AdminUserInlineAlert title={tCommon("createFailed")} detail={createError} />
           ) : null}
-          <div className="space-y-4 py-2">
-            <div className="space-y-2"><Label htmlFor="admin-create-email">{tUser("email")}</Label><Input id="admin-create-email" type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} /></div>
-            <div className="space-y-2"><Label htmlFor="admin-create-username">{tUser("username")}</Label><Input id="admin-create-username" value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} /></div>
-            <div className="space-y-2"><Label htmlFor="admin-create-password">{tUser("password")}</Label><Input id="admin-create-password" type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} placeholder={tUser("passwordHint")} /></div>
-            <div className="space-y-2"><Label>{tUser("role")}</Label><Select value={createForm.role} onValueChange={(v) => setCreateForm({ ...createForm, role: v })}><SelectTrigger aria-label={tUser("role")}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="user">{tUser("roleUser")}</SelectItem><SelectItem value="admin">{tUser("roleAdmin")}</SelectItem></SelectContent></Select></div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreate(false)} disabled={creating}>{tCommon("cancel")}</Button>
-            <Button
-              onClick={handleCreate}
-              disabled={creating || !createForm.email || !createForm.password || !createForm.username}
-              aria-busy={creating ? "true" : undefined}
-              aria-live={creating ? "polite" : undefined}
-              aria-atomic={creating ? "true" : undefined}
-              aria-label={createSubmitLabel}
-              title={createSubmitLabel}
-              className="gap-1.5"
-            >
-              {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
-              {createSubmitLabel}
-            </Button>
-          </DialogFooter>
+          <form onSubmit={(event) => void handleCreate(event)} className="space-y-4">
+            <div className="space-y-4 py-2">
+              <div className="space-y-2">
+                <Label htmlFor="admin-create-email">{tUser("email")}</Label>
+                <Input
+                  id="admin-create-email"
+                  type="email"
+                  value={createForm.email}
+                  onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="admin-create-username">{tUser("username")}</Label>
+                <Input
+                  id="admin-create-username"
+                  value={createForm.username}
+                  onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="admin-create-password">{tUser("password")}</Label>
+                <Input
+                  id="admin-create-password"
+                  type="password"
+                  value={createForm.password}
+                  onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                  placeholder={tUser("passwordHint")}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>{tUser("role")}</Label>
+                <Select
+                  value={createForm.role}
+                  onValueChange={(v) => setCreateForm({ ...createForm, role: v })}
+                >
+                  <SelectTrigger aria-label={tUser("role")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="user">{tUser("roleUser")}</SelectItem>
+                    <SelectItem value="admin">{tUser("roleAdmin")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowCreate(false)}
+                disabled={creating}
+              >
+                {tCommon("cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  creating ||
+                  !createForm.email.trim() ||
+                  !createForm.password ||
+                  !createForm.username.trim()
+                }
+                aria-busy={creating ? "true" : undefined}
+                aria-live={creating ? "polite" : undefined}
+                aria-atomic={creating ? "true" : undefined}
+                aria-label={createSubmitLabel}
+                title={createSubmitLabel}
+                className="gap-1.5"
+              >
+                {creating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : null}
+                {createSubmitLabel}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={!!editTarget}
+        onOpenChange={(open) => {
+          if (savingEdit) return;
+          if (!open) {
+            setEditTarget(null);
+            setEditError("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{tUser("editUser")}</DialogTitle>
+            <DialogDescription>
+              {editTarget ? tUser("editUserDesc", { email: editTarget.email }) : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {editError ? (
+            <AdminUserInlineAlert title={tCommon("saveFailed")} detail={editError} />
+          ) : null}
+          <form onSubmit={(event) => void handleSaveEdit(event)} className="space-y-4">
+            <div className="space-y-2 py-2">
+              <Label htmlFor="admin-edit-username">{tUser("username")}</Label>
+              <Input
+                id="admin-edit-username"
+                value={editUsername}
+                onChange={(e) => setEditUsername(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditTarget(null)}
+                disabled={savingEdit}
+              >
+                {tCommon("cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingEdit || !editUsername.trim()}
+                className="gap-1.5"
+              >
+                {savingEdit ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : null}
+                {savingEdit ? tCommon("saving") : tCommon("save")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!resetTarget}
+        onOpenChange={(open) => {
+          if (resetting) return;
+          if (!open) {
+            setResetTarget(null);
+            setResetPassword("");
+            setResetError("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{tUser("resetPassword")}</DialogTitle>
+            <DialogDescription>
+              {resetTarget ? tUser("resetPasswordDesc", { email: resetTarget.email }) : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {resetError ? (
+            <AdminUserInlineAlert title={tCommon("saveFailed")} detail={resetError} />
+          ) : null}
+          <form onSubmit={(event) => void handleResetPassword(event)} className="space-y-4">
+            <div className="space-y-2 py-2">
+              <Label htmlFor="admin-reset-password">{tUser("newPassword")}</Label>
+              <div className="relative">
+                <Input
+                  id="admin-reset-password"
+                  type={showResetPassword ? "text" : "password"}
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  placeholder={tUser("passwordHint")}
+                  className="pr-10"
+                  minLength={8}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPassword((visible) => !visible)}
+                  aria-label={
+                    showResetPassword ? tAuth("hidePassword") : tAuth("showPassword")
+                  }
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  {showResetPassword ? (
+                    <EyeOff className="size-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="size-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setResetTarget(null)}
+                disabled={resetting}
+              >
+                {tCommon("cancel")}
+              </Button>
+              <Button
+                type="submit"
+                disabled={resetting || resetPassword.length < 8}
+                className="gap-1.5"
+              >
+                {resetting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : null}
+                {resetting ? tCommon("saving") : tCommon("confirm")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={!!confirmAction}
+        onOpenChange={(open) => {
+          if (!open && !confirmBusy) {
+            setConfirmAction(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tCommon("confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction?.kind === "role"
+                ? tUser("confirmRoleChange", {
+                    email: confirmAction.user.email,
+                    role:
+                      confirmAction.nextRole === "admin"
+                        ? tUser("roleAdmin")
+                        : tUser("roleUser"),
+                  })
+                : confirmAction?.kind === "status"
+                  ? confirmAction.nextStatus === "disabled"
+                    ? tUser("confirmDisable", { email: confirmAction.user.email })
+                    : tUser("confirmEnable", { email: confirmAction.user.email })
+                  : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={confirmBusy}>{tCommon("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void executeConfirmAction();
+              }}
+              disabled={confirmBusy}
+              className={
+                confirmAction?.kind === "status" && confirmAction.nextStatus === "disabled"
+                  ? "gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : "gap-1.5"
+              }
+            >
+              {confirmBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : null}
+              {confirmBusy ? tCommon("saving") : tCommon("confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={!!deleteTarget}
@@ -460,13 +998,12 @@ export default function AdminUsersPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tCommon("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>{deleteTarget && tUser("confirmDelete", { email: deleteTarget.email })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {deleteTarget && tUser("confirmDelete", { email: deleteTarget.email })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <AdminUserInlineAlert
-              title={tCommon("deleteFailed")}
-              detail={deleteError}
-            />
+            <AdminUserInlineAlert title={tCommon("deleteFailed")} detail={deleteError} />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>{tCommon("cancel")}</AlertDialogCancel>
@@ -483,7 +1020,9 @@ export default function AdminUsersPage() {
               title={deleteSubmitLabel}
               className="gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+              {deleting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : null}
               {deleteSubmitLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -495,13 +1034,19 @@ export default function AdminUsersPage() {
 
 function UserActions({
   user,
+  isSelf,
   pendingAction,
+  onEdit,
+  onResetPassword,
   onToggleRole,
   onToggleStatus,
   onDelete,
 }: {
   user: AdminUser;
+  isSelf: boolean;
   pendingAction?: PendingUserAction;
+  onEdit: (u: AdminUser) => void;
+  onResetPassword: (u: AdminUser) => void;
   onToggleRole: (u: AdminUser) => void;
   onToggleStatus: (u: AdminUser) => void;
   onDelete: (u: AdminUser) => void;
@@ -534,10 +1079,25 @@ function UserActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => onToggleRole(user)}>{user.role === "admin" ? tUser("demoteUser") : tUser("promoteAdmin")}</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onToggleStatus(user)}>{user.status === "active" ? tUser("disable") : tUser("enable")}</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onEdit(user)}>{tUser("editUser")}</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onResetPassword(user)}>
+          {tUser("resetPassword")}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-destructive" onClick={() => onDelete(user)}>{tUser("delete")}</DropdownMenuItem>
+        <DropdownMenuItem disabled={isSelf} onClick={() => onToggleRole(user)}>
+          {user.role === "admin" ? tUser("demoteUser") : tUser("promoteAdmin")}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={isSelf} onClick={() => onToggleStatus(user)}>
+          {user.status === "active" ? tUser("disable") : tUser("enable")}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={isSelf}
+          className="text-destructive"
+          onClick={() => onDelete(user)}
+        >
+          {tUser("delete")}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

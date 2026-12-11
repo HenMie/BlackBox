@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import {
   normalizeModelPreset,
   type ModelPreset,
-} from "@/hooks/use-model-presets";
+} from "@/lib/admin-models";
 import { useSessionScopedCollection } from "@/hooks/use-session-scoped-collection";
 
 const ADMIN_PRESETS_PATH = "/v1/admin/model-presets";

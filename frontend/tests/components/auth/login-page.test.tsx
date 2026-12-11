@@ -7,13 +7,12 @@ import { ApiError } from "@/lib/api";
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
-  registrationStatus: {
-    allowPublicRegistration: false,
-    error: "",
-    loading: false,
-  },
+  clearTokens: vi.fn(),
+  getTokenRole: vi.fn(),
+  getUserRole: vi.fn(),
+  isAuthenticated: vi.fn(),
+  revokeRefreshToken: vi.fn(),
   setTokens: vi.fn(),
-  getUserRole: vi.fn(() => "admin"),
 }));
 
 vi.mock("@/lib/api", async () => {
@@ -25,15 +24,23 @@ vi.mock("@/lib/api", async () => {
 });
 
 vi.mock("@/lib/auth", () => ({
-  setTokens: (...args: unknown[]) => mocks.setTokens(...args),
+  clearTokens: (...args: unknown[]) => mocks.clearTokens(...args),
+  getTokenRole: (...args: unknown[]) => mocks.getTokenRole(...args),
   getUserRole: () => mocks.getUserRole(),
+  isAuthenticated: () => mocks.isAuthenticated(),
+  revokeRefreshToken: (...args: unknown[]) => mocks.revokeRefreshToken(...args),
+  setTokens: (...args: unknown[]) => mocks.setTokens(...args),
 }));
 
 describe("LoginPage", () => {
   beforeEach(() => {
     mocks.api.mockReset();
+    mocks.clearTokens.mockReset();
+    mocks.getTokenRole.mockReset().mockReturnValue("admin");
+    mocks.getUserRole.mockReset().mockReturnValue(null);
+    mocks.isAuthenticated.mockReset().mockReturnValue(false);
+    mocks.revokeRefreshToken.mockReset().mockResolvedValue(undefined);
     mocks.setTokens.mockReset();
-    mocks.getUserRole.mockReturnValue("admin");
   });
 
   it("does not expose a web registration entry", () => {
@@ -84,5 +91,27 @@ describe("LoginPage", () => {
         .toHaveAccessibleDescription("invalidCredentials");
     });
     expect(mocks.setTokens).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-admin accounts before storing tokens and immediately revokes the refresh token", async () => {
+    const user = userEvent.setup();
+    mocks.api.mockResolvedValue({
+      access_token: "user-access-token",
+      refresh_token: "user-refresh-token",
+    });
+    mocks.getTokenRole.mockReturnValue("user");
+
+    render(<LoginPage />);
+
+    await user.type(screen.getByLabelText("email"), "regular@example.com");
+    await user.type(screen.getByLabelText("password"), "password123");
+    await user.click(screen.getByRole("button", { name: "signIn" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert", { name: "loginErrorTitle" }))
+        .toHaveAccessibleDescription("adminRoleRequired");
+    });
+    expect(mocks.setTokens).not.toHaveBeenCalled();
+    expect(mocks.revokeRefreshToken).toHaveBeenCalledWith("user-refresh-token");
   });
 });

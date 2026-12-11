@@ -5,12 +5,6 @@ export type LoginErrorKey =
   | "accountDisabled"
   | "loginFailed";
 
-export type RegisterErrorKey =
-  | "emailAlreadyRegistered"
-  | "invalidRegistration"
-  | "registrationDisabled"
-  | "registerFailed";
-
 export function resolveLoginErrorKey(error: ApiError): LoginErrorKey {
   const detail = error.message.trim().toLowerCase();
 
@@ -23,25 +17,4 @@ export function resolveLoginErrorKey(error: ApiError): LoginErrorKey {
   }
 
   return "loginFailed";
-}
-
-export function resolveRegisterErrorKey(error: ApiError): RegisterErrorKey {
-  const detail = error.message.trim().toLowerCase();
-
-  if (error.status === 409 || detail === "email already registered") {
-    return "emailAlreadyRegistered";
-  }
-
-  if (error.status === 400 || error.status === 422) {
-    return "invalidRegistration";
-  }
-
-  if (
-    error.status === 403 ||
-    detail === "public registration is disabled"
-  ) {
-    return "registrationDisabled";
-  }
-
-  return "registerFailed";
 }

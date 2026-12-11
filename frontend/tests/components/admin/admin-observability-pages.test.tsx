@@ -9,9 +9,11 @@ import { runSessionResets } from "@/lib/session-reset";
 const useAdminAuditLogsMock = vi.fn();
 const useAdminErrorLogsMock = vi.fn();
 const useAdminErrorLogDetailMock = vi.fn();
+const useAdminErrorStatsMock = vi.fn();
 const deleteErrorLogsMock = vi.fn();
 const cleanupErrorLogsMock = vi.fn();
 const refetchErrorLogsMock = vi.fn();
+const refetchErrorStatsMock = vi.fn();
 const toastSuccessMock = vi.fn();
 const toastErrorMock = vi.fn();
 const formatAuditActionLabelMock = vi.fn();
@@ -19,6 +21,7 @@ const formatAuditTargetMock = vi.fn();
 const formatAuditDetailMock = vi.fn();
 
 vi.mock("next-intl", () => ({
+  useLocale: () => "zh-CN",
   useTranslations: (ns: string) => {
     const translator = ((key: string, values?: Record<string, unknown>) => {
       if (key === "page" && values) return `${ns}.${key}:${values.current}/${values.total}`;
@@ -26,7 +29,7 @@ vi.mock("next-intl", () => ({
     }) as ((key: string, values?: Record<string, unknown>) => string) & {
       raw: (key: string) => Record<string, string>;
     };
-    translator.raw = () => ({ "user.create": "创建用户" });
+    translator.raw = () => ({ user_create: "创建用户" });
     return translator;
   },
 }));
@@ -45,6 +48,7 @@ vi.mock("@/hooks/use-admin", () => ({
 vi.mock("@/hooks/use-admin-error-logs", () => ({
   useAdminErrorLogs: (...args: unknown[]) => useAdminErrorLogsMock(...args),
   useAdminErrorLogDetail: (...args: unknown[]) => useAdminErrorLogDetailMock(...args),
+  useAdminErrorStats: (...args: unknown[]) => useAdminErrorStatsMock(...args),
   adminDeleteErrorLogs: (...args: unknown[]) => deleteErrorLogsMock(...args),
   adminCleanupErrorLogs: (...args: unknown[]) => cleanupErrorLogsMock(...args),
 }));
@@ -53,6 +57,7 @@ vi.mock("@/lib/admin-audit-log", () => ({
   formatAuditActionLabel: (...args: unknown[]) => formatAuditActionLabelMock(...args),
   formatAuditTarget: (...args: unknown[]) => formatAuditTargetMock(...args),
   formatAuditDetail: (...args: unknown[]) => formatAuditDetailMock(...args),
+  formatTaskTypeLabel: (value: string) => value,
 }));
 
 describe("Admin observability pages", () => {
@@ -60,6 +65,7 @@ describe("Admin observability pages", () => {
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
     refetchErrorLogsMock.mockReset();
+    refetchErrorStatsMock.mockReset();
     deleteErrorLogsMock.mockReset().mockResolvedValue({ deleted: 1 });
     cleanupErrorLogsMock.mockReset().mockResolvedValue({ status: "ok" });
     formatAuditActionLabelMock.mockImplementation((action: string) =>
@@ -87,6 +93,15 @@ describe("Admin observability pages", () => {
         per_page: 20,
       },
       loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    useAdminErrorStatsMock.mockReturnValue({
+      data: { total: 5, last_24h: 2, by_level: { error: 4, critical: 1 } },
+      loading: false,
+      error: null,
+      refetch: refetchErrorStatsMock,
     });
 
     useAdminErrorLogsMock.mockReturnValue({
@@ -114,6 +129,7 @@ describe("Admin observability pages", () => {
         per_page: 20,
       },
       loading: false,
+      error: null,
       refetch: refetchErrorLogsMock,
     });
 
@@ -135,25 +151,28 @@ describe("Admin observability pages", () => {
         created_at: "2026-03-18T01:02:03Z",
       },
       loading: false,
+      error: null,
     });
   });
 
-  it("renders audit logs in lightweight list form and supports filtering system settings updates", async () => {
+  it("renders audit logs with admin column and supports filtering system settings and provider actions", async () => {
     const user = userEvent.setup();
     render(<AdminLogsPage />);
 
     expect(screen.getByRole("heading", { name: "admin.auditLogs" })).toBeInTheDocument();
-    expect(screen.queryByText("阅读提示")).not.toBeInTheDocument();
     const actionSelect = screen.getByRole("combobox", { name: "admin.logTable.allActions" });
     expect(actionSelect).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "admin.logTable.adminIdFilter" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "admin.logTable.compactList" })).getByRole("listitem")).toBeInTheDocument();
     expect(screen.getAllByText("创建用户").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("用户 Alice").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("角色变更").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("127.0.0.1").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("admin-1").length).toBeGreaterThanOrEqual(1);
 
     await user.click(actionSelect);
     expect(await screen.findByRole("option", { name: "system_settings.update" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "model_provider.decrypt" })).toBeInTheDocument();
   });
 
   it("names audit-log pagination controls", () => {
@@ -176,6 +195,8 @@ describe("Admin observability pages", () => {
         per_page: 20,
       },
       loading: false,
+      error: null,
+      refetch: vi.fn(),
     });
 
     render(<AdminLogsPage />);
@@ -190,12 +211,11 @@ describe("Admin observability pages", () => {
     );
   });
 
-  it("shows localized error details and requires confirmation before cleanup", async () => {
+  it("shows localized error details and requires confirmation before bulk delete and cleanup", async () => {
     const user = userEvent.setup();
     render(<AdminErrorLogsPage />);
 
     expect(screen.getByRole("heading", { name: "admin.errorLogs" })).toBeInTheDocument();
-    expect(screen.queryByText("处理建议")).not.toBeInTheDocument();
     expect(screen.getByRole("spinbutton", { name: "admin.errorTable.cleanupRetention" })).toBeInTheDocument();
     expect(screen.getByText("admin.errorTable.cleanupDaysUnit")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "admin.errorTable.allLevels" })).toBeInTheDocument();
@@ -228,6 +248,9 @@ describe("Admin observability pages", () => {
 
     await user.click(within(table).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
+    expect(deleteErrorLogsMock).not.toHaveBeenCalled();
+    const deleteDialog = await screen.findByRole("alertdialog");
+    await user.click(within(deleteDialog).getByRole("button", { name: "common.delete" }));
 
     await waitFor(() => {
       expect(deleteErrorLogsMock).toHaveBeenCalledWith({ ids: ["err-1"] });
@@ -250,6 +273,7 @@ describe("Admin observability pages", () => {
     await user.click(within(table).getByRole("button", { name: "admin.errorTable.viewDetail" }));
     expect(await screen.findByRole("heading", { name: "admin.errorTable.detail" })).toBeInTheDocument();
     expect(screen.getByText("Traceback")).toBeInTheDocument();
+    expect(screen.getByText("req-1")).toBeInTheDocument();
   });
 
   it("clears selected logs, detail, and filters when the session changes", async () => {
@@ -282,6 +306,8 @@ describe("Admin observability pages", () => {
 
     await user.click(within(screen.getByRole("table")).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
+    const deleteDialog = await screen.findByRole("alertdialog");
+    await user.click(within(deleteDialog).getByRole("button", { name: "common.delete" }));
     expect(deleteErrorLogsMock).toHaveBeenCalledWith({ ids: ["err-1"] });
 
     act(() => runSessionResets());
@@ -333,6 +359,7 @@ describe("Admin observability pages", () => {
         per_page: 20,
       },
       loading: false,
+      error: null,
       refetch: refetchErrorLogsMock,
     });
 
@@ -357,11 +384,14 @@ describe("Admin observability pages", () => {
 
     await user.click(within(screen.getByRole("table")).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
+    const deleteDialog = await screen.findByRole("alertdialog");
+    await user.click(within(deleteDialog).getByRole("button", { name: "common.delete" }));
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith("delete permission denied");
     });
 
+    await user.click(within(deleteDialog).getByRole("button", { name: "common.cancel" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.cleanup/i }));
     const confirmDialog = await screen.findByRole("alertdialog");
     await user.click(within(confirmDialog).getByRole("button", { name: "common.confirm" }));

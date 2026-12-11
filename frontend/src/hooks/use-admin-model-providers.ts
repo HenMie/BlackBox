@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth";
+import { registerSessionReset } from "@/lib/session-reset";
 
 export type ProviderConfig = Readonly<{
   id: string;
@@ -80,20 +82,44 @@ export function useAdminModelProviders() {
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      setProviders(await api<ProviderConfig[]>(PROVIDERS_PATH));
+      const next = await api<ProviderConfig[]>(PROVIDERS_PATH);
+      if (requestSeqRef.current !== seq) return;
+      setProviders(next);
     } catch (cause) {
+      if (requestSeqRef.current !== seq) return;
       setError(cause instanceof Error ? cause.message : "Failed to load model providers");
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const unregister = registerSessionReset(() => {
+      requestSeqRef.current += 1;
+      setProviders([]);
+      setError(null);
+      if (getAccessToken()) {
+        void refresh();
+      } else {
+        setLoading(false);
+      }
+    });
+    void refresh();
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [refresh]);
+
   return { providers, loading, error, refresh };
 }
 
@@ -101,21 +127,50 @@ export function useAdminModelEntries(providerId: string | null) {
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
-    if (!providerId) { setModels([]); return; }
+    const seq = ++requestSeqRef.current;
+    if (!providerId) {
+      setModels([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      setModels(await api<ModelEntry[]>(`${PROVIDERS_PATH}/${providerId}/models`));
+      const next = await api<ModelEntry[]>(`${PROVIDERS_PATH}/${providerId}/models`);
+      if (requestSeqRef.current !== seq) return;
+      setModels(next);
     } catch (cause) {
+      if (requestSeqRef.current !== seq) return;
       setError(cause instanceof Error ? cause.message : "Failed to load model entries");
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [providerId]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    const unregister = registerSessionReset(() => {
+      requestSeqRef.current += 1;
+      setModels([]);
+      setError(null);
+      if (getAccessToken() && providerId) {
+        void refresh();
+      } else {
+        setLoading(false);
+      }
+    });
+    void refresh();
+    return () => {
+      requestSeqRef.current += 1;
+      unregister();
+    };
+  }, [providerId, refresh]);
+
   return { models, loading, error, refresh };
 }
 
@@ -133,6 +188,10 @@ export function deleteAdminModelProvider(id: string) {
 
 export function validateAdminModelProvider(id: string) {
   return api<{ id: string; is_valid: boolean; message: string }>(`${PROVIDERS_PATH}/${id}/validate`, { method: "POST" });
+}
+
+export function decryptAdminModelProviderKey(id: string) {
+  return api<{ id: string; api_key: string }>(`${PROVIDERS_PATH}/${id}/decrypt`, { method: "POST" });
 }
 
 export function createAdminModelEntry(providerId: string, body: ModelEntryCreate) {

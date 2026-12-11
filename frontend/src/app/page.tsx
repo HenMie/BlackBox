@@ -1,5 +1,5 @@
-import { AdminOnlyRedirect } from "@/components/admin-only-redirect";
+import { redirect } from "next/navigation";
 
-export default function LegacyUserRoute() {
-  return <AdminOnlyRedirect />;
+export default function HomePage() {
+  redirect("/admin");
 }

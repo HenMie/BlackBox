@@ -10,12 +10,15 @@ type ChangeRecord = {
 
 const CURRENT_TASK_TYPES = new Set([
   "main_chat",
+  "diary",
+  "moment",
   "image_generation",
   "vision",
 ]);
 
 export type AuditDisplayOptions = {
   labels: {
+    targetModelProvider?: string;
     targetModelPreset: string;
     targetModelTaskDefault: string;
     targetUser: string;
@@ -24,12 +27,14 @@ export type AuditDisplayOptions = {
     status: string;
     name: string;
     provider: string;
+    adapter?: string;
     baseUrl: string;
     model: string;
     type: string;
     apiKey: string;
     taskType: string;
     publicRegistration: string;
+    catalogSyncInterval?: string;
     updated: string;
     unknown: string;
   };
@@ -129,7 +134,7 @@ export function formatTaskTypeLabel(
 }
 
 function modelPresetName(detail: AnyRecord | null): string | null {
-  const directName = asString(detail?.name);
+  const directName = asString(detail?.name) ?? asString(detail?.display_name);
   if (directName) {
     return directName;
   }
@@ -137,7 +142,7 @@ function modelPresetName(detail: AnyRecord | null): string | null {
 }
 
 function modelPresetProvider(detail: AnyRecord | null): string | null {
-  const directProvider = asString(detail?.provider);
+  const directProvider = asString(detail?.provider) ?? asString(detail?.provider_key);
   if (directProvider) {
     return directProvider;
   }
@@ -194,7 +199,18 @@ export function formatAuditActionLabel(
 export function formatAuditTarget(log: AdminAuditLog, options: AuditDisplayOptions): string {
   const detail = asRecord(log.detail);
 
-  if (log.action.startsWith("model_preset.")) {
+  if (log.action.startsWith("model_provider.")) {
+    const displayName = asString(detail?.display_name);
+    const providerKey = asString(detail?.provider_key);
+    if (displayName && providerKey) {
+      return `${displayName} (${providerKey})`;
+    }
+    if (displayName) return displayName;
+    if (providerKey) return providerKey;
+    return `${options.labels.targetModelProvider ?? options.labels.provider} #${shortId(log.target_id) ?? options.labels.unknown}`;
+  }
+
+  if (log.action.startsWith("model_preset.") || log.action.startsWith("model_entry.")) {
     const name = modelPresetName(detail);
     const modelName = modelPresetModel(detail);
 
@@ -234,6 +250,8 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
     return options.labels.unknown;
   }
 
+  const joiner = options.joiner ?? " | ";
+
   if (log.action === "user.role_change") {
     const roleChange = parseChange(detail, "role");
     return roleChange
@@ -248,12 +266,35 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
       : options.labels.unknown;
   }
 
+  if (log.action === "user.password_reset") {
+    const email = asString(detail.email);
+    return email ? `${options.labels.targetUser}: ${email}` : options.labels.updated;
+  }
+
   if (log.action === "user.create" || log.action === "user.delete") {
     const role = asString(detail.role);
     return `${options.labels.role}: ${displayRole(role ?? undefined, options)}`;
   }
 
-  if (log.action === "model_preset.create" || log.action === "model_preset.delete") {
+  if (log.action.startsWith("model_provider.")) {
+    const displayName = asString(detail.display_name);
+    const providerKey = asString(detail.provider_key);
+    const adapter = asString(detail.adapter_kind);
+    const keyUpdated = detail.api_key_updated === true;
+    const parts = [
+      displayName ? `${options.labels.name}: ${displayName}` : null,
+      providerKey ? `${options.labels.provider}: ${providerKey}` : null,
+      adapter ? `${options.labels.adapter ?? "Adapter"}: ${adapter}` : null,
+      keyUpdated ? `${options.labels.apiKey}: ${options.labels.updated}` : null,
+    ].filter(Boolean) as string[];
+    return parts.length > 0 ? parts.join(joiner) : options.labels.unknown;
+  }
+
+  if (
+    log.action === "model_preset.create" ||
+    log.action === "model_preset.delete" ||
+    log.action.startsWith("model_entry.")
+  ) {
     const name = modelPresetName(detail);
     const provider = modelPresetProvider(detail);
     const model = modelPresetModel(detail);
@@ -266,7 +307,7 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
       type ? `${options.labels.type}: ${displayPresetType(type, options)}` : null,
     ].filter(Boolean) as string[];
 
-    return parts.length > 0 ? parts.join(options.joiner ?? " | ") : options.labels.unknown;
+    return parts.length > 0 ? parts.join(joiner) : options.labels.unknown;
   }
 
   if (log.action === "model_preset.update") {
@@ -308,18 +349,26 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
       if (text) changes.push(text);
     }
 
-    return changes.length > 0 ? changes.join(options.joiner ?? " | ") : options.labels.unknown;
+    return changes.length > 0 ? changes.join(joiner) : options.labels.unknown;
   }
 
   if (log.action === "system_settings.update") {
+    const parts: string[] = [];
     const registrationChange = parseChange(detail, "allow_public_registration");
-    return registrationChange
-      ? (formatChange(
-          options.labels.publicRegistration,
-          registrationChange,
-          options,
-        ) ?? options.labels.unknown)
-      : options.labels.unknown;
+    if (registrationChange) {
+      const text = formatChange(options.labels.publicRegistration, registrationChange, options);
+      if (text) parts.push(text);
+    }
+    const intervalChange = parseChange(detail, "model_catalog_sync_interval_hours");
+    if (intervalChange) {
+      const text = formatChange(
+        options.labels.catalogSyncInterval ?? "Catalog Sync Interval",
+        intervalChange,
+        options,
+      );
+      if (text) parts.push(text);
+    }
+    return parts.length > 0 ? parts.join(joiner) : options.labels.unknown;
   }
 
   if (log.action === "model_task_default.update" || log.action === "model_task_default.clear") {
@@ -337,7 +386,7 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
       type ? `${options.labels.type}: ${displayPresetType(type, options)}` : null,
     ].filter(Boolean) as string[];
 
-    return parts.length > 0 ? parts.join(options.joiner ?? " | ") : options.labels.unknown;
+    return parts.length > 0 ? parts.join(joiner) : options.labels.unknown;
   }
 
   return options.labels.unknown;

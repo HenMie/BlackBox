@@ -1,36 +1,39 @@
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 import { FileQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export default function NotFound() {
+export default async function NotFound() {
+  const t = await getTranslations("errors.notFound");
+
   return (
     <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6">
-      <section className="paper-panel paper-shell w-full max-w-2xl rounded-[2rem] border border-border/50 bg-background/96 px-5 py-8 shadow-none sm:px-8 sm:py-10">
-        <div className="paper-divider mb-6 flex items-start justify-between gap-4 border-b border-paper-border/60 pb-5">
-          <div>
-            <p className="paper-eyebrow text-[11px] font-medium tracking-[0.24em] text-muted-foreground">
-              页面提示
-            </p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-[2rem]">
-              这页内容暂时找不到了
+      <section className="paper-panel paper-shell w-full max-w-xl rounded-[1.75rem] border border-paper-border/60 bg-paper px-6 py-8 shadow-none sm:px-8 sm:py-10">
+        <div className="mb-6 flex items-start justify-between gap-4 border-b border-paper-border/60 pb-5">
+          <div className="space-y-2">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
+              {t("title")}
             </h1>
+            <p className="text-sm leading-6 text-muted-foreground">
+              {t("subtitle")}
+            </p>
           </div>
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[1.35rem] bg-background text-primary shadow-[inset_0_1px_0_oklch(1_0_0/0.3)]">
-            <FileQuestion className="size-7" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gold-soft text-primary">
+            <FileQuestion className="size-6" aria-hidden="true" />
           </div>
         </div>
 
         <div className="space-y-5">
-          <div className="paper-note rounded-[1.5rem] border border-border/40 bg-background/90 px-4 py-4 text-sm leading-6 text-muted-foreground sm:px-5">
-            你访问的地址可能已移动、失效或暂不可用，请返回管理面板继续操作。
+          <div className="rounded-2xl border border-paper-border/50 bg-paper-muted/50 px-4 py-4 text-sm leading-6 text-muted-foreground">
+            {t("description")}
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              若这是站内链接跳转结果，建议稍后刷新或从导航重新进入。
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t("hint")}
             </p>
-            <Button asChild variant="outline" className="min-w-32 rounded-full">
-              <Link href="/admin">返回管理面板</Link>
+            <Button asChild variant="outline" className="min-w-36 rounded-full">
+              <Link href="/admin">{t("action")}</Link>
             </Button>
           </div>
         </div>
