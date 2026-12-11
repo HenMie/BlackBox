@@ -32,8 +32,8 @@ use walkdir::WalkDir;
 
 use crate::artifact_store::{RegisterArtifact, register_artifact};
 use crate::backup_cron_schedule::{
-    BackupCronLeaseGatedDispatchPlan, build_backup_cron_lease_gated_dispatch_plan,
-    build_backup_cron_schedule_plan,
+    BackupCronLeaseGatedDispatchPlan, BackupCronSchedulePlan,
+    build_backup_cron_lease_gated_dispatch_plan, build_backup_cron_schedule_plan,
 };
 use crate::backup_cron_schedule_key;
 use crate::cleanup_plan::{
@@ -65,6 +65,7 @@ use crate::restore_archive::{
 };
 use crate::restore_closeout_plan::plan_restore_job_closeout;
 use crate::restore_closeout_plan::{RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket};
+use crate::scheduler_lock::{DEFAULT_BACKUP_CRON_LEASE_TTL_MS, target_date_midnight_utc_ms};
 use crate::scheduler_lock_redis::RedisSchedulerLeaseStore;
 
 pub(crate) const RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR: &str =
@@ -5194,12 +5195,10 @@ fn error_log_cleanup_worker_queue_names(
     }
 }
 
-pub fn build_live_backend_runtime_service(
+fn build_live_backend_runtime_service_with_pool(
     config: &BackendRuntimeConfig,
+    pool: PgPool,
 ) -> Result<LiveBackendRuntimeService, BackendRuntimeError> {
-    let pool = PgPoolOptions::new()
-        .max_connections(5)
-        .connect_lazy(&config.database_url)?;
     let repo = SqlxBackendRuntimeRepository::new(pool.clone())?;
     let queue = RedisBackendRuntimeQueue::new(
         &config.redis_url,
@@ -5222,11 +5221,30 @@ pub fn build_live_backend_runtime_service(
     ))
 }
 
-fn backup_cron_scheduler_target_date() -> String {
-    std::env::var("RUST_BACKUP_CRON_TARGET_DATE")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| Utc::now().date_naive().to_string())
+pub fn build_live_backend_runtime_service(
+    config: &BackendRuntimeConfig,
+) -> Result<LiveBackendRuntimeService, BackendRuntimeError> {
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect_lazy(&config.database_url)?;
+    build_live_backend_runtime_service_with_pool(config, pool)
+}
+
+fn backup_cron_scheduler_target_date_from_env_value(
+    raw_target_date: Option<String>,
+    now: DateTime<Utc>,
+) -> Result<String, BackendRuntimeError> {
+    match raw_target_date {
+        Some(value) if !value.trim().is_empty() => validate_backup_target_date(&value),
+        _ => Ok(now.date_naive().format("%Y-%m-%d").to_string()),
+    }
+}
+
+fn backup_cron_scheduler_target_date(now: DateTime<Utc>) -> Result<String, BackendRuntimeError> {
+    backup_cron_scheduler_target_date_from_env_value(
+        std::env::var("RUST_BACKUP_CRON_TARGET_DATE").ok(),
+        now,
+    )
 }
 
 fn cron_scheduler_owner_id_from_env_value(
@@ -5286,12 +5304,20 @@ fn cron_scheduler_lease_ttl_ms_from_env_value(
     Ok(ttl_ms)
 }
 
-fn backup_cron_scheduler_lease_ttl_ms() -> Result<i64, BackendRuntimeError> {
+fn backup_cron_scheduler_lease_ttl_ms_from_env_value(
+    raw_ttl_ms: Option<String>,
+) -> Result<i64, BackendRuntimeError> {
     cron_scheduler_lease_ttl_ms_from_env_value(
-        std::env::var("RUST_BACKUP_CRON_LEASE_TTL_MS").ok(),
-        15 * 60 * 1000,
+        raw_ttl_ms,
+        DEFAULT_BACKUP_CRON_LEASE_TTL_MS,
         "RUST_BACKUP_CRON_LEASE_TTL_MS",
         "backup cron",
+    )
+}
+
+fn backup_cron_scheduler_lease_ttl_ms() -> Result<i64, BackendRuntimeError> {
+    backup_cron_scheduler_lease_ttl_ms_from_env_value(
+        std::env::var("RUST_BACKUP_CRON_LEASE_TTL_MS").ok(),
     )
 }
 
@@ -5413,35 +5439,233 @@ async fn dispatch_backup_cron_candidate_starts(
     results
 }
 
-pub async fn run_backup_cron_scheduler_once(
-    config: &BackendRuntimeConfig,
-) -> Result<BackupCronSchedulerOnceSummary, BackendRuntimeError> {
-    let target_date = backup_cron_scheduler_target_date();
-    let schedule_key = backup_cron_schedule_key(&target_date);
-    let scheduler_owner_id = backup_cron_scheduler_owner_id()?;
-    let pool = PgPoolOptions::new()
-        .max_connections(2)
-        .connect_lazy(&config.database_url)?;
-    let active_user_ids = load_active_backup_cron_user_ids(&pool).await?;
-    let run_at_epoch_ms = Utc::now().timestamp_millis();
-    let schedule_plan = build_backup_cron_schedule_plan(
+struct BackupCronSchedulerResources {
+    pool: PgPool,
+    lease_store: RedisSchedulerLeaseStore,
+    service: tokio::sync::OnceCell<LiveBackendRuntimeService>,
+}
+
+impl BackupCronSchedulerResources {
+    fn new(config: &BackendRuntimeConfig) -> Result<Self, BackendRuntimeError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect_lazy(&config.database_url)?;
+        let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url).map_err(|error| {
+            BackendRuntimeError::InvalidInput(format!(
+                "backup cron scheduler lock store failed: {error}"
+            ))
+        })?;
+        Ok(Self {
+            pool,
+            lease_store,
+            service: tokio::sync::OnceCell::new(),
+        })
+    }
+
+    async fn service(
+        &self,
+        config: &BackendRuntimeConfig,
+    ) -> Result<&LiveBackendRuntimeService, BackendRuntimeError> {
+        self.service
+            .get_or_try_init(|| async {
+                build_live_backend_runtime_service_with_pool(config, self.pool.clone())
+            })
+            .await
+    }
+
+    async fn close(self) {
+        drop(self.service);
+        self.pool.close().await;
+    }
+}
+
+fn build_backup_cron_daily_schedule_plan(
+    active_user_ids: impl IntoIterator<Item = Uuid>,
+    raw_target_date: &str,
+    scheduler_owner_id: impl Into<String>,
+    lease_ttl_ms: i64,
+) -> Result<BackupCronSchedulePlan, BackendRuntimeError> {
+    let target_date = validate_backup_target_date(raw_target_date)?;
+    let run_at_epoch_ms = target_date_midnight_utc_ms(&target_date).ok_or_else(|| {
+        BackendRuntimeError::InvalidInput(format!(
+            "backup cron target_date out of supported range: {target_date}"
+        ))
+    })?;
+    build_backup_cron_schedule_plan(
         active_user_ids,
-        target_date.clone(),
-        scheduler_owner_id.clone(),
+        target_date,
+        scheduler_owner_id,
         run_at_epoch_ms,
-        backup_cron_scheduler_lease_ttl_ms()?,
+        lease_ttl_ms,
     )
     .map_err(|error| {
         BackendRuntimeError::InvalidInput(format!("backup cron schedule plan failed: {error:?}"))
-    })?;
+    })
+}
 
-    let lease_store = RedisSchedulerLeaseStore::new(&config.redis_url).map_err(|error| {
-        BackendRuntimeError::InvalidInput(format!(
-            "backup cron scheduler lock store failed: {error}"
-        ))
-    })?;
-    let lease_decision = lease_store
-        .acquire_or_suppress_duplicate(schedule_plan.lease_request.clone(), run_at_epoch_ms)
+#[derive(Debug)]
+struct BackupCronSchedulerRuntimeAccumulator {
+    retain_summaries: bool,
+    iterations_completed: usize,
+    dispatched: usize,
+    failed: usize,
+    saw_partial_error: bool,
+    saw_skipped: bool,
+    all_duplicate_suppressed: bool,
+    iteration_summaries: Vec<BackupCronSchedulerOnceSummary>,
+}
+
+impl BackupCronSchedulerRuntimeAccumulator {
+    fn for_plan(plan: &BackupCronSchedulerRuntimePlan) -> Self {
+        Self {
+            retain_summaries: plan.max_iterations.is_some(),
+            iterations_completed: 0,
+            dispatched: 0,
+            failed: 0,
+            saw_partial_error: false,
+            saw_skipped: false,
+            all_duplicate_suppressed: true,
+            iteration_summaries: Vec::new(),
+        }
+    }
+
+    fn record(&mut self, summary: BackupCronSchedulerOnceSummary) {
+        self.iterations_completed = self.iterations_completed.saturating_add(1);
+        self.dispatched = self.dispatched.saturating_add(summary.dispatched);
+        self.failed = self.failed.saturating_add(summary.failed);
+        if summary.status == "partial_error" {
+            self.saw_partial_error = true;
+        }
+        if summary.status == "skipped" {
+            self.saw_skipped = true;
+        }
+        if summary.status != "duplicate_suppressed" {
+            self.all_duplicate_suppressed = false;
+        }
+        if self.retain_summaries {
+            self.iteration_summaries.push(summary);
+        }
+    }
+
+    fn iterations_completed(&self) -> usize {
+        self.iterations_completed
+    }
+
+    #[cfg(test)]
+    fn retained_summary_count(&self) -> usize {
+        self.iteration_summaries.len()
+    }
+
+    #[cfg(test)]
+    fn retained_summary_capacity(&self) -> usize {
+        self.iteration_summaries.capacity()
+    }
+
+    fn into_summary(
+        self,
+        plan: BackupCronSchedulerRuntimePlan,
+    ) -> BackupCronSchedulerRuntimeSummary {
+        let status = if self.saw_partial_error || self.failed > 0 {
+            "partial_error"
+        } else if self.dispatched > 0 {
+            "ran"
+        } else if self.saw_skipped {
+            "partial_skipped"
+        } else if self.iterations_completed > 0 && self.all_duplicate_suppressed {
+            "duplicate_suppressed"
+        } else if self.iterations_completed > 0 {
+            "idle"
+        } else {
+            "skipped"
+        };
+        let reason = match status {
+            "partial_error" => Some("one_or_more_backup_cron_iterations_failed".to_string()),
+            "partial_skipped" => Some("one_or_more_backup_cron_iterations_skipped".to_string()),
+            "duplicate_suppressed" => Some("scheduler_lease_not_acquired".to_string()),
+            "skipped" => Some("no_iterations_executed".to_string()),
+            _ => None,
+        };
+
+        BackupCronSchedulerRuntimeSummary {
+            status: status.to_string(),
+            reason,
+            scheduler_enabled: plan.enabled,
+            interval_ms: plan.interval_ms,
+            max_iterations: plan.max_iterations,
+            iterations_completed: self.iterations_completed,
+            dispatched: self.dispatched,
+            failed: self.failed,
+            iteration_summaries: self.iteration_summaries,
+            stop_line: BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
+        }
+    }
+}
+
+async fn drive_backup_cron_scheduler_loop_with_accumulator<RunOnce, RunOnceFut, Sleep, SleepFut>(
+    plan: &BackupCronSchedulerRuntimePlan,
+    accumulator: &mut BackupCronSchedulerRuntimeAccumulator,
+    mut run_once: RunOnce,
+    mut sleep: Sleep,
+) -> Result<(), BackendRuntimeError>
+where
+    RunOnce: FnMut() -> RunOnceFut,
+    RunOnceFut:
+        std::future::Future<Output = Result<BackupCronSchedulerOnceSummary, BackendRuntimeError>>,
+    Sleep: FnMut(Duration) -> SleepFut,
+    SleepFut: std::future::Future<Output = ()>,
+{
+    loop {
+        let iteration = run_once().await?;
+        accumulator.record(iteration);
+        if plan
+            .max_iterations
+            .is_some_and(|max_iterations| accumulator.iterations_completed() >= max_iterations)
+        {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(plan.interval_ms)).await;
+    }
+}
+
+async fn drive_backup_cron_scheduler_loop<RunOnce, RunOnceFut, Sleep, SleepFut>(
+    plan: BackupCronSchedulerRuntimePlan,
+    run_once: RunOnce,
+    sleep: Sleep,
+) -> Result<BackupCronSchedulerRuntimeSummary, BackendRuntimeError>
+where
+    RunOnce: FnMut() -> RunOnceFut,
+    RunOnceFut:
+        std::future::Future<Output = Result<BackupCronSchedulerOnceSummary, BackendRuntimeError>>,
+    Sleep: FnMut(Duration) -> SleepFut,
+    SleepFut: std::future::Future<Output = ()>,
+{
+    let mut accumulator = BackupCronSchedulerRuntimeAccumulator::for_plan(&plan);
+    drive_backup_cron_scheduler_loop_with_accumulator(&plan, &mut accumulator, run_once, sleep)
+        .await?;
+    Ok(accumulator.into_summary(plan))
+}
+
+async fn run_backup_cron_scheduler_once_with_resources(
+    config: &BackendRuntimeConfig,
+    resources: &BackupCronSchedulerResources,
+    now: DateTime<Utc>,
+) -> Result<BackupCronSchedulerOnceSummary, BackendRuntimeError> {
+    let target_date = backup_cron_scheduler_target_date(now)?;
+    let schedule_key = backup_cron_schedule_key(&target_date);
+    let scheduler_owner_id = backup_cron_scheduler_owner_id()?;
+    let lease_ttl_ms = backup_cron_scheduler_lease_ttl_ms()?;
+    let active_user_ids = load_active_backup_cron_user_ids(&resources.pool).await?;
+    let schedule_plan = build_backup_cron_daily_schedule_plan(
+        active_user_ids,
+        &target_date,
+        scheduler_owner_id.clone(),
+        lease_ttl_ms,
+    )?;
+
+    let now_epoch_ms = now.timestamp_millis();
+    let lease_decision = resources
+        .lease_store
+        .acquire_or_suppress_duplicate(schedule_plan.lease_request.clone(), now_epoch_ms)
         .await
         .map_err(|error| {
             BackendRuntimeError::InvalidInput(format!(
@@ -5471,8 +5695,8 @@ pub async fn run_backup_cron_scheduler_once(
         });
     }
 
-    let service = build_live_backend_runtime_service(config)?;
-    let dispatch_results = dispatch_backup_cron_candidate_starts(&service, &dispatch_plan).await;
+    let service = resources.service(config).await?;
+    let dispatch_results = dispatch_backup_cron_candidate_starts(service, &dispatch_plan).await;
     let failed = dispatch_results
         .iter()
         .filter(|result| result.status == "error")
@@ -5493,84 +5717,29 @@ pub async fn run_backup_cron_scheduler_once(
     })
 }
 
-fn build_backup_cron_scheduler_runtime_summary(
-    plan: BackupCronSchedulerRuntimePlan,
-    iteration_summaries: Vec<BackupCronSchedulerOnceSummary>,
-) -> BackupCronSchedulerRuntimeSummary {
-    let dispatched: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.dispatched)
-        .sum();
-    let failed: usize = iteration_summaries
-        .iter()
-        .map(|summary| summary.failed)
-        .sum();
-    let iterations_completed = iteration_summaries.len();
-    let saw_partial_error = iteration_summaries
-        .iter()
-        .any(|summary| summary.status == "partial_error");
-    let saw_skipped = iteration_summaries
-        .iter()
-        .any(|summary| summary.status == "skipped");
-    let saw_duplicate_suppressed = iteration_summaries
-        .iter()
-        .all(|summary| summary.status == "duplicate_suppressed");
-    let status = if saw_partial_error || failed > 0 {
-        "partial_error"
-    } else if dispatched > 0 {
-        "ran"
-    } else if saw_skipped {
-        "partial_skipped"
-    } else if iterations_completed > 0 && saw_duplicate_suppressed {
-        "duplicate_suppressed"
-    } else if iterations_completed > 0 {
-        "idle"
-    } else {
-        "skipped"
-    };
-    let reason = match status {
-        "partial_error" => Some("one_or_more_backup_cron_iterations_failed".to_string()),
-        "partial_skipped" => Some("one_or_more_backup_cron_iterations_skipped".to_string()),
-        "duplicate_suppressed" => Some("scheduler_lease_not_acquired".to_string()),
-        "skipped" => Some("no_iterations_executed".to_string()),
-        _ => None,
-    };
-
-    BackupCronSchedulerRuntimeSummary {
-        status: status.to_string(),
-        reason,
-        scheduler_enabled: plan.enabled,
-        interval_ms: plan.interval_ms,
-        max_iterations: plan.max_iterations,
-        iterations_completed,
-        dispatched,
-        failed,
-        iteration_summaries,
-        stop_line: BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
-    }
+pub async fn run_backup_cron_scheduler_once(
+    config: &BackendRuntimeConfig,
+) -> Result<BackupCronSchedulerOnceSummary, BackendRuntimeError> {
+    let resources = BackupCronSchedulerResources::new(config)?;
+    let result =
+        run_backup_cron_scheduler_once_with_resources(config, &resources, Utc::now()).await;
+    resources.close().await;
+    result
 }
 
 pub async fn run_backup_cron_scheduler(
     config: &BackendRuntimeConfig,
 ) -> Result<BackupCronSchedulerRuntimeSummary, BackendRuntimeError> {
     let plan = build_backup_cron_scheduler_runtime_plan_from_env()?;
-    let mut iteration_summaries = Vec::new();
-    loop {
-        let iteration = run_backup_cron_scheduler_once(config).await?;
-        iteration_summaries.push(iteration);
-        if plan
-            .max_iterations
-            .is_some_and(|max_iterations| iteration_summaries.len() >= max_iterations)
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(plan.interval_ms)).await;
-    }
-
-    Ok(build_backup_cron_scheduler_runtime_summary(
+    let resources = BackupCronSchedulerResources::new(config)?;
+    let loop_result = drive_backup_cron_scheduler_loop(
         plan,
-        iteration_summaries,
-    ))
+        || run_backup_cron_scheduler_once_with_resources(config, &resources, Utc::now()),
+        tokio::time::sleep,
+    )
+    .await;
+    resources.close().await;
+    loop_result
 }
 
 fn moments_diary_cron_scheduler_positive_u64_from_env_value(
@@ -5816,10 +5985,91 @@ pub async fn run_export_worker(config: &BackendRuntimeConfig) -> Result<(), Back
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::time::Duration;
+
+    use chrono::{DateTime, Utc};
     use serde_json::{Map as JsonMap, Value, json};
     use uuid::Uuid;
 
-    use super::{BackendRuntimeError, normalize_restore_import_rows, restore_rows_for_table};
+    use super::{
+        BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE, BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
+        BackendRuntimeError, BackupCronSchedulerOnceSummary, BackupCronSchedulerRuntimeAccumulator,
+        BackupCronSchedulerRuntimePlan, backup_cron_scheduler_lease_ttl_ms_from_env_value,
+        backup_cron_scheduler_target_date_from_env_value, build_backup_cron_daily_schedule_plan,
+        drive_backup_cron_scheduler_loop, drive_backup_cron_scheduler_loop_with_accumulator,
+        normalize_restore_import_rows, restore_rows_for_table,
+    };
+    use crate::backup_cron_schedule::build_backup_cron_lease_gated_dispatch_plan;
+    use crate::scheduler_lock::{
+        DAILY_SCHEDULER_LEASE_MIN_TTL_MS, DEFAULT_BACKUP_CRON_LEASE_TTL_MS, SchedulerLeaseDecision,
+        SchedulerLeaseObservation, SchedulerLeaseRequest, decide_scheduler_lease,
+        scheduler_lock_key, target_date_midnight_utc_ms,
+    };
+
+    #[derive(Default)]
+    struct InMemoryLeaseStore {
+        entries: HashMap<String, SchedulerLeaseObservation>,
+    }
+
+    impl InMemoryLeaseStore {
+        fn acquire_or_suppress(
+            &mut self,
+            request: SchedulerLeaseRequest,
+            now_epoch_ms: i64,
+        ) -> SchedulerLeaseDecision {
+            let lock_key = scheduler_lock_key(
+                &request.domain,
+                &request.schedule_key,
+                request.run_at_epoch_ms,
+            );
+            let existing = self
+                .entries
+                .get(&lock_key)
+                .filter(|observation| observation.expires_at_epoch_ms > now_epoch_ms)
+                .cloned();
+            let decision = decide_scheduler_lease(request, existing, now_epoch_ms);
+            if let SchedulerLeaseDecision::Acquired { lease } = &decision {
+                self.entries.insert(
+                    lease.lock_key.clone(),
+                    SchedulerLeaseObservation {
+                        lock_key: lease.lock_key.clone(),
+                        owner_id: lease.owner_id.clone(),
+                        expires_at_epoch_ms: lease.expires_at_epoch_ms,
+                    },
+                );
+            }
+            decision
+        }
+    }
+
+    fn utc_ts(rfc3339: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(rfc3339)
+            .expect("valid rfc3339 timestamp")
+            .with_timezone(&Utc)
+    }
+
+    fn sample_backup_once_summary(
+        status: &str,
+        dispatched: usize,
+        failed: usize,
+    ) -> BackupCronSchedulerOnceSummary {
+        BackupCronSchedulerOnceSummary {
+            status: status.to_string(),
+            reason: (status == "duplicate_suppressed")
+                .then(|| "scheduler_lease_not_acquired".to_string()),
+            target_date: "2026-05-14".to_string(),
+            schedule_key: "backup:2026-05-14".to_string(),
+            scheduler_owner_id: "scheduler-test".to_string(),
+            active_user_count: 2,
+            dispatch_allowed: status != "duplicate_suppressed",
+            dispatched,
+            failed,
+            lease_decision: None,
+            dispatch_results: vec![],
+            stop_line: BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE,
+        }
+    }
 
     fn media_asset_row(storage_key: Value) -> Value {
         json!({
@@ -5883,5 +6133,303 @@ mod tests {
             );
             assert!(matches!(err, BackendRuntimeError::InvalidInput(_)));
         }
+    }
+
+    #[test]
+    fn backup_cron_daily_schedule_lock_is_deterministic_across_same_utc_day_and_suppresses_duplicates()
+     {
+        let users = vec![
+            Uuid::parse_str("00000000-0000-0000-0000-000000000101").expect("uuid"),
+            Uuid::parse_str("00000000-0000-0000-0000-000000000102").expect("uuid"),
+        ];
+        let ttl_ms = backup_cron_scheduler_lease_ttl_ms_from_env_value(None)
+            .expect("default backup cron lease ttl should resolve");
+        let expected_midnight =
+            target_date_midnight_utc_ms("2026-05-14").expect("valid target date");
+        let expected_lock_key =
+            format!("rust:scheduler-lock:backup_cron:backup-2026-05-14:{expected_midnight}");
+
+        let mut lease_store = InMemoryLeaseStore::default();
+
+        // First tick right after midnight UTC acquires the daily lock and allows dispatch.
+        let tick1_now = utc_ts("2026-05-14T00:00:01.123Z");
+        let tick1_date = backup_cron_scheduler_target_date_from_env_value(None, tick1_now)
+            .expect("target date should resolve");
+        let tick1_plan = build_backup_cron_daily_schedule_plan(
+            users.clone(),
+            &tick1_date,
+            "scheduler-replica-a",
+            ttl_ms,
+        )
+        .expect("tick 1 schedule plan should build");
+        assert_eq!(tick1_plan.lease_request.run_at_epoch_ms, expected_midnight);
+        assert_eq!(
+            scheduler_lock_key(
+                &tick1_plan.lease_request.domain,
+                &tick1_plan.lease_request.schedule_key,
+                tick1_plan.lease_request.run_at_epoch_ms,
+            ),
+            expected_lock_key
+        );
+
+        let tick1_decision = lease_store.acquire_or_suppress(
+            tick1_plan.lease_request.clone(),
+            tick1_now.timestamp_millis(),
+        );
+        let tick1_dispatch =
+            build_backup_cron_lease_gated_dispatch_plan(&tick1_plan, tick1_decision)
+                .expect("tick 1 dispatch plan");
+        assert!(tick1_dispatch.dispatch_allowed);
+        assert_eq!(tick1_dispatch.starts.len(), 2);
+
+        // Subsequent ticks at different millisecond timestamps on the same UTC date —
+        // including 60s later, 20m later (beyond old 15m TTL), and 23:59:59.999Z —
+        // must map to the EXACT same lock key and be duplicate_suppressed.
+        for (timestamp, owner) in [
+            ("2026-05-14T00:01:01.456Z", "scheduler-replica-a"),
+            ("2026-05-14T00:01:01.457Z", "scheduler-replica-b"),
+            ("2026-05-14T00:20:00.000Z", "scheduler-replica-a"),
+            ("2026-05-14T23:59:59.999Z", "scheduler-replica-b"),
+        ] {
+            let now = utc_ts(timestamp);
+            let target_date = backup_cron_scheduler_target_date_from_env_value(None, now)
+                .expect("target date should resolve");
+            let plan =
+                build_backup_cron_daily_schedule_plan(users.clone(), &target_date, owner, ttl_ms)
+                    .expect("subsequent schedule plan should build");
+            let lock_key = scheduler_lock_key(
+                &plan.lease_request.domain,
+                &plan.lease_request.schedule_key,
+                plan.lease_request.run_at_epoch_ms,
+            );
+            assert_eq!(
+                lock_key, expected_lock_key,
+                "tick at {timestamp} must map to the exact same daily lock key"
+            );
+
+            let decision =
+                lease_store.acquire_or_suppress(plan.lease_request.clone(), now.timestamp_millis());
+            assert!(
+                matches!(
+                    decision,
+                    SchedulerLeaseDecision::DuplicateSuppressed {
+                        ref lock_key,
+                        ref current_owner_id,
+                        ..
+                    } if lock_key == &expected_lock_key && current_owner_id == "scheduler-replica-a"
+                ),
+                "tick at {timestamp} must be duplicate_suppressed, got {decision:?}"
+            );
+            let dispatch = build_backup_cron_lease_gated_dispatch_plan(&plan, decision)
+                .expect("duplicate dispatch plan");
+            assert!(!dispatch.dispatch_allowed);
+            assert!(dispatch.starts.is_empty());
+        }
+    }
+
+    #[test]
+    fn backup_cron_daily_schedule_lock_uses_distinct_key_on_next_utc_date() {
+        let users = vec![Uuid::parse_str("00000000-0000-0000-0000-000000000201").expect("uuid")];
+        let ttl_ms = backup_cron_scheduler_lease_ttl_ms_from_env_value(None)
+            .expect("default backup cron lease ttl should resolve");
+        let mut lease_store = InMemoryLeaseStore::default();
+
+        let day1_now = utc_ts("2026-05-14T23:55:00.000Z");
+        let day1_date = backup_cron_scheduler_target_date_from_env_value(None, day1_now)
+            .expect("day 1 target date");
+        let day1_plan =
+            build_backup_cron_daily_schedule_plan(users.clone(), &day1_date, "scheduler-a", ttl_ms)
+                .expect("day 1 plan");
+        let day1_lock_key = scheduler_lock_key(
+            &day1_plan.lease_request.domain,
+            &day1_plan.lease_request.schedule_key,
+            day1_plan.lease_request.run_at_epoch_ms,
+        );
+        let day1_decision = lease_store
+            .acquire_or_suppress(day1_plan.lease_request.clone(), day1_now.timestamp_millis());
+        assert!(matches!(
+            day1_decision,
+            SchedulerLeaseDecision::Acquired { .. }
+        ));
+
+        // 6 minutes later, UTC date rolls over to 2026-05-15 while day 1's 25h lease is still active.
+        let day2_now = utc_ts("2026-05-15T00:01:00.000Z");
+        let day2_date = backup_cron_scheduler_target_date_from_env_value(None, day2_now)
+            .expect("day 2 target date");
+        let day2_plan =
+            build_backup_cron_daily_schedule_plan(users, &day2_date, "scheduler-a", ttl_ms)
+                .expect("day 2 plan");
+        let day2_lock_key = scheduler_lock_key(
+            &day2_plan.lease_request.domain,
+            &day2_plan.lease_request.schedule_key,
+            day2_plan.lease_request.run_at_epoch_ms,
+        );
+        assert_ne!(day1_lock_key, day2_lock_key);
+
+        let day2_decision = lease_store
+            .acquire_or_suppress(day2_plan.lease_request.clone(), day2_now.timestamp_millis());
+        let day2_dispatch = build_backup_cron_lease_gated_dispatch_plan(&day2_plan, day2_decision)
+            .expect("day 2 dispatch plan");
+        assert!(day2_dispatch.dispatch_allowed);
+        assert_eq!(day2_dispatch.starts.len(), 1);
+    }
+
+    #[test]
+    fn backup_cron_default_lease_ttl_is_at_least_24_hours_and_validates_overrides() {
+        let default_ttl = backup_cron_scheduler_lease_ttl_ms_from_env_value(None)
+            .expect("unset env should use default ttl");
+        let blank_ttl = backup_cron_scheduler_lease_ttl_ms_from_env_value(Some("   ".to_string()))
+            .expect("blank env should use default ttl");
+        assert_eq!(default_ttl, DEFAULT_BACKUP_CRON_LEASE_TTL_MS);
+        assert_eq!(blank_ttl, DEFAULT_BACKUP_CRON_LEASE_TTL_MS);
+        assert!(default_ttl >= DAILY_SCHEDULER_LEASE_MIN_TTL_MS);
+        assert!(default_ttl >= 86_400_000);
+
+        assert_eq!(
+            backup_cron_scheduler_lease_ttl_ms_from_env_value(Some("120000".to_string()))
+                .expect("valid override should parse"),
+            120_000
+        );
+        for invalid in ["0", "-100", " 1000 ", "not-a-number"] {
+            let err = backup_cron_scheduler_lease_ttl_ms_from_env_value(Some(invalid.to_string()))
+                .expect_err(&format!("invalid ttl should fail: {invalid:?}"));
+            assert!(matches!(err, BackendRuntimeError::InvalidInput(_)));
+        }
+
+        // Invalid explicit target date override is rejected before acquiring any lock.
+        let now = utc_ts("2026-05-14T12:00:00Z");
+        for invalid_date in ["2026-02-30", " 2026-05-14 ", "not-a-date"] {
+            let err = backup_cron_scheduler_target_date_from_env_value(
+                Some(invalid_date.to_string()),
+                now,
+            )
+            .expect_err(&format!(
+                "invalid target_date should fail: {invalid_date:?}"
+            ));
+            assert!(matches!(err, BackendRuntimeError::InvalidInput(_)));
+        }
+    }
+
+    #[tokio::test]
+    async fn backup_cron_scheduler_daemon_mode_does_not_retain_unbounded_iteration_summaries() {
+        let plan = BackupCronSchedulerRuntimePlan {
+            enabled: true,
+            interval_ms: 60_000,
+            max_iterations: None,
+            stop_line: BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
+        };
+        let mut accumulator = BackupCronSchedulerRuntimeAccumulator::for_plan(&plan);
+        let mut ticks_seen = 0usize;
+        let mut sleep_calls = 0usize;
+
+        let err = drive_backup_cron_scheduler_loop_with_accumulator(
+            &plan,
+            &mut accumulator,
+            || {
+                ticks_seen += 1;
+                async move {
+                    if ticks_seen > 1_500 {
+                        return Err(BackendRuntimeError::Worker(
+                            "stop_daemon_test_sentinel".to_string(),
+                        ));
+                    }
+                    if ticks_seen == 1 {
+                        Ok(sample_backup_once_summary("ok", 3, 0))
+                    } else {
+                        Ok(sample_backup_once_summary("duplicate_suppressed", 0, 0))
+                    }
+                }
+            },
+            |_duration: Duration| {
+                sleep_calls += 1;
+                async {}
+            },
+        )
+        .await
+        .expect_err("sentinel error should stop unbounded daemon loop test");
+
+        assert!(matches!(err, BackendRuntimeError::Worker(_)));
+        assert_eq!(accumulator.iterations_completed(), 1_500);
+        assert_eq!(sleep_calls, 1_500);
+        assert_eq!(accumulator.retained_summary_count(), 0);
+        assert_eq!(accumulator.retained_summary_capacity(), 0);
+
+        let summary = accumulator.into_summary(plan);
+        assert_eq!(summary.status, "ran");
+        assert_eq!(summary.iterations_completed, 1_500);
+        assert_eq!(summary.dispatched, 3);
+        assert_eq!(summary.failed, 0);
+        assert!(summary.iteration_summaries.is_empty());
+    }
+
+    #[tokio::test]
+    async fn backup_cron_scheduler_bounded_mode_retains_iteration_summaries_and_stops_at_limit() {
+        let plan = BackupCronSchedulerRuntimePlan {
+            enabled: true,
+            interval_ms: 60_000,
+            max_iterations: Some(3),
+            stop_line: BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
+        };
+        let mut tick = 0usize;
+        let mut sleep_calls = 0usize;
+
+        let summary = drive_backup_cron_scheduler_loop(
+            plan,
+            || {
+                tick += 1;
+                async move {
+                    if tick == 1 {
+                        Ok(sample_backup_once_summary("ok", 2, 0))
+                    } else {
+                        Ok(sample_backup_once_summary("duplicate_suppressed", 0, 0))
+                    }
+                }
+            },
+            |_duration: Duration| {
+                sleep_calls += 1;
+                async {}
+            },
+        )
+        .await
+        .expect("bounded backup cron loop should succeed");
+
+        assert_eq!(summary.status, "ran");
+        assert_eq!(summary.reason, None);
+        assert_eq!(summary.iterations_completed, 3);
+        assert_eq!(summary.dispatched, 2);
+        assert_eq!(summary.failed, 0);
+        assert_eq!(summary.iteration_summaries.len(), 3);
+        assert_eq!(summary.iteration_summaries[0].status, "ok");
+        assert_eq!(
+            summary.iteration_summaries[1].status,
+            "duplicate_suppressed"
+        );
+        assert_eq!(
+            summary.iteration_summaries[2].status,
+            "duplicate_suppressed"
+        );
+        assert_eq!(sleep_calls, 2);
+
+        // Also verify all-duplicate-suppressed bounded run preserves status & reason.
+        let suppressed_plan = BackupCronSchedulerRuntimePlan {
+            enabled: true,
+            interval_ms: 60_000,
+            max_iterations: Some(2),
+            stop_line: BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE,
+        };
+        let suppressed_summary = drive_backup_cron_scheduler_loop(
+            suppressed_plan,
+            || async { Ok(sample_backup_once_summary("duplicate_suppressed", 0, 0)) },
+            |_duration: Duration| async {},
+        )
+        .await
+        .expect("bounded duplicate-suppressed loop should succeed");
+        assert_eq!(suppressed_summary.status, "duplicate_suppressed");
+        assert_eq!(
+            suppressed_summary.reason.as_deref(),
+            Some("scheduler_lease_not_acquired")
+        );
+        assert_eq!(suppressed_summary.iterations_completed, 2);
+        assert_eq!(suppressed_summary.iteration_summaries.len(), 2);
     }
 }
