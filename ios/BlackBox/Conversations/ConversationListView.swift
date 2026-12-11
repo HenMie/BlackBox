@@ -8,6 +8,7 @@ struct ChatTarget: Identifiable, Hashable {
     let characterId: String
     let characterName: String
     let characterAvatarUrl: String?
+    var conversationTitle: String? = nil
     var messageCount: Int? = nil
 
     var id: String { conversationId }
@@ -63,6 +64,16 @@ struct ConversationListView: View {
                     chatTarget = pending
                     Task { await store?.refresh() }
                 }
+                .onChange(of: chatTarget) { old, new in
+                    if old != nil && new == nil {
+                        Task { await store?.refresh() }
+                    }
+                }
+                .onChange(of: appState.selectedTab) { _, tab in
+                    if tab == .conversations, store != nil {
+                        Task { await store?.refresh() }
+                    }
+                }
                 .task(id: appState.pendingDeepLink) {
                     await consumeChatDeepLinkIfNeeded()
                 }
@@ -88,6 +99,9 @@ struct ConversationListView: View {
                         },
                         onStreamingChange: { streaming in
                             store?.setStreaming(target.conversationId, streaming)
+                        },
+                        onTitleChanged: { title in
+                            store?.updateTitle(conversationId: target.conversationId, title: title)
                         },
                         onCharacterDeleted: {
                             chatTarget = nil
@@ -210,12 +224,7 @@ struct ConversationListView: View {
     }
 
     private func filteredItems(in store: ConversationListStore) -> [ConversationListStore.Item] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return store.items }
-        return store.items.filter { item in
-            item.displayName.localizedCaseInsensitiveContains(query)
-                || (item.lastMessage?.localizedCaseInsensitiveContains(query) ?? false)
-        }
+        store.filteredItems(matching: searchText)
     }
 
     private func conversationList(_ store: ConversationListStore) -> some View {
@@ -243,12 +252,16 @@ struct ConversationListView: View {
                         chatTarget = ChatTarget(
                             conversationId: item.id,
                             characterId: item.characterId,
-                            characterName: item.displayName,
+                            characterName: item.resolvedCharacterName,
                             characterAvatarUrl: item.characterAvatarUrl,
+                            conversationTitle: item.title,
                             messageCount: item.messageCount
                         )
                     } label: {
-                        ConversationRowView(item: item)
+                        ConversationRowView(
+                            item: item,
+                            timeZone: appState.timezoneSelection.timeZone
+                        )
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(
@@ -335,8 +348,9 @@ struct ConversationListView: View {
             chatTarget = ChatTarget(
                 conversationId: existing.id,
                 characterId: existing.characterId,
-                characterName: existing.displayName,
+                characterName: existing.resolvedCharacterName,
                 characterAvatarUrl: existing.characterAvatarUrl,
+                conversationTitle: existing.title,
                 messageCount: existing.messageCount
             )
             return
@@ -350,6 +364,7 @@ struct ConversationListView: View {
                 characterId: conversation.characterId,
                 characterName: matchedCharacter?.name ?? conversation.title ?? "伙伴",
                 characterAvatarUrl: matchedCharacter?.avatarUrl,
+                conversationTitle: conversation.title,
                 messageCount: Int(conversation.messageCount)
             )
             if let currentId = appState.identity.current?.id,

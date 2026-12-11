@@ -320,6 +320,41 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(store.history.count, 40)
     }
 
+    func testProfileIdentityDisplayDoesNotFallbackToDefaultProfileWhenSecondaryIdentityFieldsAreNil() {
+        let secondary = IdentityStore.Identity(
+            id: "profile-secondary",
+            username: "夜行访客",
+            avatarUrl: nil,
+            persona: nil,
+            signature: nil,
+            isDefault: false
+        )
+
+        let resolvedSecondary = ProfileIdentityDisplay.resolve(
+            current: secondary,
+            fallbackUsername: "默认账号",
+            fallbackAvatarUrl: "/api/v1/media/default-avatar",
+            fallbackSignature: "默认签名",
+            fallbackPersona: "默认介绍"
+        )
+        XCTAssertEqual(resolvedSecondary.name, "夜行访客")
+        XCTAssertNil(resolvedSecondary.avatarUrl)
+        XCTAssertNil(resolvedSecondary.signature)
+        XCTAssertNil(resolvedSecondary.persona)
+        XCTAssertNil(resolvedSecondary.subtitle)
+
+        let resolvedFallback = ProfileIdentityDisplay.resolve(
+            current: nil,
+            fallbackUsername: "默认账号",
+            fallbackAvatarUrl: "/api/v1/media/default-avatar",
+            fallbackSignature: "默认签名",
+            fallbackPersona: "默认介绍"
+        )
+        XCTAssertEqual(resolvedFallback.name, "默认账号")
+        XCTAssertEqual(resolvedFallback.avatarUrl, "/api/v1/media/default-avatar")
+        XCTAssertEqual(resolvedFallback.subtitle, "默认签名")
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,

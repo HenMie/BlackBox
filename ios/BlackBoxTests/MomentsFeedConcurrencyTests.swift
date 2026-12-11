@@ -332,6 +332,25 @@ final class MomentsFeedConcurrencyTests: XCTestCase {
         XCTAssertEqual(store.items.map(\.id), ["a"])
     }
 
+    func testDeepLinkCharacterFilterForwardsCharacterIdAndLoadsRosterWhenUnpreloaded() async throws {
+        let targetCharacterId = "66666666-7777-8888-9999-aaaaaaaaaaaa"
+        let client = MomentTransport(feeds: [try feed(["m1"])])
+        let store = MomentsFeedStore(
+            client: client,
+            characterFilter: targetCharacterId,
+            loadsCharacterRoster: true,
+            onSessionExpired: {}
+        )
+        await store.load()
+
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual(store.characterFilter, targetCharacterId)
+        let requestedIds = await client.requestedCharacterIds
+        XCTAssertEqual(requestedIds, [targetCharacterId])
+        let rosterCalls = await client.characterListCalls
+        XCTAssertEqual(rosterCalls, 1)
+    }
+
     private func feed(_ ids: [String], cursor: String? = nil) throws -> Components.Schemas.MomentFeedResponse {
         let moments = ids.map { id in
             ["id":id,"character_id":"character","user_id":"user","content":"正文","published_at":"2026-09-06T00:00:00Z",
@@ -399,6 +418,8 @@ private actor MomentTransport: MomentsTransporting {
     private let memoryGate: MomentGate<Components.Schemas.MomentResponse>?
     private(set) var memoryReadCount = 0
     private(set) var memoryRetryIds: [String] = []
+    private(set) var requestedCharacterIds: [String?] = []
+    private(set) var characterListCalls = 0
 
     init(feeds: [Components.Schemas.MomentFeedResponse], likeGate: MomentGate<Bool>? = nil,
          commentGate: MomentGate<Components.Schemas.MomentInteractionResponse>? = nil,
@@ -420,6 +441,7 @@ private actor MomentTransport: MomentsTransporting {
         self.memoryResponses = memoryResponses; self.memoryRetry = memoryRetry; self.memoryGate = memoryGate
     }
     func momentsFeed(characterId: String?, cursor: String?, limit: Int64?) async throws -> Components.Schemas.MomentFeedResponse {
+        requestedCharacterIds.append(characterId)
         if cursor != nil {
             if !pageGates.isEmpty {
                 let gate = pageGates.removeFirst()
@@ -429,7 +451,10 @@ private actor MomentTransport: MomentsTransporting {
         }
         return feeds.removeFirst()
     }
-    func listCharacters() async throws -> [Components.Schemas.CharacterResponse] { [] }
+    func listCharacters() async throws -> [Components.Schemas.CharacterResponse] {
+        characterListCalls += 1
+        return []
+    }
     func moment(id: String) async throws -> Components.Schemas.MomentResponse {
         memoryReadCount += 1
         if !memoryResponses.isEmpty { return try memoryResponses.removeFirst().get() }

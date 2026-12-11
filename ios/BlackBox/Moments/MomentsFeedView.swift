@@ -51,10 +51,21 @@ struct MomentsFeedView: View {
         return store?.phase == .loaded
     }
 
+    private var resolvedNavigationTitle: String {
+        if let characterFilter,
+           character == nil,
+           title == "TA 的动态",
+           let resolved = store?.characters.values.first(where: { $0.id.lowercased() == characterFilter.lowercased() }),
+           !resolved.name.isEmpty {
+            return "\(resolved.name)的动态"
+        }
+        return title
+    }
+
     var body: some View {
         content
             .bbPaperBackdrop()
-            .navigationTitle(title)
+            .navigationTitle(resolvedNavigationTitle)
             .navigationBarTitleDisplayMode(hidesTabBar ? .inline : .large)
             .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
             .toolbar {
@@ -396,6 +407,7 @@ struct MomentsFeedView: View {
     private func character(for card: MomentCard) -> CharacterSummary? {
         if let character { return character }
         return store?.characters[card.characterId]
+            ?? store?.characters.values.first(where: { $0.id.lowercased() == card.characterId.lowercased() })
     }
 
     private func prepareAndLoad() async {
@@ -403,6 +415,7 @@ struct MomentsFeedView: View {
             store = MomentsFeedStore(
                 client: appState.client,
                 characterFilter: characterFilter,
+                loadsCharacterRoster: character == nil,
                 onSessionExpired: { appState.noteSessionExpired() }
             )
         }

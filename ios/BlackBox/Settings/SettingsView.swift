@@ -115,9 +115,13 @@ struct SettingsView: View {
     // MARK: - 账号
 
     private var accountSection: some View {
-        let current = appState.identity.current
-        let displayName = current?.username ?? profile.username
-        let displayAvatarUrl = current?.avatarUrl ?? profile.avatarUrl
+        let display = ProfileIdentityDisplay.resolve(
+            current: appState.identity.current,
+            fallbackUsername: profile.username,
+            fallbackAvatarUrl: profile.avatarUrl
+        )
+        let displayName = display.name
+        let displayAvatarUrl = display.avatarUrl
 
         return Section("账号") {
             Button { showEditProfile = true } label: {
@@ -418,6 +422,9 @@ struct SettingsView: View {
                     let name = settings.effectivePresetName ?? settings.model ?? "未配置"
                     modelStates[task] = .loaded(name)
                 case let .failure(error):
+                    if error is CancellationError {
+                        continue
+                    }
                     if case APIError.unauthenticated = error {
                         sessionExpired = true
                     } else {
@@ -426,6 +433,7 @@ struct SettingsView: View {
                 }
             }
         }
+        guard !Task.isCancelled else { return }
         if sessionExpired {
             appState.noteSessionExpired()
         }

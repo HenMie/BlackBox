@@ -55,6 +55,11 @@ struct CharacterListView: View {
                     guard old != nil, new != nil, old != new else { return }
                     chatTarget = nil
                 }
+                .onChange(of: appState.selectedTab) { _, tab in
+                    if tab == .characters, store != nil {
+                        Task { await store?.refresh() }
+                    }
+                }
                 .sheet(isPresented: $showCreateSheet, onDismiss: openPendingChat) {
                     NavigationStack {
                         CharacterFormView(mode: .create) { character, conversationId in

@@ -2,6 +2,50 @@ import SwiftUI
 import Networking
 import DesignSystem
 
+/// 发现页 → 动态流路由载荷（保留深链的 `characterId` 与 `momentId`，便于单测验证路由不丢参）。
+struct DiscoverMomentsDestination: Identifiable, Hashable {
+    let token: UUID
+    let characterId: String?
+    let character: CharacterSummary?
+    let highlightedMomentId: String?
+
+    init(
+        token: UUID = UUID(),
+        characterId: String? = nil,
+        character: CharacterSummary? = nil,
+        highlightedMomentId: String? = nil
+    ) {
+        self.token = token
+        self.characterId = characterId
+        self.character = character
+        self.highlightedMomentId = highlightedMomentId
+    }
+
+    var id: UUID { token }
+
+    var title: String {
+        if let name = character?.name, !name.isEmpty {
+            return "\(name)的动态"
+        }
+        return characterId == nil ? "动态" : "TA 的动态"
+    }
+
+    static func fromDeepLink(
+        characterId: String?,
+        momentId: String?,
+        characters: [CharacterSummary]
+    ) -> Self {
+        let matchedCharacter = characterId.flatMap { targetId in
+            characters.first { $0.id.lowercased() == targetId.lowercased() }
+        }
+        return Self(
+            characterId: matchedCharacter?.id ?? characterId,
+            character: matchedCharacter,
+            highlightedMomentId: momentId
+        )
+    }
+}
+
 /// 发现页(三期):功能聚合入口,底部 Tab 保持 4 个不随功能膨胀。
 /// 现有:动态(全部伙伴混合流,带新内容红点)+ 日记(单伙伴直进,
 /// 多伙伴弹选择 sheet)。后续新功能(贴纸 / 日历 / 相册等)也落这里。
@@ -14,22 +58,27 @@ struct DiscoverView: View {
         var id: String { "\(character.id)|\(initialDate ?? "")" }
     }
 
-    private struct MomentsDestination: Identifiable, Hashable {
-        let token = UUID()
-        let highlightedMomentId: String?
-
-        var id: UUID { token }
+    private struct RefreshKey: Equatable {
+        let isSelectedTab: Bool
+        let isSceneActive: Bool
+        let userId: String?
     }
 
     @Environment(AppState.self) private var appState
+    @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .body) private var iconColumnWidth: CGFloat = 28
 
-    @State private var momentsDestination: MomentsDestination?
+    @State private var momentsDestination: DiscoverMomentsDestination?
     @State private var diaryTarget: DiaryDestination?
     @State private var showCharacterPicker = false
     @State private var calendarTarget: CharacterSummary?
     @State private var showCalendarPicker = false
     @State private var store: DiscoverStore?
+    @State private var storeUserId: String?
+    @State private var deepLinkTask: Task<Void, Never>?
+    @State private var deepLinkGeneration = 0
+    @State private var actionTask: Task<Void, Never>?
+    @State private var actionGeneration = 0
     @State private var toast: BBToastMessage?
 
     var body: some View {
@@ -38,7 +87,7 @@ struct DiscoverView: View {
                 VStack(spacing: 12) {
                     if let error = store?.errorMessage {
                         BBInlineError(error)
-                        Button("重新加载伙伴") { Task { await store?.load() } }
+                        Button("重新加载伙伴") { startTrackedRefresh(silent: false) }
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbAccent)
                             .frame(minHeight: 44)
@@ -53,7 +102,7 @@ struct DiscoverView: View {
                             systemImage: "newspaper",
                             showDot: appState.momentsHasNew
                         ) {
-                            momentsDestination = MomentsDestination(highlightedMomentId: nil)
+                            momentsDestination = DiscoverMomentsDestination(highlightedMomentId: nil)
                         }
                         Divider()
                             .overlay(Color.bbSeparator)
@@ -107,7 +156,14 @@ struct DiscoverView: View {
             .bbPaperBackdrop()
             .navigationTitle("发现")
             .navigationDestination(item: $momentsDestination) { target in
-                MomentsFeedView(hidesTabBar: true, highlightedMomentId: target.highlightedMomentId)
+                MomentsFeedView(
+                    characterFilter: target.characterId,
+                    character: target.character,
+                    hidesTabBar: true,
+                    title: target.title,
+                    highlightedMomentId: target.highlightedMomentId
+                )
+                .id(target.id)
             }
             .navigationDestination(item: $diaryTarget) { target in
                 DiaryListView(character: target.character, initialDate: target.initialDate)
@@ -129,9 +185,44 @@ struct DiscoverView: View {
             }
             .bbToast($toast)
         }
-        .task { await loadCharacters() }
-        .task(id: appState.pendingDeepLink) {
-            await consumeDiscoverDeepLinkIfNeeded()
+        .task(id: RefreshKey(
+            isSelectedTab: appState.selectedTab == .discover,
+            isSceneActive: scenePhase == .active,
+            userId: appState.identity.userId
+        )) {
+            guard appState.selectedTab == .discover, scenePhase == .active else { return }
+            await loadCharacters()
+        }
+        .onChange(of: appState.identity.userId) { old, new in
+            guard old != new else { return }
+            cancelPendingWorkAndInvalidateStore()
+        }
+        .onChange(of: momentsDestination) { old, new in
+            if old != nil && new == nil {
+                startTrackedRefresh(silent: true)
+            }
+        }
+        .onChange(of: appState.pendingDeepLink, initial: true) { _, link in
+            guard let link else { return }
+            switch link {
+            case .moments, .diary:
+                deepLinkTask?.cancel()
+                deepLinkGeneration &+= 1
+                let token = deepLinkGeneration
+                deepLinkTask = Task {
+                    defer {
+                        if deepLinkGeneration == token {
+                            deepLinkTask = nil
+                        }
+                    }
+                    await consumeDiscoverDeepLink(link)
+                }
+            case .chat, .settings:
+                break
+            }
+        }
+        .onDisappear {
+            cancelPendingWorkAndInvalidateStore()
         }
     }
 
@@ -209,28 +300,69 @@ struct DiscoverView: View {
         }
     }
 
+    private func cancelPendingWorkAndInvalidateStore() {
+        deepLinkGeneration &+= 1
+        deepLinkTask?.cancel()
+        deepLinkTask = nil
+        actionGeneration &+= 1
+        actionTask?.cancel()
+        actionTask = nil
+        store?.invalidate()
+    }
+
+    private func startTrackedRefresh(silent: Bool) {
+        actionTask?.cancel()
+        actionGeneration &+= 1
+        let token = actionGeneration
+        actionTask = Task {
+            defer {
+                if actionGeneration == token {
+                    actionTask = nil
+                }
+            }
+            if silent {
+                await store?.refreshSilently()
+            } else {
+                await store?.load()
+            }
+        }
+    }
+
     private func loadCharacters() async {
-        if store == nil {
+        let userId = appState.identity.userId
+        if store == nil || storeUserId != userId {
+            store?.invalidate()
             let client = appState.client
+            storeUserId = userId
             store = DiscoverStore(fetchCharacters: {
                 try await client.listCharacters().map(CharacterSummary.init)
             }, onSessionExpired: { appState.noteSessionExpired() })
             await store?.load()
-        } else if store?.phase == .failed {
-            await store?.load()
-        } else if store?.phase == .loaded, store?.characters.isEmpty == true {
-            await store?.refreshSilently()
+        } else {
+            await store?.refreshForAppear()
         }
     }
 
-    private func consumeDiscoverDeepLinkIfNeeded() async {
-        guard let link = appState.pendingDeepLink else { return }
+    private func consumeDiscoverDeepLink(_ link: BlackBoxDeepLink) async {
         switch link {
-        case let .moments(_, momentId):
+        case let .moments(characterId, momentId):
             appState.pendingDeepLink = nil
             diaryTarget = nil
             calendarTarget = nil
-            momentsDestination = MomentsDestination(highlightedMomentId: momentId)
+            if let characterId {
+                let hasMatch = store?.characters.contains(where: {
+                    $0.id.lowercased() == characterId.lowercased()
+                }) ?? false
+                if !hasMatch {
+                    await loadCharacters()
+                }
+                guard !Task.isCancelled else { return }
+            }
+            momentsDestination = DiscoverMomentsDestination.fromDeepLink(
+                characterId: characterId,
+                momentId: momentId,
+                characters: store?.characters ?? []
+            )
         case let .diary(characterId, date):
             appState.pendingDeepLink = nil
             momentsDestination = nil
@@ -238,10 +370,12 @@ struct DiscoverView: View {
             if store == nil || store?.characters.isEmpty == true {
                 await loadCharacters()
             }
+            guard !Task.isCancelled else { return }
             if let character = store?.characters.first(where: { $0.id.lowercased() == characterId.lowercased() }) {
                 diaryTarget = DiaryDestination(character: character, initialDate: date)
             } else {
                 await store?.load()
+                guard !Task.isCancelled else { return }
                 if let character = store?.characters.first(where: { $0.id.lowercased() == characterId.lowercased() }) {
                     diaryTarget = DiaryDestination(character: character, initialDate: date)
                 } else {

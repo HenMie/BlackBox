@@ -121,18 +121,23 @@ final class TaskModelStore {
             guard ["custom", "follow_admin"].contains(response.assignmentMode) else {
                 throw TaskModelInputError(message: "当前模型配置无法读取，请刷新后重试")
             }
-            let capabilities = try Dictionary(uniqueKeysWithValues: models.map {
+            let enabledModels = models.filter(\.isEnabled)
+            let capabilities = try Dictionary(uniqueKeysWithValues: enabledModels.map {
                 ($0.id, try JSONDecoder().decode(TaskModelCapabilities.self, from: JSONEncoder().encode($0.capabilities)))
             })
-            settings = response; presets = models; capabilitiesById = capabilities
+            settings = response; presets = enabledModels; capabilitiesById = capabilities
             var loadedDraft = TaskModelDraft(response)
+            if case let .preset(id) = loadedDraft.selection,
+               !enabledModels.contains(where: { $0.id == id }) {
+                loadedDraft.selection = .unavailable
+            }
             if loadedDraft.maxTokens.isEmpty {
                 let resolvedId: String? = switch loadedDraft.selection {
                 case .followAdmin: response.adminPresetId
                 case let .preset(value): value
                 case .unavailable: nil
                 }
-                if let preset = models.first(where: { $0.id == resolvedId }) {
+                if let preset = enabledModels.first(where: { $0.id == resolvedId }) {
                     loadedDraft.maxTokens = String(Self.defaultMaxTokens(for: preset))
                 }
             }

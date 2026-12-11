@@ -79,6 +79,7 @@ final class CharacterListStore {
     private let client: BlackBoxClient
     private let container: ModelContainer?
     private let onSessionExpired: () -> Void
+    private var loadGeneration = 0
 
     private(set) var phase: Phase = .loading
     private(set) var items: [CharacterSummary] = []
@@ -104,15 +105,22 @@ final class CharacterListStore {
     }
 
     func refresh() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
         do {
             let characters = try await client.listCharacters()
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             writeCache(characters)
             items = characters.map(CharacterSummary.init)
             phase = .loaded
             isShowingStaleCache = false
+        } catch is CancellationError {
+            return
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             onSessionExpired()
         } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             if items.isEmpty { loadFromCache() }
             isShowingStaleCache = !items.isEmpty
             phase = items.isEmpty ? .failed : .loaded

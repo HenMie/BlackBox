@@ -12,10 +12,14 @@ final class TaskModelTests: XCTestCase {
               isAdminDefaultConfigured: true, taskType: "diary")
     }
 
-    private func preset(id: String = "model", capabilities: [String: Any] = ["temperature": true]) throws -> Components.Schemas.ModelPresetResponse {
+    private func preset(
+        id: String = "model",
+        capabilities: [String: Any] = ["temperature": true],
+        isEnabled: Bool = true
+    ) throws -> Components.Schemas.ModelPresetResponse {
         let json: [String: Any] = ["id": id, "created_at": "2026-09-08T00:00:00Z", "updated_at": "2026-09-08T00:00:00Z",
             "name": id, "provider": "provider", "model_name": id, "max_output_tokens": 4096,
-            "capabilities": capabilities, "is_enabled": true, "preset_type": "text", "is_valid": true, "is_global": true,
+            "capabilities": capabilities, "is_enabled": isEnabled, "preset_type": "text", "is_valid": true, "is_global": true,
             "input_price_per_million": 0, "cache_write_input_price_per_million": 0,
             "cache_read_input_price_per_million": 0, "output_price_per_million": 0]
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
@@ -128,6 +132,33 @@ final class TaskModelTests: XCTestCase {
         XCTAssertEqual(request.task, "main_chat")
         XCTAssertEqual(request.mode, "custom")
         XCTAssertEqual(request.preset, "chat-v2")
+    }
+
+    func testDisabledPresetsAreExcludedFromSelectionAndBoundDisabledPresetBecomesUnavailable() async throws {
+        let enabled = try preset(id: "enabled-model", isEnabled: true)
+        let disabled = try preset(id: "disabled-model", isEnabled: false)
+        let client = TaskModelTestClient(
+            response: response(mode: "custom", effective: "disabled-model"),
+            presets: [enabled, disabled]
+        )
+        let store = TaskModelStore(task: .chat, client: client, onSessionExpired: {})
+        await store.load()
+
+        XCTAssertEqual(store.presets.map(\.id), ["enabled-model"])
+        XCTAssertEqual(store.draft?.selection, .unavailable)
+        XCTAssertNil(store.selectedPreset)
+
+        let rejectedSave = await store.save()
+        XCTAssertFalse(rejectedSave)
+        let savedBeforeSwitch = await client.lastSaved()
+        XCTAssertNil(savedBeforeSwitch)
+
+        store.draft?.selection = .preset("enabled-model")
+        XCTAssertEqual(store.selectedPreset?.id, "enabled-model")
+        let acceptedSave = await store.save()
+        XCTAssertTrue(acceptedSave)
+        let savedAfterSwitch = await client.lastSaved()
+        XCTAssertEqual(savedAfterSwitch?.preset, "enabled-model")
     }
 }
 

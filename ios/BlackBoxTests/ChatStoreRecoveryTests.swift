@@ -629,6 +629,109 @@ final class ChatStoreRecoveryTests: XCTestCase {
         XCTAssertNil(store.toast, "Owner-mismatched loadEarlier failure must not emit an error toast")
     }
 
+    func testCompletedStreamCountOnlyIncrementsOnNormalCompletion() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pendingStore = SwiftDataPendingRunStore(container: container)
+        let owner = Owner("user-haptic")
+        let defaults = UserDefaults(suiteName: "ChatStoreRecoveryTests.haptic.\(UUID().uuidString)")!
+
+        // 1. Normal completion increments completedStreamCount.
+        let successTransport = ChatTransportStub(plans: [.success])
+        let successStore = ChatStore(
+            transport: successTransport,
+            cache: nil,
+            pendingRuns: pendingStore,
+            ownerUserId: { owner.value },
+            conversationId: "conv-success",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        XCTAssertEqual(successStore.completedStreamCount, 0)
+        successStore.send(text: "正常回复")
+        await waitUntil { successStore.streamPhase == .idle && !successStore.isReconcilingRun && successStore.completedStreamCount == 1 }
+        XCTAssertEqual(successStore.completedStreamCount, 1)
+
+        // 2. Model error does NOT increment completedStreamCount.
+        let modelErrorTransport = ChatTransportStub(plans: [.modelError])
+        let modelErrorStore = ChatStore(
+            transport: modelErrorTransport,
+            cache: nil,
+            pendingRuns: pendingStore,
+            ownerUserId: { owner.value },
+            conversationId: "conv-model-error",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        modelErrorStore.send(text: "模型报错")
+        await waitUntil { modelErrorStore.lastModelError != nil && modelErrorStore.streamPhase == .idle }
+        XCTAssertEqual(modelErrorStore.completedStreamCount, 0)
+
+        // 3. Incomplete terminal status does NOT increment completedStreamCount.
+        let incompleteTransport = ChatTransportStub(plans: [.incomplete])
+        let incompleteStore = ChatStore(
+            transport: incompleteTransport,
+            cache: nil,
+            pendingRuns: pendingStore,
+            ownerUserId: { owner.value },
+            conversationId: "conv-incomplete",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        incompleteStore.send(text: "未完成")
+        await waitUntil { incompleteStore.lastModelError != nil && incompleteStore.streamPhase == .idle }
+        XCTAssertEqual(incompleteStore.completedStreamCount, 0)
+
+        // 4. Transport failure does NOT increment completedStreamCount.
+        let failureTransport = ChatTransportStub(plans: [.failure])
+        let failureStore = ChatStore(
+            transport: failureTransport,
+            cache: nil,
+            pendingRuns: pendingStore,
+            ownerUserId: { owner.value },
+            conversationId: "conv-failure",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        failureStore.send(text: "断网失败")
+        await waitUntil { failureStore.streamPhase == .failed }
+        XCTAssertEqual(failureStore.completedStreamCount, 0)
+
+        // 5. User-cancelled stream does NOT increment completedStreamCount.
+        let cancelTransport = ChatTransportStub(plans: [.partialHeld])
+        cancelTransport.cancelBehavior = .emitCancelledDone
+        let cancelStore = ChatStore(
+            transport: cancelTransport,
+            cache: nil,
+            pendingRuns: pendingStore,
+            ownerUserId: { owner.value },
+            conversationId: "conv-cancel",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        cancelStore.send(text: "中途停止")
+        await waitUntil { cancelStore.streamPhase == .streaming }
+        await cancelStore.stopStreaming()
+        await waitUntil { cancelStore.streamPhase == .idle && !cancelStore.isReconcilingRun }
+        XCTAssertEqual(cancelStore.completedStreamCount, 0)
+
+        // 6. Backgrounding mid-stream does NOT increment completedStreamCount.
+        let backgroundTransport = ChatTransportStub(plans: [.partialHeld])
+        let backgroundStore = ChatStore(
+            transport: backgroundTransport,
+            cache: nil,
+            pendingRuns: pendingStore,
+            ownerUserId: { owner.value },
+            conversationId: "conv-bg",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        backgroundStore.send(text: "切后台")
+        await waitUntil { backgroundStore.streamPhase == .streaming }
+        backgroundStore.handleBecameInactive()
+        XCTAssertEqual(backgroundStore.streamPhase, .idle)
+        XCTAssertEqual(backgroundStore.completedStreamCount, 0)
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
@@ -657,6 +760,7 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         case success
         case held
         case modelError
+        case incomplete
         case partialHeld
         case partialFailure
         case partialReplay
@@ -884,6 +988,11 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
                 continuation.yield(event(1, "message_start"))
                 continuation.yield(event(2, "error", ["error":.string("模型失败")]))
                 continuation.yield(done(3, error: true))
+                continuation.finish()
+            case .incomplete:
+                continuation.yield(event(1, "message_start"))
+                continuation.yield(event(2, "content_chunk", ["content": .string("半截回复")]))
+                continuation.yield(event(3, "done", ["status": .string("incomplete"), "finishReason": .string("length")]))
                 continuation.finish()
             case .thinkingAndReply:
                 continuation.yield(event(1, "message_start"))

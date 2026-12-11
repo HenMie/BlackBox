@@ -204,6 +204,37 @@ final class ModelSelectorTests: XCTestCase {
         XCTAssertTrue(expired)
         XCTAssertNil(store.selectionError)
     }
+
+    func testSlowInitialLoadDoesNotOverwriteNewerRenamedConversationTitle() async throws {
+        let model = try preset(id: "model")
+        var serverConversation = conversation(presetId: model.id, presetName: model.name)
+        serverConversation.title = "旧标题"
+        let transport = ModelSelectorTestTransport(
+            conversation: serverConversation,
+            presets: [model],
+            suspendConversationFetch: true
+        )
+        let store = ModelSelectorStore(
+            client: transport,
+            conversationId: serverConversation.id,
+            initialTitle: "旧标题",
+            onSessionExpired: {},
+            onToast: { _ in }
+        )
+
+        let loadTask = Task { await store.load() }
+        await transport.waitForSuspendedConversationFetch()
+
+        // User renames conversation while initial load() is still in flight.
+        store.noteConversationTitle("新标题")
+        XCTAssertEqual(store.conversationTitle, "新标题")
+
+        await transport.resumeConversationFetch()
+        await loadTask.value
+
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual(store.conversationTitle, "新标题", "Late initial load must not clobber a newer title update")
+    }
 }
 
 /// 模型选择器的网络替身(记录最后一次 PATCH 的入参)。
@@ -217,22 +248,47 @@ private actor ModelSelectorTestTransport: ConversationModelTransporting {
     private let presets: [Components.Schemas.ModelPresetResponse]
     private var updateFailure: APIError?
     private var recordedUpdate: Update?
+    private var suspendConversationFetch: Bool
+    private var conversationContinuation: CheckedContinuation<Void, Never>?
+    private var conversationFetchWaiter: CheckedContinuation<Void, Never>?
 
     init(
         conversation: Components.Schemas.ConversationResponse,
         presets: [Components.Schemas.ModelPresetResponse],
-        updateFailure: APIError? = nil
+        updateFailure: APIError? = nil,
+        suspendConversationFetch: Bool = false
     ) {
         base = conversation
         self.presets = presets
         self.updateFailure = updateFailure
+        self.suspendConversationFetch = suspendConversationFetch
     }
 
     func setUpdateFailure(_ failure: APIError?) { updateFailure = failure }
 
     func lastUpdate() -> Update? { recordedUpdate }
 
-    func getConversation(id: String) async throws -> Components.Schemas.ConversationResponse { base }
+    func waitForSuspendedConversationFetch() async {
+        if conversationContinuation != nil { return }
+        await withCheckedContinuation { conversationFetchWaiter = $0 }
+    }
+
+    func resumeConversationFetch() {
+        suspendConversationFetch = false
+        conversationContinuation?.resume()
+        conversationContinuation = nil
+    }
+
+    func getConversation(id: String) async throws -> Components.Schemas.ConversationResponse {
+        if suspendConversationFetch {
+            await withCheckedContinuation { continuation in
+                conversationContinuation = continuation
+                conversationFetchWaiter?.resume()
+                conversationFetchWaiter = nil
+            }
+        }
+        return base
+    }
 
     func listModelPresets(presetType: String?) async throws -> [Components.Schemas.ModelPresetResponse] { presets }
 

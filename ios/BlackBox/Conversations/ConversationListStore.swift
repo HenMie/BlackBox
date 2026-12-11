@@ -36,8 +36,64 @@ final class ConversationListStore {
         let isStreaming: Bool
 
         var isPinned: Bool { pinnedAt != nil }
-        /// 展示名:角色名优先,其次会话标题。
-        var displayName: String { characterName.isEmpty ? (title ?? "伙伴") : characterName }
+
+        /// 经过裁剪的自定义对话标题；为空或与角色名一致时视为未自定义。
+        var customTitle: String? {
+            let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !trimmedTitle.isEmpty else { return nil }
+            let trimmedCharacter = characterName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmedTitle != trimmedCharacter else { return nil }
+            return trimmedTitle
+        }
+
+        /// 列表行主标题：优先显示不同的自定义对话标题，否则显示角色名，兜底「伙伴」。
+        var displayName: String {
+            if let customTitle { return customTitle }
+            let trimmedCharacter = characterName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmedCharacter.isEmpty ? "伙伴" : trimmedCharacter
+        }
+
+        /// 当主标题展示自定义标题且角色名存在时，以角色名作为副标识保留伙伴识别度。
+        var subtitleCharacterName: String? {
+            guard customTitle != nil else { return nil }
+            let trimmedCharacter = characterName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmedCharacter.isEmpty ? nil : trimmedCharacter
+        }
+
+        /// 始终解析伙伴名（用于头像与聊天页角色上下文，不随自定义标题替换）。
+        var resolvedCharacterName: String {
+            let trimmedCharacter = characterName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedCharacter.isEmpty { return trimmedCharacter }
+            return customTitle ?? "伙伴"
+        }
+
+        /// 本地搜索匹配：同时覆盖自定义标题、角色名与最近消息摘要。
+        func matches(searchQuery rawQuery: String) -> Bool {
+            let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return true }
+            return displayName.localizedCaseInsensitiveContains(query)
+                || characterName.localizedCaseInsensitiveContains(query)
+                || (title?.localizedCaseInsensitiveContains(query) ?? false)
+                || (lastMessage?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+
+        fileprivate func withTitle(_ newTitle: String?) -> Item {
+            Item(
+                id: id,
+                characterId: characterId,
+                characterName: characterName,
+                characterAvatarUrl: characterAvatarUrl,
+                userProfileId: userProfileId,
+                userProfileName: userProfileName,
+                title: newTitle,
+                lastMessage: lastMessage,
+                updatedAt: updatedAt,
+                messageCount: messageCount,
+                pinnedAt: pinnedAt,
+                unreadCount: unreadCount,
+                isStreaming: isStreaming
+            )
+        }
     }
 
     private let client: BlackBoxClient
@@ -46,6 +102,8 @@ final class ConversationListStore {
     private let onSessionExpired: () -> Void
     private let pins: ConversationPinStore
     private let readMarks: ConversationReadMarkStore
+    private let defaults: UserDefaults
+    private var loadGeneration = 0
 
     private(set) var phase: Phase = .loading
     private(set) var items: [Item] = []
@@ -68,6 +126,7 @@ final class ConversationListStore {
         identity: IdentityStore,
         pins: ConversationPinStore,
         readMarks: ConversationReadMarkStore,
+        defaults: UserDefaults = .standard,
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
@@ -75,7 +134,15 @@ final class ConversationListStore {
         self.identity = identity
         self.pins = pins
         self.readMarks = readMarks
+        self.defaults = defaults
         self.onSessionExpired = onSessionExpired
+    }
+
+    /// 本地搜索过滤：匹配角色名、自定义对话标题及最后一条消息摘要。
+    func filteredItems(matching query: String) -> [Item] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return items }
+        return items.filter { $0.matches(searchQuery: trimmed) }
     }
 
     /// 进入页面:先展示缓存(离线打开不阻断,P3 边界),再做网络刷新。
@@ -128,14 +195,36 @@ final class ConversationListStore {
         if changed { reassembleFromCache() }
     }
 
-    /// 删除会话(P3 二次确认后的执行):成功后本地缓存 / 置顶 / 已读一并清掉。
+    /// 聊天页重命名后即时更新源快照、当前列表与本地缓存，避免返回列表闪回旧标题。
+    func updateTitle(conversationId: String, title: String?) {
+        var updatedSource = false
+        sourceConversations = sourceConversations.map { snapshot in
+            guard snapshot.id == conversationId else { return snapshot }
+            updatedSource = true
+            return snapshot.withTitle(title)
+        }
+        if updatedSource {
+            assemble(conversations: sourceConversations, characters: sourceCharacters)
+        } else {
+            items = Self.sorted(items.map { item in
+                guard item.id == conversationId else { return item }
+                return item.withTitle(title)
+            })
+        }
+        updateCachedConversationTitle(id: conversationId, title: title)
+    }
+
+    /// 删除会话(P3 二次确认后的执行):成功后移除列表与源快照，并级联清理会话/消息/待恢复 run/分支记忆/置顶/已读。
     func delete(_ item: Item) async {
+        let ownerUserId = identity.userId
         do {
             try await client.deleteConversation(id: item.id)
             pins.remove(item.id)
             readMarks.remove(item.id)
-            deleteCachedConversation(id: item.id)
+            streamingConversationIds.remove(item.id)
+            sourceConversations.removeAll { $0.id == item.id }
             items.removeAll { $0.id == item.id }
+            deleteLocalConversationArtifacts(id: item.id, ownerUserId: ownerUserId)
             toast = BBToastMessage("已删除")
         } catch APIError.unauthenticated {
             onSessionExpired()
@@ -147,18 +236,25 @@ final class ConversationListStore {
     // MARK: - Network
 
     private func refreshFromNetwork() async {
+        loadGeneration &+= 1
+        let generation = loadGeneration
         do {
             async let conversationsTask = fetchAllConversations()
             async let charactersTask = client.listCharacters()
             let (conversations, characters) = try await (conversationsTask, charactersTask)
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             writeCache(conversations: conversations, characters: characters)
             hasCharacters = !characters.isEmpty
             assemble(conversations: conversations.map(ConversationSnapshot.init), characters: characters.map(CharacterSnapshot.init))
             phase = .loaded
             isShowingStaleCache = false
+        } catch is CancellationError {
+            return
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             onSessionExpired()
         } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
             // 失败:有缓存则保留缓存 + 顶部灰褐一行;无缓存才进失败态(P3 错误态,不弹窗)。
             if items.isEmpty { loadFromCache() }
             isShowingStaleCache = !items.isEmpty
@@ -265,13 +361,46 @@ final class ConversationListStore {
         try? context.save()
     }
 
-    private func deleteCachedConversation(id: String) {
-        guard let container,
-              let context = Optional(ModelContext(container)),
-              let cached = try? context.fetch(FetchDescriptor<CachedConversation>(
-                  predicate: #Predicate { $0.id == id }
-              )) else { return }
-        cached.forEach(context.delete)
+    private func updateCachedConversationTitle(id: String, title: String?) {
+        guard let container else { return }
+        let context = ModelContext(container)
+        let conversationId = id
+        guard let cached = try? context.fetch(FetchDescriptor<CachedConversation>(
+            predicate: #Predicate { $0.id == conversationId }
+        )), !cached.isEmpty else { return }
+        for row in cached {
+            row.title = title
+        }
+        try? context.save()
+    }
+
+    private func deleteLocalConversationArtifacts(id: String, ownerUserId: String?) {
+        defaults.removeObject(forKey: ChatStore.branchChoicesKey(conversationId: id))
+        guard let container else { return }
+        let context = ModelContext(container)
+        let conversationId = id
+
+        if let cachedConversations = try? context.fetch(FetchDescriptor<CachedConversation>(
+            predicate: #Predicate { $0.id == conversationId }
+        )) {
+            cachedConversations.forEach(context.delete)
+        }
+
+        if let cachedMessages = try? context.fetch(FetchDescriptor<CachedMessage>(
+            predicate: #Predicate { $0.conversationId == conversationId }
+        )) {
+            cachedMessages.forEach(context.delete)
+        }
+
+        if let ownerUserId {
+            let pendingDescriptor = FetchDescriptor<PendingRun>(
+                predicate: #Predicate { $0.conversationId == conversationId && $0.ownerUserId == ownerUserId }
+            )
+            if let pendingRuns = try? context.fetch(pendingDescriptor) {
+                pendingRuns.forEach(context.delete)
+            }
+        }
+
         try? context.save()
     }
 
@@ -308,6 +437,39 @@ final class ConversationListStore {
             lastMessage = cached.lastMessageContent
             messageCount = cached.messageCount
             updatedAt = cached.updatedAt
+        }
+
+        private init(
+            id: String,
+            characterId: String,
+            userProfileId: String,
+            userProfileName: String,
+            title: String?,
+            lastMessage: String?,
+            messageCount: Int,
+            updatedAt: Date
+        ) {
+            self.id = id
+            self.characterId = characterId
+            self.userProfileId = userProfileId
+            self.userProfileName = userProfileName
+            self.title = title
+            self.lastMessage = lastMessage
+            self.messageCount = messageCount
+            self.updatedAt = updatedAt
+        }
+
+        func withTitle(_ newTitle: String?) -> Self {
+            Self(
+                id: id,
+                characterId: characterId,
+                userProfileId: userProfileId,
+                userProfileName: userProfileName,
+                title: newTitle,
+                lastMessage: lastMessage,
+                messageCount: messageCount,
+                updatedAt: updatedAt
+            )
         }
     }
 

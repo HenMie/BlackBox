@@ -23,7 +23,8 @@ final class MomentsFeedStore {
     enum Phase: Equatable { case loading, loaded, failed }
 
     private let client: any MomentsTransporting
-    private let characterFilter: String?
+    let characterFilter: String?
+    private let loadsCharacterRoster: Bool
     private let pageSize: Int64
     private let onSessionExpired: () -> Void
     private let waitForReplyPoll: () async throws -> Void
@@ -53,12 +54,14 @@ final class MomentsFeedStore {
     init(
         client: any MomentsTransporting,
         characterFilter: String? = nil,
+        loadsCharacterRoster: Bool? = nil,
         pageSize: Int64 = 20,
         waitForReplyPoll: @escaping () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
         self.characterFilter = characterFilter
+        self.loadsCharacterRoster = loadsCharacterRoster ?? (characterFilter == nil)
         self.pageSize = pageSize
         self.waitForReplyPoll = waitForReplyPoll
         self.onSessionExpired = onSessionExpired
@@ -87,7 +90,7 @@ final class MomentsFeedStore {
         isLoadingMore = false
         defer { if generation == feedGeneration { isRefreshing = false } }
         do {
-            if characterFilter == nil {
+            if loadsCharacterRoster {
                 let roster = try await client.listCharacters()
                 guard generation == feedGeneration else { return }
                 characters = Dictionary(uniqueKeysWithValues: roster.map(CharacterSummary.init).map { ($0.id, $0) })

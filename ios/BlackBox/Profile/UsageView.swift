@@ -110,7 +110,7 @@ struct UsageView: View {
                     } else {
                         LazyVStack(spacing: 10) {
                             ForEach(store.history, id: \.id) { entry in
-                                UsageHistoryRow(entry: entry)
+                                UsageHistoryRow(entry: entry, timeZone: store.timeZone)
                             }
                             loadMoreRow
                         }
@@ -344,6 +344,7 @@ struct UsageBreakdownCard: View {
 /// 明细行:任务类型 · 模型 / 时间 + 右侧 tokens、缓存信息与估算费用。
 struct UsageHistoryRow: View {
     let entry: Components.Schemas.TokenUsageEntry
+    var timeZone: TimeZone = .current
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -383,7 +384,7 @@ struct UsageHistoryRow: View {
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
                 .lineLimit(2)
-            Text(ConversationTimeFormatter.string(for: entry.createdAt))
+            Text(UsageFormatting.entryTimestamp(entry.createdAt, timeZone: timeZone))
                 .font(.bbCaption)
                 .monospacedDigit()
                 .foregroundStyle(Color.bbSubtext)
@@ -428,6 +429,15 @@ enum UsageFormatting {
         while text.hasSuffix("0") { text.removeLast() }
         if text.hasSuffix(".") { text.removeLast() }
         return text
+    }
+
+    /// 明细行时间戳（严格按用户所选时区格式化）。
+    static func entryTimestamp(
+        _ date: Date,
+        now: Date = .now,
+        timeZone: TimeZone = .current
+    ) -> String {
+        ConversationTimeFormatter.string(for: date, now: now, timeZone: timeZone)
     }
 
     /// task_type → 中文标签（未识别类型统一兜底「其他」，不泄露原始标识）。
@@ -491,7 +501,7 @@ final class UsageStore {
     private static let historyPageSize: Int32 = 20
 
     private let client: BlackBoxClient
-    private let timeZone: TimeZone
+    let timeZone: TimeZone
     private let onSessionExpired: () -> Void
 
     private(set) var phase: Phase = .loading

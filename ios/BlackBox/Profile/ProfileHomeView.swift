@@ -1,6 +1,45 @@
 import SwiftUI
 import DesignSystem
 
+/// 个人资料卡片展示快照：当前身份已加载时严格展示该身份自身字段，避免无头像/签名的次级身份误回落到默认账号资料。
+struct ProfileIdentityDisplay: Equatable, Sendable {
+    let name: String
+    let avatarUrl: String?
+    let signature: String?
+    let persona: String?
+
+    var subtitle: String? {
+        let trimmedSignature = signature?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmedSignature, !trimmedSignature.isEmpty { return trimmedSignature }
+        let trimmedPersona = persona?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmedPersona, !trimmedPersona.isEmpty { return trimmedPersona }
+        return nil
+    }
+
+    static func resolve(
+        current: IdentityStore.Identity?,
+        fallbackUsername: String,
+        fallbackAvatarUrl: String?,
+        fallbackSignature: String? = nil,
+        fallbackPersona: String? = nil
+    ) -> Self {
+        if let current {
+            return Self(
+                name: current.username,
+                avatarUrl: current.avatarUrl,
+                signature: current.signature,
+                persona: current.persona
+            )
+        }
+        return Self(
+            name: fallbackUsername,
+            avatarUrl: fallbackAvatarUrl,
+            signature: fallbackSignature,
+            persona: fallbackPersona
+        )
+    }
+}
+
 /// 我的 Tab 主页：可点按编辑的个人资料卡（多身份下方提供独立的「切换身份」胶囊）
 /// + 列表（设置 / 表达模板 / 用量统计 / 数据备份 / 意见反馈）+ 底部极淡品牌落款。
 struct ProfileHomeView: View {
@@ -194,14 +233,16 @@ struct ProfileHomeView: View {
 
     @ViewBuilder
     private func identityHero(_ store: ProfileStore) -> some View {
-        let current = appState.identity.current
-        let name = current?.username ?? store.username
-        let avatarUrl = current?.avatarUrl ?? store.avatarUrl
-        let signatureText = (current?.signature ?? store.signature)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let personaText = (current?.persona ?? store.persona)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let subtitleText = (signatureText?.isEmpty == false) ? signatureText : personaText
+        let display = ProfileIdentityDisplay.resolve(
+            current: appState.identity.current,
+            fallbackUsername: store.username,
+            fallbackAvatarUrl: store.avatarUrl,
+            fallbackSignature: store.signature,
+            fallbackPersona: store.persona
+        )
+        let name = display.name
+        let avatarUrl = display.avatarUrl
+        let subtitleText = display.subtitle
 
         VStack(spacing: 12) {
             Button {

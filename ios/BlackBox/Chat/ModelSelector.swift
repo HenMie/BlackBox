@@ -35,6 +35,7 @@ final class ModelSelectorStore {
     private(set) var currentPresetId: String?
     private(set) var currentPresetName: String?
     private(set) var conversationTitle: String?
+    private var titleRevision = 0
     private(set) var switchingPresetId: String?
     private(set) var selectionError: String?
 
@@ -43,11 +44,13 @@ final class ModelSelectorStore {
     init(
         client: any ConversationModelTransporting,
         conversationId: String,
+        initialTitle: String? = nil,
         onSessionExpired: @escaping () -> Void,
         onToast: @escaping (BBToastMessage) -> Void
     ) {
         self.client = client
         self.conversationId = conversationId
+        self.conversationTitle = initialTitle
         self.onSessionExpired = onSessionExpired
         self.onToast = onToast
     }
@@ -63,6 +66,7 @@ final class ModelSelectorStore {
     }
 
     func noteConversationTitle(_ title: String?) {
+        titleRevision &+= 1
         conversationTitle = title
     }
 
@@ -73,6 +77,7 @@ final class ModelSelectorStore {
 
     func load() async {
         phase = .loading
+        let expectedTitleRevision = titleRevision
         do {
             async let conversationResult = client.getConversation(id: conversationId)
             async let presetsResult = client.listModelPresets(presetType: "text")
@@ -80,7 +85,9 @@ final class ModelSelectorStore {
             self.presets = presets.filter(\.isEnabled)
             currentPresetId = conversation.modelPresetId
             currentPresetName = conversation.presetName
-            conversationTitle = conversation.title
+            if titleRevision == expectedTitleRevision {
+                conversationTitle = conversation.title
+            }
             phase = .loaded
         } catch APIError.unauthenticated {
             onSessionExpired()

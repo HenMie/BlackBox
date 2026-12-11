@@ -115,6 +115,7 @@ final class CharacterDetailStore {
             characterId: character.id,
             characterName: character.name,
             characterAvatarUrl: character.avatarUrl,
+            conversationTitle: conversation.title,
             messageCount: Int(conversation.messageCount)
         )
     }

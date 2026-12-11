@@ -5,6 +5,61 @@ import Networking
 import Persistence
 import DesignSystem
 
+/// 聊天页导航栏主副标题与无障碍标签的纯解析逻辑（重命名标题与角色名配对，流式状态优先提示）。
+struct ChatHeaderDisplay: Equatable, Sendable {
+    let title: String
+    let subtitle: String?
+    let accessibilityLabel: String
+
+    static func resolve(
+        characterName: String,
+        conversationTitle: String?,
+        isStreaming: Bool,
+        activeIdentityName: String?
+    ) -> Self {
+        let trimmedCharacter = characterName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = conversationTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hasDistinctCustomTitle = !trimmedTitle.isEmpty && trimmedTitle != trimmedCharacter
+
+        let primaryTitle: String
+        if hasDistinctCustomTitle {
+            primaryTitle = trimmedTitle
+        } else if !trimmedCharacter.isEmpty {
+            primaryTitle = trimmedCharacter
+        } else {
+            primaryTitle = "伙伴"
+        }
+
+        let subtitle: String?
+        if isStreaming {
+            subtitle = "正在输入…"
+        } else if hasDistinctCustomTitle {
+            if !trimmedCharacter.isEmpty, let activeIdentityName, !activeIdentityName.isEmpty {
+                subtitle = "\(trimmedCharacter) · 以 \(activeIdentityName) 的身份"
+            } else if !trimmedCharacter.isEmpty {
+                subtitle = trimmedCharacter
+            } else if let activeIdentityName, !activeIdentityName.isEmpty {
+                subtitle = "以 \(activeIdentityName) 的身份"
+            } else {
+                subtitle = nil
+            }
+        } else if let activeIdentityName, !activeIdentityName.isEmpty {
+            subtitle = "以 \(activeIdentityName) 的身份"
+        } else {
+            subtitle = nil
+        }
+
+        let accessibilityLabel: String
+        if hasDistinctCustomTitle && !trimmedCharacter.isEmpty {
+            accessibilityLabel = "\(primaryTitle)，\(trimmedCharacter)"
+        } else {
+            accessibilityLabel = primaryTitle
+        }
+
+        return Self(title: primaryTitle, subtitle: subtitle, accessibilityLabel: accessibilityLabel)
+    }
+}
+
 /// P4 聊天页(核心页)。
 /// 对齐 iOS 27 HIG:原生 Liquid Glass 导航栏(无废弃 toolbarBackground)、
 /// 顶栏唯一伙伴主页入口(.principal + zoom 共享转场)、
@@ -14,6 +69,7 @@ struct ChatView: View {
     let target: ChatTarget
     var onMarkRead: (Int) -> Void = { _ in }
     var onStreamingChange: (Bool) -> Void = { _ in }
+    var onTitleChanged: (String?) -> Void = { _ in }
     var onCharacterDeleted: () -> Void = {}
 
     @Environment(AppState.self) private var appState
@@ -204,7 +260,7 @@ struct ChatView: View {
             }
             .sheet(isPresented: $showRenameSheet) {
                 RenameConversationSheet(
-                    initialTitle: modelSelector?.conversationTitle,
+                    initialTitle: activeConversationTitle,
                     characterName: target.characterName
                 ) { newTitle in
                     await renameConversation(to: newTitle)
@@ -257,8 +313,8 @@ struct ChatView: View {
             .sensoryFeedback(.impact(weight: .light), trigger: sendHaptic)
             .sensoryFeedback(.warning, trigger: deleteHaptic)
             .sensoryFeedback(.selection, trigger: modelSwitchHaptic)
-            .sensoryFeedback(.success, trigger: store?.isStreaming ?? false) { old, new in
-                old && !new
+            .sensoryFeedback(.success, trigger: store?.completedStreamCount ?? 0) { old, new in
+                new > old
             }
     }
 
@@ -518,7 +574,7 @@ struct ChatView: View {
     }
 
     private func timeMark(_ date: Date) -> some View {
-        Text(ConversationTimeFormatter.string(for: date))
+        Text(ConversationTimeFormatter.string(for: date, timeZone: appState.timezoneSelection.timeZone))
             .font(.bbCaption)
             .monospacedDigit()
             .foregroundStyle(Color.bbSubtext)
@@ -572,8 +628,30 @@ struct ChatView: View {
 
     // MARK: - 顶部栏（唯一入口，避免与右侧 info 按钮重复）
 
+    private var activeConversationTitle: String? {
+        modelSelector != nil ? modelSelector?.conversationTitle : target.conversationTitle
+    }
+
+    private var headerDisplay: ChatHeaderDisplay {
+        let activeIdentityName: String?
+        if appState.identity.showsIdentityUI,
+           let current = appState.identity.current,
+           !current.isDefault {
+            activeIdentityName = current.username
+        } else {
+            activeIdentityName = nil
+        }
+        return ChatHeaderDisplay.resolve(
+            characterName: target.characterName,
+            conversationTitle: activeConversationTitle,
+            isStreaming: store?.isStreaming == true,
+            activeIdentityName: activeIdentityName
+        )
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        let header = headerDisplay
         ToolbarItem(placement: .principal) {
             Button {
                 Task { await openCharacterDetail() }
@@ -584,7 +662,7 @@ struct ChatView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
-                            Text(target.characterName)
+                            Text(header.title)
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Color.bbInk)
                                 .lineLimit(1)
@@ -598,16 +676,11 @@ struct ChatView: View {
                                     .accessibilityHidden(true)
                             }
                         }
-                        if store?.isStreaming == true {
-                            Text("正在输入…")
+                        if let subtitle = header.subtitle {
+                            Text(subtitle)
                                 .font(.caption)
                                 .foregroundStyle(Color.bbSubtext)
-                        } else if appState.identity.showsIdentityUI,
-                                  let current = appState.identity.current,
-                                  !current.isDefault {
-                            Text("以 \(current.username) 的身份")
-                                .font(.caption)
-                                .foregroundStyle(Color.bbSubtext)
+                                .lineLimit(1)
                         }
                     }
                 }
@@ -618,7 +691,7 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .disabled(isOpeningDetail)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(target.characterName)")
+            .accessibilityLabel(header.accessibilityLabel)
             .accessibilityHint("点按打开伙伴主页")
         }
 
@@ -742,6 +815,8 @@ struct ChatView: View {
                 clearTitle: newTitle.isEmpty
             )
             modelSelector?.noteConversationTitle(updated.title)
+            updateCachedConversationTitle(updated.title)
+            onTitleChanged(updated.title)
             store?.toast = BBToastMessage(newTitle.isEmpty ? "已恢复默认标题" : "对话已重命名")
             return nil
         } catch APIError.unauthenticated {
@@ -751,6 +826,20 @@ struct ChatView: View {
             return apiError.userFacingMessage
         } catch {
             return "没保存成功，稍后再试"
+        }
+    }
+
+    private func updateCachedConversationTitle(_ title: String?) {
+        guard let container = appState.modelContainer else { return }
+        let context = ModelContext(container)
+        let id = target.conversationId
+        if let cached = try? context.fetch(FetchDescriptor<CachedConversation>(
+            predicate: #Predicate { $0.id == id }
+        )), !cached.isEmpty {
+            for row in cached {
+                row.title = title
+            }
+            try? context.save()
         }
     }
 
@@ -806,6 +895,7 @@ struct ChatView: View {
             modelSelector = ModelSelectorStore(
                 client: appState.client,
                 conversationId: target.conversationId,
+                initialTitle: target.conversationTitle,
                 onSessionExpired: { appState.noteSessionExpired() },
                 onToast: { [store] message in store?.toast = message }
             )

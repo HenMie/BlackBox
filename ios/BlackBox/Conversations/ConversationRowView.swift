@@ -1,45 +1,41 @@
 import SwiftUI
 import DesignSystem
 
-/// 会话时间显示(P3):今天=时刻,更早=日期(同年省略年份)。
+/// 会话时间显示(P3):今天=时刻,更早=日期(同年省略年份)，严格按传入日历/时区格式化。
 enum ConversationTimeFormatter {
-    private static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
-
-    private static let dayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日"
-        return formatter
-    }()
-
-    private static let fullDayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy年M月d日"
-        return formatter
-    }()
+    static func string(for date: Date, now: Date = .now, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return string(for: date, now: now, calendar: calendar)
+    }
 
     static func string(for date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        if calendar.isDateInToday(date) {
-            return timeFormatter.string(from: date)
+        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let year = components.year ?? 0
+        let month = components.month ?? 0
+        let day = components.day ?? 0
+        let hour = components.hour ?? 0
+        let minute = components.minute ?? 0
+
+        if calendar.isDate(date, inSameDayAs: now) {
+            return String(format: "%02d:%02d", hour, minute)
         }
-        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            return dayFormatter.string(from: date)
+        if year == calendar.component(.year, from: now) {
+            return "\(month)月\(day)日"
         }
-        return fullDayFormatter.string(from: date)
+        return String(format: "%04d年%d月%d日", year, month, day)
     }
 }
 
-/// P3 会话列表行:头像 / 名字 / 最后一条消息摘要 / 时间 / 状态标记
+/// P3 会话列表行:头像 / 名字（及重命名标题） / 最后一条消息摘要 / 时间 / 状态标记
 /// (未读=圆点+数字,置顶=图钉;流式中=呼吸小圆点,波 3 接线)。
 struct ConversationRowView: View {
     let item: ConversationListStore.Item
+    var timeZone: TimeZone = .current
 
     var body: some View {
         HStack(spacing: 12) {
-            CharacterAvatarView(name: item.displayName, avatarUrl: item.characterAvatarUrl, size: 48)
+            CharacterAvatarView(name: item.resolvedCharacterName, avatarUrl: item.characterAvatarUrl, size: 48)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -55,6 +51,12 @@ struct ConversationRowView: View {
                             .accessibilityLabel("已置顶")
                     }
                 }
+                if let characterSubtitle = item.subtitleCharacterName {
+                    Text(characterSubtitle)
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                        .lineLimit(2)
+                }
                 Text(previewText)
                     .font(.bbCaption)
                     // 未读的会话摘要提到正文色:列表轻重一眼可辨;已读退回灰褐。
@@ -65,7 +67,7 @@ struct ConversationRowView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 6) {
-                Text(ConversationTimeFormatter.string(for: item.updatedAt))
+                Text(ConversationTimeFormatter.string(for: item.updatedAt, timeZone: timeZone))
                     .font(.bbCaption)
                     .monospacedDigit()
                     .foregroundStyle(Color.bbSubtext)
@@ -176,7 +178,13 @@ struct ConversationSkeletonRow: View {
 }
 
 extension ConversationListStore.Item {
-    static func preview(name: String = "半夏", unread: Int = 0, pinned: Bool = false, streaming: Bool = false) -> Self {
+    static func preview(
+        name: String = "半夏",
+        title: String? = nil,
+        unread: Int = 0,
+        pinned: Bool = false,
+        streaming: Bool = false
+    ) -> Self {
         .init(
             id: UUID().uuidString,
             characterId: UUID().uuidString,
@@ -184,7 +192,7 @@ extension ConversationListStore.Item {
             characterAvatarUrl: nil,
             userProfileId: UUID().uuidString,
             userProfileName: "身份",
-            title: nil,
+            title: title,
             lastMessage: "周末去的那家茶馆，下次一起去吧",
             updatedAt: .now,
             messageCount: 12,

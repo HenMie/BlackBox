@@ -102,6 +102,8 @@ final class ChatStore {
     private(set) var streamingAssistantId: String?
     /// 正在向服务端请求停止当前生成。
     private(set) var isCancelling = false
+    /// 正常完成流式回复的递增计数（仅 `done(complete)` 且无错误时递增；取消、错误、切后台不触发成功触觉）。
+    private(set) var completedStreamCount = 0
 
     /// 会话级衍生信息(本次运行内有效;历史消息从自身 metadata 读)。
     private(set) var recallCountByMessage: [String: Int] = [:]
@@ -1029,6 +1031,9 @@ final class ChatStore {
         }
         onStreamingChange(false)
         streamPhase = .idle
+        if run.progress.terminalStatus == "complete" && error == nil {
+            completedStreamCount += 1
+        }
         lastModelError = error
         recoveryFailureReason = error
         streamingAssistantId = error == nil ? nil : run.assistantMessageId
@@ -1552,7 +1557,7 @@ final class ChatStore {
 
     // MARK: - 分支选择持久化
 
-    private static func branchChoicesKey(conversationId: String) -> String {
+    static func branchChoicesKey(conversationId: String) -> String {
         "bb.branchChoices.\(conversationId)"
     }
 

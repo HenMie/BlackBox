@@ -187,7 +187,13 @@ struct CharacterDetailView: View {
             )
         }
         .navigationDestination(item: $chatTarget) { target in
-            ChatView(target: target)
+            ChatView(
+                target: target,
+                onCharacterDeleted: {
+                    chatTarget = nil
+                    onDeleted()
+                }
+            )
         }
         .sheet(isPresented: $showManualMemorySheet) {
             ManualMemorySheet(onSubmitResult: { content in
