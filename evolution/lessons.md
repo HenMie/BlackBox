@@ -31,3 +31,7 @@
 ### L-007: Centralize Security Validators & Enforce Mixed-Owner Preflight (Gen 2 Critic Catch) (2026-12-12T05:25:18+08:00)
 - **Observed**: Initial Gen 2 duplicated path hygiene guards across callers while leaving shared `validate_media_upload_same_user_storage_path` weaker than callers, and missed mixed-owner `media_assets` when `data.json` omitted `user`.
 - **Rule**: Always harden the single shared security validator at its root so every caller (`serve_media_file`, `delete_media_upload`, `stickers::auto_tag`, `restore_archive`) automatically inherits identical guarantees.
+
+### L-008: Never Cancel a Self-Referencing Task Reference & Pair Client Null-Clear with Server Double-Option (Gen 6 Critic Catch) (2026-12-12T06:41:00+08:00)
+- **Observed**: In `ChatStore.scheduleCancelFallback`, leaving `self.cancelFallbackTask` populated while awaiting `reconcileCancelledRun` caused `cancelFallbackTask?.cancel()` to cancel its own executing Task right before `refreshFromNetwork()` and `drainQueueIfNeeded()`. Separately, iOS encoding `"bark_url": null` had no effect until Rust `auth.rs` `UserUpdate.bark_url` was upgraded from `Option<String>` to `Option<Option<String>>`.
+- **Rule**: Always nil out stored `Task` handles at the start of their own callback before invoking cleanup methods that cancel that handle; always verify explicit-null clearing end-to-end across both client serializer and Rust serde handler.

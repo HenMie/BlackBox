@@ -120,9 +120,9 @@
         "cd ios/Packages/Networking && swift test --skip 'IntegrationTests'",
         "make test-ios"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 6,
+      "commit_sha": "632fba35"
     },
     {
       "id": "EVO-IOS-02",
