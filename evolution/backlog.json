@@ -99,9 +99,9 @@
       "verification": [
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell restore"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 5,
+      "commit_sha": "77f7b460"
     },
     {
       "id": "EVO-IOS-01",
