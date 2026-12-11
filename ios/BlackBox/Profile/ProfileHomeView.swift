@@ -8,6 +8,7 @@ struct ProfileHomeView: View {
         case profileEdit
         case settings
         case promptTemplates
+        case stickers
         case usage
         case backup
         case feedback
@@ -59,6 +60,8 @@ struct ProfileHomeView: View {
                             client: appState.client,
                             onSessionExpired: { appState.noteSessionExpired() }
                         ))
+                    case .stickers:
+                        StickerStandaloneManageView()
                     case .usage:
                         UsageView(store: UsageStore(
                             client: appState.client,
@@ -71,6 +74,10 @@ struct ProfileHomeView: View {
                                 client: appState.client,
                                 ownerUserId: owner,
                                 timeZone: appState.timezoneSelection.timeZone,
+                                onDataReplaced: {
+                                    await appState.purgeLocalCacheAndReloadAfterDataReplace()
+                                    await store?.load()
+                                },
                                 onSessionExpired: { appState.noteSessionExpired() }
                             ))
                         } else {
@@ -157,6 +164,10 @@ struct ProfileHomeView: View {
                         destination = .promptTemplates
                     }
                     BBRowDivider()
+                    BBSettingsRow(title: "表情贴纸", systemImage: "face.smiling", showsChevron: true) {
+                        destination = .stickers
+                    }
+                    BBRowDivider()
                     BBSettingsRow(title: "用量统计", systemImage: "gauge", showsChevron: true) {
                         destination = .usage
                     }
@@ -186,8 +197,11 @@ struct ProfileHomeView: View {
         let current = appState.identity.current
         let name = current?.username ?? store.username
         let avatarUrl = current?.avatarUrl ?? store.avatarUrl
+        let signatureText = (current?.signature ?? store.signature)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let personaText = (current?.persona ?? store.persona)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let subtitleText = (signatureText?.isEmpty == false) ? signatureText : personaText
 
         VStack(spacing: 12) {
             Button {
@@ -210,8 +224,8 @@ struct ProfileHomeView: View {
                                 .lineLimit(1)
                         }
 
-                        if let personaText, !personaText.isEmpty {
-                            Text(personaText)
+                        if let subtitleText, !subtitleText.isEmpty {
+                            Text(subtitleText)
                                 .font(.bbCaption)
                                 .foregroundStyle(Color.bbSubtext)
                                 .lineLimit(2)
@@ -231,7 +245,7 @@ struct ProfileHomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(heroAccessibilityLabel(name: name, email: store.email, persona: personaText))
+            .accessibilityLabel(heroAccessibilityLabel(name: name, email: store.email, persona: subtitleText))
             .accessibilityHint("点按编辑个人资料")
 
             if appState.identity.showsIdentityUI {

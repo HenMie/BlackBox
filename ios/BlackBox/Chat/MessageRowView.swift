@@ -21,13 +21,16 @@ struct MessageRowView: View {
     var onRegenerate: () -> Void = {}
     var onEdit: () -> Void = {}
     var onDelete: () -> Void = {}
+    var onDeleteFrom: () -> Void = {}
     var onReopenBranch: () -> Void = {}
     var onShowDetail: () -> Void = {}
     var onShowRecall: () -> Void = {}
     var onTapImage: (ChatMessage.ImageRef) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AvatarImageStore.self) private var avatarImages
+    @State private var showReasoning = false
 
     var body: some View {
         VStack(alignment: message.isMine ? .trailing : .leading, spacing: 4) {
@@ -119,6 +122,9 @@ struct MessageRowView: View {
                     .frame(maxWidth: 220, maxHeight: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            if !message.isMine, let reasoning = trimmedReasoning {
+                reasoningDisclosure(reasoning)
+            }
             if !message.text.isEmpty {
                 BBBubble(message.text, style: message.isMine ? .outgoing : .incoming)
             } else if isStreaming {
@@ -170,6 +176,58 @@ struct MessageRowView: View {
                 }
                 .padding(4)
             }
+        }
+    }
+
+    private var trimmedReasoning: String? {
+        guard let value = message.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty else { return nil }
+        return value
+    }
+
+    private func reasoningDisclosure(_ reasoning: String) -> some View {
+        let isThinkingLive = isStreaming && message.text.isEmpty
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if reduceMotion {
+                    showReasoning.toggle()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showReasoning.toggle()
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: showReasoning ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                    Text(isThinkingLive ? "正在思考…" : "思考过程")
+                        .font(.bbCaption.weight(.medium))
+                }
+                .foregroundStyle(Color.bbSubtext)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isThinkingLive ? "正在思考" : "思考过程")
+            .accessibilityValue(showReasoning ? "已展开" : "已折叠")
+            .accessibilityHint(showReasoning ? "点按收起思考过程" : "点按展开查看思考过程")
+
+            if showReasoning {
+                Text(reasoning)
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+            }
+        }
+        .background(Color.bbCard.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.bbSeparator, lineWidth: 0.5)
         }
     }
 
@@ -359,6 +417,11 @@ struct MessageRowView: View {
         }
         Button(role: .destructive, action: onDelete) {
             Label("删除", systemImage: "trash")
+        }
+        if message.status != .sending && message.status != .failed {
+            Button(role: .destructive, action: onDeleteFrom) {
+                Label("删除此条及之后", systemImage: "trash.slash")
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ final class ConversationPromptStore {
 
     private let client: BlackBoxClient
     private let characterId: String
+    private let modelPresetIdProvider: () -> String?
     private let onSessionExpired: () -> Void
 
     private(set) var phase: Phase = .idle
@@ -29,10 +30,12 @@ final class ConversationPromptStore {
     init(
         client: BlackBoxClient,
         characterId: String,
+        modelPresetIdProvider: @escaping () -> String? = { nil },
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
         self.characterId = characterId
+        self.modelPresetIdProvider = modelPresetIdProvider
         self.onSessionExpired = onSessionExpired
     }
 
@@ -60,9 +63,14 @@ final class ConversationPromptStore {
                 phase = .loaded
                 return
             }
+            let activePresetId = modelPresetIdProvider()
             async let detailResult = client.getPromptTemplate(id: templateId)
             // render-preview 尽力而为(模板被删等 404 不影响块列表展示)。
-            async let previewResult = client.renderPromptPreview(templateId: templateId, characterId: characterId)
+            async let previewResult = client.renderPromptPreview(
+                templateId: templateId,
+                characterId: characterId,
+                modelPresetId: activePresetId
+            )
             let detail = try await detailResult
             let preview = try? await previewResult
             templateName = detail.value1.name

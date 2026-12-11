@@ -2,8 +2,33 @@ import SwiftUI
 import Networking
 import DesignSystem
 
+/// `YYYY-MM-DD` 生日日期格式化工具（固定公历与 POSIX locale，避免区域设置差异）。
+enum ProfileBirthdayFormatter {
+    private static func makeFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }
+
+    static func parse(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return makeFormatter().date(from: raw)
+    }
+
+    static func format(_ date: Date) -> String {
+        makeFormatter().string(from: date)
+    }
+
+    static var defaultDate: Date {
+        parse("2000-01-01") ?? Date()
+    }
+}
+
 /// 编辑个人资料（从「我的」顶卡或「设置 → 账号」进入）：
-/// 支持修改头像、称呼与自我介绍，同步更新 auth/me 与当前/默认 user_profile。
+/// 支持修改头像、称呼、个性签名、生日与自我介绍，同步更新 auth/me 与当前/默认 user_profile。
 struct ProfileEditView: View {
     let store: ProfileStore
 
@@ -12,16 +37,23 @@ struct ProfileEditView: View {
 
     private enum Field: Hashable {
         case name
+        case signature
         case persona
     }
 
     @State private var initialName: String
     @State private var initialPersona: String
+    @State private var initialSignature: String
+    @State private var initialBirthday: String?
     @State private var name: String
     @State private var persona: String
+    @State private var signature: String
+    @State private var hasBirthday: Bool
+    @State private var birthdayDate: Date
     @State private var hasEditedName = false
     @State private var didSyncIdentity = false
     @State private var pickedImageData: Data?
+    @State private var removeAvatar = false
     @State private var isSaving = false
     @State private var confirmingDiscard = false
     @State private var savedFeedbackCount = 0
@@ -31,10 +63,17 @@ struct ProfileEditView: View {
     init(store: ProfileStore) {
         self.store = store
         let basePersona = store.persona ?? ""
+        let baseSignature = store.signature ?? ""
+        let baseBirthday = store.birthday
         _initialName = State(initialValue: store.username)
         _initialPersona = State(initialValue: basePersona)
+        _initialSignature = State(initialValue: baseSignature)
+        _initialBirthday = State(initialValue: baseBirthday)
         _name = State(initialValue: store.username)
         _persona = State(initialValue: basePersona)
+        _signature = State(initialValue: baseSignature)
+        _hasBirthday = State(initialValue: baseBirthday != nil)
+        _birthdayDate = State(initialValue: ProfileBirthdayFormatter.parse(baseBirthday) ?? ProfileBirthdayFormatter.defaultDate)
     }
 
     private var targetIdentity: IdentityStore.Identity? {
@@ -47,12 +86,28 @@ struct ProfileEditView: View {
         targetIdentity?.avatarUrl ?? store.avatarUrl
     }
 
+    private var displayedAvatarUrl: String? {
+        removeAvatar ? nil : existingAvatarUrl
+    }
+
+    private var canRemoveAvatar: Bool {
+        pickedImageData != nil || (!removeAvatar && existingAvatarUrl != nil)
+    }
+
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var trimmedPersona: String {
         persona.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedSignature: String {
+        signature.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var formattedBirthday: String? {
+        hasBirthday ? ProfileBirthdayFormatter.format(birthdayDate) : nil
     }
 
     /// 后端校验：1–100 字符。
@@ -63,7 +118,10 @@ struct ProfileEditView: View {
     private var hasChanges: Bool {
         trimmedName != initialName
             || trimmedPersona != initialPersona
+            || trimmedSignature != initialSignature
+            || formattedBirthday != initialBirthday
             || pickedImageData != nil
+            || (removeAvatar && existingAvatarUrl != nil)
     }
 
     private var canSave: Bool {
@@ -76,9 +134,21 @@ struct ProfileEditView: View {
                 AvatarPickerSection(
                     pickedImageData: $pickedImageData,
                     name: name,
-                    existingAvatarUrl: existingAvatarUrl
-                )
+                    existingAvatarUrl: displayedAvatarUrl,
+                    canRemoveAvatar: canRemoveAvatar
+                ) {
+                    if pickedImageData != nil {
+                        pickedImageData = nil
+                    } else {
+                        removeAvatar = true
+                    }
+                }
                 .padding(.top, 24)
+                .onChange(of: pickedImageData) { _, newValue in
+                    if newValue != nil {
+                        removeAvatar = false
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("称呼", text: $name)
@@ -87,7 +157,7 @@ struct ProfileEditView: View {
                         .autocorrectionDisabled()
                         .focused($focusedField, equals: .name)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = .persona }
+                        .onSubmit { focusedField = .signature }
                         .disabled(isSaving)
                         .bbAuthField()
                         .onChange(of: name) { _, newValue in
@@ -105,6 +175,51 @@ struct ProfileEditView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4)
                     }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("个性签名（可选）")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    TextField("写一句短签名", text: $signature)
+                        .focused($focusedField, equals: .signature)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .persona }
+                        .disabled(isSaving)
+                        .bbAuthField()
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("生日（可选）")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    VStack(spacing: 0) {
+                        Toggle("设置生日", isOn: $hasBirthday)
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .tint(Color.bbAccent)
+                            .disabled(isSaving)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 50)
+                        if hasBirthday {
+                            BBRowDivider()
+                            DatePicker(
+                                "选择日期",
+                                selection: $birthdayDate,
+                                in: ...Date(),
+                                displayedComponents: .date
+                            )
+                            .datePickerStyle(.compact)
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .tint(Color.bbAccent)
+                            .disabled(isSaving)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 50)
+                        }
+                    }
+                    .bbCardSurface(cornerRadius: 12)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -184,10 +299,17 @@ struct ProfileEditView: View {
         if let identity = targetIdentity {
             let baseName = identity.username
             let basePersona = identity.persona ?? ""
+            let baseSignature = identity.signature ?? ""
+            let baseBirthday = identity.birthday
             initialName = baseName
             initialPersona = basePersona
+            initialSignature = baseSignature
+            initialBirthday = baseBirthday
             name = baseName
             persona = basePersona
+            signature = baseSignature
+            hasBirthday = baseBirthday != nil
+            birthdayDate = ProfileBirthdayFormatter.parse(baseBirthday) ?? ProfileBirthdayFormatter.defaultDate
         }
         didSyncIdentity = true
     }
@@ -199,6 +321,9 @@ struct ProfileEditView: View {
 
         let nameChanged = trimmedName != initialName
         let personaChanged = trimmedPersona != initialPersona
+        let signatureChanged = trimmedSignature != initialSignature
+        let birthdayChanged = formattedBirthday != initialBirthday
+        let shouldClearAvatar = removeAvatar && pickedImageData == nil && existingAvatarUrl != nil
 
         do {
             let uploadedAvatarUrl: String?
@@ -219,19 +344,39 @@ struct ProfileEditView: View {
                 identity = targetIdentity
             }
 
-            if let identity, nameChanged || personaChanged || uploadedAvatarUrl != nil {
+            let needsProfileUpdate = nameChanged || personaChanged || signatureChanged || birthdayChanged || uploadedAvatarUrl != nil || shouldClearAvatar
+            if let identity, needsProfileUpdate {
+                let clearPersona = personaChanged && trimmedPersona.isEmpty
+                let clearSignature = signatureChanged && trimmedSignature.isEmpty
+                let clearBirthday = birthdayChanged && formattedBirthday == nil
                 let updated = try await appState.identity.updateIdentity(
                     id: identity.id,
                     username: nameChanged ? trimmedName : nil,
                     avatarUrl: uploadedAvatarUrl,
-                    persona: personaChanged ? trimmedPersona : nil
+                    persona: (personaChanged && !clearPersona) ? trimmedPersona : nil,
+                    signature: (signatureChanged && !clearSignature) ? trimmedSignature : nil,
+                    birthday: (birthdayChanged && !clearBirthday) ? formattedBirthday : nil,
+                    clearAvatar: shouldClearAvatar,
+                    clearPersona: clearPersona,
+                    clearSignature: clearSignature,
+                    clearBirthday: clearBirthday
                 )
-                store.applySaved(
-                    username: nameChanged ? updated.username : nil,
-                    avatarUrl: identity.isDefault ? updated.avatarUrl : nil,
-                    persona: identity.isDefault ? updated.persona : nil
-                )
-            } else if uploadedAvatarUrl != nil || personaChanged {
+                if identity.isDefault {
+                    store.applySaved(
+                        username: nameChanged ? updated.username : nil,
+                        avatarUrl: updated.avatarUrl,
+                        clearAvatar: shouldClearAvatar,
+                        persona: updated.persona,
+                        clearPersona: clearPersona,
+                        signature: updated.signature,
+                        clearSignature: clearSignature,
+                        birthday: updated.birthday,
+                        clearBirthday: clearBirthday
+                    )
+                } else if nameChanged {
+                    store.applySaved(username: updated.username)
+                }
+            } else if uploadedAvatarUrl != nil || shouldClearAvatar || personaChanged || signatureChanged || birthdayChanged {
                 toast = BBToastMessage("资料尚未就绪，请稍后再试", isError: true)
                 return
             }
@@ -239,7 +384,10 @@ struct ProfileEditView: View {
             await store.refreshSilently()
             initialName = trimmedName
             initialPersona = trimmedPersona
+            initialSignature = trimmedSignature
+            initialBirthday = formattedBirthday
             pickedImageData = nil
+            removeAvatar = false
             savedFeedbackCount += 1
             dismiss()
         } catch APIError.unauthenticated {

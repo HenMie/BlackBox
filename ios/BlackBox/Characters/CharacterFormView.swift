@@ -32,8 +32,10 @@ struct CharacterFormView: View {
 
     @State private var name: String
     @State private var memoryEnabled: Bool
+    @State private var festivalsEnabled: Bool
     @State private var hasEditedName = false
     @State private var pickedImageData: Data?
+    @State private var removeAvatar = false
     @State private var isSaving = false
     @State private var isDeleting = false
     @State private var showDeleteConfirm = false
@@ -65,12 +67,14 @@ struct CharacterFormView: View {
             existingAvatarUrl = character.avatarUrl
             _name = State(initialValue: character.name)
             _memoryEnabled = State(initialValue: character.memoryEnabled)
+            _festivalsEnabled = State(initialValue: character.festivalsEnabled)
             _boundTemplateId = State(initialValue: character.promptTemplateId)
             _boundChatSchemeId = State(initialValue: character.chatSchemeId)
         } else {
             existingAvatarUrl = nil
             _name = State(initialValue: "")
             _memoryEnabled = State(initialValue: true)
+            _festivalsEnabled = State(initialValue: true)
             _boundTemplateId = State(initialValue: nil)
             _boundChatSchemeId = State(initialValue: nil)
         }
@@ -97,19 +101,37 @@ struct CharacterFormView: View {
                 }
 
                 if mode.isEditing {
-                    Toggle(isOn: $memoryEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("TA 的记忆")
-                                .font(.bbListTitle)
-                                .foregroundStyle(Color.bbInk)
-                            Text("关闭后，TA 不会再记住新的对话")
-                                .font(.bbCaption)
-                                .foregroundStyle(Color.bbSubtext)
+                    VStack(spacing: 0) {
+                        Toggle(isOn: $memoryEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("TA 的记忆")
+                                    .font(.bbListTitle)
+                                    .foregroundStyle(Color.bbInk)
+                                Text("关闭后，TA 不会再记住新的对话")
+                                    .font(.bbCaption)
+                                    .foregroundStyle(Color.bbSubtext)
+                            }
                         }
+                        .tint(Color.bbAccent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        BBRowDivider()
+
+                        Toggle(isOn: $festivalsEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("日历显示节假日")
+                                    .font(.bbListTitle)
+                                    .foregroundStyle(Color.bbInk)
+                                Text("开启后，在 TA 的日历里标注常见节假日")
+                                    .font(.bbCaption)
+                                    .foregroundStyle(Color.bbSubtext)
+                            }
+                        }
+                        .tint(Color.bbAccent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
-                    .tint(Color.bbAccent)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                     .bbCardSurface(cornerRadius: 12)
                 }
 
@@ -382,13 +404,33 @@ struct CharacterFormView: View {
 
     // MARK: - 头像
 
+    private var displayedAvatarUrl: String? {
+        removeAvatar ? nil : existingAvatarUrl
+    }
+
+    private var canRemoveAvatar: Bool {
+        pickedImageData != nil || (!removeAvatar && existingAvatarUrl != nil)
+    }
+
     private var avatarSection: some View {
         // 头像选择区与身份表单共用(Shared/AvatarPickerSection)。
         AvatarPickerSection(
             pickedImageData: $pickedImageData,
             name: name,
-            existingAvatarUrl: existingAvatarUrl
-        )
+            existingAvatarUrl: displayedAvatarUrl,
+            canRemoveAvatar: canRemoveAvatar
+        ) {
+            if pickedImageData != nil {
+                pickedImageData = nil
+            } else {
+                removeAvatar = true
+            }
+        }
+        .onChange(of: pickedImageData) { _, newValue in
+            if newValue != nil {
+                removeAvatar = false
+            }
+        }
     }
 
     // MARK: - 校验与提交
@@ -408,7 +450,9 @@ struct CharacterFormView: View {
         case let .edit(character):
             return trimmedName != character.name
                 || memoryEnabled != character.memoryEnabled
+                || festivalsEnabled != character.festivalsEnabled
                 || pickedImageData != nil
+                || (removeAvatar && existingAvatarUrl != nil)
         }
     }
 
@@ -454,7 +498,9 @@ struct CharacterFormView: View {
             let avatarUrl = try await uploadAvatarIfNeeded()
             let nameChanged = trimmedName != character.name
             let memoryChanged = memoryEnabled != character.memoryEnabled
-            guard nameChanged || memoryChanged || avatarUrl != nil else {
+            let festivalsChanged = festivalsEnabled != character.festivalsEnabled
+            let shouldClearAvatar = removeAvatar && avatarUrl == nil && existingAvatarUrl != nil
+            guard nameChanged || memoryChanged || festivalsChanged || avatarUrl != nil || shouldClearAvatar else {
                 dismiss()
                 return
             }
@@ -462,7 +508,9 @@ struct CharacterFormView: View {
                 id: character.id,
                 name: nameChanged ? trimmedName : nil,
                 avatarUrl: avatarUrl,
-                memoryEnabled: memoryChanged ? memoryEnabled : nil
+                clearAvatar: shouldClearAvatar,
+                memoryEnabled: memoryChanged ? memoryEnabled : nil,
+                festivalsEnabled: festivalsChanged ? festivalsEnabled : nil
             )
             saveFeedbackCount += 1
             onSaved?(CharacterSummary(updated))

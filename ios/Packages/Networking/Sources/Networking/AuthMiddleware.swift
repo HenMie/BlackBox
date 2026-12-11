@@ -56,8 +56,22 @@ struct AuthMiddleware: ClientMiddleware {
             return scopedResponse(response, body: responseBody, sessionGeneration: snapshot.sessionGeneration)
         }
 
-        // 丢弃 401 响应体,释放连接。
-        if let responseBody {
+        // change_password 在当前密码错误时也返回 401(code: invalid_current_password),
+        // 并非登录态失效，不应触发 refresh 轮换与重放。
+        if operationID == "change_password", let responseBody {
+            var buffered = Data()
+            for try await chunk in responseBody {
+                buffered.append(contentsOf: chunk)
+            }
+            if Self.isInvalidCurrentPasswordBody(buffered) {
+                return scopedResponse(
+                    response,
+                    body: HTTPBody(buffered),
+                    sessionGeneration: snapshot.sessionGeneration
+                )
+            }
+        } else if let responseBody {
+            // 丢弃 401 响应体,释放连接。
             for try await _ in responseBody {}
         }
 
@@ -101,6 +115,15 @@ struct AuthMiddleware: ClientMiddleware {
             )
         }
         return (response, scopedBody)
+    }
+
+    /// 检测 401 响应体是否为修改密码接口的「当前密码错误」业务错误码。
+    private static func isInvalidCurrentPasswordBody(_ data: Data) -> Bool {
+        struct CodeEnvelope: Decodable { let code: String? }
+        guard let envelope = try? JSONDecoder().decode(CodeEnvelope.self, from: data) else {
+            return false
+        }
+        return envelope.code == "invalid_current_password"
     }
 
     /// 会话失效的合成 401:`auth_session_expired` 是客户端内部哨兵 code

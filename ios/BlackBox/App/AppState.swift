@@ -316,6 +316,25 @@ final class AppState {
         authState = .unauthenticated(sessionExpired: false)
     }
 
+    /// 备份恢复或本机归档覆盖导入完成后，清空当前账号的全部本地 SwiftData 缓存并重载身份与未读状态。
+    func purgeLocalCacheAndReloadAfterDataReplace() async {
+        if let container = modelContainer {
+            let context = ModelContext(container)
+            try? context.delete(model: CachedConversation.self)
+            try? context.delete(model: CachedMessage.self)
+            try? context.delete(model: CachedCharacter.self)
+            try? context.delete(model: CursorStore.self)
+            try? context.delete(model: PendingRun.self)
+            try? context.delete(model: CachedMomentCommentDraft.self)
+            try? context.delete(model: CachedSocialGenerationIntent.self)
+            try? context.save()
+        }
+        avatarImages.reset()
+        pendingChatOpen = nil
+        await identity.load()
+        await checkMomentsUnread()
+    }
+
     /// 登出(吊销 refresh token)。设置页 P8 调用。
     func signOut() async throws {
         lifecycleGeneration += 1

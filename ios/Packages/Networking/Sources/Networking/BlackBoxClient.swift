@@ -154,6 +154,31 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 自助修改密码：校验当前密码后更新密码，吊销所有旧会话，并换发当前设备的新 token 对。
+    public func changePassword(currentPassword: String, newPassword: String) async throws {
+        let sessionGeneration = await session.tokenStore.sessionGeneration
+        let output = try await AuthRequestContext.$sessionGeneration.withValue(sessionGeneration) {
+            try await client.changePassword(.init(body: .json(.init(
+                currentPassword: currentPassword,
+                newPassword: newPassword
+            ))))
+        }
+        switch output {
+        case let .ok(ok):
+            let tokens = try ok.body.json
+            try await session.tokenStore.rotateTokens(
+                TokenPair(accessToken: tokens.accessToken, refreshToken: tokens.refreshToken),
+                ifSessionUnchangedSince: sessionGeneration
+            )
+        case let .unauthorized(response):
+            throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response):
+            throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload):
+            throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     /// 注册开关状态,也用作集成测试的可达性探针。
     public func registerStatus() async throws -> Components.Schemas.RegistrationStatusResponse {
         let output = try await client.registerStatus(.init())
@@ -206,23 +231,33 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 部分更新角色(P5 编辑页:名字 / 头像 / 记忆开关;A4:人格模板直绑)。
-    /// 未传的字段保持原值;`avatarUrl` 暂不支持显式置空(生成代码对可空字段
-    /// 用 encodeIfPresent,nil = 缺失而非 null,一期编辑页没有"移除头像"操作)。
-    /// `promptTemplateId` 同理:只能改成另一个模板 id;想"恢复默认"就显式传回
-    /// 默认模板的 id(契约里 null = 清除,生成代码无法表达,见模板切换层说明)。
+    /// 部分更新角色（名字 / 头像 / 记忆开关 / 节假日开关 / 人格模板直绑）。
+    /// 未传的字段保持原值；`clearAvatar = true` 发送显式 `null` 清空头像。
     @discardableResult
     public func updateCharacter(
         id: String,
         name: String? = nil,
         avatarUrl: String? = nil,
+        clearAvatar: Bool = false,
         memoryEnabled: Bool? = nil,
+        festivalsEnabled: Bool? = nil,
         promptTemplateId: String? = nil
     ) async throws -> Components.Schemas.CharacterResponse {
-        let output = try await client.updateCharacter(.init(
-            path: .init(characterId: id),
-            body: .json(.init(avatarUrl: avatarUrl, memoryEnabled: memoryEnabled, name: name, promptTemplateId: promptTemplateId))
-        ))
+        var nullKeys: Set<String> = []
+        if clearAvatar { nullKeys.insert("avatar_url") }
+        let effectiveAvatar = clearAvatar ? nil : avatarUrl
+        let output = try await ExplicitNullPatchContext.$nullKeys.withValue(nullKeys) {
+            try await client.updateCharacter(.init(
+                path: .init(characterId: id),
+                body: .json(.init(
+                    avatarUrl: effectiveAvatar,
+                    festivalsEnabled: festivalsEnabled,
+                    memoryEnabled: memoryEnabled,
+                    name: name,
+                    promptTemplateId: promptTemplateId
+                ))
+            ))
+        }
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
@@ -357,6 +392,58 @@ public struct BlackBoxClient: Sendable {
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
         case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 修改会话标题；`clearTitle = true` 发送显式 `null` 清空自定义标题。
+    @discardableResult
+    public func updateConversationTitle(
+        id: String,
+        title: String?,
+        clearTitle: Bool = false
+    ) async throws -> Components.Schemas.ConversationResponse {
+        let nullKeys: Set<String> = clearTitle ? ["title"] : []
+        let effectiveTitle = clearTitle ? nil : title
+        let output = try await ExplicitNullPatchContext.$nullKeys.withValue(nullKeys) {
+            try await client.updateConversation(.init(
+                path: .init(conversationId: id),
+                body: .json(.init(title: effectiveTitle))
+            ))
+        }
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 导入外部聊天记录（`sillytavern` JSONL 或 `lobehub` JSON）到指定会话。
+    @discardableResult
+    public func importChatHistory(
+        conversationId: String,
+        format: String,
+        data: Data,
+        filename: String
+    ) async throws -> Components.Schemas.ChatImportResponse {
+        let part = Components.Schemas.ChatImportUploadForm.file(.init(
+            payload: .init(body: .init(data)),
+            filename: filename
+        ))
+        let output = try await client.importChatHistory(.init(
+            path: .init(conversationId: conversationId),
+            query: .init(format: format),
+            body: .multipartForm(MultipartBody([part]))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -586,11 +673,7 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    // MARK: - Data 备份 / 导出(二期 A3,异步 job 模式)
-    //
-    // 安全决策:手机端只做备份列表 / 创建备份 / 导出 + 分享;restore 与 import
-    // 是破坏性操作(用归档整体替换当前数据),故意不提供 UI,恢复留在 Web 端。
-    // 见 openapi-mvp.md §11。
+    // MARK: - Data 备份 / 导出 / 恢复 / 导入(完整自助闭环,异步 job 模式)
 
     /// 可恢复的备份列表(按文件名即日期降序)。
     public func listBackups() async throws -> [Components.Schemas.BackupInfoContract] {
@@ -598,6 +681,52 @@ public struct BlackBoxClient: Sendable {
         switch output {
         case let .ok(ok): return try ok.body.json.backups
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 导出任务历史记录（`downloadReady == true` 的记录可直接重新下载归档）。
+    public func listExportHistory() async throws -> [Components.Schemas.ExportHistoryRecordContract] {
+        let output = try await client.getExportHistory(.init())
+        switch output {
+        case let .ok(ok): return try ok.body.json.exports
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 从服务端指定备份快照恢复全部数据（破坏性覆盖；返回异步 job，轮询 `dataJobStatus`）。
+    public func restoreBackup(filename: String) async throws -> Components.Schemas.RestoreStartResponseContract {
+        let output = try await client.triggerRestore(.init(body: .json(.init(filename: filename))))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 上传本机 `.tar.gz`/`.tgz` 导出归档并覆盖导入当前账号的全部数据（同步执行）。
+    public func importDataArchive(
+        data: Data,
+        filename: String,
+        mode: String = "replace"
+    ) async throws -> Components.Schemas.ImportSuccessResponseContract {
+        let part = Components.Schemas.ImportUploadForm.file(.init(
+            payload: .init(body: .init(data)),
+            filename: filename
+        ))
+        let output = try await client.triggerImport(.init(
+            query: .init(mode: mode),
+            body: .multipartForm(MultipartBody([part]))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -705,6 +834,26 @@ public struct BlackBoxClient: Sendable {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 重命名自定义模板（默认模板受保护返回 403）。
+    @discardableResult
+    public func updatePromptTemplate(
+        id: String,
+        name: String
+    ) async throws -> Components.Schemas.PromptTemplateResponse {
+        let output = try await client.updateTemplate(.init(
+            path: .init(templateId: id),
+            body: .json(.init(name: name))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .forbidden(response): throw Self.mapError(try response.body.json, statusCode: 403)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -1272,16 +1421,20 @@ public struct BlackBoxClient: Sendable {
 
     /// 新建身份(身份体系波 B,设置页「身份管理」)。新建的身份永远不是默认
     /// (后端固定 is_default=false);要默认就走 setDefaultUserProfile。
-    /// `persona` 为该身份注入 prompt 的自我介绍(契约字段,可选)。
+    /// 支持设置头像、自我介绍、签名与生日（YYYY-MM-DD）。
     @discardableResult
     public func createUserProfile(
         username: String,
         avatarUrl: String? = nil,
-        persona: String? = nil
+        persona: String? = nil,
+        signature: String? = nil,
+        birthday: String? = nil
     ) async throws -> Components.Schemas.UserProfileResponse {
         let output = try await client.createProfile(.init(body: .json(.init(
             avatarUrl: avatarUrl,
+            birthday: birthday,
             persona: persona,
+            signature: signature,
             username: username
         ))))
         switch output {
@@ -1292,20 +1445,37 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 编辑身份(改名 / 换头像 / persona)。未传的字段保持原值;与
-    /// updateCharacter 同一限制:生成代码对可空字段用 encodeIfPresent,
-    /// nil = 缺失而非 null,暂不支持显式置空头像 / persona。
+    /// 编辑身份（改名 / 头像 / 自我介绍 / 签名 / 生日）；`clear* = true` 发送显式 `null` 清空对应字段。
     @discardableResult
     public func updateUserProfile(
         id: String,
         username: String? = nil,
         avatarUrl: String? = nil,
-        persona: String? = nil
+        persona: String? = nil,
+        signature: String? = nil,
+        birthday: String? = nil,
+        clearAvatar: Bool = false,
+        clearPersona: Bool = false,
+        clearSignature: Bool = false,
+        clearBirthday: Bool = false
     ) async throws -> Components.Schemas.UserProfileResponse {
-        let output = try await client.updateProfile(.init(
-            path: .init(profileId: id),
-            body: .json(.init(avatarUrl: avatarUrl, persona: persona, username: username))
-        ))
+        var nullKeys: Set<String> = []
+        if clearAvatar { nullKeys.insert("avatar_url") }
+        if clearPersona { nullKeys.insert("persona") }
+        if clearSignature { nullKeys.insert("signature") }
+        if clearBirthday { nullKeys.insert("birthday") }
+        let output = try await ExplicitNullPatchContext.$nullKeys.withValue(nullKeys) {
+            try await client.updateProfile(.init(
+                path: .init(profileId: id),
+                body: .json(.init(
+                    avatarUrl: clearAvatar ? nil : avatarUrl,
+                    birthday: clearBirthday ? nil : birthday,
+                    persona: clearPersona ? nil : persona,
+                    signature: clearSignature ? nil : signature,
+                    username: username
+                ))
+            ))
+        }
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
@@ -1613,19 +1783,24 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 改纪念日(未传字段保持原值)。
+    /// 改纪念日(未传字段保持原值;`clearNote = true` 发送显式 `null` 清空备注)。
     @discardableResult
     public func updateAnniversary(
         characterId: String,
         eventId: String,
         title: String? = nil,
         date: String? = nil,
-        note: String? = nil
+        note: String? = nil,
+        clearNote: Bool = false
     ) async throws -> Components.Schemas.AnniversaryResponse {
-        let output = try await client.updateAnniversary(.init(
-            path: .init(characterId: characterId, eventId: eventId),
-            body: .json(.init(date: date, note: note, title: title))
-        ))
+        let nullKeys: Set<String> = clearNote ? ["note"] : []
+        let effectiveNote = clearNote ? nil : note
+        let output = try await ExplicitNullPatchContext.$nullKeys.withValue(nullKeys) {
+            try await client.updateAnniversary(.init(
+                path: .init(characterId: characterId, eventId: eventId),
+                body: .json(.init(date: date, note: effectiveNote, title: title))
+            ))
+        }
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)

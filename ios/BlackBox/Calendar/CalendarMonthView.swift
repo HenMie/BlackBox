@@ -914,7 +914,8 @@ struct AnniversaryFormView: View {
                     eventId: editingId,
                     title: trimmedTitle,
                     date: dateString,
-                    note: noteText.isEmpty ? nil : noteText
+                    note: noteText.isEmpty ? nil : noteText,
+                    clearNote: noteText.isEmpty
                 )
             } else {
                 _ = try await appState.client.createAnniversary(

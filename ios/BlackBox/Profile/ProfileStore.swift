@@ -22,6 +22,8 @@ final class ProfileStore {
     private(set) var email = ""
     private(set) var avatarUrl: String?
     private(set) var persona: String?
+    private(set) var signature: String?
+    private(set) var birthday: String?
     var toast: BBToastMessage?
 
     init(client: BlackBoxClient, onSessionExpired: @escaping () -> Void) {
@@ -46,6 +48,8 @@ final class ProfileStore {
             let preferred = profiles.first { $0.isDefault } ?? profiles.first
             avatarUrl = preferred?.avatarUrl
             persona = preferred?.persona
+            signature = preferred?.signature
+            birthday = preferred?.birthday
         }
     }
 
@@ -66,14 +70,28 @@ final class ProfileStore {
             let preferred = profiles.first { $0.isDefault } ?? profiles.first
             avatarUrl = preferred?.avatarUrl
             persona = preferred?.persona
+            signature = preferred?.signature
+            birthday = preferred?.birthday
         }
     }
 
     /// 保存成功后立即写入本地状态，让返回页即刻显示最新内容。
-    func applySaved(username: String? = nil, avatarUrl: String? = nil, persona: String? = nil) {
+    func applySaved(
+        username: String? = nil,
+        avatarUrl: String? = nil,
+        clearAvatar: Bool = false,
+        persona: String? = nil,
+        clearPersona: Bool = false,
+        signature: String? = nil,
+        clearSignature: Bool = false,
+        birthday: String? = nil,
+        clearBirthday: Bool = false
+    ) {
         if let username { self.username = username }
-        if let avatarUrl { self.avatarUrl = avatarUrl }
-        if let persona { self.persona = persona }
+        if clearAvatar { self.avatarUrl = nil } else if let avatarUrl { self.avatarUrl = avatarUrl }
+        if clearPersona { self.persona = nil } else if let persona { self.persona = persona }
+        if clearSignature { self.signature = nil } else if let signature { self.signature = signature }
+        if clearBirthday { self.birthday = nil } else if let birthday { self.birthday = birthday }
     }
 
     /// 改名（走 auth/me PATCH），抛错交由组合保存链路处理。

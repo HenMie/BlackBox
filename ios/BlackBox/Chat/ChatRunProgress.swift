@@ -5,6 +5,7 @@ import Networking
 /// from event 1 without duplicating text already displayed before a restart.
 struct ChatRunProgress: Codable, Equatable, Sendable {
     var text = ""
+    var reasoning: String?
     var lastEventId = 0
     var recallCount = 0
     var promptInspect: PromptInspectSummary?

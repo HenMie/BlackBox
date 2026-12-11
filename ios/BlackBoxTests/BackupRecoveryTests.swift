@@ -71,12 +71,58 @@ final class BackupRecoveryTests: XCTestCase {
         store.dismissExportedFile()
         store.stopPolling()
     }
+
+    func testCloudRestoreCompletesAndTriggersDataReplacedHook() async {
+        let scenario = BackupScenario()
+        BackupURLProtocol.scenario = scenario
+        var dataReplacedCalls = 0
+        let store = BackupStore(
+            client: client(),
+            ownerUserId: "a",
+            defaults: defaults(),
+            onDataReplaced: { dataReplacedCalls += 1 },
+            onSessionExpired: {}
+        )
+        await store.load()
+        await store.restoreBackup(filename: "backup-2026-09-06.tar.gz")
+        store.stopPolling()
+        await store.load()
+        XCTAssertEqual(scenario.restoreStarts, 1)
+        XCTAssertEqual(dataReplacedCalls, 1)
+        XCTAssertNil(store.activeJob)
+        store.stopPolling()
+    }
+
+    func testImportArchiveTriggersDataReplacedHook() async throws {
+        let scenario = BackupScenario()
+        BackupURLProtocol.scenario = scenario
+        var dataReplacedCalls = 0
+        let store = BackupStore(
+            client: client(),
+            ownerUserId: "a",
+            defaults: defaults(),
+            onDataReplaced: { dataReplacedCalls += 1 },
+            onSessionExpired: {}
+        )
+        let tempFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-import-\(UUID().uuidString).tar.gz")
+        try Data([0x1f, 0x8b, 0x08, 0x00]).write(to: tempFile)
+        defer { try? FileManager.default.removeItem(at: tempFile) }
+
+        await store.importArchive(from: tempFile)
+        XCTAssertEqual(scenario.importCalls, 1)
+        XCTAssertEqual(dataReplacedCalls, 1)
+        XCTAssertFalse(store.isImporting)
+        store.stopPolling()
+    }
 }
 
 nonisolated private final class BackupScenario: @unchecked Sendable {
     private let lock = NSLock()
     private var statusCount = 0
     private var exportCount = 0
+    private var restoreCount = 0
+    private var importCount = 0
     private var statusFailure = false
     private var downloadFailure = false
     var failStatus: Bool {
@@ -89,14 +135,23 @@ nonisolated private final class BackupScenario: @unchecked Sendable {
     }
     var statusCalls: Int { lock.withLock { statusCount } }
     var exportStarts: Int { lock.withLock { exportCount } }
+    var restoreStarts: Int { lock.withLock { restoreCount } }
+    var importCalls: Int { lock.withLock { importCount } }
     func response(_ request: URLRequest) -> (Int, String, Data) {
         lock.withLock {
             let path = request.url!.path
             var code = 200
             var json: String
             if path.hasSuffix("/backups") { json = #"{"backups":[]}"# }
+            else if path.hasSuffix("/exports") { json = #"{"exports":[]}"# }
             else if path.hasSuffix("/backup") { json = #"{"job_id":"backup-job","status":"pending","message":"started","target_date":"2026-09-06"}"# }
-            else if path.hasSuffix("/export") {
+            else if path.hasSuffix("/restore") {
+                restoreCount += 1
+                json = #"{"job_id":"restore-job","status":"pending","message":"started"}"#
+            } else if path.hasSuffix("/import") {
+                importCount += 1
+                json = #"{"job_id":"import-job","status":"completed","message":"imported"}"#
+            } else if path.hasSuffix("/export") {
                 exportCount += 1
                 json = #"{"job_id":"export-job","status":"pending","message":"started"}"#
             } else if path.hasSuffix("/download") {
@@ -109,8 +164,9 @@ nonisolated private final class BackupScenario: @unchecked Sendable {
                     code = 503
                     json = #"{"code":"unavailable","message":"status unavailable","retryable":true}"#
                 } else {
-                    let kind = path.contains("export-job") ? "export" : "backup"
-                    let status = kind == "export" ? "completed" : "running"
+                    let kind = path.contains("export-job") ? "export"
+                        : (path.contains("restore-job") ? "restore" : "backup")
+                    let status = (kind == "export" || kind == "restore") ? "completed" : "running"
                     json = "{\"id\":\"\(kind)-job\",\"job_type\":\"\(kind)\",\"status\":\"\(status)\",\"created_at\":\"2026-09-06\",\"updated_at\":\"2026-09-06\"}"
                 }
             }

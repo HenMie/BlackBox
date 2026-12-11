@@ -20,6 +20,7 @@ struct SettingsView: View {
 
     @State private var showEditProfile = false
     @State private var showIdentityManagement = false
+    @State private var showChangePassword = false
     @State private var showBarkSettings = false
     @State private var showServerSheet = false
     @State private var modelTask: SocialModelTask?
@@ -61,6 +62,11 @@ struct SettingsView: View {
         }
         .navigationDestination(isPresented: $showIdentityManagement) {
             IdentityManagementView()
+        }
+        .navigationDestination(isPresented: $showChangePassword) {
+            ChangePasswordView {
+                toast = BBToastMessage("密码已修改，其他设备已退出登录")
+            }
         }
         .navigationDestination(isPresented: $showBarkSettings) {
             BarkSettingsView()
@@ -144,6 +150,17 @@ struct SettingsView: View {
                     "多身份",
                     systemImage: "person.2",
                     value: "\(appState.identity.identities.count) 个",
+                    showsChevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+
+            Button { showChangePassword = true } label: {
+                rowLabel(
+                    "修改密码",
+                    systemImage: "key",
                     showsChevron: true
                 )
             }

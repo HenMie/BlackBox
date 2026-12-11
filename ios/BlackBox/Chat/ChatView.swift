@@ -35,6 +35,9 @@ struct ChatView: View {
     @State private var editTarget: ChatMessage?
     @State private var detailTarget: ChatMessage?
     @State private var deleteTarget: ChatMessage?
+    @State private var deleteFromTarget: ChatMessage?
+    @State private var showRenameSheet = false
+    @State private var showImportSheet = false
     @State private var recallCount: Int?
     @State private var pendingOpenMemories = false
     @State private var memoryListCharacter: CharacterSummary?
@@ -199,6 +202,19 @@ struct ChatView: View {
                     sendHaptic += 1
                 }
             }
+            .sheet(isPresented: $showRenameSheet) {
+                RenameConversationSheet(
+                    initialTitle: modelSelector?.conversationTitle,
+                    characterName: target.characterName
+                ) { newTitle in
+                    await renameConversation(to: newTitle)
+                }
+            }
+            .sheet(isPresented: $showImportSheet) {
+                ChatImportSheet { format, data, filename in
+                    await importChatHistory(format: format, data: data, filename: filename)
+                }
+            }
             .fullScreenCover(item: $fullscreenImage) { image in
                 FullscreenImageView(image: image) { fullscreenImage = nil }
             }
@@ -217,6 +233,22 @@ struct ChatView: View {
                 Button("取消", role: .cancel) {}
             } message: { _ in
                 Text("删除后无法恢复。")
+            }
+            .alert(
+                "删除此条及之后的消息？",
+                isPresented: Binding(
+                    get: { deleteFromTarget != nil },
+                    set: { if !$0 { deleteFromTarget = nil } }
+                ),
+                presenting: deleteFromTarget
+            ) { message in
+                Button("全部删除", role: .destructive) {
+                    deleteHaptic += 1
+                    Task { await store?.deleteFrom(message) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: { _ in
+                Text("会删除这条消息及之后延伸出的全部对话，删除后无法恢复。")
             }
             .bbToast(Binding(
                 get: { store?.toast },
@@ -454,6 +486,7 @@ struct ChatView: View {
             onRegenerate: { Task { await store.regenerate(assistantMessage: message) } },
             onEdit: { editTarget = message },
             onDelete: { deleteTarget = message },
+            onDeleteFrom: { deleteFromTarget = message },
             onReopenBranch: { Task { await store.reopenBranch(from: message) } },
             onShowDetail: { detailTarget = message },
             onShowRecall: { showRecall(for: message, store: store) },
@@ -589,9 +622,9 @@ struct ChatView: View {
             .accessibilityHint("点按打开伙伴主页")
         }
 
-        if let modelSelector, modelSelector.presets.count > 1 {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                if let modelSelector, modelSelector.presets.count > 1 {
                     Section("对话模型") {
                         ForEach(modelSelector.presets, id: \.id) { preset in
                             Button {
@@ -612,17 +645,30 @@ struct ChatView: View {
                             .disabled(modelSelector.isSwitching)
                         }
                     }
-                } label: {
-                    if modelSelector.isSwitching {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "ellipsis.circle")
-                    }
                 }
-                .accessibilityLabel("切换对话模型")
-                .accessibilityValue(modelSelector.currentPresetName ?? "")
+                Section("对话管理") {
+                    Button {
+                        showRenameSheet = true
+                    } label: {
+                        Label("重命名对话", systemImage: "pencil")
+                    }
+                    Button {
+                        showImportSheet = true
+                    } label: {
+                        Label("导入聊天记录", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(store?.isStreaming == true)
+                }
+            } label: {
+                if modelSelector?.isSwitching == true {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "ellipsis.circle")
+                }
             }
+            .accessibilityLabel("更多操作")
+            .accessibilityValue(modelSelector?.currentPresetName ?? "")
         }
     }
 
@@ -688,6 +734,51 @@ struct ChatView: View {
         }
     }
 
+    private func renameConversation(to newTitle: String) async -> String? {
+        do {
+            let updated = try await appState.client.updateConversationTitle(
+                id: target.conversationId,
+                title: newTitle.isEmpty ? nil : newTitle,
+                clearTitle: newTitle.isEmpty
+            )
+            modelSelector?.noteConversationTitle(updated.title)
+            store?.toast = BBToastMessage(newTitle.isEmpty ? "已恢复默认标题" : "对话已重命名")
+            return nil
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+            return "登录已失效，请重新登录"
+        } catch let apiError as APIError {
+            return apiError.userFacingMessage
+        } catch {
+            return "没保存成功，稍后再试"
+        }
+    }
+
+    private func importChatHistory(format: String, data: Data, filename: String) async -> String? {
+        do {
+            let result = try await appState.client.importChatHistory(
+                conversationId: target.conversationId,
+                format: format,
+                data: data,
+                filename: filename
+            )
+            await store?.reloadAfterImport()
+            if result.skippedCount > 0 {
+                store?.toast = BBToastMessage("已导入 \(result.importedCount) 条消息（跳过 \(result.skippedCount) 条）")
+            } else {
+                store?.toast = BBToastMessage("已导入 \(result.importedCount) 条消息")
+            }
+            return nil
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+            return "登录已失效，请重新登录"
+        } catch let apiError as APIError {
+            return apiError.userFacingMessage
+        } catch {
+            return "导入未成功，请检查文件格式后重试"
+        }
+    }
+
     private func prepareAndLoad() async {
         if store == nil {
             let transport = BlackBoxChatTransport(client: appState.client)
@@ -720,9 +811,11 @@ struct ChatView: View {
             )
         }
         if promptContext == nil {
+            let selector = modelSelector
             promptContext = ConversationPromptStore(
                 client: appState.client,
                 characterId: target.characterId,
+                modelPresetIdProvider: { [weak selector] in selector?.currentPresetId },
                 onSessionExpired: { appState.noteSessionExpired() }
             )
         }

@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import Networking
 import DesignSystem
 
@@ -34,6 +34,7 @@ final class ModelSelectorStore {
     private(set) var presets: [Components.Schemas.ModelPresetResponse] = []
     private(set) var currentPresetId: String?
     private(set) var currentPresetName: String?
+    private(set) var conversationTitle: String?
     private(set) var switchingPresetId: String?
     private(set) var selectionError: String?
 
@@ -61,6 +62,10 @@ final class ModelSelectorStore {
         phase == .loaded && presets.isEmpty
     }
 
+    func noteConversationTitle(_ title: String?) {
+        conversationTitle = title
+    }
+
     func loadIfNeeded() async {
         guard phase == .idle else { return }
         await load()
@@ -75,6 +80,7 @@ final class ModelSelectorStore {
             self.presets = presets.filter(\.isEnabled)
             currentPresetId = conversation.modelPresetId
             currentPresetName = conversation.presetName
+            conversationTitle = conversation.title
             phase = .loaded
         } catch APIError.unauthenticated {
             onSessionExpired()
@@ -120,253 +126,4 @@ final class ModelSelectorStore {
             topP: nil
         )
     }
-}
-
-/// A5 药丸入口:轻量胶囊外观 + 44pt 触控高度。
-struct ModelSelectorPill: View {
-    let title: String
-    var isDisabled = false
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.bbCaption)
-                .lineLimit(1)
-                .foregroundStyle(Color.bbSubtext)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(Color.bbBackground.opacity(0.85), in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.6 : 1)
-        .accessibilityLabel("当前模型：\(title)")
-        .accessibilityHint(isDisabled ? "未配置可用模型" : "点按更换本对话使用的模型")
-    }
-}
-
-struct ModelPresetItem: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let subtitle: String
-    let isCurrent: Bool
-
-    init(_ preset: Components.Schemas.ModelPresetResponse, currentPresetId: String?) {
-        id = preset.id
-        name = preset.name
-        subtitle = [preset.provider, preset.modelName].joined(separator: " · ")
-        isCurrent = preset.id == currentPresetId
-    }
-
-    init(id: String, name: String, subtitle: String, isCurrent: Bool) {
-        self.id = id
-        self.name = name
-        self.subtitle = subtitle
-        self.isCurrent = isCurrent
-    }
-}
-
-/// 原生 `.insetGrouped` 列表 + 选中无障碍语义。
-struct ModelPresetList: View {
-    let items: [ModelPresetItem]
-    var isInteractionDisabled = false
-    var switchingId: String?
-    var onSelect: (ModelPresetItem) -> Void
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(items) { item in
-                    Button {
-                        onSelect(item)
-                    } label: {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.name)
-                                    .font(.bbListTitle)
-                                    .foregroundStyle(Color.bbInk)
-                                Text(item.subtitle)
-                                    .font(.bbCaption)
-                                    .foregroundStyle(Color.bbSubtext)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            if item.id == switchingId {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .accessibilityLabel("正在切换")
-                            } else if item.isCurrent {
-                                Image(systemName: "checkmark")
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(Color.bbAccent)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(item.isCurrent ? .isSelected : [])
-                    .listRowBackground(Color.bbCard)
-                    .listRowSeparatorTint(Color.bbSeparator)
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .disabled(isInteractionDisabled)
-    }
-}
-
-/// A5 底部弹层:保留原生 Liquid Glass 弹层表面 + 显式关闭按钮 + `[.medium, .large]` 弹性高度。
-struct ModelSelectorSheet: View {
-    let store: ModelSelectorStore
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var selectionHaptic = 0
-
-    var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle("这个对话用哪个模型")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { dismiss() }
-                            .accessibilityLabel("关闭")
-                    }
-                }
-        }
-        .tint(Color.bbAccent)
-        .presentationSizing(.form)
-        .presentationDetents([.medium, .large])
-        .sensoryFeedback(.selection, trigger: selectionHaptic)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch store.phase {
-        case .idle, .loading:
-            skeletonRows
-        case .failed:
-            ModelSelectorStatePlaceholder(
-                title: "没加载出来",
-                actionTitle: "点这里重试"
-            ) {
-                Task { await store.load() }
-            }
-        case .loaded:
-            if store.presets.isEmpty {
-                ModelSelectorStatePlaceholder(
-                    title: "还没有可用模型",
-                    subtitle: "在服务器配置模型后，这里会出现可选列表"
-                )
-            } else {
-                VStack(spacing: 0) {
-                    if let error = store.selectionError {
-                        BBInlineError(error)
-                            .padding(.horizontal, 16)
-                            .padding(.top, 12)
-                    }
-                    ModelPresetList(
-                        items: store.presets.map { ModelPresetItem($0, currentPresetId: store.currentPresetId) },
-                        isInteractionDisabled: store.isSwitching,
-                        switchingId: store.switchingPresetId
-                    ) { item in
-                        guard let preset = store.presets.first(where: { $0.id == item.id }) else { return }
-                        Task {
-                            if await store.select(preset) {
-                                selectionHaptic += 1
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var skeletonRows: some View {
-        VStack(spacing: 10) {
-            ForEach(0 ..< 3, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.bbSeparator)
-                    .frame(height: 56)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("正在加载可选模型")
-    }
-}
-
-private struct ModelSelectorStatePlaceholder: View {
-    let title: String
-    var subtitle: String? = nil
-    var actionTitle: String? = nil
-    var action: (() -> Void)? = nil
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Text("✦")
-                .font(.title2)
-                .foregroundStyle(Color.bbAccent.opacity(0.18))
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.bbListTitle)
-                .foregroundStyle(Color.bbInk)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-            }
-            if let actionTitle, let action {
-                Button(action: action) {
-                    Label(actionTitle, systemImage: "arrow.clockwise")
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbAccent)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-#Preview("药丸 · 浅色") {
-    VStack(spacing: 12) {
-        ModelSelectorPill(title: "GPT-5.6 Terra") {}
-        ModelSelectorPill(title: "默认") {}
-        ModelSelectorPill(title: "未配置", isDisabled: true) {}
-    }
-    .padding()
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-    .background(Color.bbBackground)
-    .preferredColorScheme(.light)
-}
-
-#Preview("列表 · 浅色") {
-    ModelPresetList(items: [
-        ModelPresetItem(id: "1", name: "GPT-5.6 Terra", subtitle: "openai · gpt-5.6-terra", isCurrent: true),
-        ModelPresetItem(id: "2", name: "Claude Sonnet", subtitle: "anthropic · claude-sonnet-4", isCurrent: false),
-        ModelPresetItem(id: "3", name: "DeepSeek", subtitle: "deepseek · deepseek-chat", isCurrent: false),
-    ]) { _ in }
-    .background(Color.bbBackground)
-    .preferredColorScheme(.light)
 }

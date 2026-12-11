@@ -122,6 +122,17 @@ public actor TokenStore {
         return true
     }
 
+    /// 同一登录会话内换发新 token（如修改密码后后端签发新会话），不递增 sessionGeneration。
+    @discardableResult
+    public func rotateTokens(_ pair: TokenPair, ifSessionUnchangedSince sessionGeneration: UInt64) throws -> Bool {
+        guard self.sessionGeneration == sessionGeneration else { return false }
+        try storage.save(pair.refreshToken)
+        accessToken = pair.accessToken
+        generation &+= 1
+        lastRefreshFailureCode = nil
+        return true
+    }
+
     public func clear() throws {
         accessToken = nil
         generation &+= 1

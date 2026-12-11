@@ -35,13 +35,25 @@ final class IdentityStore {
         let avatarUrl: String?
         /// 该身份注入 prompt 的自我介绍(设置页编辑表单预填用;契约字段,可选)。
         let persona: String?
+        let signature: String?
+        let birthday: String?
         let isDefault: Bool
 
-        init(id: String, username: String, avatarUrl: String?, persona: String? = nil, isDefault: Bool) {
+        init(
+            id: String,
+            username: String,
+            avatarUrl: String?,
+            persona: String? = nil,
+            signature: String? = nil,
+            birthday: String? = nil,
+            isDefault: Bool
+        ) {
             self.id = id
             self.username = username
             self.avatarUrl = avatarUrl
             self.persona = persona
+            self.signature = signature
+            self.birthday = birthday
             self.isDefault = isDefault
         }
 
@@ -51,6 +63,8 @@ final class IdentityStore {
                 username: response.username,
                 avatarUrl: response.avatarUrl,
                 persona: response.persona,
+                signature: response.signature,
+                birthday: response.birthday,
                 isDefault: response.isDefault
             )
         }
@@ -114,16 +128,50 @@ final class IdentityStore {
     /// 新建身份。成功后重拉列表保持单一事实来源(新建的身份永远不是默认,后端固定)。
     /// 抛错给调用方转 toast;401 由调用方走统一退登。
     @discardableResult
-    func createIdentity(username: String, avatarUrl: String?, persona: String?) async throws -> Identity {
-        let created = try await client.createUserProfile(username: username, avatarUrl: avatarUrl, persona: persona)
+    func createIdentity(
+        username: String,
+        avatarUrl: String?,
+        persona: String?,
+        signature: String? = nil,
+        birthday: String? = nil
+    ) async throws -> Identity {
+        let created = try await client.createUserProfile(
+            username: username,
+            avatarUrl: avatarUrl,
+            persona: persona,
+            signature: signature,
+            birthday: birthday
+        )
         await reload()
         return Identity(created)
     }
 
-    /// 编辑身份(改名 / 换头像 / persona;未传字段保持原值)。
+    /// 编辑身份(改名 / 换头像 / 自我介绍 / 签名 / 生日;未传字段保持原值，`clear*` 显式清空)。
     @discardableResult
-    func updateIdentity(id: String, username: String?, avatarUrl: String?, persona: String?) async throws -> Identity {
-        let updated = try await client.updateUserProfile(id: id, username: username, avatarUrl: avatarUrl, persona: persona)
+    func updateIdentity(
+        id: String,
+        username: String?,
+        avatarUrl: String?,
+        persona: String?,
+        signature: String? = nil,
+        birthday: String? = nil,
+        clearAvatar: Bool = false,
+        clearPersona: Bool = false,
+        clearSignature: Bool = false,
+        clearBirthday: Bool = false
+    ) async throws -> Identity {
+        let updated = try await client.updateUserProfile(
+            id: id,
+            username: username,
+            avatarUrl: avatarUrl,
+            persona: persona,
+            signature: signature,
+            birthday: birthday,
+            clearAvatar: clearAvatar,
+            clearPersona: clearPersona,
+            clearSignature: clearSignature,
+            clearBirthday: clearBirthday
+        )
         await reload()
         return Identity(updated)
     }

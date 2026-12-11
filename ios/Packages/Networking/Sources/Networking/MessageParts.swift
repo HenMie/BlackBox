@@ -10,6 +10,11 @@ public extension Components.Schemas.MessagePart {
         .case1(.init(text: text, _type: .text))
     }
 
+    /// 思考过程 part（推理模型输出）。
+    static func reasoning(_ text: String) -> Self {
+        .case2(.init(text: text, _type: .reasoning))
+    }
+
     /// 图片 part(媒体已上传,引用其 asset id)。
     static func image(mediaId: String, displayURL: URL, filename: String? = nil, mimeType: String? = nil) -> Self {
         .case3(.init(
@@ -42,6 +47,12 @@ public extension Components.Schemas.MessagePart {
         return nil
     }
 
+    /// 思考过程文本(reasoning part);其它类型返回 nil。
+    var reasoningValue: String? {
+        if case let .case2(payload) = self { return payload.text }
+        return nil
+    }
+
     /// 图片引用:展示 URL + 媒体资产 id(从 provider_metadata 解析,可能没有)。
     var imageReference: (url: String, mediaId: String?)? {
         guard case let .case3(payload) = self else { return nil }
@@ -65,6 +76,15 @@ public extension Components.Schemas.StoredMessageResponse {
     /// 所有文本 part 拼接(渲染气泡正文)。
     var textContent: String {
         parts.compactMap(\.textValue).joined(separator: "\n")
+    }
+
+    /// 所有思考过程 part 拼接(推理模型输出;无则返回 nil)。
+    var reasoningContent: String? {
+        let joined = parts.compactMap(\.reasoningValue)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+        return joined.isEmpty ? nil : joined
     }
 
     /// 所有图片 part 的引用。

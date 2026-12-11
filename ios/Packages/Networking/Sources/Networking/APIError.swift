@@ -18,8 +18,17 @@ extension APIError: LocalizedError {
         switch self {
         case .unauthenticated:
             return "登录状态已失效，请重新登录"
-        case let .http(statusCode, _, message, _):
+        case let .http(statusCode, code, message, _):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            if code == "invalid_current_password" {
+                return "当前密码不正确"
+            }
+            if code == "restoring" || (statusCode == 409 && trimmed.localizedCaseInsensitiveContains("restore")) {
+                return "正在恢复数据，请稍后再试"
+            }
+            if statusCode == 403 && trimmed.localizedCaseInsensitiveContains("registration") {
+                return "当前未开放公开注册，请联系管理员创建账号"
+            }
             if statusCode >= 500 {
                 return "服务器暂时开小差了，请稍后再试"
             }

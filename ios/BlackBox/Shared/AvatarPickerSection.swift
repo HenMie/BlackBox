@@ -9,6 +9,8 @@ struct AvatarPickerSection: View {
     @Binding var pickedImageData: Data?
     let name: String
     let existingAvatarUrl: String?
+    var canRemoveAvatar: Bool = false
+    var onRemoveAvatar: (() -> Void)? = nil
 
     @State private var pickedItem: PhotosPickerItem?
 
@@ -32,6 +34,22 @@ struct AvatarPickerSection: View {
                     .background(Color.bbAccent, in: Circle())
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+            }
+
+            if canRemoveAvatar, let onRemoveAvatar {
+                Button {
+                    pickedItem = nil
+                    onRemoveAvatar()
+                } label: {
+                    Text("移除头像")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("移除头像")
             }
         }
         .onChange(of: pickedItem) { _, newValue in

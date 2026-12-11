@@ -239,14 +239,67 @@ final class PromptTemplateDetailStore {
         }
     }
 
-    /// 预览效果（编辑器「预览」按钮；变量用服务端上下文代换，传入关联伙伴 id）。
+    /// 重命名非默认模板。成功返回 nil，失败返回错误文案供弹层内展示。
+    func renameTemplate(to newName: String) async -> String? {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "模板名称不能为空" }
+        guard !isReadOnly, !isMutating else { return "当前模板不可重命名" }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
+        do {
+            let updated = try await client.updatePromptTemplate(id: templateId, name: trimmed)
+            template = PromptTemplateSummary(updated)
+            toast = BBToastMessage("模板已重命名")
+            return nil
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return "登录已失效，请重新登录"
+        } catch let apiError as APIError {
+            return apiError.userFacingMessage
+        } catch {
+            return "没改成功，请稍后再试"
+        }
+    }
+
+    /// 删除非默认模板；若仍被伙伴绑定则返回 false 并提示原因。
+    @discardableResult
+    func deleteTemplate() async -> Bool {
+        guard !isReadOnly, !isMutating else { return false }
+        isMutating = true
+        loadGeneration &+= 1
+        defer { isMutating = false }
+        do {
+            try await client.deletePromptTemplate(id: templateId)
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch let apiError as APIError {
+            toast = BBToastMessage(apiError.userFacingMessage, isError: true)
+            return false
+        } catch {
+            toast = BBToastMessage("没删掉，请稍后再试", isError: true)
+            return false
+        }
+    }
+
+    /// 预览效果（编辑器「预览」按钮；带入关联伙伴与对应任务的有效模型预设以输出准确 Token 估算）。
     func loadPreview() async {
         previewPhase = .loading
         do {
+            let taskType: String
+            switch template?.scope {
+            case "diary": taskType = "diary"
+            case "moment": taskType = "moment"
+            default: taskType = "main_chat"
+            }
+            let effectivePresetId = (try? await client.taskModel(taskType: taskType))?.effectivePresetId
             preview = RenderedPromptPreview(
                 try await client.renderPromptPreview(
                     templateId: templateId,
-                    characterId: characterId
+                    characterId: characterId,
+                    modelPresetId: effectivePresetId
                 )
             )
             previewPhase = .loaded

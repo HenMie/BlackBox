@@ -41,10 +41,11 @@ enum IdentityDeletionFlow {
     ) async throws -> [Components.Schemas.ConversationResponse] {
         var all: [Components.Schemas.ConversationResponse] = []
         var cursor: String?
-        for _ in 0 ..< 10 {
+        var seenCursors: Set<String> = []
+        while true {
             let page = try await client.listConversations(cursor: cursor, limit: 50)
             all.append(contentsOf: page.items)
-            guard page.hasMore, let next = page.nextCursor else { break }
+            guard page.hasMore, let next = page.nextCursor, seenCursors.insert(next).inserted else { break }
             cursor = next
         }
         return all

@@ -250,6 +250,51 @@ final class ChatStoreRecoveryTests: XCTestCase {
         XCTAssertEqual(store.toast?.isError, true)
     }
 
+    func testThinkingChunksAccumulateIntoAssistantReasoning() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.thinkingAndReply])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "thinking-conv", onSessionExpired: {})
+        store.send(text: "帮我分析一下")
+        await waitUntil {
+            store.messages.contains(where: { !$0.isMine && $0.reasoning == "先想一想…再组织回复。" && $0.text == "你好呀！" })
+        }
+        let assistant = try XCTUnwrap(store.messages.first(where: { !$0.isMine }))
+        XCTAssertEqual(assistant.reasoning, "先想一想…再组织回复。")
+        XCTAssertEqual(assistant.text, "你好呀！")
+    }
+
+    func testDeleteFromCallsDeleteMessagesFromAndRefreshes() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [])
+        let now = Date()
+        let emptyMeta = try JSONDecoder().decode(OpenAPIRuntime.OpenAPIValueContainer.self, from: Data("{}".utf8))
+        let m1 = Components.Schemas.StoredMessageResponse(
+            conversationId: "delete-from-conv", createdAt: now, formatVersion: 2, id: "m1",
+            metadata: emptyMeta, parentId: nil, parts: [.text("第一条")], role: "user", status: "complete", updatedAt: now
+        )
+        let m2 = Components.Schemas.StoredMessageResponse(
+            conversationId: "delete-from-conv", createdAt: now.addingTimeInterval(1), formatVersion: 2, id: "m2",
+            metadata: emptyMeta, parentId: "m1", parts: [.text("第二条")], role: "assistant", status: "complete", updatedAt: now
+        )
+        let m3 = Components.Schemas.StoredMessageResponse(
+            conversationId: "delete-from-conv", createdAt: now.addingTimeInterval(2), formatVersion: 2, id: "m3",
+            metadata: emptyMeta, parentId: "m2", parts: [.text("第三条")], role: "user", status: "complete", updatedAt: now
+        )
+        transport.setHistoryMessages([m1, m2, m3])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "delete-from-conv", onSessionExpired: {})
+        await store.load()
+        XCTAssertEqual(store.messages.count, 3)
+
+        let target = try XCTUnwrap(store.messages.first(where: { $0.id == "m2" }))
+        await store.deleteFrom(target)
+        XCTAssertEqual(transport.deleteFromCalls, ["m2"])
+        XCTAssertEqual(store.messages.map(\.id), ["m1"])
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
@@ -282,6 +327,7 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         case partialFailure
         case partialReplay
         case partialModelError
+        case thinkingAndReply
     }
 
     struct StreamCall: Equatable {
@@ -304,6 +350,7 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
     private var historyMessages: [Components.Schemas.StoredMessageResponse] = []
     private(set) var streamCalls: [StreamCall] = []
     private(set) var cancelCalls: [String] = []
+    private(set) var deleteFromCalls: [String] = []
     var cancelBehavior: CancelBehavior = .returnTerminal("cancelled")
 
     init(plans: [Plan]) {
@@ -377,6 +424,13 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
                 continuation.yield(event(2, "error", ["error":.string("模型失败")]))
                 continuation.yield(done(3, error: true))
                 continuation.finish()
+            case .thinkingAndReply:
+                continuation.yield(event(1, "message_start"))
+                continuation.yield(event(2, "thinking_chunk", ["content": .string("先想一想…")]))
+                continuation.yield(event(3, "thinking_chunk", ["content": .string("再组织回复。")]))
+                continuation.yield(event(4, "content_chunk", ["content": .string("你好呀！")]))
+                continuation.yield(done(5))
+                continuation.finish()
             case .partialHeld, .partialFailure, .partialReplay, .partialModelError:
                 continuation.yield(event(1, "message_start"))
                 continuation.yield(event(2, "content_chunk", ["content":.string("第一段👋")]))
@@ -431,6 +485,18 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
     }
 
     func deleteMessage(conversationId _: String, messageId _: String) async throws {}
+
+    @discardableResult
+    func deleteMessagesFrom(conversationId _: String, messageId: String) async throws -> Int {
+        lock.withLock {
+            deleteFromCalls.append(messageId)
+            let before = historyMessages.count
+            if let idx = historyMessages.firstIndex(where: { $0.id == messageId }) {
+                historyMessages.removeSubrange(idx...)
+            }
+            return max(before - historyMessages.count, 1)
+        }
+    }
 
     @discardableResult
     func cancelRun(conversationId _: String, assistantMessageId: String) async throws -> String {

@@ -12,10 +12,11 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
     let avatarUrl: String?
     let memoryEnabled: Bool
     let diaryEnabled: Bool
+    let festivalsEnabled: Bool
     let createdAt: Date
     /// 人格模板直绑(A4;nil = 跟随默认模板)。本地缓存不存此字段,缓存兜底为 nil。
     let promptTemplateId: String?
-    /// 经方案绑定(A4;Web 端可能设置,手机端只读感知,切换会改为直绑)。
+    /// 经方案绑定(A4;只读感知,切换会改为直绑)。
     let chatSchemeId: String?
 
     init(_ response: Components.Schemas.CharacterResponse) {
@@ -24,6 +25,7 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
         avatarUrl = response.avatarUrl
         memoryEnabled = response.memoryEnabled
         diaryEnabled = response.diaryEnabled
+        festivalsEnabled = response.festivalsEnabled
         createdAt = response.createdAt
         promptTemplateId = response.promptTemplateId
         chatSchemeId = response.chatSchemeId
@@ -35,6 +37,7 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
         avatarUrl = cached.avatarUrl
         memoryEnabled = cached.memoryEnabled
         diaryEnabled = cached.diaryEnabled
+        festivalsEnabled = true
         createdAt = cached.createdAt
         promptTemplateId = nil
         chatSchemeId = nil
@@ -46,6 +49,7 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
         avatarUrl: String?,
         memoryEnabled: Bool,
         diaryEnabled: Bool = true,
+        festivalsEnabled: Bool = true,
         createdAt: Date,
         promptTemplateId: String? = nil,
         chatSchemeId: String? = nil
@@ -55,6 +59,7 @@ struct CharacterSummary: Identifiable, Equatable, Hashable {
         self.avatarUrl = avatarUrl
         self.memoryEnabled = memoryEnabled
         self.diaryEnabled = diaryEnabled
+        self.festivalsEnabled = festivalsEnabled
         self.createdAt = createdAt
         self.promptTemplateId = promptTemplateId
         self.chatSchemeId = chatSchemeId
@@ -162,6 +167,7 @@ final class CharacterListStore {
                 avatarUrl: fallback.avatarUrl,
                 memoryEnabled: fallback.memoryEnabled,
                 diaryEnabled: fallback.diaryEnabled,
+                festivalsEnabled: live.festivalsEnabled,
                 createdAt: fallback.createdAt,
                 promptTemplateId: live.promptTemplateId,
                 chatSchemeId: live.chatSchemeId

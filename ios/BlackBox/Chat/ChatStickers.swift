@@ -200,6 +200,17 @@ final class StickerPickerStore {
         }
     }
 
+    /// 调用视觉模型重新识别并保存贴纸标签。
+    @discardableResult
+    func reAutoTag(stickerId: String, mediaAssetId: String) async throws -> String {
+        let generated = try await client.autoTagSticker(mediaAssetId: mediaAssetId)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let tags = generated.isEmpty ? "未标记" : generated.joined(separator: " ")
+        try await updateTags(stickerId: stickerId, tags: tags)
+        return tags
+    }
+
     func deleteSticker(stickerId: String) async throws {
         try await client.deleteSticker(id: stickerId)
         for index in packs.indices {
@@ -538,6 +549,7 @@ struct StickerManageView: View {
     @State private var renamingPack: StickerPickerStore.PackItem?
     @State private var deletingPack: StickerPickerStore.PackItem?
     @State private var editingSticker: StickerPickerStore.StickerItem?
+    @State private var reTaggingStickerId: String?
     @State private var pendingPackId: String?
     @State private var isUploading = false
     @State private var toast: BBToastMessage?
@@ -633,25 +645,55 @@ struct StickerManageView: View {
                             .foregroundStyle(sticker.tags.isEmpty ? Color.bbSubtext : Color.bbInk)
                             .lineLimit(2)
                         Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(Color.bbSubtext)
-                            .accessibilityHidden(true)
+                        if reTaggingStickerId == sticker.id {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel("正在 AI 打标")
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(Color.bbSubtext)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(reTaggingStickerId == sticker.id)
                 .accessibilityHint("点按修改标签")
                 .listRowBackground(Color.bbCard)
                 .listRowSeparatorTint(Color.bbSeparator)
-                .swipeActions {
+                .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         Task { await deleteSticker(stickerId: sticker.id) }
                     } label: {
                         Label("删除", systemImage: "trash")
                     }
                     .tint(Color.bbDanger)
+                    Button {
+                        Task { await reAutoTag(sticker) }
+                    } label: {
+                        Label("AI 打标", systemImage: "sparkles")
+                    }
+                    .tint(Color.bbAccent)
+                }
+                .contextMenu {
+                    Button {
+                        editingSticker = sticker
+                    } label: {
+                        Label("编辑标签", systemImage: "tag")
+                    }
+                    Button {
+                        Task { await reAutoTag(sticker) }
+                    } label: {
+                        Label("AI 重新打标", systemImage: "sparkles")
+                    }
+                    Button(role: .destructive) {
+                        Task { await deleteSticker(stickerId: sticker.id) }
+                    } label: {
+                        Label("删除", systemImage: "trash")
+                    }
                 }
             }
             AddStickerRow(
@@ -744,6 +786,22 @@ struct StickerManageView: View {
             return nil
         } catch {
             return "没改成，稍后再试"
+        }
+    }
+
+    private func reAutoTag(_ sticker: StickerPickerStore.StickerItem) async {
+        guard reTaggingStickerId == nil else { return }
+        reTaggingStickerId = sticker.id
+        defer { reTaggingStickerId = nil }
+        do {
+            _ = try await store.reAutoTag(stickerId: sticker.id, mediaAssetId: sticker.mediaId)
+            toast = BBToastMessage("标签已更新")
+        } catch APIError.unauthenticated {
+            store.onSessionExpired()
+        } catch let apiError as APIError {
+            toast = BBToastMessage(apiError.userFacingMessage, isError: true)
+        } catch {
+            toast = BBToastMessage("AI 打标未成功，请稍后再试", isError: true)
         }
     }
 
@@ -888,6 +946,51 @@ private struct TextInputSheet: View {
                 isFieldFocused = false
                 dismiss()
             }
+        }
+    }
+}
+
+/// 从「我的」独立进入的贴纸管理页：自带数据加载与暖纸背景，无需进入聊天即可管理贴纸包与标签。
+struct StickerStandaloneManageView: View {
+    @Environment(AppState.self) private var appState
+    @State private var store: StickerPickerStore?
+
+    var body: some View {
+        Group {
+            if let store {
+                switch store.phase {
+                case .loading:
+                    ProgressView("正在加载贴纸…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .failed:
+                    BBEmptyState(
+                        symbol: "face.smiling",
+                        title: "贴纸没加载出来",
+                        message: "稍后再试",
+                        actionTitle: "重试"
+                    ) {
+                        Task { await store.load() }
+                    }
+                case .loaded:
+                    StickerManageView(store: store)
+                }
+            } else {
+                ProgressView("正在加载贴纸…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .bbPaperBackdrop()
+        .navigationTitle("表情贴纸")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .task {
+            if store == nil {
+                store = StickerPickerStore(
+                    client: appState.client,
+                    onSessionExpired: { appState.noteSessionExpired() }
+                )
+            }
+            await store?.load()
         }
     }
 }

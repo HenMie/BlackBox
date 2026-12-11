@@ -14,6 +14,7 @@ struct LoginView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var showRegister = false
+    @State private var allowPublicRegistration = true
     /// 服务器地址弹层(Dev 真机联调改地址;Prod 里日常入口在设置页)。
     @State private var showServerSheet = false
     /// 登录页改服务器地址前的已保存值(弹层预填用,与 RootView 同一存储键)。
@@ -94,18 +95,27 @@ struct LoginView: View {
                     }
                     .bbStaggeredEntrance(appeared: appeared, order: 3, reduceMotion: reduceMotion)
 
-                    Button {
-                        showRegister = true
-                    } label: {
-                        Text("没有账号？注册")
+                    if allowPublicRegistration {
+                        Button {
+                            showRegister = true
+                        } label: {
+                            Text("没有账号？注册")
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbAccent)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isLoading)
+                        .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
+                    } else {
+                        Text("当前未开放公开注册，请联系管理员创建账号")
                             .font(.bbCaption)
-                            .foregroundStyle(Color.bbAccent)
+                            .foregroundStyle(Color.bbSubtext)
+                            .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isLoading)
-                    .bbStaggeredEntrance(appeared: appeared, order: 4, reduceMotion: reduceMotion)
 
                     // 自定义服务器地址:显示当前生效地址(含非默认端口),点按修改。
                     let serverHost = Self.displayServerHost(for: appState.client.baseURL)
@@ -135,6 +145,9 @@ struct LoginView: View {
             .bbPaperBackdrop()
             .scrollDismissesKeyboard(.interactively)
             .onAppear { appeared = true }
+            .task(id: appState.client.baseURL) {
+                await loadRegistrationStatus()
+            }
             .navigationDestination(isPresented: $showRegister) {
                 RegisterView()
             }
@@ -163,6 +176,16 @@ struct LoginView: View {
             return isDefaultPort ? host : "\(host):\(port)"
         }
         return host
+    }
+
+    private func loadRegistrationStatus() async {
+        do {
+            let status = try await appState.client.registerStatus()
+            allowPublicRegistration = status.allowPublicRegistration
+        } catch {
+            // 探测失败不阻断登录或注册入口，交由注册页提交时按服务端响应处理。
+            allowPublicRegistration = true
+        }
     }
 
     private func login() async {

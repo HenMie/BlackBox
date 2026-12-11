@@ -30,13 +30,18 @@ struct IdentityFormView: View {
 
     private enum Field: Hashable {
         case name
+        case signature
         case persona
     }
 
     @State private var name: String
     @State private var persona: String
+    @State private var signature: String
+    @State private var hasBirthday: Bool
+    @State private var birthdayDate: Date
     @State private var hasEditedName = false
     @State private var pickedImageData: Data?
+    @State private var removeAvatar = false
     @State private var isSaving = false
     @State private var confirmingDiscard = false
     @State private var savedFeedbackCount = 0
@@ -59,11 +64,25 @@ struct IdentityFormView: View {
             existingAvatarUrl = identity.avatarUrl
             _name = State(initialValue: identity.username)
             _persona = State(initialValue: identity.persona ?? "")
+            _signature = State(initialValue: identity.signature ?? "")
+            _hasBirthday = State(initialValue: identity.birthday != nil)
+            _birthdayDate = State(initialValue: ProfileBirthdayFormatter.parse(identity.birthday) ?? ProfileBirthdayFormatter.defaultDate)
         } else {
             existingAvatarUrl = nil
             _name = State(initialValue: "")
             _persona = State(initialValue: "")
+            _signature = State(initialValue: "")
+            _hasBirthday = State(initialValue: false)
+            _birthdayDate = State(initialValue: ProfileBirthdayFormatter.defaultDate)
         }
+    }
+
+    private var displayedAvatarUrl: String? {
+        removeAvatar ? nil : existingAvatarUrl
+    }
+
+    private var canRemoveAvatar: Bool {
+        pickedImageData != nil || (!removeAvatar && existingAvatarUrl != nil)
     }
 
     private var trimmedName: String {
@@ -74,6 +93,14 @@ struct IdentityFormView: View {
         persona.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var trimmedSignature: String {
+        signature.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var formattedBirthday: String? {
+        hasBirthday ? ProfileBirthdayFormatter.format(birthdayDate) : nil
+    }
+
     /// 后端校验:1-100 字符。
     private var isNameValid: Bool {
         !trimmedName.isEmpty && trimmedName.count <= 100
@@ -82,11 +109,18 @@ struct IdentityFormView: View {
     private var hasChanges: Bool {
         switch mode {
         case .create:
-            return !trimmedName.isEmpty || !trimmedPersona.isEmpty || pickedImageData != nil
+            return !trimmedName.isEmpty
+                || !trimmedPersona.isEmpty
+                || !trimmedSignature.isEmpty
+                || hasBirthday
+                || pickedImageData != nil
         case let .edit(identity):
             return trimmedName != identity.username
                 || trimmedPersona != (identity.persona ?? "")
+                || trimmedSignature != (identity.signature ?? "")
+                || formattedBirthday != identity.birthday
                 || pickedImageData != nil
+                || (removeAvatar && existingAvatarUrl != nil)
         }
     }
 
@@ -96,21 +130,78 @@ struct IdentityFormView: View {
                 AvatarPickerSection(
                     pickedImageData: $pickedImageData,
                     name: name,
-                    existingAvatarUrl: existingAvatarUrl
-                )
+                    existingAvatarUrl: displayedAvatarUrl,
+                    canRemoveAvatar: canRemoveAvatar
+                ) {
+                    if pickedImageData != nil {
+                        pickedImageData = nil
+                    } else {
+                        removeAvatar = true
+                    }
+                }
                 .padding(.top, 24)
+                .onChange(of: pickedImageData) { _, newValue in
+                    if newValue != nil {
+                        removeAvatar = false
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("身份名字", text: $name)
                         .focused($focusedField, equals: .name)
                         .submitLabel(.next)
-                        .onSubmit { focusedField = .persona }
+                        .onSubmit { focusedField = .signature }
                         .disabled(isSaving)
                         .bbAuthField()
                         .onChange(of: name) { _, _ in hasEditedName = true }
                     if hasEditedName && !isNameValid {
                         BBInlineError(trimmedName.isEmpty ? "名字不能为空" : "名字最长 100 字")
                     }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("个性签名（可选）")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    TextField("写一句短签名", text: $signature)
+                        .focused($focusedField, equals: .signature)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .persona }
+                        .disabled(isSaving)
+                        .bbAuthField()
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("生日（可选）")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    VStack(spacing: 0) {
+                        Toggle("设置生日", isOn: $hasBirthday)
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .tint(Color.bbAccent)
+                            .disabled(isSaving)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 50)
+                        if hasBirthday {
+                            BBRowDivider()
+                            DatePicker(
+                                "选择日期",
+                                selection: $birthdayDate,
+                                in: ...Date(),
+                                displayedComponents: .date
+                            )
+                            .datePickerStyle(.compact)
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                            .font(.bbMessage)
+                            .foregroundStyle(Color.bbInk)
+                            .tint(Color.bbAccent)
+                            .disabled(isSaving)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 50)
+                        }
+                    }
+                    .bbCardSurface(cornerRadius: 12)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -216,22 +307,36 @@ struct IdentityFormView: View {
                 _ = try await appState.identity.createIdentity(
                     username: trimmedName,
                     avatarUrl: avatarUrl,
-                    persona: trimmedPersona.isEmpty ? nil : trimmedPersona
+                    persona: trimmedPersona.isEmpty ? nil : trimmedPersona,
+                    signature: trimmedSignature.isEmpty ? nil : trimmedSignature,
+                    birthday: formattedBirthday
                 )
                 onSaved("身份已创建")
             case let .edit(identity):
                 let nameChanged = trimmedName != identity.username
                 let personaChanged = trimmedPersona != (identity.persona ?? "")
-                guard nameChanged || personaChanged || avatarUrl != nil else {
+                let signatureChanged = trimmedSignature != (identity.signature ?? "")
+                let birthdayChanged = formattedBirthday != identity.birthday
+                let shouldClearAvatar = removeAvatar && avatarUrl == nil && existingAvatarUrl != nil
+                guard nameChanged || personaChanged || signatureChanged || birthdayChanged || avatarUrl != nil || shouldClearAvatar else {
                     savedFeedbackCount += 1
-            dismiss()
+                    dismiss()
                     return
                 }
+                let clearPersona = personaChanged && trimmedPersona.isEmpty
+                let clearSignature = signatureChanged && trimmedSignature.isEmpty
+                let clearBirthday = birthdayChanged && formattedBirthday == nil
                 _ = try await appState.identity.updateIdentity(
                     id: identity.id,
                     username: nameChanged ? trimmedName : nil,
                     avatarUrl: avatarUrl,
-                    persona: personaChanged ? trimmedPersona : nil
+                    persona: (personaChanged && !clearPersona) ? trimmedPersona : nil,
+                    signature: (signatureChanged && !clearSignature) ? trimmedSignature : nil,
+                    birthday: (birthdayChanged && !clearBirthday) ? formattedBirthday : nil,
+                    clearAvatar: shouldClearAvatar,
+                    clearPersona: clearPersona,
+                    clearSignature: clearSignature,
+                    clearBirthday: clearBirthday
                 )
                 onSaved("已保存")
             }

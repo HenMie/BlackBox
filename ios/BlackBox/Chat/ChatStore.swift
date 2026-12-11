@@ -807,6 +807,20 @@ final class ChatStore {
             headId = run.assistantMessageId
             branchChoices[ChatTree.anchorKey(forParentId: run.userMessageId)] = run.assistantMessageId
             persistBranchChoices()
+        case "thinking_chunk":
+            if let messageId = event.data?["message_id"]?.stringValue, messageId != run.assistantMessageId {
+                throw APIError.decoding("聊天思考事件所属消息不一致")
+            }
+            if let chunk = event.data?["content"]?.stringValue ?? event.data?["text"]?.stringValue, !chunk.isEmpty {
+                run.progress.reasoning = (run.progress.reasoning ?? "") + chunk
+                ensureAssistant(for: run, status: .running)
+                updateLocal(id: run.assistantMessageId) {
+                    $0.reasoning = run.progress.reasoning
+                    $0.status = .running
+                }
+                streamingAssistantId = run.assistantMessageId
+                headId = run.assistantMessageId
+            }
         case "content_chunk":
             guard let content = event.data?["content"]?.stringValue else {
                 throw APIError.decoding("聊天正文事件缺少文本")
@@ -867,7 +881,7 @@ final class ChatStore {
         guard !messages.contains(where: { $0.id == run.assistantMessageId }) else { return }
         appendLocal(ChatMessage(
             localId: run.assistantMessageId, parentId: run.userMessageId,
-            role: .assistant, text: run.progress.text, status: status
+            role: .assistant, text: run.progress.text, reasoning: run.progress.reasoning, status: status
         ))
     }
 
@@ -877,6 +891,9 @@ final class ChatStore {
         updateLocal(id: run.assistantMessageId) {
             if run.progress.terminalStatus != nil || run.progress.text.utf8.starts(with: $0.text.utf8) {
                 $0.text = run.progress.text
+            }
+            if let reasoning = run.progress.reasoning, !reasoning.isEmpty {
+                $0.reasoning = reasoning
             }
             $0.status = status
             $0.errorMessage = run.progress.error
@@ -973,6 +990,7 @@ final class ChatStore {
            let status = serverMessageStatusById[payload.assistantMessageId],
            ["complete", "error", "incomplete", "cancelled"].contains(status) {
             payload.progress.text = server.text
+            payload.progress.reasoning = server.reasoning
             payload.progress.terminalStatus = status
             payload.progress.error = server.errorMessage
             payload.progress.promptInspect = server.promptInspect
@@ -1342,6 +1360,26 @@ final class ChatStore {
         } catch {
             toast = BBToastMessage("没删掉，稍后再试", isError: true)
         }
+    }
+
+    /// 删除指定消息及其之后的所有下游消息（截断分支/回滚上下文）。
+    func deleteFrom(_ message: ChatMessage) async {
+        guard !isStreaming, !isReconcilingRun, !isPreparingSend else { return }
+        do {
+            let deletedCount = try await transport.deleteMessagesFrom(conversationId: conversationId, messageId: message.id)
+            clearActiveRunIfMatching(messageId: message.id)
+            await refreshFromNetwork()
+            toast = BBToastMessage(deletedCount > 1 ? "已删除 \(deletedCount) 条消息" : "已删除")
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            toast = BBToastMessage("没删掉，稍后再试", isError: true)
+        }
+    }
+
+    /// 导入聊天记录后立即与服务端同步最新消息树。
+    func reloadAfterImport() async {
+        await refreshFromNetwork()
     }
 
     private func clearActiveRunIfMatching(messageId: String) {

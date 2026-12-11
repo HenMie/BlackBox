@@ -35,6 +35,8 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     let parentId: String?
     let role: Role
     var text: String
+    /// 思考/推理过程（来自 reasoning part 或流式 thinking_chunk；默认折叠展示）。
+    var reasoning: String?
     var images: [ImageRef]
     /// 贴纸消息的媒体引用(data-sticker part;渲染小图,与图片消息区分)。
     var stickerIds: [String]
@@ -57,6 +59,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         parentId = response.parentId
         role = response.role == "user" ? .user : .assistant
         text = response.textContent
+        reasoning = response.reasoningContent
         images = response.imageReferences.map { ImageRef(url: $0.url, mediaId: $0.mediaId) }
         stickerIds = response.stickerMediaIds
         localImageData = nil
@@ -92,6 +95,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         parentId: String?,
         role: Role,
         text: String,
+        reasoning: String? = nil,
         localImageData: Data? = nil,
         stickerIds: [String] = [],
         status: Status,
@@ -101,6 +105,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         self.parentId = parentId
         self.role = role
         self.text = text
+        self.reasoning = reasoning
         images = []
         self.stickerIds = stickerIds
         self.localImageData = localImageData

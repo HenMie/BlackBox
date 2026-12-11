@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import Networking
 import DesignSystem
 
@@ -438,6 +439,252 @@ struct MemoryRecallSheet: View {
         .tint(Color.bbAccent)
         .presentationSizing(.form)
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// 重命名当前对话（留空保存可恢复默认称呼）。
+struct RenameConversationSheet: View {
+    let initialTitle: String?
+    let characterName: String
+    var onSave: (String) async -> String?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+    @FocusState private var isFocused: Bool
+
+    init(
+        initialTitle: String?,
+        characterName: String,
+        onSave: @escaping (String) async -> String?
+    ) {
+        self.initialTitle = initialTitle
+        self.characterName = characterName
+        self.onSave = onSave
+        _title = State(initialValue: initialTitle ?? "")
+    }
+
+    private var trimmedTitle: String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasChanges: Bool {
+        trimmedTitle != (initialTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("给这段对话起一个标题；留空保存将恢复默认显示「\(characterName)」。")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+
+                TextField("对话标题（可选）", text: $title)
+                    .focused($isFocused)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        if hasChanges && !isSaving { Task { await submit() } }
+                    }
+                    .disabled(isSaving)
+                    .font(.bbMessage)
+                    .foregroundStyle(Color.bbInk)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 48)
+                    .bbCardSurface(cornerRadius: 12)
+
+                if let errorMessage {
+                    BBInlineError(errorMessage)
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle("重命名对话")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .disabled(isSaving)
+                        .accessibilityLabel("取消")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await submit() }
+                    } label: {
+                        if isSaving {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("保存").fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(!hasChanges || isSaving)
+                }
+            }
+            .onAppear { isFocused = true }
+        }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.medium])
+        .interactiveDismissDisabled(isSaving || hasChanges)
+    }
+
+    private func submit() async {
+        guard !isSaving, hasChanges else { return }
+        isSaving = true
+        errorMessage = nil
+        defer { isSaving = false }
+        if let error = await onSave(trimmedTitle) {
+            errorMessage = error
+        } else {
+            dismiss()
+        }
+    }
+}
+
+/// 从本地文件导入历史聊天记录（支持 SillyTavern `.jsonl` 与 LobeHub `.json`）。
+struct ChatImportSheet: View {
+    enum Format: String, CaseIterable, Identifiable {
+        case sillytavern
+        case lobehub
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .sillytavern: "SillyTavern (.jsonl)"
+            case .lobehub: "LobeHub (.json)"
+            }
+        }
+
+        var expectedExtension: String {
+            switch self {
+            case .sillytavern: "jsonl"
+            case .lobehub: "json"
+            }
+        }
+
+        var helperText: String {
+            switch self {
+            case .sillytavern: "选择 SillyTavern 导出的 .jsonl 聊天记录文件，导入后会追加到当前对话中。"
+            case .lobehub: "选择 LobeHub 导出的 .json 聊天记录文件，导入后会追加到当前对话中。"
+            }
+        }
+    }
+
+    var onImport: (String, Data, String) async -> String?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var format: Format = .sillytavern
+    @State private var showFilePicker = false
+    @State private var isImporting = false
+    @State private var errorMessage: String?
+
+    private static var supportedTypes: [UTType] {
+        var types: [UTType] = [.json, .plainText, .data]
+        if let jsonl = UTType(filenameExtension: "jsonl") {
+            types.insert(jsonl, at: 0)
+        }
+        return types
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("导入格式")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                    Picker("导入格式", selection: $format) {
+                        ForEach(Format.allCases) { item in
+                            Text(item.title).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(isImporting)
+                }
+
+                Text(format.helperText)
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+
+                if let errorMessage {
+                    BBInlineError(errorMessage)
+                }
+
+                BBPrimaryButton(
+                    isImporting ? "正在导入…" : "选择文件并导入",
+                    isLoading: isImporting,
+                    isDisabled: isImporting
+                ) {
+                    errorMessage = nil
+                    showFilePicker = true
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle("导入聊天记录")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .disabled(isImporting)
+                        .accessibilityLabel("关闭")
+                }
+            }
+            .fileImporter(
+                isPresented: $showFilePicker,
+                allowedContentTypes: Self.supportedTypes,
+                allowsMultipleSelection: false
+            ) { result in
+                handlePickedFile(result)
+            }
+        }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.medium])
+        .interactiveDismissDisabled(isImporting)
+    }
+
+    private func handlePickedFile(_ result: Result<[URL], any Error>) {
+        switch result {
+        case let .success(urls):
+            guard let url = urls.first else { return }
+            let ext = url.pathExtension.lowercased()
+            if ext != format.expectedExtension {
+                errorMessage = "请选择 .\(format.expectedExtension) 格式的文件"
+                return
+            }
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let data = try Data(contentsOf: url)
+                guard !data.isEmpty else {
+                    errorMessage = "所选文件为空，请重新选择"
+                    return
+                }
+                let filename = url.lastPathComponent
+                Task {
+                    isImporting = true
+                    defer { isImporting = false }
+                    if let error = await onImport(format.rawValue, data, filename) {
+                        errorMessage = error
+                    } else {
+                        dismiss()
+                    }
+                }
+            } catch {
+                errorMessage = "无法读取所选文件，请重试"
+            }
+        case let .failure(error):
+            if (error as NSError).code != NSUserCancelledError {
+                errorMessage = "未选择文件，请重试"
+            }
+        }
     }
 }
 

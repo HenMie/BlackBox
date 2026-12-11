@@ -39,6 +39,8 @@ protocol ChatTransporting: Sendable {
     ) async throws -> Components.Schemas.StoredMessageResponse
     func deleteMessage(conversationId: String, messageId: String) async throws
     @discardableResult
+    func deleteMessagesFrom(conversationId: String, messageId: String) async throws -> Int
+    @discardableResult
     func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String
 }
 
@@ -116,6 +118,11 @@ struct BlackBoxChatTransport: ChatTransporting {
 
     func deleteMessage(conversationId: String, messageId: String) async throws {
         try await client.deleteMessage(conversationId: conversationId, messageId: messageId)
+    }
+
+    @discardableResult
+    func deleteMessagesFrom(conversationId: String, messageId: String) async throws -> Int {
+        try await client.deleteMessagesFrom(conversationId: conversationId, messageId: messageId)
     }
 
     @discardableResult

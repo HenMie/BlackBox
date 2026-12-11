@@ -10,12 +10,19 @@ import DesignSystem
 struct PromptTemplateDetailView: View {
     @State var store: PromptTemplateDetailStore
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editMode: EditMode = .inactive
     @State private var blockEditTarget: BlockEditTarget?
     @State private var deleteBlockTarget: PromptBlockSummary?
     @State private var showPreview = false
     @State private var isDuplicating = false
+    @State private var showRenameTemplate = false
+    @State private var renameDraft = ""
+    @State private var renameError: String?
+    @State private var isRenaming = false
+    @State private var showDeleteTemplateConfirm = false
+    @State private var isDeletingTemplate = false
 
     /// 段落弹层的目标：新增 / 编辑既有段落 / 只读查看默认模板段落。
     private enum BlockEditTarget: Identifiable {
@@ -71,6 +78,22 @@ struct PromptTemplateDetailView: View {
             }
             .sheet(isPresented: $showPreview) {
                 RenderedPromptPreviewSheet(store: store)
+            }
+            .sheet(isPresented: $showRenameTemplate) {
+                renameTemplateSheet
+            }
+            .alert("删除这个模板？", isPresented: $showDeleteTemplateConfirm) {
+                Button("删除", role: .destructive) {
+                    Task {
+                        isDeletingTemplate = true
+                        let deleted = await store.deleteTemplate()
+                        isDeletingTemplate = false
+                        if deleted { dismiss() }
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("删除「\(store.template?.name ?? "")」后无法恢复；若仍有伙伴绑定此模板，请先切换它们的表达风格。")
             }
             .alert("删除段落？", isPresented: Binding(
                 get: { deleteBlockTarget != nil },
@@ -333,8 +356,88 @@ struct PromptTemplateDetailView: View {
                 .accessibilityLabel("新增段落")
                 .disabled(store.isMutating)
                 .keyboardShortcut("n", modifiers: .command)
+
+                Menu {
+                    Button {
+                        renameDraft = store.template?.name ?? ""
+                        renameError = nil
+                        showRenameTemplate = true
+                    } label: {
+                        Label("重命名模板", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        showDeleteTemplateConfirm = true
+                    } label: {
+                        Label("删除模板", systemImage: "trash")
+                    }
+                } label: {
+                    if isDeletingTemplate {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                .accessibilityLabel("更多模板操作")
+                .disabled(store.isMutating || isDeletingTemplate)
             }
         }
+    }
+
+    private var renameTemplateSheet: some View {
+        let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let unchanged = trimmed == (store.template?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                TextField("模板名称", text: $renameDraft)
+                    .submitLabel(.done)
+                    .disabled(isRenaming)
+                    .font(.bbMessage)
+                    .foregroundStyle(Color.bbInk)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 48)
+                    .bbCardSurface(cornerRadius: 12)
+
+                if let renameError {
+                    BBInlineError(renameError)
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .navigationTitle("重命名模板")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { showRenameTemplate = false }
+                        .disabled(isRenaming)
+                        .accessibilityLabel("取消")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task {
+                            isRenaming = true
+                            renameError = await store.renameTemplate(to: trimmed)
+                            isRenaming = false
+                            if renameError == nil {
+                                showRenameTemplate = false
+                            }
+                        }
+                    } label: {
+                        if isRenaming {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("保存").fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(trimmed.isEmpty || unchanged || isRenaming)
+                }
+            }
+        }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.height(240), .medium])
+        .interactiveDismissDisabled(isRenaming)
     }
 }
 
