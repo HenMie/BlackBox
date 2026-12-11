@@ -61,9 +61,9 @@
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell backup_cron",
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler_lock"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 4,
+      "commit_sha": "75a43fc1"
     },
     {
       "id": "EVO-RUST-04",
