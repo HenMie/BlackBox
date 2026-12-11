@@ -164,9 +164,9 @@
       "verification": [
         "make test-ios"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 8,
+      "commit_sha": "01313e36"
     },
     {
       "id": "EVO-IOS-04",

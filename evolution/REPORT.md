@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T07:06:54+08:00`
-- **Generations Logged**: `8` (`BASELINE`: 1, `KEEP`: 7, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`746.21`** / `1000.00` (**`+453.08`**)
+- **Generated**: `2026-12-12T07:39:12+08:00`
+- **Generations Logged**: `9` (`BASELINE`: 1, `KEEP`: 8, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`772.54`** / `1000.00` (**`+479.41`**)
 - **Mechanical Invariants**: **`20/34`** passing (`P0=1`, `P1=10`, `P2=3`)
-- **Backlog Closure**: **`7/13`** verified closed (6 remaining)
+- **Backlog Closure**: **`8/13`** verified closed (5 remaining)
 
 ## Generation Ledger
 
@@ -18,6 +18,7 @@
 | 5 | `EVO-RUST-05` | `rust-reliability` | **KEEP** | 662.28 | +36.53 | 15/34 | 781 | `77f7b460` | Wired shared restore_hindsight_bank_archives into async /data/restore, enforced BoundedGzipReader & entry/byte decompression bomb caps across restore_archive, removed dead empty rust/crates/memory-rag |
 | 6 | `EVO-IOS-01` | `ios-core` | **KEEP** | 702.27 | +39.99 | 18/34 | 783 | `632fba35` | Retain UsageStore via @State; fix ChatStore cancel fallback self-cancellation, lifecycle race, and FIFO queue drain; add explicit bark_url: null clearing end-to-end across iOS/OpenAPI/Rust auth.rs; isolate secondary profile edits and reorder default-identity save to prevent 422 split-brain (Critic REJECT->PASS; 248/248 iOS BlackBoxTests + 34/34 Networking SPM + 625/625 Rust tests). |
 | 7 | `EVO-IOS-02` | `ios-core` | **KEEP** | 746.21 | +43.94 | 20/34 | 783 | `4640ff46` | Moved Backup/ChatImport file I/O off MainActor; hardened BackupStore export filename sanitization & temp-dir containment; added ChatTree.activePath cycle guards; fenced pagination & ChatStore.loadEarlierIfNeeded catch blocks by generation/owner; serialized switchBranch sync tasks & eliminated force unwraps; surfaced Keychain clear error on signOutLocally (Critic REJECT->PASS; 261/261 iOS BlackBoxTests, 0 warnings). |
+| 8 | `EVO-IOS-03` | `ios-core` | **KEEP** | 772.54 | +26.33 | 20/34 | 783 | `01313e36` | Surfaced & searched custom conversation titles; fixed Discover deep-link .task(id:) self-cancellation via .onChange + coalesced DiscoverStore refresh & Moments characterId routing; fixed ConversationListStore delete cascade with strict ownerUserId scoping & rollback; wired CharacterDetailView onCharacterDeleted; fixed ChatView haptic, ConversationTimeFormatter/UsageView timeZone, disabled preset filtering, and secondary identity display (Critic REJECT->PASS; 277/277 iOS BlackBoxTests, 0 warnings). |
 
 ## Backlog Status
 
@@ -30,7 +31,7 @@
 | `EVO-RUST-05` | `P1` | `rust-reliability` | **done** | 5 | `77f7b460` | Restore Hindsight banks in async /data/restore, add archive decompression bomb limits, remove dead empty memory-rag crate |
 | `EVO-IOS-01` | `P0` | `ios-core` | **done** | 6 | `632fba35` | Fix UsageView stuck loading skeleton, ChatStore cancel-reconcile queue trap, Bark URL clear privacy bug, and secondary-identity username overwrite |
 | `EVO-IOS-02` | `P0` | `ios-core` | **done** | 7 | `4640ff46` | Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races |
-| `EVO-IOS-03` | `P1` | `ios-core` | **open** | - | - | Surface renamed conversation titles, fix Discover stale cache & Moments deep link characterId, fix conversation delete cleanup & haptics/timezone |
+| `EVO-IOS-03` | `P1` | `ios-core` | **done** | 8 | `01313e36` | Surface renamed conversation titles, fix Discover stale cache & Moments deep link characterId, fix conversation delete cleanup & haptics/timezone |
 | `EVO-IOS-04` | `P1` | `ios-ux-a11y` | **open** | - | - | Resolve Moments iPhone textClipped residual, fix SocialAcceptanceTests month picker, fix FullscreenImageView Reduce Transparency & BBAvatar WCAG AA contrast, localize English 4xx errors |
 | `EVO-WEB-01` | `P0` | `web-admin-ops` | **open** | - | - | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
 | `EVO-WEB-02` | `P1` | `web-admin-ops` | **open** | - | - | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
