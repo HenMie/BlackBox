@@ -19,9 +19,9 @@
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell storage_key",
         "make clippy"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 2,
+      "commit_sha": "b366bcc6"
     },
     {
       "id": "EVO-RUST-02",

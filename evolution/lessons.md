@@ -27,3 +27,7 @@
 ### L-006: `blackbox-migrate` Embeds Migrations at Compile Time
 - **Observed**: Per `AGENTS.md`, `sqlx::migrate!` embeds migration files at compile time.
 - **Rule**: If adding a SQLx migration, run `touch rust/crates/migrate/src/main.rs` before `make dev-migrate`.
+
+### L-007: Centralize Security Validators & Enforce Mixed-Owner Preflight (Gen 2 Critic Catch) (2026-12-12T05:25:18+08:00)
+- **Observed**: Initial Gen 2 duplicated path hygiene guards across callers while leaving shared `validate_media_upload_same_user_storage_path` weaker than callers, and missed mixed-owner `media_assets` when `data.json` omitted `user`.
+- **Rule**: Always harden the single shared security validator at its root so every caller (`serve_media_file`, `delete_media_upload`, `stickers::auto_tag`, `restore_archive`) automatically inherits identical guarantees.

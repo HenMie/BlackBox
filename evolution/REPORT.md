@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T05:00:44+08:00`
-- **Generations Logged**: `2` (`BASELINE`: 1, `KEEP`: 1, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`337.26`** / `1000.00` (**`+44.13`**)
-- **Mechanical Invariants**: **`8/34`** passing (`P0=10`, `P1=12`, `P2=4`)
-- **Backlog Closure**: **`1/13`** verified closed (12 remaining)
+- **Generated**: `2026-12-12T05:25:18+08:00`
+- **Generations Logged**: `3` (`BASELINE`: 1, `KEEP`: 2, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`390.05`** / `1000.00` (**`+96.92`**)
+- **Mechanical Invariants**: **`11/34`** passing (`P0=7`, `P1=12`, `P2=4`)
+- **Backlog Closure**: **`2/13`** verified closed (11 remaining)
 
 ## Generation Ledger
 
@@ -12,12 +12,13 @@
 |---:|---|---|---|---:|---:|---|---:|---|---|
 | 0 | `BASELINE` | `all` | **BASELINE** | 293.13 | +0.00 | 3/34 | 680 | `c85e64ba` | Initial Gen 0 baseline before EvoLoop practice (3/34 invariants, 680 passed / 2 failed tests) |
 | 1 | `EVO-RUST-02` | `rust-security` | **KEEP** | 337.26 | +44.13 | 8/34 | 737 | `56e8a294` | Hardened provider SSRF (IPv4-mapped IPv6/.local/.localhost), moved Gemini probe key to header + redaction, disabled Bark redirects + 502 mapping, bounded Hindsight timeouts/wait + resource_id validation, audited legacy preset decrypt |
+| 2 | `EVO-RUST-01` | `rust-security` | **KEEP** | 390.05 | +52.79 | 11/34 | 746 | `b366bcc6` | Enforced same-user storage_key confinement across restore/import, media::serve_media_file, and stickers::auto_tag (bounded reads, symlink/traversal rejection); refined via Adversarial Critic catch |
 
 ## Backlog Status
 
 | ID | Severity | Island | Status | Gen | Commit | Title |
 |---|---|---|---|---:|---|---|
-| `EVO-RUST-01` | `P0` | `rust-security` | **open** | - | - | Enforce same-user storage_key confinement on restore/import, media serve, and sticker auto-tag |
+| `EVO-RUST-01` | `P0` | `rust-security` | **done** | 2 | `b366bcc6` | Enforce same-user storage_key confinement on restore/import, media serve, and sticker auto-tag |
 | `EVO-RUST-02` | `P0` | `rust-security` | **done** | 1 | `56e8a294` | Harden SSRF checks, disable redirects/add timeouts on Bark & Hindsight, stop Gemini key leakage in errors, audit legacy preset decrypt |
 | `EVO-RUST-03` | `P0` | `rust-reliability` | **open** | - | - | Fix backup cron distributed lock key (prevent 1440 backups/day) and unbounded iteration_summaries memory leak |
 | `EVO-RUST-04` | `P1` | `rust-reliability` | **open** | - | - | Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors |
@@ -38,9 +39,9 @@
 | **PASS** | `P0` | `web-admin-ops` | `platform.admin_only_web_routes` | frontend/src/app contains strictly admin/auth/system routes (zero consumer routes) |
 | **PASS** | `P0` | `infra-e2e-ci` | `platform.openapi_three_way_sync` | OpenAPI snapshots match structurally across docs, ios/Contracts, and Networking SPM |
 | **PASS** | `P2` | `ios-ux-a11y` | `platform.no_tilde_token_prefix` | Token UI values never prefix numeric counts with '~' (AGENTS.md) |
-| **FAIL** | `P0` | `rust-security` | `security.rust_sticker_storage_confinement` | stickers::auto_tag must resolve media through confined storage resolver, never raw PathBuf::join |
-| **FAIL** | `P0` | `rust-security` | `security.rust_media_serve_same_user_check` | media::serve_media_file enforces validate_media_upload_same_user_storage_path |
-| **FAIL** | `P0` | `rust-security` | `security.rust_import_storage_key_validation` | Restore/import rejects cross-tenant or traversal media_assets.storage_key values |
+| **PASS** | `P0` | `rust-security` | `security.rust_sticker_storage_confinement` | stickers::auto_tag must resolve media through confined storage resolver, never raw PathBuf::join |
+| **PASS** | `P0` | `rust-security` | `security.rust_media_serve_same_user_check` | media::serve_media_file enforces validate_media_upload_same_user_storage_path |
+| **PASS** | `P0` | `rust-security` | `security.rust_import_storage_key_validation` | Restore/import rejects cross-tenant or traversal media_assets.storage_key values |
 | **PASS** | `P0` | `rust-security` | `security.rust_provider_ssrf_hardening` | provider-gateway validation blocks IPv4-mapped IPv6 and .localhost/.local hosts |
 | **PASS** | `P0` | `rust-security` | `security.rust_no_gemini_query_key_leak` | Gemini provider validation sends key via header (x-goog-api-key), never ?key= URL query param |
 | **PASS** | `P0` | `rust-security` | `security.rust_bark_no_bare_client` | Bark push HTTP clients disable redirects and enforce timeouts (zero bare reqwest::Client::new()) |
