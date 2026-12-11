@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T06:41:15+08:00`
-- **Generations Logged**: `7` (`BASELINE`: 1, `KEEP`: 6, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`702.27`** / `1000.00` (**`+409.14`**)
-- **Mechanical Invariants**: **`18/34`** passing (`P0=3`, `P1=10`, `P2=3`)
-- **Backlog Closure**: **`6/13`** verified closed (7 remaining)
+- **Generated**: `2026-12-12T07:06:54+08:00`
+- **Generations Logged**: `8` (`BASELINE`: 1, `KEEP`: 7, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`746.21`** / `1000.00` (**`+453.08`**)
+- **Mechanical Invariants**: **`20/34`** passing (`P0=1`, `P1=10`, `P2=3`)
+- **Backlog Closure**: **`7/13`** verified closed (6 remaining)
 
 ## Generation Ledger
 
@@ -17,6 +17,7 @@
 | 4 | `EVO-RUST-03` | `rust-reliability` | **KEEP** | 625.75 | +23.41 | 14/34 | 773 | `75a43fc1` | Fixed daily backup cron lock key to deterministic UTC midnight with 25h default TTL, bounded daemon iteration_summaries to O(1), and reused/closed PgPool cleanly |
 | 5 | `EVO-RUST-05` | `rust-reliability` | **KEEP** | 662.28 | +36.53 | 15/34 | 781 | `77f7b460` | Wired shared restore_hindsight_bank_archives into async /data/restore, enforced BoundedGzipReader & entry/byte decompression bomb caps across restore_archive, removed dead empty rust/crates/memory-rag |
 | 6 | `EVO-IOS-01` | `ios-core` | **KEEP** | 702.27 | +39.99 | 18/34 | 783 | `632fba35` | Retain UsageStore via @State; fix ChatStore cancel fallback self-cancellation, lifecycle race, and FIFO queue drain; add explicit bark_url: null clearing end-to-end across iOS/OpenAPI/Rust auth.rs; isolate secondary profile edits and reorder default-identity save to prevent 422 split-brain (Critic REJECT->PASS; 248/248 iOS BlackBoxTests + 34/34 Networking SPM + 625/625 Rust tests). |
+| 7 | `EVO-IOS-02` | `ios-core` | **KEEP** | 746.21 | +43.94 | 20/34 | 783 | `4640ff46` | Moved Backup/ChatImport file I/O off MainActor; hardened BackupStore export filename sanitization & temp-dir containment; added ChatTree.activePath cycle guards; fenced pagination & ChatStore.loadEarlierIfNeeded catch blocks by generation/owner; serialized switchBranch sync tasks & eliminated force unwraps; surfaced Keychain clear error on signOutLocally (Critic REJECT->PASS; 261/261 iOS BlackBoxTests, 0 warnings). |
 
 ## Backlog Status
 
@@ -28,7 +29,7 @@
 | `EVO-RUST-04` | `P1` | `rust-reliability` | **done** | 3 | `72a84792` | Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors |
 | `EVO-RUST-05` | `P1` | `rust-reliability` | **done** | 5 | `77f7b460` | Restore Hindsight banks in async /data/restore, add archive decompression bomb limits, remove dead empty memory-rag crate |
 | `EVO-IOS-01` | `P0` | `ios-core` | **done** | 6 | `632fba35` | Fix UsageView stuck loading skeleton, ChatStore cancel-reconcile queue trap, Bark URL clear privacy bug, and secondary-identity username overwrite |
-| `EVO-IOS-02` | `P0` | `ios-core` | **open** | - | - | Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races |
+| `EVO-IOS-02` | `P0` | `ios-core` | **done** | 7 | `4640ff46` | Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races |
 | `EVO-IOS-03` | `P1` | `ios-core` | **open** | - | - | Surface renamed conversation titles, fix Discover stale cache & Moments deep link characterId, fix conversation delete cleanup & haptics/timezone |
 | `EVO-IOS-04` | `P1` | `ios-ux-a11y` | **open** | - | - | Resolve Moments iPhone textClipped residual, fix SocialAcceptanceTests month picker, fix FullscreenImageView Reduce Transparency & BBAvatar WCAG AA contrast, localize English 4xx errors |
 | `EVO-WEB-01` | `P0` | `web-admin-ops` | **open** | - | - | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
@@ -58,10 +59,10 @@
 | **FAIL** | `P1` | `rust-reliability` | `reliability.rust_restore_hindsight_and_bomb_cap` | Async /data/restore imports Hindsight banks and restore_archive enforces decompression limits |
 | **PASS** | `P2` | `rust-reliability` | `reliability.rust_no_dead_memory_rag_dir` | Dead empty directory rust/crates/memory-rag is removed |
 | **PASS** | `P0` | `ios-core` | `ios.usage_view_state_retention` | UsageView retains UsageStore via @State (never recreated on parent re-render) |
-| **FAIL** | `P0` | `ios-core` | `ios.chat_tree_cycle_guard` | ChatTree.activePath guards against parent reference cycles |
+| **PASS** | `P0` | `ios-core` | `ios.chat_tree_cycle_guard` | ChatTree.activePath guards against parent reference cycles |
 | **PASS** | `P0` | `ios-core` | `ios.bark_clear_explicit_null` | BlackBoxClient.updateMe supports explicit JSON null for clearing bark_url |
 | **PASS** | `P0` | `ios-core` | `ios.profile_edit_default_identity_guard` | ProfileEditView only updates auth/me username when editing the default identity |
-| **FAIL** | `P0` | `ios-core` | `ios.backup_store_safe_filenames` | BackupStore eliminates rawName! force unwrap and sanitizes path-traversal filenames |
+| **PASS** | `P0` | `ios-core` | `ios.backup_store_safe_filenames` | BackupStore eliminates rawName! force unwrap and sanitizes path-traversal filenames |
 | **FAIL** | `P1` | `ios-ux-a11y` | `ios.bbavatar_wcag_aa_contrast` | BBAvatar fallback initials achieve >= 4.5:1 WCAG AA contrast on bbBackground and bbCard (light & dark) |
 | **FAIL** | `P1` | `ios-ux-a11y` | `ios.social_acceptance_month_picker_synced` | SocialAcceptanceTests uses pickerWheels matching DiaryListView month selector |
 | **FAIL** | `P1` | `ios-ux-a11y` | `ios.fullscreen_image_accessibility` | FullscreenImageView respects Reduce Transparency (visible close control) and Reduce Motion |
