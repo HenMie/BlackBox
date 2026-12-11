@@ -10,12 +10,48 @@
 //! - 后续购入 APNs 证书:在此加 `send_apns` 分支与 users.device_token
 //!   列即可,调用方(事件便捷函数)签名不变。
 
+use std::time::Duration;
+
 use chrono::NaiveDate;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 /// Bark 地址长度上限(与 auth 侧校验一致)。
 pub(crate) const BARK_URL_MAX_LEN: usize = 500;
+
+/// Hardened Bark client timeouts (connect + request).
+pub const BARK_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const BARK_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Hardened Bark HTTP client builder: disables redirects (SSRF defense)
+/// and enforces explicit connect + request timeouts.
+pub fn bark_http_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(BARK_CONNECT_TIMEOUT)
+        .timeout(BARK_REQUEST_TIMEOUT)
+}
+
+pub fn build_bark_http_client() -> Result<reqwest::Client, reqwest::Error> {
+    bark_http_client_builder().build()
+}
+
+pub(crate) async fn post_bark_push(
+    client: &reqwest::Client,
+    base: &str,
+    device_key: &str,
+    title: &str,
+    body: &str,
+    deep_link: Option<&str>,
+) -> Result<reqwest::StatusCode, reqwest::Error> {
+    let payload = bark_push_payload(device_key, title, body, deep_link);
+    let response = client
+        .post(format!("{base}/push"))
+        .json(&payload)
+        .send()
+        .await?;
+    Ok(response.status())
+}
 
 /// 点击通知跳回 BlackBox 设置页的 Deep Link（用于测试推送）。
 pub(crate) const SETTINGS_DEEP_LINK: &str = "blackbox://settings";
@@ -153,19 +189,23 @@ pub(crate) async fn send_bark_best_effort(
             return;
         }
     };
-    let payload = bark_push_payload(&device_key, title, body, deep_link);
-    let result = reqwest::Client::new()
-        .post(format!("{base}/push"))
-        .json(&payload)
-        .send()
-        .await;
-    match result {
-        Ok(response) if response.status().is_success() => {}
-        Ok(response) => {
-            eprintln!("bark push failed: http {} from {base}", response.status());
+    let client = match build_bark_http_client() {
+        Ok(client) => client,
+        Err(error) => {
+            eprintln!(
+                "bark push failed: client unavailable: {}",
+                error.without_url()
+            );
+            return;
+        }
+    };
+    match post_bark_push(&client, &base, &device_key, title, body, deep_link).await {
+        Ok(status) if status.is_success() => {}
+        Ok(status) => {
+            eprintln!("bark push failed: http {status} from {base}");
         }
         Err(error) => {
-            eprintln!("bark push failed: {error}");
+            eprintln!("bark push failed: {}", error.without_url());
         }
     }
 }
@@ -328,5 +368,85 @@ mod tests {
         let long = "字".repeat(80);
         assert_eq!(excerpt(&long, 60).chars().count(), 60);
         assert_eq!(excerpt("短句", 60), "短句");
+    }
+
+    #[tokio::test]
+    async fn bark_push_client_does_not_follow_redirects() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use axum::{
+            Router,
+            http::{HeaderValue, StatusCode, header},
+            response::IntoResponse,
+            routing::any,
+        };
+        use tokio::net::TcpListener;
+
+        let target_hits = Arc::new(AtomicUsize::new(0));
+        let target_hits_for_route = Arc::clone(&target_hits);
+        let target_router = Router::new().fallback(any(move || {
+            let hits = Arc::clone(&target_hits_for_route);
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                StatusCode::OK
+            }
+        }));
+        let target_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind target server");
+        let target_addr = target_listener.local_addr().expect("target addr");
+        let target_task = tokio::spawn(async move {
+            let _ = axum::serve(target_listener, target_router).await;
+        });
+
+        let redirect_location = format!("http://{target_addr}/internal");
+        let redirect_router = Router::new().fallback(any(move || {
+            let location = redirect_location.clone();
+            async move {
+                (
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [(
+                        header::LOCATION,
+                        HeaderValue::from_str(&location).expect("valid location header"),
+                    )],
+                )
+                    .into_response()
+            }
+        }));
+        let redirect_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind redirect server");
+        let redirect_addr = redirect_listener.local_addr().expect("redirect addr");
+        let redirect_task = tokio::spawn(async move {
+            let _ = axum::serve(redirect_listener, redirect_router).await;
+        });
+
+        let client = super::bark_http_client_builder()
+            .no_proxy()
+            .build()
+            .expect("hardened bark client");
+        let status = super::post_bark_push(
+            &client,
+            &format!("http://{redirect_addr}"),
+            "device-key",
+            "title",
+            "body",
+            None,
+        )
+        .await
+        .expect("redirect response should return without following");
+
+        redirect_task.abort();
+        target_task.abort();
+
+        assert_eq!(status, reqwest::StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            target_hits.load(Ordering::SeqCst),
+            0,
+            "hardened Bark client must never follow redirects to internal targets"
+        );
     }
 }

@@ -160,9 +160,8 @@ pub async fn run_maintenance(
         .ok_or_else(|| ApiError::internal("database pool not configured"))?;
     let queue = build_queue(config, state)?;
     social_tasks::recover_expired_claims(pool, Utc::now()).await?;
-    let notification_client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(30))
+    let notification_client = crate::notify::bark_http_client_builder()
+        .timeout(StdDuration::from_secs(30))
         .build()
         .map_err(|_| ApiError::internal("Notification HTTP client unavailable"))?;
     crate::social_notifications::run_once(

@@ -1064,6 +1064,35 @@ pub struct BarkTestResponse {
     pub ok: bool,
 }
 
+fn bark_bad_gateway(detail: impl Into<String>) -> ApiError {
+    ApiError {
+        status: StatusCode::BAD_GATEWAY,
+        detail: detail.into(),
+        code: None,
+    }
+}
+
+async fn send_test_bark_with_client(
+    client: &reqwest::Client,
+    base: &str,
+    device_key: &str,
+) -> Result<BarkTestResponse, ApiError> {
+    let status = crate::notify::post_bark_push(
+        client,
+        base,
+        device_key,
+        "BlackBox 测试推送",
+        "推送配置成功，点按通知可直达黑匣子设置页",
+        Some(crate::notify::SETTINGS_DEEP_LINK),
+    )
+    .await
+    .map_err(|_| bark_bad_gateway("Bark gateway unreachable"))?;
+    if !status.is_success() {
+        return Err(bark_bad_gateway("Bark gateway rejected the push"));
+    }
+    Ok(BarkTestResponse { ok: true })
+}
+
 /// 发一条测试 Bark 推送(配置页闭环):未配置 / 未启用 409,
 /// 地址非法 422,网关失败 502。
 #[utoipa::path(
@@ -1096,25 +1125,10 @@ pub async fn test_bark(
     }
     let (base, device_key) =
         crate::notify::split_bark_url(&url).map_err(ApiError::unprocessable)?;
-    let payload = crate::notify::bark_push_payload(
-        &device_key,
-        "BlackBox 测试推送",
-        "推送配置成功，点按通知可直达黑匣子设置页",
-        Some(crate::notify::SETTINGS_DEEP_LINK),
-    );
-    let response = reqwest::Client::new()
-        .post(format!("{base}/push"))
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|_| ApiError::internal("Bark gateway unreachable"))?;
-    if !response.status().is_success() {
-        return Err(ApiError::internal(format!(
-            "Bark gateway returned {}",
-            response.status()
-        )));
-    }
-    Ok(Json(BarkTestResponse { ok: true }))
+    let client = crate::notify::build_bark_http_client()
+        .map_err(|_| ApiError::internal("Bark HTTP client unavailable"))?;
+    let response = send_test_bark_with_client(&client, &base, &device_key).await?;
+    Ok(Json(response))
 }
 
 #[utoipa::path(
@@ -1300,5 +1314,148 @@ mod tests {
         assert_eq!(settings.font_scale, "md");
         assert_eq!(settings.chat_timestamp_format, "time_only");
         assert_eq!(settings.theme_preset, "warm_gold");
+    }
+
+    #[tokio::test]
+    async fn test_bark_does_not_follow_redirects_and_returns_502() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+
+        use axum::{
+            Router,
+            http::{HeaderValue, header},
+            response::IntoResponse,
+            routing::any,
+        };
+        use tokio::net::TcpListener;
+
+        let target_hits = Arc::new(AtomicUsize::new(0));
+        let target_hits_route = Arc::clone(&target_hits);
+        let target_router = Router::new().fallback(any(move || {
+            let hits = Arc::clone(&target_hits_route);
+            async move {
+                hits.fetch_add(1, Ordering::SeqCst);
+                StatusCode::OK
+            }
+        }));
+        let target_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind target");
+        let target_addr = target_listener.local_addr().expect("target addr");
+        let target_task = tokio::spawn(async move {
+            let _ = axum::serve(target_listener, target_router).await;
+        });
+
+        let redirect_location = format!("http://{target_addr}/secret");
+        let redirect_router = Router::new().fallback(any(move || {
+            let location = redirect_location.clone();
+            async move {
+                (
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [(
+                        header::LOCATION,
+                        HeaderValue::from_str(&location).expect("valid location"),
+                    )],
+                )
+                    .into_response()
+            }
+        }));
+        let redirect_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind redirect");
+        let redirect_addr = redirect_listener.local_addr().expect("redirect addr");
+        let redirect_task = tokio::spawn(async move {
+            let _ = axum::serve(redirect_listener, redirect_router).await;
+        });
+
+        let client = crate::notify::bark_http_client_builder()
+            .no_proxy()
+            .build()
+            .expect("hardened bark client");
+        let err = send_test_bark_with_client(
+            &client,
+            &format!("http://{redirect_addr}"),
+            "test-device-key",
+        )
+        .await
+        .expect_err("307 redirect must fail as 502 without following");
+
+        redirect_task.abort();
+        target_task.abort();
+
+        assert_eq!(err.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(err.detail, "Bark gateway rejected the push");
+        assert_eq!(
+            target_hits.load(Ordering::SeqCst),
+            0,
+            "test_bark must never follow redirects"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_bark_returns_502_on_upstream_http_and_transport_errors() {
+        use axum::{Router, routing::any};
+        use tokio::net::TcpListener;
+
+        let failing_router = Router::new().fallback(any(|| async {
+            (StatusCode::INTERNAL_SERVER_ERROR, "internal-secret-trace")
+        }));
+        let failing_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind failing server");
+        let failing_addr = failing_listener.local_addr().expect("failing addr");
+        let failing_task = tokio::spawn(async move {
+            let _ = axum::serve(failing_listener, failing_router).await;
+        });
+
+        let client = crate::notify::bark_http_client_builder()
+            .no_proxy()
+            .build()
+            .expect("hardened bark client");
+        let http_err = send_test_bark_with_client(
+            &client,
+            &format!("http://{failing_addr}"),
+            "test-device-key",
+        )
+        .await
+        .expect_err("upstream 500 should return 502");
+        failing_task.abort();
+
+        assert_eq!(http_err.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(http_err.detail, "Bark gateway rejected the push");
+        assert!(!http_err.detail.contains("internal-secret-trace"));
+
+        let closed_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind closed port");
+        let closed_addr = closed_listener.local_addr().expect("closed addr");
+        drop(closed_listener);
+
+        let transport_err = send_test_bark_with_client(
+            &client,
+            &format!("http://{closed_addr}"),
+            "test-device-key",
+        )
+        .await
+        .expect_err("unreachable Bark upstream should return 502");
+        assert_eq!(transport_err.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(transport_err.detail, "Bark gateway unreachable");
+        assert!(!transport_err.detail.contains("127.0.0.1"));
+
+        let ok_router = Router::new().fallback(any(|| async { StatusCode::OK }));
+        let ok_listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ok server");
+        let ok_addr = ok_listener.local_addr().expect("ok addr");
+        let ok_task = tokio::spawn(async move {
+            let _ = axum::serve(ok_listener, ok_router).await;
+        });
+
+        let ok =
+            send_test_bark_with_client(&client, &format!("http://{ok_addr}"), "test-device-key")
+                .await
+                .expect("200 OK upstream should succeed");
+        ok_task.abort();
+        assert!(ok.ok);
     }
 }

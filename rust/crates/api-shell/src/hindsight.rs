@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use reqwest::{Client, Method, StatusCode, Url, multipart};
@@ -13,6 +13,10 @@ const DEFAULT_HINDSIGHT_VERSION: &str = "0.9.1";
 const HINDSIGHT_LLM_PROVIDER: &str = "openai";
 const HINDSIGHT_EMBEDDINGS_PROVIDER: &str = "openai";
 const HINDSIGHT_RERANKER_PROVIDER: &str = "cohere";
+const HINDSIGHT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const HINDSIGHT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_OPERATION_WAIT: Duration = Duration::from_secs(120);
+const OPERATION_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,6 +178,8 @@ pub enum HindsightError {
     Http { status: StatusCode, detail: String },
     #[error("Hindsight returned an invalid response: {0}")]
     InvalidResponse(String),
+    #[error("Hindsight operation timed out: {0}")]
+    Timeout(String),
 }
 
 #[derive(Deserialize)]
@@ -207,6 +213,7 @@ impl HindsightError {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
             Self::Transport(_) => StatusCode::BAD_GATEWAY,
+            Self::Timeout(_) => StatusCode::GATEWAY_TIMEOUT,
         }
     }
 
@@ -217,6 +224,7 @@ impl HindsightError {
             Self::Transport(_) => "Hindsight service is unavailable".to_string(),
             Self::Http { status, .. } => format!("Hindsight returned HTTP {status}"),
             Self::InvalidResponse(_) => "Hindsight returned an invalid response".to_string(),
+            Self::Timeout(_) => "Hindsight operation timed out".to_string(),
         }
     }
 }
@@ -251,10 +259,26 @@ pub trait HindsightPort: Send + Sync {
     }
 }
 
+fn is_loopback_url(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => {
+            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        Some(url::Host::Domain(domain)) => {
+            let normalized = domain.trim_end_matches('.').to_ascii_lowercase();
+            normalized == "localhost" || normalized.ends_with(".localhost")
+        }
+        None => false,
+    }
+}
+
 #[derive(Clone)]
 pub struct HttpHindsightClient {
     client: Client,
     base_url: Url,
+    max_operation_wait: Duration,
+    operation_poll_interval: Duration,
 }
 
 impl HttpHindsightClient {
@@ -262,9 +286,20 @@ impl HttpHindsightClient {
         let normalized = format!("{}/", base_url.trim().trim_end_matches('/'));
         let base_url = Url::parse(&normalized)
             .map_err(|error| HindsightError::InvalidUrl(error.to_string()))?;
+        let mut builder = Client::builder()
+            .connect_timeout(HINDSIGHT_CONNECT_TIMEOUT)
+            .timeout(HINDSIGHT_REQUEST_TIMEOUT);
+        if is_loopback_url(&base_url) {
+            builder = builder.no_proxy();
+        }
+        let client = builder.build().map_err(|error| {
+            HindsightError::InvalidConfig(format!("failed to build HTTP client: {error}"))
+        })?;
         Ok(Self {
-            client: Client::new(),
+            client,
             base_url,
+            max_operation_wait: MAX_OPERATION_WAIT,
+            operation_poll_interval: OPERATION_POLL_INTERVAL,
         })
     }
 
@@ -323,20 +358,61 @@ impl HttpHindsightClient {
         bank_id: &str,
         operation_id: &str,
     ) -> Result<Value, HindsightError> {
+        self.wait_for_operation_with_bounds(
+            bank_id,
+            operation_id,
+            self.max_operation_wait,
+            self.operation_poll_interval,
+        )
+        .await
+    }
+
+    async fn wait_for_operation_with_bounds(
+        &self,
+        bank_id: &str,
+        operation_id: &str,
+        max_wait: Duration,
+        poll_interval: Duration,
+    ) -> Result<Value, HindsightError> {
+        let deadline = tokio::time::Instant::now() + max_wait;
         loop {
-            let operation = self
-                .bank_request(
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(HindsightError::Timeout(format!(
+                    "operation {operation_id} did not complete within {}ms",
+                    max_wait.as_millis()
+                )));
+            }
+            let operation = tokio::time::timeout(
+                remaining,
+                self.bank_request(
                     Method::GET,
                     bank_id,
                     &["operations", operation_id],
                     &[],
                     None,
-                )
-                .await?;
+                ),
+            )
+            .await
+            .map_err(|_| {
+                HindsightError::Timeout(format!(
+                    "operation {operation_id} did not complete within {}ms",
+                    max_wait.as_millis()
+                ))
+            })??;
             match operation.get("status").and_then(Value::as_str) {
                 Some("completed") => return Ok(operation),
                 Some("pending" | "processing" | "running") => {
-                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    let sleep_for = deadline
+                        .saturating_duration_since(tokio::time::Instant::now())
+                        .min(poll_interval);
+                    if sleep_for.is_zero() {
+                        return Err(HindsightError::Timeout(format!(
+                            "operation {operation_id} did not complete within {}ms",
+                            max_wait.as_millis()
+                        )));
+                    }
+                    tokio::time::sleep(sleep_for).await;
                 }
                 Some("failed" | "cancelled") => {
                     let detail = operation
@@ -835,5 +911,66 @@ mod tests {
             http_error.public_detail(),
             "Hindsight returned HTTP 502 Bad Gateway"
         );
+
+        let timeout_error = HindsightError::Timeout(
+            "operation op-secret did not complete within 120000ms".to_string(),
+        );
+        assert_eq!(timeout_error.status(), reqwest::StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(
+            timeout_error.public_detail(),
+            "Hindsight operation timed out"
+        );
+    }
+
+    #[test]
+    fn loopback_url_detection_covers_ipv4_ipv6_and_localhost_variants() {
+        for loopback in [
+            "http://localhost:8888",
+            "http://LOCALHOST.:8888",
+            "http://hindsight.localhost:8888",
+            "http://127.0.0.1:8888",
+            "http://[::1]:8888",
+            "http://[::ffff:127.0.0.1]:8888",
+        ] {
+            let parsed = reqwest::Url::parse(loopback).expect("url should parse");
+            assert!(
+                super::is_loopback_url(&parsed),
+                "expected loopback for {loopback}"
+            );
+        }
+        for remote in [
+            "https://hindsight.example.com",
+            "http://10.0.0.5:8888",
+            "https://notlocalhost.example.com",
+        ] {
+            let parsed = reqwest::Url::parse(remote).expect("url should parse");
+            assert!(
+                !super::is_loopback_url(&parsed),
+                "expected non-loopback for {remote}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn wait_for_operation_times_out_when_deadline_is_exceeded() {
+        let base_url = spawn_server(Router::new().fallback(|_request: Request<Body>| async {
+            (StatusCode::OK, Json(json!({"status": "pending"})))
+        }))
+        .await;
+        let client = HttpHindsightClient::new(&base_url).expect("client");
+
+        let error = client
+            .wait_for_operation_with_bounds(
+                "bank-one",
+                "op-stuck",
+                std::time::Duration::from_millis(60),
+                std::time::Duration::from_millis(15),
+            )
+            .await
+            .expect_err("stuck pending operation must time out");
+
+        assert!(matches!(error, HindsightError::Timeout(_)));
+        assert_eq!(error.status(), reqwest::StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(error.public_detail(), "Hindsight operation timed out");
     }
 }

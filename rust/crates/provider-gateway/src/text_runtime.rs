@@ -104,7 +104,7 @@ pub enum TextRuntimeError {
         adapter: &'static str,
     },
     #[error("http request failed: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(String),
     #[error("text generation request failed with HTTP {status}: {body}")]
     HttpStatus { status: u16, body: String },
     #[error("text generation response is missing content")]
@@ -691,6 +691,12 @@ fn claude_messages_payload(prompt: &str, images: &[TextRuntimeImage]) -> serde_j
     serde_json::json!([{"role": "user", "content": content}])
 }
 
+impl From<reqwest::Error> for TextRuntimeError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Http(error.without_url().to_string())
+    }
+}
+
 pub(crate) async fn parse_http_error(
     response: reqwest::Response,
     api_key: &str,
@@ -698,7 +704,7 @@ pub(crate) async fn parse_http_error(
     let status = response.status().as_u16();
     match response.text().await {
         Ok(body) => TextRuntimeError::HttpStatus { status, body }.redact(api_key),
-        Err(error) => TextRuntimeError::Http(error),
+        Err(error) => TextRuntimeError::from(error).redact(api_key),
     }
 }
 
@@ -708,6 +714,7 @@ impl TextRuntimeError {
             return self;
         }
         match self {
+            Self::Http(message) => Self::Http(message.replace(api_key, "[redacted]")),
             Self::HttpStatus { status, body } => Self::HttpStatus {
                 status,
                 body: body.replace(api_key, "[redacted]"),
@@ -924,14 +931,16 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
     )?
     .send()
     .await
-    .map_err(TextRuntimeError::from)?;
+    .map_err(|error| TextRuntimeError::from(error).redact(&resolved.api_key))?;
     if !response.status().is_success() {
         return Err(parse_http_error(response, &resolved.api_key).await.into());
     }
     let response = match resolved.adapter_kind {
         AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
-            let payload: OpenAiGenerateResponse =
-                response.json().await.map_err(TextRuntimeError::from)?;
+            let payload: OpenAiGenerateResponse = response
+                .json()
+                .await
+                .map_err(|error| TextRuntimeError::from(error).redact(&resolved.api_key))?;
             let content = payload
                 .choices
                 .into_iter()
@@ -956,8 +965,10 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
             );
         }
         AdapterKind::OpenAiResponses => {
-            let payload: OpenAiResponsesResponse =
-                response.json().await.map_err(TextRuntimeError::from)?;
+            let payload: OpenAiResponsesResponse = response
+                .json()
+                .await
+                .map_err(|error| TextRuntimeError::from(error).redact(&resolved.api_key))?;
             TextRuntimeResponse {
                 provider: resolved.provider.clone(),
                 model: resolved.model.clone(),
@@ -970,8 +981,10 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
             }
         }
         AdapterKind::Gemini => {
-            let payload: GeminiGenerateResponse =
-                response.json().await.map_err(TextRuntimeError::from)?;
+            let payload: GeminiGenerateResponse = response
+                .json()
+                .await
+                .map_err(|error| TextRuntimeError::from(error).redact(&resolved.api_key))?;
             let content = payload
                 .candidates
                 .into_iter()
@@ -1006,8 +1019,10 @@ async fn execute_text_runtime_with_images_and_thinking_mode(
             }
         }
         AdapterKind::Claude => {
-            let payload: ClaudeGenerateResponse =
-                response.json().await.map_err(TextRuntimeError::from)?;
+            let payload: ClaudeGenerateResponse = response
+                .json()
+                .await
+                .map_err(|error| TextRuntimeError::from(error).redact(&resolved.api_key))?;
             let content = payload
                 .content
                 .into_iter()
@@ -1336,5 +1351,40 @@ mod tests {
                 .expect("provider-defined effort should pass through"),
             Some("maximum".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn http_runtime_error_redacts_secrets_and_strips_urls() {
+        let sentinel_key = "sk-runtime-sentinel-secret-123";
+        let redacted = TextRuntimeError::Http(format!(
+            "connection failed while sending {sentinel_key} to upstream"
+        ))
+        .redact(sentinel_key)
+        .to_string();
+        assert!(!redacted.contains(sentinel_key));
+        assert!(redacted.contains("[redacted]"));
+        assert!(redacted.starts_with("http request failed: "));
+
+        let closed_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind closed listener");
+        let closed_addr = closed_listener.local_addr().expect("closed addr");
+        drop(closed_listener);
+
+        let raw_err = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("test client")
+            .get(format!(
+                "http://{closed_addr}/v1beta/models?key={sentinel_key}&debug=leak"
+            ))
+            .send()
+            .await
+            .expect_err("closed local port must fail");
+        let sanitized = TextRuntimeError::from(raw_err)
+            .redact(sentinel_key)
+            .to_string();
+        assert!(!sanitized.contains(sentinel_key));
+        assert!(!sanitized.contains("?key=") && !sanitized.contains("debug=leak"));
     }
 }

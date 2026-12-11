@@ -138,6 +138,7 @@ pub struct MemoryUpdateRequest {
 
 /// 手动记忆内容上限(字符数)。
 const MANUAL_MEMORY_MAX_CONTENT_CHARS: usize = 4000;
+const MAX_HINDSIGHT_RESOURCE_ID_LEN: usize = 256;
 
 /// `POST /memory/{character_id}/memories` 请求体(「告诉 TA 要记住的事」)。
 /// 手动写入的记忆不绑定任何会话:不带 `document_id` / `conversation_id`,
@@ -171,6 +172,19 @@ fn map_hindsight_error(error: HindsightError) -> ApiError {
         detail: error.public_detail(),
         code: None,
     }
+}
+
+fn validate_hindsight_resource_id(resource_id: &str) -> Result<&str, ApiError> {
+    if resource_id.is_empty()
+        || resource_id.len() > MAX_HINDSIGHT_RESOURCE_ID_LEN
+        || matches!(resource_id, "." | "..")
+        || resource_id
+            .chars()
+            .any(|ch| ch == '/' || ch == '\\' || ch.is_control())
+    {
+        return Err(ApiError::unprocessable("Invalid resource_id"));
+    }
+    Ok(resource_id)
 }
 
 fn sanitize_hindsight_response(value: &mut Value) {
@@ -628,12 +642,13 @@ pub async fn get_memory(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["memories", &path.resource_id],
+        &["memories", resource_id],
         vec![],
         None,
     )
@@ -665,12 +680,13 @@ pub async fn update_memory(
     user: AuthUser,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::PATCH,
-        &["memories", &path.resource_id],
+        &["memories", resource_id],
         vec![],
         Some(body),
     )
@@ -682,12 +698,13 @@ pub async fn memory_history(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["memories", &path.resource_id, "history"],
+        &["memories", resource_id, "history"],
         vec![],
         None,
     )
@@ -699,12 +716,13 @@ pub async fn clear_memory_observations(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::DELETE,
-        &["memories", &path.resource_id, "observations"],
+        &["memories", resource_id, "observations"],
         vec![],
         None,
     )
@@ -736,12 +754,13 @@ pub async fn get_document(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["documents", &path.resource_id],
+        &["documents", resource_id],
         vec![],
         None,
     )
@@ -754,12 +773,13 @@ pub async fn update_document(
     user: AuthUser,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::PATCH,
-        &["documents", &path.resource_id],
+        &["documents", resource_id],
         vec![],
         Some(body),
     )
@@ -771,12 +791,13 @@ pub async fn delete_document(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::DELETE,
-        &["documents", &path.resource_id],
+        &["documents", resource_id],
         vec![],
         None,
     )
@@ -788,12 +809,13 @@ pub async fn document_chunks(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["documents", &path.resource_id, "chunks"],
+        &["documents", resource_id, "chunks"],
         vec![],
         None,
     )
@@ -805,12 +827,13 @@ pub async fn reprocess_document(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::POST,
-        &["documents", &path.resource_id, "reprocess"],
+        &["documents", resource_id, "reprocess"],
         vec![],
         None,
     )
@@ -860,12 +883,13 @@ pub async fn get_mental_model(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["mental-models", &path.resource_id],
+        &["mental-models", resource_id],
         vec![],
         None,
     )
@@ -878,12 +902,13 @@ pub async fn update_mental_model(
     user: AuthUser,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::PATCH,
-        &["mental-models", &path.resource_id],
+        &["mental-models", resource_id],
         vec![],
         Some(body),
     )
@@ -895,12 +920,13 @@ pub async fn delete_mental_model(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::DELETE,
-        &["mental-models", &path.resource_id],
+        &["mental-models", resource_id],
         vec![],
         None,
     )
@@ -913,12 +939,13 @@ async fn mental_model_action(
     path: ResourcePath,
     action: &str,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         state,
         user.id,
         path.character_id,
         ReqwestMethod::POST,
-        &["mental-models", &path.resource_id, action],
+        &["mental-models", resource_id, action],
         vec![],
         None,
     )
@@ -946,12 +973,13 @@ pub async fn mental_model_history(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["mental-models", &path.resource_id, "history"],
+        &["mental-models", resource_id, "history"],
         vec![],
         None,
     )
@@ -983,12 +1011,13 @@ pub async fn get_operation(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::GET,
-        &["operations", &path.resource_id],
+        &["operations", resource_id],
         vec![],
         None,
     )
@@ -1000,12 +1029,13 @@ pub async fn retry_operation(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::POST,
-        &["operations", &path.resource_id, "retry"],
+        &["operations", resource_id, "retry"],
         vec![],
         None,
     )
@@ -1017,12 +1047,13 @@ pub async fn cancel_operation(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
     proxy(
         &state,
         user.id,
         path.character_id,
         ReqwestMethod::DELETE,
-        &["operations", &path.resource_id],
+        &["operations", resource_id],
         vec![],
         None,
     )
@@ -1044,8 +1075,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CharacterPath, ManualMemoryRequest, create_manual_memory, manual_memory_retain_body,
-        normalize_manual_memory_content, sanitize_hindsight_response,
+        CharacterPath, ManualMemoryRequest, ResourcePath, cancel_operation,
+        clear_memory_observations, create_manual_memory, delete_document, get_document, get_memory,
+        get_mental_model, get_operation, manual_memory_retain_body, memory_history,
+        normalize_manual_memory_content, refresh_mental_model, sanitize_hindsight_response,
+        update_memory, validate_hindsight_resource_id,
     };
     use crate::{
         app::AppState,
@@ -1269,5 +1303,100 @@ mod tests {
             &mut blank_params,
         );
         assert!(blank_params.is_empty());
+    }
+
+    #[test]
+    fn validate_hindsight_resource_id_rejects_unsafe_segments_and_accepts_normal_ids() {
+        let oversized = "a".repeat(257);
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "mem\0id",
+            "mem\nid",
+            "mem\rid",
+            oversized.as_str(),
+        ] {
+            let err = validate_hindsight_resource_id(invalid).expect_err(&format!(
+                "expected invalid resource_id to fail: {invalid:?}"
+            ));
+            assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        let max_len = "a".repeat(256);
+        for valid in [
+            "mem_123",
+            "11111111-2222-3333-4444-555555555555",
+            "conversation:00000000-0000-0000-0000-000000000001",
+            "diary:2026-12-07",
+            "v1.2.3",
+            max_len.as_str(),
+        ] {
+            assert_eq!(
+                validate_hindsight_resource_id(valid).expect("valid resource_id should pass"),
+                valid
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn resource_path_handlers_reject_invalid_resource_id_before_hindsight() {
+        let (stub, requests) = ScriptedHindsight::recording();
+        let mut state = AppState::test_stub();
+        state.hindsight = Arc::new(stub);
+        let character_id = Uuid::new_v4();
+        let bad_path = || {
+            Path(ResourcePath {
+                character_id,
+                resource_id: "..".to_string(),
+            })
+        };
+
+        for err in [
+            get_memory(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("get_memory should reject .."),
+            update_memory(
+                bad_path(),
+                State(state.clone()),
+                sample_user(),
+                Json(json!({"state": "invalidated"})),
+            )
+            .await
+            .expect_err("update_memory should reject .."),
+            memory_history(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("memory_history should reject .."),
+            clear_memory_observations(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("clear_memory_observations should reject .."),
+            get_document(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("get_document should reject .."),
+            delete_document(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("delete_document should reject .."),
+            get_mental_model(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("get_mental_model should reject .."),
+            refresh_mental_model(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("refresh_mental_model should reject .."),
+            get_operation(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("get_operation should reject .."),
+            cancel_operation(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("cancel_operation should reject .."),
+        ] {
+            assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        assert!(
+            requests.lock().expect("requests lock").is_empty(),
+            "invalid resource_id must fail before touching Hindsight"
+        );
     }
 }

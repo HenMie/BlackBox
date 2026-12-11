@@ -74,3 +74,77 @@ async fn bark_https_preserves_payload_and_distinguishes_acceptance_rejection_and
         std::panic::resume_unwind(error);
     }
 }
+
+#[tokio::test]
+async fn bark_http_client_builder_refuses_to_follow_307_redirect_to_local_target() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use axum::{
+        Router,
+        http::{HeaderValue, StatusCode, header},
+        response::IntoResponse,
+        routing::any,
+    };
+    use tokio::net::TcpListener;
+
+    let target_hits = Arc::new(AtomicUsize::new(0));
+    let target_hits_route = Arc::clone(&target_hits);
+    let target_router = Router::new().fallback(any(move || {
+        let hits = Arc::clone(&target_hits_route);
+        async move {
+            hits.fetch_add(1, Ordering::SeqCst);
+            StatusCode::OK
+        }
+    }));
+    let target_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind target");
+    let target_addr = target_listener.local_addr().expect("target addr");
+    let target_task = tokio::spawn(async move {
+        let _ = axum::serve(target_listener, target_router).await;
+    });
+
+    let redirect_location = format!("http://{target_addr}/internal-secret");
+    let redirect_router = Router::new().fallback(any(move || {
+        let location = redirect_location.clone();
+        async move {
+            (
+                StatusCode::TEMPORARY_REDIRECT,
+                [(
+                    header::LOCATION,
+                    HeaderValue::from_str(&location).expect("valid location"),
+                )],
+            )
+                .into_response()
+        }
+    }));
+    let redirect_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind redirect");
+    let redirect_addr = redirect_listener.local_addr().expect("redirect addr");
+    let redirect_task = tokio::spawn(async move {
+        let _ = axum::serve(redirect_listener, redirect_router).await;
+    });
+
+    let client = blackbox_api_shell::notify::bark_http_client_builder()
+        .no_proxy()
+        .build()
+        .expect("build hardened bark client");
+    let response = client
+        .post(format!("http://{redirect_addr}/push"))
+        .json(&json!({"device_key": "k1", "title": "t", "body": "b", "group": "BlackBox"}))
+        .send()
+        .await
+        .expect("redirect response should not error");
+
+    redirect_task.abort();
+    target_task.abort();
+
+    assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(
+        target_hits.load(Ordering::SeqCst),
+        0,
+        "Bark client must not follow HTTP redirects to another host"
+    );
+}

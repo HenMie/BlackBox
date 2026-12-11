@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use blackbox_auth::{decrypt_api_key, encrypt_api_key, hash_password, key_hint};
-use blackbox_provider_gateway::validate_provider_api_key;
+use blackbox_provider_gateway::{validate_custom_base_url, validate_provider_api_key};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use redis::AsyncCommands;
 use reqwest::Method;
@@ -27,6 +27,7 @@ use crate::{
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
 const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
 const ADMIN_MODEL_TASK_TYPES: [&str; 5] = MODEL_ASSIGNMENT_TASK_TYPES;
+const ADMIN_MODEL_PRESET_DECRYPT_AUDIT_ACTION: &str = "model_preset.decrypt";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct AdminSystemSettingsResponse {
@@ -1337,6 +1338,15 @@ fn validate_admin_model_preset_create(
 ) -> Result<(), ApiError> {
     validate_len(&body.name, "name", 1, Some(100))?;
     validate_len(&body.provider, "provider", 1, Some(50))?;
+    if let Some(base_url) = body
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        validate_custom_base_url(base_url)
+            .map_err(|error| ApiError::unprocessable(error.to_string()))?;
+    }
     validate_len(&body.api_key, "api_key", 1, None)?;
     validate_len(&body.model_name, "model_name", 1, Some(100))?;
     match (&body.catalog_provider_id, &body.catalog_model_id) {
@@ -1391,6 +1401,15 @@ fn validate_admin_model_preset_update(
     }
     if let Some(value) = body.provider.as_deref() {
         validate_len(value, "provider", 1, Some(50))?;
+    }
+    if let Some(base_url) = body
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        validate_custom_base_url(base_url)
+            .map_err(|error| ApiError::unprocessable(error.to_string()))?;
     }
     if let Some(value) = body.api_key.as_deref() {
         validate_len(value, "api_key", 1, None)?;
@@ -1457,6 +1476,12 @@ fn admin_model_preset_delete_audit_detail(
         "provider": preset.provider,
         "model_name": preset.model_name,
         "cleared_task_defaults": cleared_task_defaults,
+    })
+}
+
+fn admin_model_preset_decrypt_audit_detail(preset: &AdminModelPresetValidationRow) -> Value {
+    serde_json::json!({
+        "provider": preset.provider,
     })
 }
 
@@ -2944,7 +2969,8 @@ pub async fn validate_admin_model_preset(
 pub async fn decrypt_admin_model_preset_key(
     Path(preset_id): Path<Uuid>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
 ) -> Result<Json<AdminModelPresetDecryptResponse>, ApiError> {
     let pool = db_pool(&state)?;
     let encryption_key = encryption_key_from_state(&state)?;
@@ -2957,6 +2983,23 @@ pub async fn decrypt_admin_model_preset_key(
     let preset = admin_model_preset_validation_row_from_pg(row);
     let api_key = decrypt_api_key(&preset.encrypted_key, &encryption_key)
         .map_err(|_| ApiError::internal("Failed to decrypt model preset credential"))?;
+    let detail = admin_model_preset_decrypt_audit_detail(&preset);
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit admin model preset decrypt"))?;
+    audit_admin_model_preset_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        ADMIN_MODEL_PRESET_DECRYPT_AUDIT_ACTION,
+        preset.id,
+        &detail,
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit admin model preset decrypt"))?;
 
     Ok(Json(AdminModelPresetDecryptResponse {
         id: preset.id,
@@ -3329,10 +3372,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow,
-        AdminHindsightConfigResponse, AdminModelPresetCreateRequest, AdminModelPresetMutationRow,
-        AdminModelPresetQuery, AdminModelPresetResponse, AdminModelPresetRow,
-        AdminModelPresetUpdateRequest, AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
+        ADMIN_MODEL_PRESET_DECRYPT_AUDIT_ACTION, ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery,
+        AdminAuditLogResponse, AdminAuditLogRow, AdminHindsightConfigResponse,
+        AdminModelPresetCreateRequest, AdminModelPresetMutationRow, AdminModelPresetQuery,
+        AdminModelPresetResponse, AdminModelPresetRow, AdminModelPresetUpdateRequest,
+        AdminModelPresetValidationRow, AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
         AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserCreateRequest,
         AdminUserListQuery, AdminUserListResponse, AdminUserPasswordResetRequest,
@@ -3342,18 +3386,18 @@ mod tests {
         ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
         admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
         admin_model_preset_audit_insert_query, admin_model_preset_create_audit_detail,
-        admin_model_preset_create_query, admin_model_preset_delete_audit_detail,
-        admin_model_preset_delete_query, admin_model_preset_detail_query,
-        admin_model_preset_list_query, admin_model_preset_response_from_row,
-        admin_model_preset_update_query, admin_model_preset_validation_query,
-        admin_model_preset_validation_update_query, admin_model_task_default_audit_insert_query,
-        admin_model_task_default_insert_query, admin_model_task_default_list_query,
-        admin_model_task_default_response, admin_model_task_default_update_query,
-        admin_model_task_defaults_delete_for_preset_query, admin_stats_query,
-        admin_stats_response_from_row, admin_user_admin_count_query, admin_user_audit_insert_query,
-        admin_user_count_query, admin_user_create_audit_detail, admin_user_create_query,
-        admin_user_delete_audit_detail, admin_user_delete_query, admin_user_detail_query,
-        admin_user_list_query, admin_user_password_reset_audit_detail,
+        admin_model_preset_create_query, admin_model_preset_decrypt_audit_detail,
+        admin_model_preset_delete_audit_detail, admin_model_preset_delete_query,
+        admin_model_preset_detail_query, admin_model_preset_list_query,
+        admin_model_preset_response_from_row, admin_model_preset_update_query,
+        admin_model_preset_validation_query, admin_model_preset_validation_update_query,
+        admin_model_task_default_audit_insert_query, admin_model_task_default_insert_query,
+        admin_model_task_default_list_query, admin_model_task_default_response,
+        admin_model_task_default_update_query, admin_model_task_defaults_delete_for_preset_query,
+        admin_stats_query, admin_stats_response_from_row, admin_user_admin_count_query,
+        admin_user_audit_insert_query, admin_user_count_query, admin_user_create_audit_detail,
+        admin_user_create_query, admin_user_delete_audit_detail, admin_user_delete_query,
+        admin_user_detail_query, admin_user_list_query, admin_user_password_reset_audit_detail,
         admin_user_password_reset_query, admin_user_response_from_row, admin_user_update_changes,
         admin_user_update_query, build_admin_model_preset_update_plan, cleanup_error_logs,
         create_admin_model_preset, create_admin_user, decrypt_admin_model_preset_key,
@@ -5119,6 +5163,7 @@ mod tests {
             Path(sample_model_preset_id()),
             State(AppState::test_stub()),
             sample_admin(),
+            HeaderMap::new(),
         )
         .await
         .expect_err(
@@ -5127,6 +5172,127 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[test]
+    fn admin_model_preset_validation_rejects_private_and_non_https_base_urls() {
+        let base_create = |base_url: Option<&str>| AdminModelPresetCreateRequest {
+            name: "Custom Chat".to_string(),
+            provider: "openai".to_string(),
+            base_url: base_url.map(str::to_string),
+            api_key: "sk-test-secret".to_string(),
+            model_name: "gpt-4o-mini".to_string(),
+            catalog_provider_id: None,
+            catalog_model_id: None,
+            max_output_tokens: Some(4096),
+            capabilities: Some(json!({"temperature": true})),
+            is_enabled: true,
+            preset_type: "text".to_string(),
+            input_price_per_million: 0.0,
+            cache_write_input_price_per_million: 0.0,
+            cache_read_input_price_per_million: 0.0,
+            output_price_per_million: 0.0,
+        };
+
+        for bad_url in [
+            "https://127.0.0.1:4000/v1",
+            "https://localhost/v1",
+            "https://foo.localhost/v1",
+            "https://printer.local/v1",
+            "https://[::ffff:127.0.0.1]/v1",
+            "https://10.0.0.1/v1",
+            "http://public.example.com/v1",
+            "https://user:pass@public.example.com/v1",
+        ] {
+            let create_err = validate_admin_model_preset_create(&base_create(Some(bad_url)))
+                .expect_err(&format!("create must reject {bad_url}"));
+            assert_eq!(create_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+            let update_err = validate_admin_model_preset_update(&AdminModelPresetUpdateRequest {
+                base_url: Some(bad_url.to_string()),
+                ..AdminModelPresetUpdateRequest::default()
+            })
+            .expect_err(&format!("update must reject {bad_url}"));
+            assert_eq!(update_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        validate_admin_model_preset_create(&base_create(None)).expect("None base_url allowed");
+        validate_admin_model_preset_create(&base_create(Some("   ")))
+            .expect("blank base_url allowed");
+        validate_admin_model_preset_create(&base_create(Some("https://api.example.com/v1")))
+            .expect("public https base_url allowed");
+        validate_admin_model_preset_update(&AdminModelPresetUpdateRequest {
+            base_url: Some("https://api.example.com/v1".to_string()),
+            ..AdminModelPresetUpdateRequest::default()
+        })
+        .expect("public https update base_url allowed");
+    }
+
+    #[tokio::test]
+    async fn create_and_update_admin_model_preset_reject_private_base_url_before_db_pool() {
+        let create_err = create_admin_model_preset(
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelPresetCreateRequest {
+                name: "Private Target".to_string(),
+                provider: "openai".to_string(),
+                base_url: Some("https://127.0.0.1:8080/v1".to_string()),
+                api_key: "sk-test-secret".to_string(),
+                model_name: "gpt-4o-mini".to_string(),
+                catalog_provider_id: None,
+                catalog_model_id: None,
+                max_output_tokens: Some(4096),
+                capabilities: Some(json!({"temperature": true})),
+                is_enabled: true,
+                preset_type: "text".to_string(),
+                input_price_per_million: 0.0,
+                cache_write_input_price_per_million: 0.0,
+                cache_read_input_price_per_million: 0.0,
+                output_price_per_million: 0.0,
+            }),
+        )
+        .await
+        .expect_err("private base_url must be rejected before DB access");
+        assert_eq!(create_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let update_err = update_admin_model_preset(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelPresetUpdateRequest {
+                base_url: Some("https://foo.localhost/v1".to_string()),
+                ..AdminModelPresetUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err("private base_url update must be rejected before DB access");
+        assert_eq!(update_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn admin_model_preset_decrypt_audit_records_action_without_leaking_key() {
+        assert_eq!(
+            ADMIN_MODEL_PRESET_DECRYPT_AUDIT_ACTION,
+            "model_preset.decrypt"
+        );
+        let preset = AdminModelPresetValidationRow {
+            id: sample_model_preset_id(),
+            provider: "openai".to_string(),
+            base_url: Some("https://api.openai.com/v1".to_string()),
+            encrypted_key: "ciphertext-secret-blob".to_string(),
+        };
+        let detail = admin_model_preset_decrypt_audit_detail(&preset);
+        assert_eq!(detail, json!({"provider": "openai"}));
+        let serialized = detail.to_string();
+        assert!(!serialized.contains("ciphertext-secret-blob"));
+        assert!(!serialized.contains("api_key"));
+        assert!(!serialized.contains("encrypted_key"));
+
+        let audit_query = admin_model_preset_audit_insert_query();
+        assert!(audit_query.contains("INSERT INTO admin_audit_logs"));
+        assert!(audit_query.contains("'model_preset'"));
     }
 
     #[tokio::test]
