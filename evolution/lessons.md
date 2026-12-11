@@ -1,0 +1,29 @@
+# BlackBox EvoLoop — Institutional Lessons (`lessons.md`)
+
+> Compound Engineering knowledge store. Updated after every wave, revert, adversarial catch, or meta-evolution generation so future fresh-context agents inherit verified operational truth instead of repeating mistakes.
+
+## Seed Lessons (Baseline Gen 0 — 2026-12-12)
+
+### L-001: Why July 2026's `MAGI Spiral` Devolved into Churn
+- **Observed**: `docs/magi-goal/spiral-log.md` ran 695 cycles (606 commits in 6 days), of which 87.9% were consumer-web UI cycles and 68.6% were `aria-*`/`title`/`label`/copy micro-tweaks—nearly all later deleted on 2026-12-11—while 41 real P0/P1 full-stack, security, and iOS bugs survived untouched.
+- **Rule**: Never allow cosmetic micro-cycles while P0/P1 defects exist; ground every backlog item in external evidence (cross-layer schema/runtime diff, static invariant violation, live test failure, or security audit).
+
+### L-002: Mocked Frontend Tests Hide Cross-Layer Contract Failures
+- **Observed**: Frontend Vitest passed 119/119 while `/admin/errors` sent raw `YYYY-MM-DD` to a Rust Axum `Option<DateTime<Utc>>` query parameter (100% HTTP 400 in production).
+- **Rule**: Whenever editing API request/response serialization or query formatting on Frontend or iOS, cross-check the exact Rust handler struct in `rust/crates/api-shell/src/public_api/` and `docs/backend-rust/openapi-mvp.json`.
+
+### L-003: Local Shell `HTTP_PROXY` Breaks Loopback `reqwest` Tests Without `.no_proxy()`
+- **Observed**: On macOS dev shells with `HTTP_PROXY=http://127.0.0.1:...`, `hindsight::tests` failed with `400 Direct IP access is not allowed` because `HttpHindsightClient` constructed `reqwest::Client::new()` without `.no_proxy()` for loopback hosts (unlike `tests/bark_http.rs`).
+- **Rule**: Internal/loopback HTTP clients (or clients targeting loopback hosts) must bypass ambient HTTP proxies and always configure explicit connect + request timeouts.
+
+### L-004: Explicit JSON `null` vs Omitted Field in PATCH Endpoints
+- **Observed**: Both iOS (`BarkSettingsView` / `BlackBoxClient.updateMe`) and Web Admin (`ModelProvidersWorkspace` capabilities & `base_url`) suffered from the same bug class: omitting a field during PATCH leaves the old value permanently stuck on the server.
+- **Rule**: Any clearable field in a PATCH API must distinguish absent (leave unchanged) from explicit `null` (clear), with round-trip tests covering `set → clear → verify cleared`.
+
+### L-005: Three-Way OpenAPI Synchronization Invariant
+- **Observed**: `make check-ios-contract` enforces structural equality across `docs/backend-rust/openapi-mvp.json`, `ios/Contracts/openapi.json`, and `ios/Packages/Networking/Sources/Networking/openapi.json`.
+- **Rule**: Keep all 3 snapshots synchronized in the same atomic commit whenever Rust OpenAPI annotations or DTO schemas change.
+
+### L-006: `blackbox-migrate` Embeds Migrations at Compile Time
+- **Observed**: Per `AGENTS.md`, `sqlx::migrate!` embeds migration files at compile time.
+- **Rule**: If adding a SQLx migration, run `touch rust/crates/migrate/src/main.rs` before `make dev-migrate`.

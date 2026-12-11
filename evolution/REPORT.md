@@ -1,0 +1,70 @@
+# BlackBox EvoLoop — Autonomous Self-Evolution Report
+
+- **Generated**: `2026-12-12T04:39:07+08:00`
+- **Generations Logged**: `1` (`BASELINE`: 1, `KEEP`: 0, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`293.13`** / `1000.00` (**`+0.00`**)
+- **Mechanical Invariants**: **`3/34`** passing (`P0=15`, `P1=12`, `P2=4`)
+- **Backlog Closure**: **`0/13`** verified closed (13 remaining)
+
+## Generation Ledger
+
+| Gen | Target | Island | Verdict | Score | Delta | Invariants | Tests | Commit | Summary |
+|---:|---|---|---|---:|---:|---|---:|---|---|
+| 0 | `BASELINE` | `all` | **BASELINE** | 293.13 | +0.00 | 3/34 | 680 | `c85e64ba` | Initial Gen 0 baseline before EvoLoop practice (3/34 invariants, 680 passed / 2 failed tests) |
+
+## Backlog Status
+
+| ID | Severity | Island | Status | Gen | Commit | Title |
+|---|---|---|---|---:|---|---|
+| `EVO-RUST-01` | `P0` | `rust-security` | **open** | - | - | Enforce same-user storage_key confinement on restore/import, media serve, and sticker auto-tag |
+| `EVO-RUST-02` | `P0` | `rust-security` | **open** | - | - | Harden SSRF checks, disable redirects/add timeouts on Bark & Hindsight, stop Gemini key leakage in errors, audit legacy preset decrypt |
+| `EVO-RUST-03` | `P0` | `rust-reliability` | **open** | - | - | Fix backup cron distributed lock key (prevent 1440 backups/day) and unbounded iteration_summaries memory leak |
+| `EVO-RUST-04` | `P1` | `rust-reliability` | **open** | - | - | Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors |
+| `EVO-RUST-05` | `P1` | `rust-reliability` | **open** | - | - | Restore Hindsight banks in async /data/restore, add archive decompression bomb limits, remove dead empty memory-rag crate |
+| `EVO-IOS-01` | `P0` | `ios-core` | **open** | - | - | Fix UsageView stuck loading skeleton, ChatStore cancel-reconcile queue trap, Bark URL clear privacy bug, and secondary-identity username overwrite |
+| `EVO-IOS-02` | `P0` | `ios-core` | **open** | - | - | Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races |
+| `EVO-IOS-03` | `P1` | `ios-core` | **open** | - | - | Surface renamed conversation titles, fix Discover stale cache & Moments deep link characterId, fix conversation delete cleanup & haptics/timezone |
+| `EVO-IOS-04` | `P1` | `ios-ux-a11y` | **open** | - | - | Resolve Moments iPhone textClipped residual, fix SocialAcceptanceTests month picker, fix FullscreenImageView Reduce Transparency & BBAvatar WCAG AA contrast, localize English 4xx errors |
+| `EVO-WEB-01` | `P0` | `web-admin-ops` | **open** | - | - | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
+| `EVO-WEB-02` | `P1` | `web-admin-ops` | **open** | - | - | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
+| `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **open** | - | - | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
+| `EVO-META-01` | `P1` | `meta-harness` | **open** | - | - | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
+
+## Current Invariant Matrix
+
+| Status | Severity | Island | Invariant | Summary |
+|---|---|---|---|---|
+| **PASS** | `P0` | `web-admin-ops` | `platform.admin_only_web_routes` | frontend/src/app contains strictly admin/auth/system routes (zero consumer routes) |
+| **PASS** | `P0` | `infra-e2e-ci` | `platform.openapi_three_way_sync` | OpenAPI snapshots match structurally across docs, ios/Contracts, and Networking SPM |
+| **PASS** | `P2` | `ios-ux-a11y` | `platform.no_tilde_token_prefix` | Token UI values never prefix numeric counts with '~' (AGENTS.md) |
+| **FAIL** | `P0` | `rust-security` | `security.rust_sticker_storage_confinement` | stickers::auto_tag must resolve media through confined storage resolver, never raw PathBuf::join |
+| **FAIL** | `P0` | `rust-security` | `security.rust_media_serve_same_user_check` | media::serve_media_file enforces validate_media_upload_same_user_storage_path |
+| **FAIL** | `P0` | `rust-security` | `security.rust_import_storage_key_validation` | Restore/import rejects cross-tenant or traversal media_assets.storage_key values |
+| **FAIL** | `P0` | `rust-security` | `security.rust_provider_ssrf_hardening` | provider-gateway validation blocks IPv4-mapped IPv6 and .localhost/.local hosts |
+| **FAIL** | `P0` | `rust-security` | `security.rust_no_gemini_query_key_leak` | Gemini provider validation sends key via header (x-goog-api-key), never ?key= URL query param |
+| **FAIL** | `P0` | `rust-security` | `security.rust_bark_no_bare_client` | Bark push HTTP clients disable redirects and enforce timeouts (zero bare reqwest::Client::new()) |
+| **FAIL** | `P0` | `rust-security` | `security.rust_legacy_preset_decrypt_audited` | POST /admin/model-presets/{id}/decrypt writes an admin audit log row |
+| **FAIL** | `P0` | `rust-reliability` | `reliability.rust_backup_cron_lock_deterministic` | Daily backup cron lock key is deterministic per target_date (never timestamp_millis()) |
+| **FAIL** | `P0` | `rust-security` | `reliability.rust_hindsight_timeouts_and_path_safety` | Hindsight client configures timeouts & bounded operation wait; memory routes reject dot/slash resource_id |
+| **FAIL** | `P1` | `rust-reliability` | `reliability.rust_chat_import_body_limit` | POST /conversations/{id}/import overrides Axum 2 MiB DefaultBodyLimit to match 50 MiB limit |
+| **FAIL** | `P1` | `rust-reliability` | `reliability.rust_sse_decoder_bounded` | provider-gateway SseDecoder uses a finite byte bound instead of NonZeroUsize::MAX |
+| **FAIL** | `P1` | `rust-reliability` | `security.rust_error_sanitizes_db_redis` | ApiError From<sqlx::Error>/From<RedisError> never leaks raw driver internals in HTTP responses |
+| **FAIL** | `P1` | `rust-reliability` | `reliability.rust_restore_hindsight_and_bomb_cap` | Async /data/restore imports Hindsight banks and restore_archive enforces decompression limits |
+| **FAIL** | `P2` | `rust-reliability` | `reliability.rust_no_dead_memory_rag_dir` | Dead empty directory rust/crates/memory-rag is removed |
+| **FAIL** | `P0` | `ios-core` | `ios.usage_view_state_retention` | UsageView retains UsageStore via @State (never recreated on parent re-render) |
+| **FAIL** | `P0` | `ios-core` | `ios.chat_tree_cycle_guard` | ChatTree.activePath guards against parent reference cycles |
+| **FAIL** | `P0` | `ios-core` | `ios.bark_clear_explicit_null` | BlackBoxClient.updateMe supports explicit JSON null for clearing bark_url |
+| **FAIL** | `P0` | `ios-core` | `ios.profile_edit_default_identity_guard` | ProfileEditView only updates auth/me username when editing the default identity |
+| **FAIL** | `P0` | `ios-core` | `ios.backup_store_safe_filenames` | BackupStore eliminates rawName! force unwrap and sanitizes path-traversal filenames |
+| **FAIL** | `P1` | `ios-ux-a11y` | `ios.bbavatar_wcag_aa_contrast` | BBAvatar fallback initials achieve >= 4.5:1 WCAG AA contrast on bbBackground and bbCard (light & dark) |
+| **FAIL** | `P1` | `ios-ux-a11y` | `ios.social_acceptance_month_picker_synced` | SocialAcceptanceTests uses pickerWheels matching DiaryListView month selector |
+| **FAIL** | `P1` | `ios-ux-a11y` | `ios.fullscreen_image_accessibility` | FullscreenImageView respects Reduce Transparency (visible close control) and Reduce Motion |
+| **FAIL** | `P0` | `web-admin-ops` | `web.error_logs_rfc3339_date_filter` | Admin Error Logs date filter converts YYYY-MM-DD inputs into RFC3339 UTC bounds for Rust DateTime<Utc> |
+| **FAIL** | `P1` | `web-admin-ops` | `web.model_providers_session_reset` | ModelProvidersWorkspace registers registerSessionReset to isolate secrets & drafts across admin sessions |
+| **FAIL** | `P1` | `web-admin-ops` | `web.logout_all_handles_expired_access_token` | logoutAllSessions retries on 401 refresh or falls back to refresh-token revocation instead of silently succeeding |
+| **FAIL** | `P2` | `web-admin-ops` | `web.i18n_parity_and_no_orphans` | en.json and zh-CN.json maintain exact key parity with zero orphan message keys |
+| **FAIL** | `P1` | `infra-e2e-ci` | `infra.e2e_makefile_targets_valid` | Every `make <target>` referenced by e2e/playwright.config.ts exists in Makefile |
+| **FAIL** | `P1` | `infra-e2e-ci` | `infra.dockerignore_excludes_heavy_and_data` | .dockerignore excludes heavy/sensitive local paths (rust/target, ios, data, storage, backend) |
+| **FAIL** | `P1` | `infra-e2e-ci` | `infra.ci_frontend_lint_and_typecheck` | CI test-frontend job executes both ESLint (npm run lint) and TypeScript check (tsc --noEmit) |
+| **FAIL** | `P2` | `infra-e2e-ci` | `infra.nginx_security_headers` | nginx.conf configures server_tokens off and core HTTP security headers |
+| **FAIL** | `P2` | `infra-e2e-ci` | `infra.compose_dev_loopback_ports` | docker-compose.dev.yml binds dev infra ports exclusively to 127.0.0.1 |

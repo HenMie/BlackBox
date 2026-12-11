@@ -1,4 +1,4 @@
-.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios test-ios-prod archive-ios package-ios-ipa ios-archive-gate
+.PHONY: help dev dev-setup dev-infra dev-infra-down dev-infra-reset migrate dev-migrate bootstrap-admin dev-api dev-worker dev-scheduler test test-backend test-frontend test-e2e fmt clippy ios-generate check-ios-contract test-ios test-ios-prod archive-ios package-ios-ipa ios-archive-gate evolve-status evolve-invariants evolve-eval evolve-test evolve-report
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yml
 BLACKBOX_ENV_FILE ?= .env
@@ -146,3 +146,18 @@ package-ios-ipa: ## Package the unsigned archive into an unsigned IPA + sha256
 		./scripts/package-ios-ipa.sh
 
 ios-archive-gate: check-ios-contract test-ios archive-ios ## Run the complete unsigned iOS archive gate
+
+evolve-status: ## Show BlackBox EvoLoop status and next priority target
+	python3 scripts/evolution/evolve.py status
+
+evolve-invariants: ## Run deterministic mechanical invariants scanner
+	python3 scripts/evolution/invariants.py
+
+evolve-eval: ## Run immutable fitness evaluation (standard profile)
+	python3 scripts/evolution/evaluate_fitness.py --profile standard
+
+evolve-test: ## Run EvoLoop harness and anti-gaming end-to-end tests
+	python3 -m unittest discover -s tests/evolution -v
+
+evolve-report: ## Render evolution/REPORT.md and evolution/dashboard.html
+	python3 scripts/evolution/evolve.py render-report

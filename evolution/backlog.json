@@ -1,0 +1,286 @@
+{
+  "schema_version": 1,
+  "project": "BlackBox",
+  "created_at": "2026-12-12T04:30:00+08:00",
+  "baseline_commit": "c85e64ba",
+  "items": [
+    {
+      "id": "EVO-RUST-01",
+      "island": "rust-security",
+      "severity": "P0",
+      "title": "Enforce same-user storage_key confinement on restore/import, media serve, and sticker auto-tag",
+      "evidence": [
+        "rust/crates/api-shell/src/backend_runtime.rs:2069-2119",
+        "rust/crates/api-shell/src/public_api/media.rs:348-412",
+        "rust/crates/api-shell/src/public_api/stickers.rs:876-884"
+      ],
+      "hypothesis": "Validating media_assets.storage_key to the owning user's uploads/ namespace during import normalization, enforcing same-user validation in media::serve_media_file, and resolving sticker files via LocalFilesystemStorage::resolve_read with a byte cap eliminates cross-tenant and arbitrary local file reads.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell storage_key",
+        "make clippy"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-RUST-02",
+      "island": "rust-security",
+      "severity": "P0",
+      "title": "Harden SSRF checks, disable redirects/add timeouts on Bark & Hindsight, stop Gemini key leakage in errors, audit legacy preset decrypt",
+      "evidence": [
+        "rust/crates/provider-gateway/src/validation.rs:61-101,135,161,181-192",
+        "rust/crates/provider-gateway/src/text_runtime.rs:706-720",
+        "rust/crates/api-shell/src/public_api/auth.rs:1105-1116",
+        "rust/crates/api-shell/src/notify.rs:157-161",
+        "rust/crates/api-shell/src/hindsight.rs:266,271-281,321-363",
+        "rust/crates/api-shell/src/public_api/memory.rs:34-37",
+        "rust/crates/api-shell/src/public_api/admin.rs:1335-1429,2944-2965"
+      ],
+      "hypothesis": "Blocking IPv4-mapped IPv6 and .localhost/.local in provider validation, passing Gemini keys via x-goog-api-key header with error redaction, disabling redirects + adding timeouts on Bark/Hindsight clients (+ loopback no_proxy fixing local hindsight::tests), validating Hindsight resource_id against dot/path segments, validating legacy preset base_url, and auditing legacy decrypt closes the SSRF, key-leak, path-collapse, and audit gaps.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-provider-gateway",
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell hindsight",
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell bark"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-RUST-03",
+      "island": "rust-reliability",
+      "severity": "P0",
+      "title": "Fix backup cron distributed lock key (prevent 1440 backups/day) and unbounded iteration_summaries memory leak",
+      "evidence": [
+        "rust/crates/api-shell/src/backend_runtime.rs:5405-5458,5536-5557",
+        "rust/crates/api-shell/src/scheduler_lock.rs:112-119"
+      ],
+      "hypothesis": "Keying the daily backup scheduler lock deterministically on target_date (zeroing out per-millisecond jitter) with >=24h TTL and avoiding unbounded iteration_summaries retention when max_iterations is None ensures at-most-once daily backup scheduling and constant memory usage.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell backup_cron",
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell scheduler_lock"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-RUST-04",
+      "island": "rust-reliability",
+      "severity": "P1",
+      "title": "Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors",
+      "evidence": [
+        "rust/crates/api-shell/src/public_api/conversations.rs:565,875,3568-3597",
+        "rust/crates/provider-gateway/src/text_stream.rs:95,152-173",
+        "rust/crates/provider-gateway/src/text_runtime.rs:904-906,953-971,1025-1035",
+        "rust/crates/api-shell/src/public_api/error.rs:82-134",
+        "rust/crates/auth/src/jwt.rs:135-137"
+      ],
+      "hypothesis": "Checking conversation ownership before buffering and raising DefaultBodyLimit on /conversations/{id}/import fixes >2 MiB imports; bounding SseDecoder prevents OOM; dispatching OpenAiCompatLiteLlm and using checked_add prevents adapter crashes/overflow; sanitizing sqlx/redis ApiError conversions stops internal schema leakage.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml --workspace -- --skip conversation_sampling_columns_survive_create_list_detail_and_update_sql"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-RUST-05",
+      "island": "rust-reliability",
+      "severity": "P1",
+      "title": "Restore Hindsight banks in async /data/restore, add archive decompression bomb limits, remove dead empty memory-rag crate",
+      "evidence": [
+        "rust/crates/api-shell/src/backend_runtime.rs:3143-3282",
+        "rust/crates/api-shell/src/restore_archive.rs:756,815,850,1311",
+        "rust/crates/memory-rag/src"
+      ],
+      "hypothesis": "Importing hindsight_bank_archives after committing DB state in execute_restore_runtime_import restores user memories on async backup restore; bounding decompressed byte sizes and archive entry counts prevents gzip/tar bomb DoS; removing empty rust/crates/memory-rag eliminates dead workspace residue.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell restore"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-IOS-01",
+      "island": "ios-core",
+      "severity": "P0",
+      "title": "Fix UsageView stuck loading skeleton, ChatStore cancel-reconcile queue trap, Bark URL clear privacy bug, and secondary-identity username overwrite",
+      "evidence": [
+        "ios/BlackBox/Profile/UsageView.swift:8-19",
+        "ios/BlackBox/Chat/ChatStore.swift:374,388,464-503",
+        "ios/BlackBox/Settings/BarkSettingsView.swift:256-270",
+        "ios/Packages/Networking/Sources/Networking/BlackBoxClient.swift:1341-1358",
+        "ios/BlackBox/Profile/ProfileEditView.swift:79-83,337-379"
+      ],
+      "hypothesis": "Retaining UsageStore via @State, clearing/recovering activeRun and draining queue after ChatStore cancel reconcile, serializing explicit bark_url: null via ExplicitNullPatchEncoding when clearing Bark URL, and gating updateAccountUsername on targetIdentity.isDefault resolves 4 critical consumer P0 bugs.",
+      "verification": [
+        "cd ios/Packages/Networking && swift test --skip 'IntegrationTests'",
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-IOS-02",
+      "island": "ios-core",
+      "severity": "P0",
+      "title": "Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races",
+      "evidence": [
+        "ios/BlackBox/Profile/BackupStore.swift:37,204-208,243-252",
+        "ios/BlackBox/Chat/ChatSheets.swift:665",
+        "ios/BlackBox/Chat/ChatTree.swift:171-189",
+        "ios/BlackBox/Memory/MemoryStore.swift:257",
+        "ios/BlackBox/Moments/MomentsFeedStore.swift:131",
+        "ios/BlackBox/Chat/ChatStore.swift:317,1223-1231",
+        "ios/BlackBox/App/AppState.swift:313"
+      ],
+      "hypothesis": "Reading large files off MainActor, removing rawName!/store! force unwraps and rejecting path-traversal filenames, adding a visited set to ChatTree.activePath, fencing isLoadingMore resets by generation, cancelling prior switchBranch sync tasks, and handling Keychain clear errors on signOutLocally eliminates crash/hang/race/session-leak risks.",
+      "verification": [
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-IOS-03",
+      "island": "ios-core",
+      "severity": "P1",
+      "title": "Surface renamed conversation titles, fix Discover stale cache & Moments deep link characterId, fix conversation delete cleanup & haptics/timezone",
+      "evidence": [
+        "ios/BlackBox/Chat/ChatView.swift:206-211,260-262,587,737-755",
+        "ios/BlackBox/Conversations/ConversationListStore.swift:40,132-139,268-276",
+        "ios/BlackBox/Conversations/ConversationListView.swift:215-218",
+        "ios/BlackBox/Conversations/ConversationRowView.swift:5-33",
+        "ios/BlackBox/Discover/DiscoverView.swift:212-233",
+        "ios/BlackBox/Characters/CharacterDetailView.swift:189-191",
+        "ios/BlackBox/Settings/TaskModelStore.swift:127"
+      ],
+      "hypothesis": "Rendering and searching custom conversation titles, passing characterId from blackbox://moments deep links and refreshing Discover characters on appear, removing deleted conversations from sourceConversations + cascading cache cleanup, wiring onCharacterDeleted from CharacterDetailView, gating success haptic on normal completion, respecting selected timezone, and filtering disabled presets in TaskModelStore restores cross-screen integrity.",
+      "verification": [
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-IOS-04",
+      "island": "ios-ux-a11y",
+      "severity": "P1",
+      "title": "Resolve Moments iPhone textClipped residual, fix SocialAcceptanceTests month picker, fix FullscreenImageView Reduce Transparency & BBAvatar WCAG AA contrast, localize English 4xx errors",
+      "evidence": [
+        "ios/BlackBox/Moments/MomentCardView.swift:7-24,71-88,126-133",
+        "ios/BlackBoxUIAcceptanceTests/SocialAcceptanceTests.swift:958-968,1382",
+        "ios/BlackBoxUIAcceptanceTests/StreamingAcceptanceTests.swift:104,123",
+        "ios/BlackBox/Chat/ChatSheets.swift:122-145,529,647",
+        "ios/Packages/DesignSystem/Sources/DesignSystem/Components/BBAvatar.swift:39-42",
+        "ios/Packages/DesignSystem/Sources/DesignSystem/Components/BBEmptyState.swift:55",
+        "ios/Packages/Networking/Sources/Networking/APIError.swift:38-45",
+        "ios/Packages/Networking/Sources/Networking/BlackBoxClient.swift:1878-1901"
+      ],
+      "hypothesis": "Fixing MomentCardView vertical sizing & lineSpacing measurement, updating SocialAcceptanceTests to pickerWheels, fixing FullscreenImageView contrast/retry/ReduceMotion, ensuring >=4.5:1 WCAG AA contrast on BBAvatar & BBEmptyState glass compatibility, allowing .large detents on Dynamic Type sheets, mapping English 4xx codes to natural Chinese in APIError, and checking auth_session_expired in mapUndocumented closes the remaining UX/HIG/accessibility gaps.",
+      "verification": [
+        "cd ios/Packages/Networking && swift test --skip 'IntegrationTests'",
+        "make test-ios",
+        "make test-ios-prod"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-WEB-01",
+      "island": "web-admin-ops",
+      "severity": "P0",
+      "title": "Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing",
+      "evidence": [
+        "frontend/src/app/admin/errors/page.tsx:406-427",
+        "frontend/src/hooks/use-admin-error-logs.ts:90-91",
+        "frontend/src/app/admin/logs/page.tsx:82-85,103-115",
+        "frontend/src/components/admin/model-providers-workspace.tsx:335-342,504-517",
+        "rust/crates/api-shell/src/public_api/admin_model_providers.rs:175-184,389-395,420-421,758-761"
+      ],
+      "hypothesis": "Formatting date filters as RFC3339 UTC bounds, validating admin_id UUIDs before querying, only resetting provider is_valid when connection-affecting fields actually change, supporting explicit base_url clearing and explicit null capability key removal fixes 4 broken admin operational flows across Web and Rust.",
+      "verification": [
+        "cd frontend && npm test -- --run",
+        "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell admin_model_providers"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-WEB-02",
+      "island": "web-admin-ops",
+      "severity": "P1",
+      "title": "Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup",
+      "evidence": [
+        "frontend/src/lib/auth.ts:113-129,168-182",
+        "frontend/src/lib/api.ts:109-116,166-186,256",
+        "frontend/src/components/admin/model-providers-workspace.tsx:194,214,384-395,546-565",
+        "frontend/src/app/admin/page.tsx:147",
+        "frontend/src/hooks/use-admin-model-presets.ts:67-104",
+        "frontend/messages/en.json",
+        "frontend/messages/zh-CN.json"
+      ],
+      "hypothesis": "Routing logoutAllSessions through 401-aware api() with refresh-token fallback, retrying superseded same-session refreshes and preventing concurrent-refresh double logout, guarding decrypted API key reveal by providerId + sessionGeneration + registerSessionReset + per-model import lock, unifying isHindsightHealthy, and pruning 6 orphan i18n keys + dead exports hardens admin security and eliminates drift.",
+      "verification": [
+        "cd frontend && npm run lint && npx tsc --noEmit && npm test -- --run && npm run build"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-INFRA-01",
+      "island": "infra-e2e-ci",
+      "severity": "P1",
+      "title": "Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs",
+      "evidence": [
+        "e2e/playwright.config.ts:68",
+        "e2e/tests/admin-users.spec.ts:34",
+        "e2e/tests/admin-navigation.spec.ts:20",
+        ".dockerignore:1-45",
+        ".github/workflows/ci.yml:66-86",
+        "Dockerfile:25-72",
+        "nginx.conf:4-5,17,42-63",
+        "docker-compose.dev.yml:11,40,51",
+        "frontend/README.md:9-46",
+        "scripts/AGENTS.md:17-22"
+      ],
+      "hypothesis": "Fixing Playwright's make target and strict locators, excluding rust/target/ios/data/storage/backend from .dockerignore, adding frontend lint+tsc to CI, adding non-root container USER + nginx security headers/dynamic resolver/WebSocket map + 127.0.0.1 dev ports, and updating stale governance docs restores CI/E2E/Docker hygiene.",
+      "verification": [
+        "python3 scripts/evolution/invariants.py",
+        "cd frontend && npm run lint"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-META-01",
+      "island": "meta-harness",
+      "severity": "P1",
+      "title": "Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests",
+      "evidence": [
+        "scripts/evolution/invariants.py",
+        "scripts/evolution/evolve.py",
+        "evolution/lessons.md",
+        "evolution/program.md"
+      ],
+      "hypothesis": "Distilling real bugs caught across Waves 1-3 into automated permanent checks in invariants.py, proving end-to-end worktree KEEP/REVERT/tamper-rejection in tests, and verifying all Rust DB-backed tests against live Postgres completes the recursive self-improvement loop.",
+      "verification": [
+        "python3 -m unittest discover -s tests/evolution -v",
+        "python3 scripts/evolution/evolve.py evaluate --profile standard"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    }
+  ]
+}

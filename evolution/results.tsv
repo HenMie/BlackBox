@@ -1,0 +1,2 @@
+gen	timestamp	target_id	island	verdict	score_before	score_after	delta	invariants	tests_passed	commit	summary
+0	2026-12-12T04:39:07+08:00	BASELINE	all	BASELINE	293.13	293.13	+0.00	3/34	680	c85e64ba	Initial Gen 0 baseline before EvoLoop practice (3/34 invariants, 680 passed / 2 failed tests)
