@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T05:25:18+08:00`
-- **Generations Logged**: `3` (`BASELINE`: 1, `KEEP`: 2, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`390.05`** / `1000.00` (**`+96.92`**)
-- **Mechanical Invariants**: **`11/34`** passing (`P0=7`, `P1=12`, `P2=4`)
-- **Backlog Closure**: **`2/13`** verified closed (11 remaining)
+- **Generated**: `2026-12-12T05:40:57+08:00`
+- **Generations Logged**: `4` (`BASELINE`: 1, `KEEP`: 3, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`602.34`** / `1000.00` (**`+309.21`**)
+- **Mechanical Invariants**: **`13/34`** passing (`P0=7`, `P1=10`, `P2=4`)
+- **Backlog Closure**: **`3/13`** verified closed (10 remaining)
 
 ## Generation Ledger
 
@@ -13,6 +13,7 @@
 | 0 | `BASELINE` | `all` | **BASELINE** | 293.13 | +0.00 | 3/34 | 680 | `c85e64ba` | Initial Gen 0 baseline before EvoLoop practice (3/34 invariants, 680 passed / 2 failed tests) |
 | 1 | `EVO-RUST-02` | `rust-security` | **KEEP** | 337.26 | +44.13 | 8/34 | 737 | `56e8a294` | Hardened provider SSRF (IPv4-mapped IPv6/.local/.localhost), moved Gemini probe key to header + redaction, disabled Bark redirects + 502 mapping, bounded Hindsight timeouts/wait + resource_id validation, audited legacy preset decrypt |
 | 2 | `EVO-RUST-01` | `rust-security` | **KEEP** | 390.05 | +52.79 | 11/34 | 746 | `b366bcc6` | Enforced same-user storage_key confinement across restore/import, media::serve_media_file, and stickers::auto_tag (bounded reads, symlink/traversal rejection); refined via Adversarial Critic catch |
+| 3 | `EVO-RUST-04` | `rust-reliability` | **KEEP** | 602.34 | +212.29 | 13/34 | 765 | `72a84792` | Raised /conversations/{id}/import DefaultBodyLimit to 51 MiB with pre-body ownership check, bounded SseDecoder to 16 MiB, wired OpenAiCompatLiteLlm + Claude checked_add, sanitized sqlx/redis ApiErrors, made exp_to_utc panic-free, fixed loopback test proxy |
 
 ## Backlog Status
 
@@ -21,7 +22,7 @@
 | `EVO-RUST-01` | `P0` | `rust-security` | **done** | 2 | `b366bcc6` | Enforce same-user storage_key confinement on restore/import, media serve, and sticker auto-tag |
 | `EVO-RUST-02` | `P0` | `rust-security` | **done** | 1 | `56e8a294` | Harden SSRF checks, disable redirects/add timeouts on Bark & Hindsight, stop Gemini key leakage in errors, audit legacy preset decrypt |
 | `EVO-RUST-03` | `P0` | `rust-reliability` | **open** | - | - | Fix backup cron distributed lock key (prevent 1440 backups/day) and unbounded iteration_summaries memory leak |
-| `EVO-RUST-04` | `P1` | `rust-reliability` | **open** | - | - | Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors |
+| `EVO-RUST-04` | `P1` | `rust-reliability` | **done** | 3 | `72a84792` | Fix chat import >2 MiB body limit, bound SSE frame decoder, fix openai_compat_litellm & Claude checked_add, sanitize SQLx/Redis errors |
 | `EVO-RUST-05` | `P1` | `rust-reliability` | **open** | - | - | Restore Hindsight banks in async /data/restore, add archive decompression bomb limits, remove dead empty memory-rag crate |
 | `EVO-IOS-01` | `P0` | `ios-core` | **open** | - | - | Fix UsageView stuck loading skeleton, ChatStore cancel-reconcile queue trap, Bark URL clear privacy bug, and secondary-identity username overwrite |
 | `EVO-IOS-02` | `P0` | `ios-core` | **open** | - | - | Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races |
@@ -49,8 +50,8 @@
 | **FAIL** | `P0` | `rust-reliability` | `reliability.rust_backup_cron_lock_deterministic` | Daily backup cron lock key is deterministic per target_date (never timestamp_millis()) |
 | **PASS** | `P0` | `rust-security` | `reliability.rust_hindsight_timeouts_and_path_safety` | Hindsight client configures timeouts & bounded operation wait; memory routes reject dot/slash resource_id |
 | **FAIL** | `P1` | `rust-reliability` | `reliability.rust_chat_import_body_limit` | POST /conversations/{id}/import overrides Axum 2 MiB DefaultBodyLimit to match 50 MiB limit |
-| **FAIL** | `P1` | `rust-reliability` | `reliability.rust_sse_decoder_bounded` | provider-gateway SseDecoder uses a finite byte bound instead of NonZeroUsize::MAX |
-| **FAIL** | `P1` | `rust-reliability` | `security.rust_error_sanitizes_db_redis` | ApiError From<sqlx::Error>/From<RedisError> never leaks raw driver internals in HTTP responses |
+| **PASS** | `P1` | `rust-reliability` | `reliability.rust_sse_decoder_bounded` | provider-gateway SseDecoder uses a finite byte bound instead of NonZeroUsize::MAX |
+| **PASS** | `P1` | `rust-reliability` | `security.rust_error_sanitizes_db_redis` | ApiError From<sqlx::Error>/From<RedisError> never leaks raw driver internals in HTTP responses |
 | **FAIL** | `P1` | `rust-reliability` | `reliability.rust_restore_hindsight_and_bomb_cap` | Async /data/restore imports Hindsight banks and restore_archive enforces decompression limits |
 | **FAIL** | `P2` | `rust-reliability` | `reliability.rust_no_dead_memory_rag_dir` | Dead empty directory rust/crates/memory-rag is removed |
 | **FAIL** | `P0` | `ios-core` | `ios.usage_view_state_retention` | UsageView retains UsageStore via @State (never recreated on parent re-render) |

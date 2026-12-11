@@ -81,9 +81,9 @@
       "verification": [
         "cargo test --manifest-path rust/Cargo.toml --workspace -- --skip conversation_sampling_columns_survive_create_list_detail_and_update_sql"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 3,
+      "commit_sha": "72a84792"
     },
     {
       "id": "EVO-RUST-05",
