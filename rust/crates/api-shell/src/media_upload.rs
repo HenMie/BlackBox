@@ -525,11 +525,17 @@ fn mpeg_audio_sample_rate_hz(mpeg_version: u8, sample_rate_index: u8) -> Option<
     }
 }
 
-fn validate_media_upload_same_user_storage_path(
+pub(crate) fn validate_media_upload_same_user_storage_path(
     user_id: Uuid,
     storage_path: &str,
 ) -> Result<(), MediaUploadError> {
-    if !media_relative_storage_path_is_safe(storage_path) {
+    if user_id.is_nil()
+        || storage_path.is_empty()
+        || storage_path.trim() != storage_path
+        || storage_path.contains('\\')
+        || storage_path.chars().any(char::is_control)
+        || !media_relative_storage_path_is_safe(storage_path)
+    {
         return Err(MediaUploadError::InvalidInput(
             "Invalid storage path".to_string(),
         ));
@@ -537,6 +543,7 @@ fn validate_media_upload_same_user_storage_path(
     let parts: Vec<&str> = storage_path.split('/').collect();
     let expected_user_id = user_id.to_string();
     let valid_shape = parts.len() == 5
+        && !parts.iter().any(|segment| matches!(*segment, "." | ".."))
         && parts[0] == "uploads"
         && parts[1] == expected_user_id.as_str()
         && parts[2].len() == 4
@@ -546,7 +553,8 @@ fn validate_media_upload_same_user_storage_path(
         && parts[3]
             .parse::<u8>()
             .is_ok_and(|month| (1..=12).contains(&month))
-        && !parts[4].trim().is_empty();
+        && !parts[4].is_empty()
+        && parts[4].trim() == parts[4];
     if !valid_shape {
         return Err(MediaUploadError::InvalidInput(
             "Invalid storage path".to_string(),
@@ -1265,4 +1273,62 @@ fn materialize_media_upload_delete_after_asset_response(
         asset: asset_response,
         file_deleted,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::{
+        MediaUploadDeleteRequest, validate_media_upload_delete_request,
+        validate_media_upload_same_user_storage_path,
+    };
+
+    #[test]
+    fn same_user_storage_key_validator_enforces_strict_confinement() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000741").expect("uuid");
+        let other_id = Uuid::parse_str("00000000-0000-0000-0000-000000000742").expect("uuid");
+        let asset_id = Uuid::parse_str("00000000-0000-0000-0000-000000000743").expect("uuid");
+
+        let valid = format!("uploads/{user_id}/2026/04/abcd1234_photo.png");
+        validate_media_upload_same_user_storage_path(user_id, &valid)
+            .expect("valid owned upload path should pass");
+
+        assert!(
+            validate_media_upload_same_user_storage_path(
+                Uuid::nil(),
+                &format!("uploads/{}/2026/04/abcd1234_photo.png", Uuid::nil())
+            )
+            .is_err(),
+            "nil user_id must be rejected"
+        );
+
+        let rejected = [
+            format!("uploads/{other_id}/2026/04/abcd1234_photo.png"),
+            format!("uploads/{user_id}/2026/04/..\\secret.png"),
+            format!("uploads/{user_id}/2026/04/bad\0name.png"),
+            format!("uploads/{user_id}/2026/04/bad\nname.png"),
+            format!("uploads/{user_id}/2026/04/bad\u{0085}name.png"),
+            format!("uploads/{user_id}/2026/04/."),
+            format!("uploads/{user_id}/2026/04/.."),
+            format!(" uploads/{user_id}/2026/04/abcd1234_photo.png"),
+            format!("uploads/{user_id}/2026/04/abcd1234_photo.png "),
+            format!("uploads/{user_id}/2026/04/ abcd1234_photo.png"),
+        ];
+        for path in rejected {
+            assert!(
+                validate_media_upload_same_user_storage_path(user_id, &path).is_err(),
+                "validator must reject {path:?}"
+            );
+            assert!(
+                validate_media_upload_delete_request(&MediaUploadDeleteRequest {
+                    user_id,
+                    asset_id,
+                    storage_path: path.clone(),
+                })
+                .is_err(),
+                "delete request must inherit strict rejection for {path:?}"
+            );
+        }
+    }
 }

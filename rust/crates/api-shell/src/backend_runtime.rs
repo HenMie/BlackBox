@@ -60,7 +60,8 @@ use crate::hindsight::{
 use crate::reliable_queue_redis::{RedisReliableQueueNames, validate_redis_reliable_queue_names};
 use crate::restore_archive::{
     CHAT_BACKUP_FORMAT_VERSION, plan_restore_import_from_data_json, read_restore_archive_payload,
-    stage_restore_upload_files,
+    stage_restore_upload_files, validate_restore_media_assets_for_user,
+    validate_restore_media_storage_key,
 };
 use crate::restore_closeout_plan::plan_restore_job_closeout;
 use crate::restore_closeout_plan::{RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket};
@@ -1679,6 +1680,8 @@ impl SqlxBackendRuntimeRepository {
             })?;
             let import_plan = plan_restore_import_from_data_json(data_json)
                 .map_err(restore_archive_inspection_error)?;
+            validate_restore_media_assets_for_user(data_json, user_id)
+                .map_err(restore_archive_inspection_error)?;
 
             ensure_restore_model_preset_references_accessible(
                 &self.pool,
@@ -2090,6 +2093,18 @@ fn normalize_restore_import_rows(
             row.insert("user_id".to_string(), Value::String(user_id.to_string()));
         }
         match table_name {
+            "media_assets" => {
+                let storage_key =
+                    row.get("storage_key")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            BackendRuntimeError::InvalidInput(
+                                "media_assets.storage_key must be a string".to_string(),
+                            )
+                        })?;
+                validate_restore_media_storage_key(user_id, storage_key)
+                    .map_err(restore_archive_inspection_error)?;
+            }
             "stickers" => normalize_restore_sticker_row(row),
             "ai_characters" => {
                 row.remove("user_profile_id");
@@ -3190,6 +3205,8 @@ impl BackendRuntimeRepository for SqlxBackendRuntimeRepository {
                 )
             })?;
             let import_plan = plan_restore_import_from_data_json(data_json)
+                .map_err(restore_archive_inspection_error)?;
+            validate_restore_media_assets_for_user(data_json, request.user_id)
                 .map_err(restore_archive_inspection_error)?;
 
             ensure_restore_model_preset_references_accessible(
@@ -5793,6 +5810,78 @@ pub async fn run_export_worker(config: &BackendRuntimeConfig) -> Result<(), Back
             queue.handle_export_failure(lease, &err).await?;
         } else {
             queue.ack_export(lease).await?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Map as JsonMap, Value, json};
+    use uuid::Uuid;
+
+    use super::{BackendRuntimeError, normalize_restore_import_rows, restore_rows_for_table};
+
+    fn media_asset_row(storage_key: Value) -> Value {
+        json!({
+            "id": "00000000-0000-0000-0000-000000000951",
+            "user_id": "00000000-0000-0000-0000-000000000999",
+            "filename": "photo.png",
+            "storage_key": storage_key,
+            "mime_type": "image/png",
+            "file_size": 128,
+            "checksum": "deadbeef"
+        })
+    }
+
+    #[test]
+    fn normalize_restore_import_storage_key_allows_owned_upload_path() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000921").expect("uuid");
+        let valid_key = format!("uploads/{user_id}/2026/04/abcd1234_photo.png");
+        let mut rows = vec![media_asset_row(json!(valid_key))];
+
+        normalize_restore_import_rows("media_assets", &mut rows, None, user_id)
+            .expect("valid same-user storage_key should normalize cleanly");
+
+        assert_eq!(rows[0]["user_id"], json!(user_id.to_string()));
+        assert_eq!(rows[0]["storage_key"], json!(valid_key));
+    }
+
+    #[test]
+    fn normalize_restore_import_storage_key_rejects_crafted_paths() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000921").expect("uuid");
+        let other_user = Uuid::parse_str("00000000-0000-0000-0000-000000000922").expect("uuid");
+
+        let crafted_keys = [
+            json!(format!("uploads/{other_user}/secret.png")),
+            json!(format!("uploads/{other_user}/2026/04/abcd1234_secret.png")),
+            json!("backups/1/dump.tar.gz"),
+            json!(format!("backups/{user_id}/2026-04-01.tar.gz")),
+            json!(format!("exports/{user_id}/export.tar.gz")),
+            json!("../etc/passwd"),
+            json!("/etc/passwd"),
+            json!(format!("uploads/{user_id}/2026/04/..\\evil.png")),
+            json!(format!("uploads/{user_id}/2026/04/bad\0name.png")),
+            json!(format!("uploads/{user_id}/2026/04/.")),
+            Value::Null,
+        ];
+
+        for crafted in crafted_keys {
+            let mut rows = vec![media_asset_row(crafted.clone())];
+            let err = normalize_restore_import_rows("media_assets", &mut rows, None, user_id)
+                .expect_err(&format!(
+                    "normalization must reject crafted storage_key: {crafted}"
+                ));
+            assert!(matches!(err, BackendRuntimeError::InvalidInput(_)));
+
+            let mut archive = JsonMap::new();
+            archive.insert(
+                "media_assets".to_string(),
+                Value::Array(vec![media_asset_row(crafted.clone())]),
+            );
+            let err = restore_rows_for_table(&archive, "media_assets", None, user_id).expect_err(
+                &format!("restore_rows_for_table must reject crafted storage_key: {crafted}"),
+            );
+            assert!(matches!(err, BackendRuntimeError::InvalidInput(_)));
         }
     }
 }

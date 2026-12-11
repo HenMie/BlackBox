@@ -13,12 +13,16 @@ use blackbox_provider_gateway::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::{PgPool, Row};
-use std::path::PathBuf;
+use std::path::{Path as FsPath, PathBuf};
+use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
 use super::error::ErrorBody;
 use super::{error::ApiError, middleware::AuthUser};
 use crate::app::AppState;
+use crate::filesystem_storage::{FilesystemStoragePort, LocalFilesystemStorage};
+use crate::media_storage_path::MediaFileError;
+use crate::media_upload::validate_media_upload_same_user_storage_path;
 
 const STICKER_MAX_SIZE_MB: i64 = 5;
 const STICKER_MAX_SIZE_BYTES: i64 = STICKER_MAX_SIZE_MB * 1024 * 1024;
@@ -847,6 +851,74 @@ pub async fn delete_sticker(
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn resolve_owned_sticker_image_path(
+    storage_root: &FsPath,
+    user_id: Uuid,
+    storage_path: &str,
+) -> Result<Option<PathBuf>, ApiError> {
+    validate_media_upload_same_user_storage_path(user_id, storage_path)
+        .map_err(|_| ApiError::not_found("Media asset not found"))?;
+
+    let storage = LocalFilesystemStorage::new(storage_root);
+    storage.resolve_read(storage_path).map_err(|err| match err {
+        MediaFileError::InvalidStoragePath => ApiError::not_found("Media asset not found"),
+        MediaFileError::RefusingToOverwriteExistingFile | MediaFileError::Io(_) => {
+            ApiError::internal("Failed to inspect sticker media file")
+        }
+    })
+}
+
+async fn read_bounded_sticker_image_bytes(
+    storage_root: &FsPath,
+    user_id: Uuid,
+    storage_path: &str,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    let Some(image_path) = resolve_owned_sticker_image_path(storage_root, user_id, storage_path)?
+    else {
+        return Ok(None);
+    };
+
+    let metadata = match tokio::fs::symlink_metadata(&image_path).await {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(ApiError::internal("Failed to inspect sticker image")),
+    };
+    if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+        return Err(ApiError::not_found("Media asset not found"));
+    }
+    if metadata.len() > max_bytes as u64 {
+        return Err(ApiError {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            detail: format!("Sticker file exceeds maximum size of {STICKER_MAX_SIZE_MB}MB"),
+            code: None,
+        });
+    }
+
+    let file = match tokio::fs::File::open(&image_path).await {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(ApiError::internal("Failed to read sticker image")),
+    };
+    let read_limit = u64::try_from(max_bytes)
+        .ok()
+        .and_then(|limit| limit.checked_add(1))
+        .ok_or_else(|| ApiError::internal("Failed to compute sticker size limit"))?;
+    let mut image_bytes = Vec::new();
+    file.take(read_limit)
+        .read_to_end(&mut image_bytes)
+        .await
+        .map_err(|_| ApiError::internal("Failed to read sticker image"))?;
+    if image_bytes.len() > max_bytes {
+        return Err(ApiError {
+            status: StatusCode::PAYLOAD_TOO_LARGE,
+            detail: format!("Sticker file exceeds maximum size of {STICKER_MAX_SIZE_MB}MB"),
+            code: None,
+        });
+    }
+    Ok(Some(image_bytes))
+}
+
 #[utoipa::path(
     post,
     path = "/api/v1/stickers/auto-tag",
@@ -872,11 +944,19 @@ pub async fn auto_tag(
     if !asset.mime_type.starts_with("image/") {
         return Err(ApiError::bad_request("Media asset is not an image"));
     }
+    validate_sticker_file_size(asset.file_size)?;
 
-    let image_path = PathBuf::from(&state.storage_path).join(&asset.storage_path);
-    let image_bytes = match tokio::fs::read(image_path).await {
-        Ok(bytes) => bytes,
-        Err(_) => return Ok(Json(AutoTagResponse { tags: Vec::new() })),
+    let max_bytes = usize::try_from(STICKER_MAX_SIZE_BYTES)
+        .map_err(|_| ApiError::internal("Failed to compute sticker size limit"))?;
+    let Some(image_bytes) = read_bounded_sticker_image_bytes(
+        FsPath::new(&state.storage_path),
+        user.id,
+        &asset.storage_path,
+        max_bytes,
+    )
+    .await?
+    else {
+        return Ok(Json(AutoTagResponse { tags: Vec::new() }));
     };
     let image = TextRuntimeImage {
         media_type: asset.mime_type,
@@ -1035,8 +1115,9 @@ mod tests {
         StickerPackCreate, StickerPackUpdate, StickerRow, StickerSearchQuery, StickerUpdate,
         add_sticker, auto_tag, auto_tag_prompt, best_sticker_match, compute_match_score,
         create_pack, escaped_like_pattern, get_pack, list_packs, match_sticker, next_cover_url,
-        next_sticker_tags, parse_auto_tag_response, search_stickers, sticker_match_response,
-        update_pack, validate_sticker_file_size,
+        next_sticker_tags, parse_auto_tag_response, read_bounded_sticker_image_bytes,
+        resolve_owned_sticker_image_path, search_stickers, sticker_match_response, update_pack,
+        validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
 
@@ -1356,5 +1437,105 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn auto_tag_storage_key_reads_owned_image_and_enforces_byte_cap() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-sticker-autotag-cap-{}",
+            Uuid::new_v4().simple()
+        ));
+        let user_id = sample_user().id;
+        let ok_key = format!("uploads/{user_id}/2026/04/abcd1234_small.png");
+        let big_key = format!("uploads/{user_id}/2026/04/abcd1234_large.png");
+        let missing_key = format!("uploads/{user_id}/2026/04/abcd1234_missing.png");
+
+        let ok_path = storage_root.join(&ok_key);
+        std::fs::create_dir_all(ok_path.parent().expect("parent")).expect("create dir");
+        std::fs::write(&ok_path, b"12345678").expect("write small file");
+        std::fs::write(storage_root.join(&big_key), b"123456789").expect("write oversized file");
+
+        let bytes = read_bounded_sticker_image_bytes(&storage_root, user_id, &ok_key, 8)
+            .await
+            .expect("owned image within cap should succeed")
+            .expect("owned image should exist");
+        assert_eq!(bytes, b"12345678");
+
+        let missing = read_bounded_sticker_image_bytes(&storage_root, user_id, &missing_key, 8)
+            .await
+            .expect("missing owned image should return None");
+        assert!(missing.is_none());
+
+        let err = read_bounded_sticker_image_bytes(&storage_root, user_id, &big_key, 8)
+            .await
+            .expect_err("image exceeding byte cap must be rejected");
+        assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[tokio::test]
+    async fn auto_tag_storage_key_rejects_absolute_traversal_cross_user_and_symlinks() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "blackbox-sticker-autotag-confinement-{}",
+            Uuid::new_v4().simple()
+        ));
+        let storage_root = base_dir.join("storage");
+        let outside_file = base_dir.join("escape.png");
+        std::fs::create_dir_all(&storage_root).expect("create storage root");
+        std::fs::write(&outside_file, b"secret-outside").expect("write outside file");
+
+        let owner_id = sample_user().id;
+        let other_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000899").expect("uuid should parse");
+        let other_key = format!("uploads/{other_id}/2026/04/abcd1234_secret.png");
+        let backup_key = format!("backups/{other_id}/2026-04-01.tar.gz");
+        for rel in [&other_key, &backup_key] {
+            let full = storage_root.join(rel);
+            std::fs::create_dir_all(full.parent().expect("parent")).expect("create dir");
+            std::fs::write(&full, b"secret-tenant").expect("write tenant fixture");
+        }
+
+        for rejected in [
+            "/etc/passwd".to_string(),
+            outside_file.to_string_lossy().into_owned(),
+            "../escape.png".to_string(),
+            other_key,
+            backup_key,
+            format!("uploads/{owner_id}/2026/04/..\\escape.png"),
+            format!("uploads/{owner_id}/2026/04/bad\0name.png"),
+        ] {
+            let err = resolve_owned_sticker_image_path(&storage_root, owner_id, &rejected)
+                .expect_err(&format!(
+                    "auto_tag path resolution must reject storage_key: {rejected:?}"
+                ));
+            assert_eq!(err.status, StatusCode::NOT_FOUND);
+
+            let err = read_bounded_sticker_image_bytes(&storage_root, owner_id, &rejected, 1024)
+                .await
+                .expect_err(&format!(
+                    "auto_tag reader must reject storage_key: {rejected:?}"
+                ));
+            assert_eq!(err.status, StatusCode::NOT_FOUND);
+        }
+
+        #[cfg(unix)]
+        {
+            let symlink_key = format!("uploads/{owner_id}/2026/04/abcd1234_link.png");
+            let symlink_path = storage_root.join(&symlink_key);
+            std::fs::create_dir_all(symlink_path.parent().expect("parent")).expect("create dir");
+            std::os::unix::fs::symlink(&outside_file, &symlink_path).expect("create symlink");
+
+            let err = resolve_owned_sticker_image_path(&storage_root, owner_id, &symlink_key)
+                .expect_err("auto_tag path resolution must reject symlink escape");
+            assert_eq!(err.status, StatusCode::NOT_FOUND);
+
+            let err = read_bounded_sticker_image_bytes(&storage_root, owner_id, &symlink_key, 1024)
+                .await
+                .expect_err("auto_tag reader must reject symlink escape");
+            assert_eq!(err.status, StatusCode::NOT_FOUND);
+        }
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }

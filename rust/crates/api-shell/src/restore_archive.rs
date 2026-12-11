@@ -14,6 +14,9 @@ use tar::Archive;
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::media_storage_path::media_relative_storage_path_is_safe;
+use crate::media_upload::validate_media_upload_same_user_storage_path;
+
 pub const CHAT_BACKUP_FORMAT_VERSION: i64 = 1;
 
 const RESTORE_IMPORT_TABLES: &[&str] = &[
@@ -938,11 +941,146 @@ pub fn read_restore_archive_payload(
     })
 }
 
+fn validate_restore_media_storage_key_shape(
+    storage_key: &str,
+) -> Result<Uuid, RestoreArchiveInspectionError> {
+    if storage_key.is_empty()
+        || storage_key.trim() != storage_key
+        || storage_key.contains('\\')
+        || storage_key.chars().any(char::is_control)
+        || !media_relative_storage_path_is_safe(storage_key)
+    {
+        return Err(RestoreArchiveInspectionError::InvalidImportGraph(
+            "media_assets.storage_key must be a valid uploads/<user_id>/<YYYY>/<MM>/<filename> path"
+                .to_string(),
+        ));
+    }
+
+    let parts: Vec<&str> = storage_key.split('/').collect();
+    let owner_id = parts
+        .get(1)
+        .and_then(|segment| Uuid::parse_str(segment).ok())
+        .filter(|id| !id.is_nil() && id.to_string() == parts[1]);
+    let valid_shape = parts.len() == 5
+        && parts[0] == "uploads"
+        && owner_id.is_some()
+        && parts[2].len() == 4
+        && parts[2].chars().all(|ch| ch.is_ascii_digit())
+        && parts[3].len() == 2
+        && parts[3].chars().all(|ch| ch.is_ascii_digit())
+        && parts[3]
+            .parse::<u8>()
+            .is_ok_and(|month| (1..=12).contains(&month))
+        && !parts[4].is_empty()
+        && parts[4].trim() == parts[4]
+        && !matches!(parts[4], "." | "..");
+
+    let Some(owner_id) = owner_id.filter(|_| valid_shape) else {
+        return Err(RestoreArchiveInspectionError::InvalidImportGraph(
+            "media_assets.storage_key must be a valid uploads/<user_id>/<YYYY>/<MM>/<filename> path"
+                .to_string(),
+        ));
+    };
+
+    Ok(owner_id)
+}
+
+pub(crate) fn validate_restore_media_storage_key(
+    user_id: Uuid,
+    storage_key: &str,
+) -> Result<(), RestoreArchiveInspectionError> {
+    if user_id.is_nil() {
+        return Err(RestoreArchiveInspectionError::InvalidImportGraph(
+            "restore target user_id must not be nil".to_string(),
+        ));
+    }
+    let owner_id = validate_restore_media_storage_key_shape(storage_key)?;
+    if owner_id != user_id
+        || validate_media_upload_same_user_storage_path(user_id, storage_key).is_err()
+    {
+        return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+            "media_assets.storage_key must belong to target user {user_id}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_restore_media_assets(
+    data_json: &serde_json::Map<String, Value>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    let Some(rows) = import_table_rows(data_json, "media_assets")? else {
+        return Ok(());
+    };
+    let mut expected_archive_user_id = data_json
+        .get("user")
+        .and_then(Value::as_object)
+        .and_then(|user| user.get("id"))
+        .and_then(Value::as_str)
+        .and_then(|raw| Uuid::parse_str(raw).ok())
+        .filter(|id| !id.is_nil());
+
+    for row in rows {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(
+                "media_assets rows must be JSON objects".to_string(),
+            )
+        })?;
+        let storage_key = row
+            .get("storage_key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                RestoreArchiveInspectionError::InvalidImportGraph(
+                    "media_assets.storage_key must be a string".to_string(),
+                )
+            })?;
+        let owner_id = validate_restore_media_storage_key_shape(storage_key)?;
+        match expected_archive_user_id {
+            Some(expected_user_id) if owner_id != expected_user_id => {
+                return Err(RestoreArchiveInspectionError::InvalidImportGraph(format!(
+                    "media_assets.storage_key does not match archive user {expected_user_id}"
+                )));
+            }
+            None => {
+                expected_archive_user_id = Some(owner_id);
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_restore_media_assets_for_user(
+    data_json: &serde_json::Map<String, Value>,
+    user_id: Uuid,
+) -> Result<(), RestoreArchiveInspectionError> {
+    let Some(rows) = import_table_rows(data_json, "media_assets")? else {
+        return Ok(());
+    };
+    for row in rows {
+        let row = row.as_object().ok_or_else(|| {
+            RestoreArchiveInspectionError::InvalidImportGraph(
+                "media_assets rows must be JSON objects".to_string(),
+            )
+        })?;
+        let storage_key = row
+            .get("storage_key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                RestoreArchiveInspectionError::InvalidImportGraph(
+                    "media_assets.storage_key must be a string".to_string(),
+                )
+            })?;
+        validate_restore_media_storage_key(user_id, storage_key)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn plan_restore_import_from_data_json(
     data_json: &serde_json::Map<String, Value>,
 ) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
     validate_restore_message_graph(data_json)?;
     validate_restore_internal_foreign_keys(data_json)?;
+    validate_restore_media_assets(data_json)?;
     let model_preset_ids = restore_model_preset_reference_ids(data_json)?;
     let retained_user_profile_ids = restore_retained_user_profile_reference_ids(data_json)?;
     let mut table_rows = Vec::new();
@@ -1340,4 +1478,174 @@ pub fn stage_restore_upload_files(
         staged_files,
         replaced_existing_uploads,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{
+        CHAT_BACKUP_FORMAT_VERSION, RestoreArchiveInspectionError,
+        plan_restore_import_from_data_json, validate_restore_media_assets_for_user,
+        validate_restore_media_storage_key,
+    };
+
+    fn base_archive_with_media(
+        archive_user_id: Uuid,
+        storage_key: serde_json::Value,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        let asset_id = Uuid::parse_str("00000000-0000-0000-0000-000000000901").expect("uuid");
+        json!({
+            "chat_format_version": CHAT_BACKUP_FORMAT_VERSION,
+            "user": { "id": archive_user_id.to_string() },
+            "media_assets": [{
+                "id": asset_id.to_string(),
+                "user_id": archive_user_id.to_string(),
+                "filename": "photo.png",
+                "storage_key": storage_key,
+                "mime_type": "image/png",
+                "file_size": 32,
+                "checksum": "abc123"
+            }]
+        })
+        .as_object()
+        .expect("archive object")
+        .clone()
+    }
+
+    #[test]
+    fn restore_plan_storage_key_allows_owned_upload_path() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000911").expect("uuid");
+        let storage_key = format!("uploads/{user_id}/2026/04/abcd1234_photo.png");
+        let data = base_archive_with_media(user_id, json!(storage_key));
+
+        plan_restore_import_from_data_json(&data)
+            .expect("valid owned upload storage_key should pass restore planning");
+        validate_restore_media_assets_for_user(&data, user_id)
+            .expect("valid owned upload storage_key should pass target-user check");
+    }
+
+    #[test]
+    fn restore_plan_storage_key_rejects_traversal_absolute_non_upload_and_cross_user() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000911").expect("uuid");
+        let other_user = Uuid::parse_str("00000000-0000-0000-0000-000000000912").expect("uuid");
+
+        let invalid_keys = [
+            format!("uploads/{other_user}/secret.png"),
+            format!("uploads/{other_user}/2026/04/abcd1234_secret.png"),
+            "backups/1/dump.tar.gz".to_string(),
+            format!("backups/{user_id}/2026-04-01.tar.gz"),
+            format!("exports/{user_id}/job.tar.gz"),
+            "../etc/passwd".to_string(),
+            "/etc/passwd".to_string(),
+            format!("uploads/{user_id}/2026/04/..\\secret.png"),
+            format!("uploads/{user_id}/2026/04/bad\0name.png"),
+            format!("uploads/{user_id}/2026/04/."),
+            format!("uploads/{user_id}/2026/04/.."),
+            format!("uploads/{user_id}/2026/13/abcd1234_photo.png"),
+        ];
+
+        for key in invalid_keys {
+            let data = base_archive_with_media(user_id, json!(key));
+            let err = plan_restore_import_from_data_json(&data)
+                .expect_err(&format!("restore plan must reject storage_key: {key:?}"));
+            assert!(matches!(
+                err,
+                RestoreArchiveInspectionError::InvalidImportGraph(_)
+            ));
+            assert!(
+                validate_restore_media_storage_key(user_id, &key).is_err(),
+                "target-user validator must reject storage_key: {key:?}"
+            );
+        }
+
+        let missing_key = base_archive_with_media(user_id, serde_json::Value::Null);
+        assert!(plan_restore_import_from_data_json(&missing_key).is_err());
+
+        let valid_for_other = format!("uploads/{other_user}/2026/04/abcd1234_photo.png");
+        let other_archive = base_archive_with_media(other_user, json!(valid_for_other));
+        assert!(
+            validate_restore_media_assets_for_user(&other_archive, user_id).is_err(),
+            "importing another user's archive media_assets must be rejected for target user"
+        );
+        assert!(
+            validate_restore_media_storage_key(
+                Uuid::nil(),
+                &format!("uploads/{}/2026/04/abcd1234_photo.png", Uuid::nil())
+            )
+            .is_err(),
+            "nil target user_id must be rejected"
+        );
+    }
+
+    #[test]
+    fn restore_plan_storage_key_rejects_mixed_owner_media_assets_without_user_metadata() {
+        let user_a = Uuid::parse_str("00000000-0000-0000-0000-000000000913").expect("uuid");
+        let user_b = Uuid::parse_str("00000000-0000-0000-0000-000000000914").expect("uuid");
+        let asset_1 = Uuid::parse_str("00000000-0000-0000-0000-000000000915").expect("uuid");
+        let asset_2 = Uuid::parse_str("00000000-0000-0000-0000-000000000916").expect("uuid");
+
+        let single_owner = json!({
+            "chat_format_version": CHAT_BACKUP_FORMAT_VERSION,
+            "media_assets": [
+                {
+                    "id": asset_1.to_string(),
+                    "user_id": user_a.to_string(),
+                    "filename": "one.png",
+                    "storage_key": format!("uploads/{user_a}/2026/04/aaaa1111_one.png"),
+                    "mime_type": "image/png",
+                    "file_size": 16,
+                    "checksum": "abc123"
+                },
+                {
+                    "id": asset_2.to_string(),
+                    "user_id": user_a.to_string(),
+                    "filename": "two.png",
+                    "storage_key": format!("uploads/{user_a}/2026/04/bbbb2222_two.png"),
+                    "mime_type": "image/png",
+                    "file_size": 16,
+                    "checksum": "def456"
+                }
+            ]
+        })
+        .as_object()
+        .expect("archive object")
+        .clone();
+        plan_restore_import_from_data_json(&single_owner)
+            .expect("consistent single-owner media_assets without user block should pass");
+
+        let mixed_owner = json!({
+            "chat_format_version": CHAT_BACKUP_FORMAT_VERSION,
+            "media_assets": [
+                {
+                    "id": asset_1.to_string(),
+                    "user_id": user_a.to_string(),
+                    "filename": "one.png",
+                    "storage_key": format!("uploads/{user_a}/2026/04/aaaa1111_one.png"),
+                    "mime_type": "image/png",
+                    "file_size": 16,
+                    "checksum": "abc123"
+                },
+                {
+                    "id": asset_2.to_string(),
+                    "user_id": user_b.to_string(),
+                    "filename": "two.png",
+                    "storage_key": format!("uploads/{user_b}/2026/04/bbbb2222_two.png"),
+                    "mime_type": "image/png",
+                    "file_size": 16,
+                    "checksum": "def456"
+                }
+            ]
+        })
+        .as_object()
+        .expect("archive object")
+        .clone();
+        let err = plan_restore_import_from_data_json(&mixed_owner)
+            .expect_err("mixed-owner media_assets without user block must be rejected");
+        assert!(matches!(
+            err,
+            RestoreArchiveInspectionError::InvalidImportGraph(_)
+        ));
+    }
 }

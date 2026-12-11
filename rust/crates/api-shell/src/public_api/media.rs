@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
-use std::path::Path as FsPath;
+use std::path::{Path as FsPath, PathBuf};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
@@ -42,6 +42,7 @@ use crate::media_upload::{
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadError,
     default_media_upload_allowed_mime_prefixes, delete_media_upload,
     detect_image_dimensions_from_bytes, resolve_media_upload_public_route_mime_type,
+    validate_media_upload_same_user_storage_path,
 };
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -332,6 +333,37 @@ pub async fn lookup_media_asset(
     Ok(Json(response_from_row(row_from_pg(row))))
 }
 
+fn resolve_owned_media_file_for_serve(
+    storage_root: &FsPath,
+    user_id: Uuid,
+    asset: &MediaFileRow,
+) -> Result<PathBuf, ApiError> {
+    validate_media_upload_same_user_storage_path(user_id, &asset.storage_path)
+        .map_err(|_| ApiError::not_found("File not found on disk"))?;
+
+    let storage = LocalFilesystemStorage::new(storage_root);
+    let visibility = probe_media_file_visibility(
+        storage_root,
+        &MediaFileVisibilityRequest {
+            storage_path: asset.storage_path.clone(),
+        },
+    )
+    .map_err(map_media_file_visibility_error)?;
+
+    if !media_file_visibility_matches_asset_row(asset, &visibility) {
+        return Err(ApiError::not_found("File not found on disk"));
+    }
+
+    let Some(file_path) = storage
+        .resolve_read(&asset.storage_path)
+        .map_err(map_media_file_visibility_error)?
+    else {
+        return Err(ApiError::not_found("File not found on disk"));
+    };
+
+    Ok(file_path)
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/media/{media_id}",
@@ -352,6 +384,8 @@ pub async fn serve_media_file(
     method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
+        .map_err(map_media_asset_error)?;
     validate_media_asset_lookup_request(&MediaAssetLookupRequest { asset_id })
         .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
@@ -364,26 +398,10 @@ pub async fn serve_media_file(
         .ok_or_else(|| ApiError::not_found("Media asset not found"))?;
     let asset = file_row_from_pg(row);
 
-    let storage_root = FsPath::new(&state.storage_path);
-    let storage = LocalFilesystemStorage::new(storage_root);
-    let visibility = probe_media_file_visibility(
-        storage_root,
-        &MediaFileVisibilityRequest {
-            storage_path: asset.storage_path.clone(),
-        },
-    )
-    .map_err(map_media_file_visibility_error)?;
-
-    if !media_file_visibility_matches_asset_row(&asset, &visibility) {
-        return Err(ApiError::not_found("File not found on disk"));
-    }
-
-    let Some(file_path) = storage
-        .resolve_read(&asset.storage_path)
-        .map_err(map_media_file_visibility_error)?
-    else {
-        return Err(ApiError::not_found("File not found on disk"));
-    };
+    validate_media_upload_same_user_storage_path(user.id, &asset.storage_path)
+        .map_err(|_| ApiError::not_found("File not found on disk"))?;
+    let file_path =
+        resolve_owned_media_file_for_serve(FsPath::new(&state.storage_path), user.id, &asset)?;
 
     // Forward the client method and headers so ServeFile can honor
     // Range / conditional request semantics (206, 304, ...).
@@ -833,8 +851,8 @@ mod tests {
         delete_media_asset_query, list_media_assets, list_media_assets_query, lookup_media_asset,
         lookup_media_asset_query, map_media_upload_error, media_file_visibility_matches_asset_row,
         multipart_body_limit_bytes, parse_public_upload_multipart, read_public_upload_file,
-        response_from_row, response_from_upload_contract, serve_media_file, serve_media_file_query,
-        stream_public_upload_file, upload_file,
+        resolve_owned_media_file_for_serve, response_from_row, response_from_upload_contract,
+        serve_media_file, serve_media_file_query, stream_public_upload_file, upload_file,
     };
     use crate::filesystem_storage::LocalFilesystemStorage;
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetError};
@@ -1442,5 +1460,79 @@ mod tests {
             "content_bytes do not match mime_type: unknown signature"
         );
         assert!(!storage_root.exists());
+    }
+
+    #[test]
+    fn serve_media_file_storage_key_allows_owned_upload_and_rejects_cross_user_or_traversal() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-serve-media-confinement-{}",
+            Uuid::new_v4().simple()
+        ));
+        let owner_id = sample_user().id;
+        let other_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000799").expect("uuid should parse");
+
+        let owner_key = format!("uploads/{owner_id}/2026/04/abcd1234_photo.png");
+        let other_key = format!("uploads/{other_id}/2026/04/abcd1234_secret.png");
+        let backup_key = format!("backups/{other_id}/2026-04-01.tar.gz");
+        let payload = b"owned-media-bytes";
+
+        for rel in [&owner_key, &other_key, &backup_key] {
+            let full = storage_root.join(rel);
+            std::fs::create_dir_all(full.parent().expect("parent")).expect("create dir");
+            std::fs::write(&full, payload).expect("write fixture");
+        }
+
+        let owned_asset = MediaFileRow {
+            storage_path: owner_key.clone(),
+            mime_type: "image/png".to_string(),
+            filename: "photo.png".to_string(),
+            file_size: payload.len() as i64,
+        };
+        let resolved = resolve_owned_media_file_for_serve(&storage_root, owner_id, &owned_asset)
+            .expect("owned upload path should resolve");
+        assert!(resolved.ends_with("abcd1234_photo.png"));
+
+        for rejected_key in [
+            other_key,
+            backup_key,
+            "../etc/passwd".to_string(),
+            "/etc/passwd".to_string(),
+            format!("uploads/{owner_id}/2026/04/..\\secret.png"),
+            format!("uploads/{owner_id}/2026/04/."),
+            format!("uploads/{owner_id}/2026/04/bad\0name.png"),
+        ] {
+            let asset = MediaFileRow {
+                storage_path: rejected_key.clone(),
+                mime_type: "image/png".to_string(),
+                filename: "secret.png".to_string(),
+                file_size: payload.len() as i64,
+            };
+            let err = resolve_owned_media_file_for_serve(&storage_root, owner_id, &asset)
+                .expect_err(&format!(
+                    "serve_media_file must reject storage_key: {rejected_key:?}"
+                ));
+            assert_eq!(err.status, StatusCode::NOT_FOUND);
+        }
+
+        #[cfg(unix)]
+        {
+            let outside_file = storage_root.join("outside.txt");
+            std::fs::write(&outside_file, payload).expect("write outside file");
+            let symlink_key = format!("uploads/{owner_id}/2026/04/abcd1234_link.png");
+            std::os::unix::fs::symlink(&outside_file, storage_root.join(&symlink_key))
+                .expect("create symlink");
+            let symlink_asset = MediaFileRow {
+                storage_path: symlink_key,
+                mime_type: "image/png".to_string(),
+                filename: "link.png".to_string(),
+                file_size: payload.len() as i64,
+            };
+            let err = resolve_owned_media_file_for_serve(&storage_root, owner_id, &symlink_asset)
+                .expect_err("serve_media_file must reject symlink storage_key");
+            assert_eq!(err.status, StatusCode::NOT_FOUND);
+        }
+
+        let _ = std::fs::remove_dir_all(&storage_root);
     }
 }
