@@ -132,12 +132,19 @@ pub struct ChatImportQuery {
     pub import_format: String,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct ChatImportResponse {
     pub imported_count: usize,
     pub skipped_count: usize,
     pub source_format: String,
     pub message: String,
+}
+
+#[derive(Debug, utoipa::ToSchema)]
+pub struct ChatImportUploadForm {
+    #[schema(format = Binary)]
+    #[allow(dead_code)]
+    file: String,
 }
 
 #[derive(Debug, Clone)]
@@ -3541,6 +3548,23 @@ fn map_backend_message_start_error(err: crate::BackendRuntimeError) -> ApiError 
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/conversations/{conversation_id}/import",
+    tag = "conversations",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Target conversation ID"),
+        ("format" = String, Query, description = "Source chat export format: \"sillytavern\" (.jsonl) or \"lobehub\" (.json)"),
+    ),
+    request_body(content = ChatImportUploadForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 200, description = "Chat history imported and merged into conversation", body = ChatImportResponse),
+        (status = 400, description = "Unsupported format, malformed file, or file too large", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn import_chat_history(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<ChatImportQuery>,

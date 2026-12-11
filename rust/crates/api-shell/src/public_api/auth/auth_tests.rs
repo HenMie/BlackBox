@@ -400,3 +400,97 @@ async fn user_delete_cascades_session_and_token_rows() {
     assert_eq!(session_count, 0, "user delete should cascade sessions");
     assert_eq!(token_count, 0, "session delete should cascade tokens");
 }
+
+#[test]
+fn validate_change_password_rejects_short_empty_and_identical_passwords() {
+    let empty_err = validate_change_password_request(&ChangePasswordRequest {
+        current_password: String::new(),
+        new_password: "new-password-1".to_owned(),
+    })
+    .expect_err("empty current password should fail");
+    assert_eq!(empty_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let short_err = validate_change_password_request(&ChangePasswordRequest {
+        current_password: TEST_PASSWORD.to_owned(),
+        new_password: "short".to_owned(),
+    })
+    .expect_err("short new password should fail");
+    assert_eq!(short_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let same_err = validate_change_password_request(&ChangePasswordRequest {
+        current_password: TEST_PASSWORD.to_owned(),
+        new_password: TEST_PASSWORD.to_owned(),
+    })
+    .expect_err("identical new password should fail");
+    assert_eq!(same_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    validate_change_password_request(&ChangePasswordRequest {
+        current_password: TEST_PASSWORD.to_owned(),
+        new_password: "brand-new-password-2".to_owned(),
+    })
+    .expect("valid change password request should pass");
+}
+
+#[tokio::test]
+async fn change_password_verifies_current_revokes_prior_sessions_and_issues_fresh_tokens() {
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let state = state_with_pool(pool.clone());
+    let (user_id, email, original_tokens) = register_user(&state, "change-pw").await;
+    let auth_user = AuthUser {
+        id: user_id,
+        email: email.clone(),
+        username: "auth-test".to_owned(),
+        timezone: DEFAULT_TIMEZONE.to_owned(),
+        display_settings: serde_json::json!({}),
+        status: "active".to_owned(),
+        role: "user".to_owned(),
+        last_online_at: None,
+    };
+
+    let wrong_err = change_password(
+        State(state.clone()),
+        auth_user.clone(),
+        Json(ChangePasswordRequest {
+            current_password: "wrong-password".to_owned(),
+            new_password: "brand-new-password-2".to_owned(),
+        }),
+    )
+    .await
+    .expect_err("wrong current password should fail");
+    assert_eq!(wrong_err.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(wrong_err.code, Some(INVALID_CURRENT_PASSWORD_CODE));
+
+    let Json(fresh_tokens) = change_password(
+        State(state.clone()),
+        auth_user,
+        Json(ChangePasswordRequest {
+            current_password: TEST_PASSWORD.to_owned(),
+            new_password: "brand-new-password-2".to_owned(),
+        }),
+    )
+    .await
+    .expect("change password should succeed");
+
+    let old_refresh_err = refresh_tokens(&state, &original_tokens.refresh_token)
+        .await
+        .expect_err("prior refresh token must be revoked");
+    assert_eq!(old_refresh_err.status, StatusCode::UNAUTHORIZED);
+
+    let _ = refresh_tokens(&state, &fresh_tokens.refresh_token)
+        .await
+        .expect("fresh refresh token should succeed");
+
+    let _ = login(
+        State(state.clone()),
+        Json(LoginRequest {
+            email,
+            password: "brand-new-password-2".to_owned(),
+        }),
+    )
+    .await
+    .expect("login with new password should succeed");
+
+    cleanup_user(&pool, user_id).await;
+}

@@ -1950,7 +1950,7 @@ fn truncate_chars(value: String, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
 
-fn ip_address_from_headers(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn ip_address_from_headers(headers: &HeaderMap) -> Option<String> {
     header_value(headers, "x-real-ip")
         .or_else(|| {
             header_value(headers, "x-forwarded-for")
@@ -2445,6 +2445,15 @@ pub async fn create_admin_user(
         }
     };
     let response = admin_user_response_from_row(admin_user_row_from_pg(row));
+    sqlx::query(
+        "INSERT INTO user_profiles (id, user_id, username, is_default) \
+         VALUES (gen_random_uuid(), $1, $2, true)",
+    )
+    .bind(response.id)
+    .bind(&body.username)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to create default user profile"))?;
     audit_admin_user_in_tx(
         &mut tx,
         &admin,

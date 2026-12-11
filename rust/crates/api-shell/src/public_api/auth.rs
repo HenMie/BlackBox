@@ -21,6 +21,7 @@ const AUTH_REFRESH_REVOKED_CODE: &str = "auth_refresh_revoked";
 const AUTH_REFRESH_REPLAYED_CODE: &str = "auth_refresh_replayed";
 const AUTH_SESSION_REVOKED_CODE: &str = "auth_session_revoked";
 const AUTH_ACCOUNT_DISABLED_CODE: &str = "auth_account_disabled";
+const INVALID_CURRENT_PASSWORD_CODE: &str = "invalid_current_password";
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RegisterRequest {
@@ -38,6 +39,12 @@ pub struct LoginRequest {
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct RefreshRequest {
     pub refresh_token: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -224,8 +231,8 @@ fn refresh_claim_expiry(claims: &AuthTokenClaims) -> Result<DateTime<Utc>, ApiEr
         .ok_or_else(|| ApiError::internal("Issued refresh token has an invalid expiry"))
 }
 
-async fn issue_session_tokens(
-    pool: &PgPool,
+async fn issue_session_tokens_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
     role: &str,
     auth: &AuthTokenSettings,
@@ -239,15 +246,11 @@ async fn issue_session_tokens(
     let session_id = Uuid::new_v4();
     let token_hash = refresh_token_hash(&tokens.refresh_token, &auth.secret_key);
 
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| ApiError::internal("Failed to create auth session"))?;
     sqlx::query("INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ($1, $2, $3)")
         .bind(session_id)
         .bind(user_id)
         .bind(expires_at)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::internal("Failed to create auth session"))?;
     sqlx::query(
@@ -258,9 +261,24 @@ async fn issue_session_tokens(
     .bind(session_id)
     .bind(token_hash)
     .bind(expires_at)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|_| ApiError::internal("Failed to store refresh token"))?;
+
+    Ok(tokens)
+}
+
+async fn issue_session_tokens(
+    pool: &PgPool,
+    user_id: Uuid,
+    role: &str,
+    auth: &AuthTokenSettings,
+) -> Result<TokenResponse, ApiError> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create auth session"))?;
+    let tokens = issue_session_tokens_in_tx(&mut tx, user_id, role, auth).await?;
     tx.commit()
         .await
         .map_err(|_| ApiError::internal("Failed to create auth session"))?;
@@ -337,6 +355,23 @@ fn validate_register_request(req: &RegisterRequest) -> Result<(), ApiError> {
     }
     if !validate_email_address(&req.email) {
         return Err(ApiError::unprocessable("invalid email address"));
+    }
+    Ok(())
+}
+
+fn validate_change_password_request(req: &ChangePasswordRequest) -> Result<(), ApiError> {
+    if req.current_password.is_empty() {
+        return Err(ApiError::unprocessable("current password is required"));
+    }
+    if req.new_password.len() < 8 {
+        return Err(ApiError::unprocessable(
+            "new password must be at least 8 characters",
+        ));
+    }
+    if req.new_password == req.current_password {
+        return Err(ApiError::unprocessable(
+            "new password must be different from current password",
+        ));
     }
     Ok(())
 }
@@ -799,6 +834,62 @@ pub async fn logout_all(
         .await
         .map_err(|_| ApiError::internal("Failed to revoke auth sessions"))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/change-password",
+    tag = "auth",
+    request_body = ChangePasswordRequest,
+    responses(
+        (status = 200, description = "Password updated; previous sessions revoked and fresh tokens issued", body = TokenResponse),
+        (status = 401, description = "Invalid access token or incorrect current password (code: invalid_current_password)", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn change_password(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ChangePasswordRequest>,
+) -> Result<Json<TokenResponse>, ApiError> {
+    validate_change_password_request(&body)?;
+    let (pool, auth) = pool_and_auth(&state)?;
+
+    let row = sqlx::query("SELECT password_hash FROM users WHERE id = $1")
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| ApiError::unauthorized("User not found or disabled"))?;
+    let stored_hash: String = row.get("password_hash");
+
+    if !verify_password(&body.current_password, &stored_hash).unwrap_or(false) {
+        return Err(ApiError::unauthorized_with_code(
+            INVALID_CURRENT_PASSWORD_CODE,
+            "Current password is incorrect",
+        ));
+    }
+
+    let new_hash = hash_password(&body.new_password, state.bcrypt_cost)
+        .map_err(|_| ApiError::internal("Failed to hash password"))?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update password"))?;
+    sqlx::query("UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2")
+        .bind(&new_hash)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update password"))?;
+    revoke_user_sessions(&mut tx, user.id, "password_change").await?;
+    let tokens = issue_session_tokens_in_tx(&mut tx, user.id, &user.role, auth).await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update password"))?;
+
+    Ok(Json(tokens))
 }
 
 #[utoipa::path(

@@ -1,18 +1,46 @@
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use blackbox_auth::{decrypt_api_key, encrypt_api_key, key_hint};
 use blackbox_provider_gateway::{validate_custom_base_url, validate_provider_api_key};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row};
 use uuid::Uuid;
 
-use super::{error::ApiError, middleware::AdminUser};
+use super::{admin::ip_address_from_headers, error::ApiError, middleware::AdminUser};
 use crate::app::AppState;
+
+async fn write_provider_audit_in_tx(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    admin: &AdminUser,
+    headers: &HeaderMap,
+    action: &str,
+    target_type: &str,
+    target_id: Uuid,
+    detail: &Value,
+) -> Result<(), ApiError> {
+    let ip_address = ip_address_from_headers(headers);
+    sqlx::query(
+        "INSERT INTO admin_audit_logs \
+         (id, admin_id, action, target_type, target_id, detail, ip_address) \
+         VALUES ($1, (SELECT id FROM users WHERE id = $2), $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(admin.0.id)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id.to_string())
+    .bind(detail)
+    .bind(&ip_address)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to write admin audit log"))?;
+    Ok(())
+}
 
 fn pool(state: &AppState) -> Result<&PgPool, ApiError> {
     state
@@ -272,7 +300,8 @@ pub async fn list_provider_configs(
 
 pub async fn create_provider_config(
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
     Json(body): Json<ProviderConfigCreateRequest>,
 ) -> Result<(StatusCode, Json<ProviderConfigResponse>), ApiError> {
     let provider_key = validate_text(&body.provider_key, "provider_key", 50)?.to_ascii_lowercase();
@@ -293,9 +322,31 @@ pub async fn create_provider_config(
         .map_err(|_| ApiError::internal("Failed to encrypt model provider credential"))?;
     let id = Uuid::new_v4();
     let pool = pool(&state)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create model provider"))?;
     sqlx::query("INSERT INTO model_provider_configs (id, provider_key, display_name, adapter_kind, base_url, encrypted_api_key, key_hint, is_enabled, is_valid, catalog_provider_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,FALSE,$9)")
         .bind(id).bind(&provider_key).bind(&display_name).bind(&adapter_kind).bind(base_url).bind(&encrypted).bind(key_hint(&api_key)).bind(body.is_enabled).bind(&body.catalog_provider_id)
-        .execute(pool).await.map_err(|_| ApiError::internal("Failed to create model provider"))?;
+        .execute(&mut *tx).await.map_err(|_| ApiError::internal("Failed to create model provider"))?;
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_provider.create",
+        "model_provider",
+        id,
+        &json!({
+            "display_name": display_name,
+            "provider_key": provider_key,
+            "adapter_kind": adapter_kind,
+            "is_enabled": body.is_enabled,
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create model provider"))?;
     let row = sqlx::query(PROVIDER_LIST_QUERY)
         .fetch_all(pool)
         .await
@@ -309,7 +360,8 @@ pub async fn create_provider_config(
 pub async fn update_provider_config(
     Path(id): Path<Uuid>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
     Json(body): Json<ProviderConfigUpdateRequest>,
 ) -> Result<Json<ProviderConfigResponse>, ApiError> {
     let pool = pool(&state)?;
@@ -345,6 +397,10 @@ pub async fn update_provider_config(
         validate_custom_base_url(url)
             .map_err(|error| ApiError::unprocessable(error.to_string()))?;
     }
+    let key_rotated = body
+        .api_key
+        .as_deref()
+        .is_some_and(|v| !v.trim().is_empty());
     let (encrypted, hint) = if let Some(api_key) =
         body.api_key.as_deref().filter(|v| !v.trim().is_empty())
     {
@@ -357,9 +413,32 @@ pub async fn update_provider_config(
     } else {
         (current.get("encrypted_api_key"), current.get("key_hint"))
     };
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model provider"))?;
     sqlx::query("UPDATE model_provider_configs SET provider_key=$1, display_name=$2, adapter_kind=$3, base_url=$4, encrypted_api_key=$5, key_hint=$6, is_enabled=COALESCE($7,is_enabled), is_valid=CASE WHEN $8 THEN FALSE ELSE is_valid END, catalog_provider_id=COALESCE($9,catalog_provider_id), updated_at=NOW() WHERE id=$10")
-        .bind(&provider_key).bind(&display_name).bind(&adapter_kind).bind(&base_url).bind(&encrypted).bind(&hint).bind(body.is_enabled).bind(body.api_key.is_some() || body.base_url.is_some() || body.provider_key.is_some() || body.adapter_kind.is_some()).bind(&body.catalog_provider_id).bind(id)
-        .execute(pool).await.map_err(|_| ApiError::internal("Failed to update model provider"))?;
+        .bind(&provider_key).bind(&display_name).bind(&adapter_kind).bind(&base_url).bind(&encrypted).bind(&hint).bind(body.is_enabled).bind(key_rotated || body.base_url.is_some() || body.provider_key.is_some() || body.adapter_kind.is_some()).bind(&body.catalog_provider_id).bind(id)
+        .execute(&mut *tx).await.map_err(|_| ApiError::internal("Failed to update model provider"))?;
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_provider.update",
+        "model_provider",
+        id,
+        &json!({
+            "display_name": display_name,
+            "provider_key": provider_key,
+            "adapter_kind": adapter_kind,
+            "api_key_updated": key_rotated,
+            "is_enabled": body.is_enabled,
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model provider"))?;
     let row = sqlx::query(PROVIDER_LIST_QUERY)
         .fetch_all(pool)
         .await
@@ -373,9 +452,11 @@ pub async fn update_provider_config(
 pub async fn delete_provider_config(
     Path(id): Path<Uuid>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let pool = pool(&state)?;
+    let current = load_provider(pool, id).await?;
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM model_presets WHERE provider_config_id=$1")
             .bind(id)
@@ -385,14 +466,34 @@ pub async fn delete_provider_config(
     if count > 0 {
         return Err(ApiError::conflict("Model provider still has model entries"));
     }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model provider"))?;
     let result = sqlx::query("DELETE FROM model_provider_configs WHERE id=$1")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to delete model provider"))?;
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Model provider not found"));
     }
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_provider.delete",
+        "model_provider",
+        id,
+        &json!({
+            "display_name": current.get::<String, _>("display_name"),
+            "provider_key": current.get::<String, _>("provider_key"),
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model provider"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -411,7 +512,7 @@ pub async fn validate_provider_config(
     let provider_key = row.get::<String, _>("provider_key");
     let adapter_kind = row.get::<String, _>("adapter_kind");
     let validation_provider = match adapter_kind.as_str() {
-        "openai" | "openai_compat" | "openai_compat_litellm" => "openai",
+        "openai" | "openai_responses" | "openai_compat" | "openai_compat_litellm" => "openai",
         "gemini" => "gemini",
         "claude" => "claude",
         "novelai" => "novelai",
@@ -452,14 +553,36 @@ pub async fn validate_provider_config(
 pub async fn decrypt_provider_config(
     Path(id): Path<Uuid>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let row = load_provider(pool(&state)?, id).await?;
+    let pool = pool(&state)?;
+    let row = load_provider(pool, id).await?;
     let api_key = decrypt_api_key(
         &row.get::<String, _>("encrypted_api_key"),
         encryption_key(&state)?,
     )
     .map_err(|_| ApiError::internal("Failed to decrypt model provider credential"))?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit model provider decrypt"))?;
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_provider.decrypt",
+        "model_provider",
+        id,
+        &json!({
+            "display_name": row.get::<String, _>("display_name"),
+            "provider_key": row.get::<String, _>("provider_key"),
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit model provider decrypt"))?;
     Ok(Json(json!({"id": id, "api_key": api_key})))
 }
 
@@ -479,7 +602,8 @@ pub async fn list_model_entries(
 pub async fn create_model_entry(
     Path(provider_id): Path<Uuid>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
     Json(body): Json<ModelEntryCreateRequest>,
 ) -> Result<(StatusCode, Json<ModelEntryResponse>), ApiError> {
     let pool = pool(&state)?;
@@ -550,9 +674,31 @@ pub async fn create_model_entry(
             .unwrap_or(0.0)
     });
     let id = Uuid::new_v4();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create model entry"))?;
     sqlx::query("INSERT INTO model_presets (id,user_id,name,provider,base_url,encrypted_key,key_hint,model_name,catalog_provider_id,catalog_model_id,max_output_tokens,capabilities,is_enabled,preset_type,input_price_per_million,cache_write_input_price_per_million,cache_read_input_price_per_million,output_price_per_million,is_valid,provider_config_id,catalog_metadata,metadata_overrides) VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)")
         .bind(id).bind(&name).bind(provider.get::<String,_>("provider_key")).bind(provider.get::<Option<String>,_>("base_url")).bind(provider.get::<String,_>("encrypted_api_key")).bind(provider.get::<Option<String>,_>("key_hint")).bind(&model_id).bind(&body.catalog_provider_id).bind(&body.catalog_model_id).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&body.preset_type).bind(resolved_prices[0]).bind(resolved_prices[1]).bind(resolved_prices[2]).bind(resolved_prices[3]).bind(provider.get::<bool,_>("is_valid")).bind(provider_id).bind(&catalog_metadata).bind(&metadata_overrides)
-        .execute(pool).await.map_err(|_| ApiError::internal("Failed to create model entry"))?;
+        .execute(&mut *tx).await.map_err(|_| ApiError::internal("Failed to create model entry"))?;
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_entry.create",
+        "model_preset",
+        id,
+        &json!({
+            "name": name,
+            "model_name": model_id,
+            "provider_key": provider.get::<String, _>("provider_key"),
+            "preset_type": body.preset_type,
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create model entry"))?;
     let row = sqlx::query(MODEL_LIST_QUERY)
         .bind(id)
         .fetch_one(pool)
@@ -564,7 +710,8 @@ pub async fn create_model_entry(
 pub async fn update_model_entry(
     Path((provider_id, model_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
     Json(body): Json<ModelEntryUpdateRequest>,
 ) -> Result<Json<ModelEntryResponse>, ApiError> {
     let pool = pool(&state)?;
@@ -623,9 +770,31 @@ pub async fn update_model_entry(
             ("output", body.output_price_per_million),
         ],
     )?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model entry"))?;
     sqlx::query("UPDATE model_presets SET name=$1, model_name=$2, catalog_provider_id=CASE WHEN $3 THEN NULL ELSE catalog_provider_id END, catalog_model_id=CASE WHEN $3 THEN NULL ELSE catalog_model_id END, max_output_tokens=$4, capabilities=$5, is_enabled=COALESCE($6,is_enabled), preset_type=$7, input_price_per_million=COALESCE($8,input_price_per_million), cache_write_input_price_per_million=COALESCE($9,cache_write_input_price_per_million), cache_read_input_price_per_million=COALESCE($10,cache_read_input_price_per_million), output_price_per_million=COALESCE($11,output_price_per_million), catalog_metadata=CASE WHEN $3 THEN NULL ELSE catalog_metadata END, metadata_overrides=$14, updated_at=NOW() WHERE id=$12 AND provider_config_id=$13")
         .bind(&name).bind(&next_model).bind(clear_catalog).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&preset_type).bind(body.input_price_per_million).bind(body.cache_write_input_price_per_million).bind(body.cache_read_input_price_per_million).bind(body.output_price_per_million).bind(model_id).bind(current.get::<Uuid,_>("provider_config_id")).bind(&metadata_overrides)
-        .execute(pool).await.map_err(|_| ApiError::internal("Failed to update model entry"))?;
+        .execute(&mut *tx).await.map_err(|_| ApiError::internal("Failed to update model entry"))?;
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_entry.update",
+        "model_preset",
+        model_id,
+        &json!({
+            "name": name,
+            "model_name": next_model,
+            "preset_type": preset_type,
+            "is_enabled": body.is_enabled,
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model entry"))?;
     let row = sqlx::query(MODEL_LIST_QUERY)
         .bind(model_id)
         .fetch_one(pool)
@@ -635,18 +804,77 @@ pub async fn update_model_entry(
 }
 
 pub async fn delete_model_entry(
-    Path((_provider_id, model_id)): Path<(Uuid, Uuid)>,
+    Path((provider_id, model_id)): Path<(Uuid, Uuid)>,
     State(state): State<AppState>,
-    _admin: AdminUser,
+    admin: AdminUser,
+    headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
+    let pool = pool(&state)?;
+    let current = sqlx::query(MODEL_LIST_QUERY)
+        .bind(model_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load model entry"))?
+        .ok_or_else(|| ApiError::not_found("Model entry not found"))?;
+    if current.get::<Uuid, _>("provider_config_id") != provider_id {
+        return Err(ApiError::not_found("Model entry not found"));
+    }
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model entry"))?;
+    let mut cleared_task_defaults = sqlx::query(
+        "DELETE FROM admin_model_task_defaults WHERE model_preset_id = $1 RETURNING task_type",
+    )
+    .bind(model_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to clear admin model task defaults"))?
+    .into_iter()
+    .map(|row| row.get::<String, _>("task_type"))
+    .collect::<Vec<_>>();
+    cleared_task_defaults.sort();
+    sqlx::query(
+        "UPDATE conversations SET model_configuration_invalidated_at = NOW(), updated_at = NOW() \
+         WHERE model_preset_id = $1",
+    )
+    .bind(model_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to invalidate conversation model selections"))?;
+    sqlx::query(
+        "UPDATE user_model_profiles SET selection_invalidated_at = NOW(), updated_at = NOW() \
+         WHERE model_preset_id = $1",
+    )
+    .bind(model_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to invalidate user model selections"))?;
     let result = sqlx::query("DELETE FROM model_presets WHERE id=$1 AND provider_config_id=$2")
         .bind(model_id)
-        .bind(_provider_id)
-        .execute(pool(&state)?)
+        .bind(provider_id)
+        .execute(&mut *tx)
         .await
         .map_err(|_| ApiError::internal("Failed to delete model entry"))?;
     if result.rows_affected() == 0 {
         return Err(ApiError::not_found("Model entry not found"));
     }
+    write_provider_audit_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_entry.delete",
+        "model_preset",
+        model_id,
+        &json!({
+            "name": current.get::<String, _>("name"),
+            "model_name": current.get::<String, _>("model_name"),
+            "cleared_task_defaults": cleared_task_defaults,
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model entry"))?;
     Ok(StatusCode::NO_CONTENT)
 }

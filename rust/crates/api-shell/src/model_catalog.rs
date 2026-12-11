@@ -651,10 +651,15 @@ mod tests {
             ..crate::app::AppState::test_stub()
         };
         let body = serde_json::from_value(json!({"name": "Imported model", "model_id": "model", "catalog_provider_id": "test", "catalog_model_id": "model", "is_enabled": true})).unwrap();
-        let (_, Json(created)) =
-            create_model_entry(Path(provider_id), State(state.clone()), admin(), Json(body))
-                .await
-                .unwrap();
+        let (_, Json(created)) = create_model_entry(
+            Path(provider_id),
+            State(state.clone()),
+            admin(),
+            axum::http::HeaderMap::new(),
+            Json(body),
+        )
+        .await
+        .unwrap();
         assert_eq!(created.max_output_tokens, 2000);
         assert_eq!(created.capabilities["temperature"], true);
         assert_eq!(created.input_price_per_million, 1.0);
@@ -668,6 +673,7 @@ mod tests {
             Path((provider_id, created.id)),
             State(state.clone()),
             admin(),
+            axum::http::HeaderMap::new(),
             Json(body),
         )
         .await

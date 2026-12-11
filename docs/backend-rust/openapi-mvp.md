@@ -64,6 +64,11 @@ prompts、model-presets）；本文档补充 OpenAPI 表达不了的流式协议
   token 对。
 - `POST /auth/logout-all`（204，需 access token）：吊销当前用户全部会话，
   所有设备的 refresh token 立即失效（401 `auth_session_revoked`）。
+- `POST /auth/change-password`（200，需 access token）：用户自助修改密码。
+  请求体 `ChangePasswordRequest { current_password, new_password }`（新密码至少
+  8 字符，否则 422；当前密码错误返回 401 `code: "invalid_current_password"`，
+  客户端不得将该 401 当作登录失效触发刷新）。在同一事务内更新密码哈希、吊销
+  全部旧会话（`password_change`），并签发新的 `TokenResponse` 保持当前设备在线。
 - 一次性兼容说明：本次改造部署后，之前签发的 refresh token 没有对应数据库
   会话记录，会在 refresh 时收到 401 `auth_refresh_revoked`——用户需重新登录，
   服务端不做隐式会话补建。
@@ -327,8 +332,8 @@ data: <单行 JSON>
   旧配置里属于上一个模型的 `temperature`/`top_p`/`max_tokens`/`thinking_mode`
   会直接 400。正确做法是按目标 preset 重置：`temperature`/`top_p`/
   `reasoning_effort` 省略（`null`）、`thinking_mode="auto"`、`max_tokens`
-  取该 preset 的输出上限内（前端 `defaultGenerationConfig`、iOS
-  `ModelSelectorStore.defaultGenerationConfig` 同此语义）。校验不过返回 400；
+  取该 preset 的输出上限内（iOS `ModelSelectorStore.defaultGenerationConfig`
+  同此语义）。校验不过返回 400；
   参数超出 preset 上限时错误文案会带上限值。
 
 ## 14. Conversations：幂等创建与删除清理
@@ -347,6 +352,10 @@ data: <单行 JSON>
     该身份的 `relationship-{user_profile_id}` 心智模型——失败仅记日志、不影响
     204 响应，404（模型不存在）视为成功。客户端文案可按「TA 会忘掉这段经历」
     表述，心智模型清理失败属边缘情况，无需单独提示。
+- `POST /conversations/{id}/import?format=sillytavern|lobehub`（200）：
+  `multipart/form-data` 上传单个 `file` 字段（SillyTavern `.jsonl` 或 LobeHub
+  `.json`），将历史聊天记录（含推理/思考段）导入到指定会话，返回
+  `ChatImportResponse { imported_count, skipped_count, source_format, message }`。
 
 ## 15. Memory:手动写入记忆(「告诉 TA 要记住的事」)
 
