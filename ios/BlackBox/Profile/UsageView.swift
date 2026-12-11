@@ -553,6 +553,8 @@ final class UsageStore {
         loadGeneration &+= 1
         let generation = loadGeneration
         phase = .loading
+        isLoadingMore = false
+        loadMoreFailed = false
         let month = Self.monthRange(monthOffset: selectedMonthOffset, timeZone: timeZone)
         let filterValue = selectedTaskFilter.apiValue
         do {
@@ -577,6 +579,8 @@ final class UsageStore {
             historyExhausted = history.count < Self.historyPageSize
             loadMoreFailed = false
             phase = .loaded
+        } catch is CancellationError {
+            return
         } catch APIError.unauthenticated {
             guard generation == loadGeneration else { return }
             onSessionExpired()
@@ -609,6 +613,8 @@ final class UsageStore {
             guard generation == loadGeneration else { return }
             history = page
             historyExhausted = page.count < Self.historyPageSize
+        } catch is CancellationError {
+            return
         } catch APIError.unauthenticated {
             guard generation == loadGeneration else { return }
             onSessionExpired()
@@ -625,7 +631,11 @@ final class UsageStore {
         let filterValue = selectedTaskFilter.apiValue
         isLoadingMore = true
         loadMoreFailed = false
-        defer { isLoadingMore = false }
+        defer {
+            if generation == loadGeneration {
+                isLoadingMore = false
+            }
+        }
         do {
             let page = try await client.tokenUsageHistory(
                 fromDate: month.from,
@@ -637,6 +647,8 @@ final class UsageStore {
             guard generation == loadGeneration else { return }
             history.append(contentsOf: page)
             historyExhausted = page.count < Self.historyPageSize
+        } catch is CancellationError {
+            return
         } catch APIError.unauthenticated {
             guard generation == loadGeneration else { return }
             onSessionExpired()

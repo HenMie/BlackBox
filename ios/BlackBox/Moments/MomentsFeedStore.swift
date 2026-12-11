@@ -84,6 +84,7 @@ final class MomentsFeedStore {
         let revisions = interactionRevision
         let memoryVersions = memoryRevisions
         isRefreshing = true
+        isLoadingMore = false
         defer { if generation == feedGeneration { isRefreshing = false } }
         do {
             if characterFilter == nil {
@@ -128,7 +129,11 @@ final class MomentsFeedStore {
         guard phase == .loaded, hasMore, !isLoadingMore, !isRefreshing else { return }
         let generation = feedGeneration
         isLoadingMore = true
-        defer { isLoadingMore = false }
+        defer {
+            if generation == feedGeneration {
+                isLoadingMore = false
+            }
+        }
         do {
             let page = try await client.momentsFeed(characterId: characterFilter, cursor: nextCursor, limit: pageSize)
             guard generation == feedGeneration else { return }
@@ -235,6 +240,7 @@ final class MomentsFeedStore {
     func cancelPendingRefreshes() {
         feedGeneration &+= 1
         isRefreshing = false
+        isLoadingMore = false
         replyObservations = replyObservations.mapValues { $0 + 1 }
         memoryObservations = memoryObservations.mapValues { $0 + 1 }
     }

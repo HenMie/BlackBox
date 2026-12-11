@@ -115,6 +115,86 @@ final class BackupRecoveryTests: XCTestCase {
         XCTAssertFalse(store.isImporting)
         store.stopPolling()
     }
+
+    func testSanitizeExportFilenameAndTemporaryURLStayInsideTempDir() {
+        let tempDir = FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath()
+        let unsafeInputs: [String?] = [
+            "../evil.tar.gz",
+            "..\\evil.tar.gz",
+            "/etc/passwd",
+            "..",
+            ".",
+            "",
+            "   \n\t  ",
+            nil,
+            "evil\0name.tar.gz",
+            "foo/bar/..",
+            "foo/ .. /evil.tar.gz",
+            ".hidden.tar.gz",
+        ]
+
+        for input in unsafeInputs {
+            let safeName = BackupStore.sanitizeExportFilename(input)
+            XCTAssertEqual(safeName, BackupStore.defaultExportFilename, "Unsafe input \(String(describing: input)) should fall back safely")
+            XCTAssertFalse(safeName.contains("/"))
+            XCTAssertFalse(safeName.contains("\\"))
+            XCTAssertFalse(safeName.contains(".."))
+
+            let url = BackupStore.temporaryExportURL(suggestedFilename: input, directory: tempDir)
+            XCTAssertEqual(
+                url.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path,
+                tempDir.path,
+                "Resolved export URL must remain strictly inside temporaryDirectory for input \(String(describing: input))"
+            )
+            XCTAssertEqual(url.lastPathComponent, BackupStore.defaultExportFilename)
+        }
+
+        let validName = BackupStore.sanitizeExportFilename("backup-2026-09-06.tar.gz")
+        XCTAssertEqual(validName, "backup-2026-09-06.tar.gz")
+        let validURL = BackupStore.temporaryExportURL(suggestedFilename: "backup-2026-09-06.tar.gz", directory: tempDir)
+        XCTAssertEqual(validURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path, tempDir.path)
+        XCTAssertEqual(validURL.lastPathComponent, "backup-2026-09-06.tar.gz")
+
+        let nestedRelative = BackupStore.sanitizeExportFilename("exports/backup-2026-09-06.tar.gz")
+        XCTAssertEqual(nestedRelative, "backup-2026-09-06.tar.gz")
+    }
+
+    func testDownloadPreviousExportSanitizesTraversalFilenameAndWritesInsideTempDir() async throws {
+        let scenario = BackupScenario()
+        BackupURLProtocol.scenario = scenario
+        let store = BackupStore(client: client(), ownerUserId: "a", defaults: defaults(), onSessionExpired: {})
+        let tempDir = FileManager.default.temporaryDirectory.standardizedFileURL.resolvingSymlinksInPath()
+
+        await store.downloadPreviousExport(jobId: "export-job", suggestedFilename: "../evil.tar.gz")
+        let traversalURL = try XCTUnwrap(store.exportedFileURL)
+        XCTAssertEqual(
+            traversalURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path,
+            tempDir.path
+        )
+        XCTAssertNotEqual(traversalURL.lastPathComponent, "evil.tar.gz")
+        XCTAssertFalse(traversalURL.lastPathComponent.contains(".."))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: traversalURL.path))
+        store.dismissExportedFile()
+
+        await store.downloadPreviousExport(jobId: "export-job", suggestedFilename: "/etc/passwd")
+        let absURL = try XCTUnwrap(store.exportedFileURL)
+        XCTAssertEqual(
+            absURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path,
+            tempDir.path
+        )
+        XCTAssertNotEqual(absURL.lastPathComponent, "passwd")
+        store.dismissExportedFile()
+
+        await store.downloadPreviousExport(jobId: "export-job", suggestedFilename: "valid-export.tar.gz")
+        let validURL = try XCTUnwrap(store.exportedFileURL)
+        XCTAssertEqual(
+            validURL.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath().path,
+            tempDir.path
+        )
+        XCTAssertEqual(validURL.lastPathComponent, "valid-export.tar.gz")
+        store.dismissExportedFile()
+        store.stopPolling()
+    }
 }
 
 nonisolated private final class BackupScenario: @unchecked Sendable {

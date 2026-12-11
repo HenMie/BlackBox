@@ -34,7 +34,13 @@ final class BackupStore {
         var isRunning: Bool { status == "pending" || status == "running" }
     }
 
+    static let defaultExportFilename = "blackbox-backup.tar.gz"
     private static let maxImportBytes = 500 << 20
+
+    private enum ArchiveReadError: Error {
+        case tooLarge
+        case empty
+    }
 
     private let client: BlackBoxClient
     private let defaults: UserDefaults
@@ -201,11 +207,8 @@ final class BackupStore {
         do {
             let data = try await client.downloadExport(jobId: jobId)
             let fallbackName = "黑匣子备份-\(CalendarStore.dateString(for: .now, timeZone: timeZone)).tar.gz"
-            let rawName = suggestedFilename?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let safeName = (rawName?.isEmpty == false ? rawName! : fallbackName)
-                .replacingOccurrences(of: "/", with: "_")
-            let url = FileManager.default.temporaryDirectory.appending(path: safeName)
-            try data.write(to: url, options: .atomic)
+            let url = Self.temporaryExportURL(suggestedFilename: suggestedFilename, fallback: fallbackName)
+            try await Self.writeExportData(data, to: url)
             exportedFileURL = url
             toast = BBToastMessage("导出文件已就绪，可以保存或分享了")
         } catch APIError.unauthenticated {
@@ -224,13 +227,6 @@ final class BackupStore {
         isImporting = true
         defer { isImporting = false }
 
-        let didAccess = fileURL.startAccessingSecurityScopedResource()
-        defer {
-            if didAccess {
-                fileURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
         let filename = fileURL.lastPathComponent
         let lowerName = filename.lowercased()
         guard lowerName.hasSuffix(".tar.gz") || lowerName.hasSuffix(".tgz") else {
@@ -239,20 +235,15 @@ final class BackupStore {
         }
 
         do {
-            let values = try fileURL.resourceValues(forKeys: [.fileSizeKey])
-            if let fileSize = values.fileSize, fileSize > Self.maxImportBytes {
-                toast = BBToastMessage("备份文件超过 500MB 上限，无法导入", isError: true)
-                return
-            }
-            let data = try Data(contentsOf: fileURL)
-            guard !data.isEmpty else {
-                toast = BBToastMessage("备份文件为空，无法导入", isError: true)
-                return
-            }
+            let data = try await Self.readArchiveData(from: fileURL, maxBytes: Self.maxImportBytes)
             _ = try await client.importDataArchive(data: data, filename: filename, mode: "replace")
             await onDataReplaced?()
             await refreshListsSilently()
             toast = BBToastMessage("数据已导入完成")
+        } catch ArchiveReadError.tooLarge {
+            toast = BBToastMessage("备份文件超过 500MB 上限，无法导入", isError: true)
+        } catch ArchiveReadError.empty {
+            toast = BBToastMessage("备份文件为空，无法导入", isError: true)
         } catch APIError.unauthenticated {
             onSessionExpired()
         } catch let apiError as APIError {
@@ -260,6 +251,83 @@ final class BackupStore {
         } catch {
             toast = BBToastMessage("导入没成功，请检查文件是否完整后重试", isError: true)
         }
+    }
+
+    static func sanitizeExportFilename(
+        _ suggestedFilename: String?,
+        fallback: String = defaultExportFilename
+    ) -> String {
+        let safeFallback = sanitizeSingleFilename(fallback) ?? defaultExportFilename
+        guard let suggestedFilename else { return safeFallback }
+        return sanitizeSingleFilename(suggestedFilename) ?? safeFallback
+    }
+
+    static func temporaryExportURL(
+        suggestedFilename: String?,
+        fallback: String = defaultExportFilename,
+        directory: URL = FileManager.default.temporaryDirectory
+    ) -> URL {
+        let baseDir = directory.standardizedFileURL.resolvingSymlinksInPath()
+        let safeName = sanitizeExportFilename(suggestedFilename, fallback: fallback)
+        let candidate = baseDir.appendingPathComponent(safeName, isDirectory: false).standardizedFileURL
+        if candidate.deletingLastPathComponent().standardizedFileURL.path == baseDir.path {
+            return candidate
+        }
+        let safeFallback = sanitizeSingleFilename(fallback) ?? defaultExportFilename
+        return baseDir.appendingPathComponent(safeFallback, isDirectory: false).standardizedFileURL
+    }
+
+    private static func sanitizeSingleFilename(_ raw: String) -> String? {
+        guard !raw.contains("\0") else { return nil }
+        let withoutControls = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !withoutControls.isEmpty else { return nil }
+        let normalized = withoutControls.replacingOccurrences(of: "\\", with: "/")
+        guard !normalized.hasPrefix("/"), !normalized.hasSuffix("/") else { return nil }
+        let components = normalized
+            .split(separator: "/", omittingEmptySubsequences: false)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !components.contains("..") else { return nil }
+        guard let basename = components.last else { return nil }
+        guard !basename.isEmpty,
+              basename != ".",
+              basename != "..",
+              !basename.contains(".."),
+              !basename.contains("/"),
+              !basename.contains("\\"),
+              !basename.hasPrefix(".") else {
+            return nil
+        }
+        return basename
+    }
+
+    private nonisolated static func writeExportData(_ data: Data, to url: URL) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            try data.write(to: url, options: .atomic)
+        }.value
+    }
+
+    private nonisolated static func readArchiveData(from fileURL: URL, maxBytes: Int) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let didAccess = fileURL.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess {
+                    fileURL.stopAccessingSecurityScopedResource()
+                }
+            }
+            let values = try fileURL.resourceValues(forKeys: [.fileSizeKey])
+            if let fileSize = values.fileSize, fileSize > maxBytes {
+                throw ArchiveReadError.tooLarge
+            }
+            let data = try Data(contentsOf: fileURL)
+            if data.count > maxBytes {
+                throw ArchiveReadError.tooLarge
+            }
+            guard !data.isEmpty else {
+                throw ArchiveReadError.empty
+            }
+            return data
+        }.value
     }
 
     // MARK: - 轮询（2s，页面消失停）
@@ -340,9 +408,9 @@ final class BackupStore {
             do {
                 let data = try await client.downloadExport(jobId: job.id)
                 let dateStamp = CalendarStore.dateString(for: .now, timeZone: timeZone)
-                let filename = "黑匣子备份-\(dateStamp).tar.gz"
-                let url = FileManager.default.temporaryDirectory.appending(path: filename)
-                try data.write(to: url, options: .atomic)
+                let fallbackName = "黑匣子备份-\(dateStamp).tar.gz"
+                let url = Self.temporaryExportURL(suggestedFilename: nil, fallback: fallbackName)
+                try await Self.writeExportData(data, to: url)
                 clearPersistedJob()
                 exportedFileURL = url
                 activeJob = nil

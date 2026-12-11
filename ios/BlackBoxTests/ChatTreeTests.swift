@@ -88,4 +88,43 @@ final class ChatTreeTests: XCTestCase {
     func testActivePathEmptyMessages() {
         XCTAssertTrue(ChatTree.activePath(messages: [], headId: nil, choices: [:]).isEmpty)
     }
+
+    func testActivePathTerminatesOnDirectSelfCycle() {
+        let messages = [
+            message("m1", parent: "m1", order: 1),
+        ]
+        let path = ChatTree.activePath(messages: messages, headId: "m1", choices: [:])
+        XCTAssertTrue(path.isEmpty)
+    }
+
+    func testActivePathTerminatesOnMutualCycle() {
+        let messages = [
+            message("m1", parent: "m2", order: 1),
+            message("m2", parent: "m1", order: 2),
+        ]
+        let path = ChatTree.activePath(messages: messages, headId: "m2", choices: [:])
+        XCTAssertTrue(path.isEmpty)
+    }
+
+    func testActivePathTerminatesOnDuplicateIdCycleFromRoot() {
+        let messages = [
+            message("r", parent: nil, order: 1),
+            message("a", parent: "r", order: 2),
+            message("b", parent: "a", order: 3),
+            message("a", parent: "b", order: 4),
+        ]
+        let path = ChatTree.activePath(messages: messages, headId: "b", choices: [:])
+        XCTAssertEqual(path.map(\.id), ["r", "a", "b"])
+    }
+
+    func testActivePathReturnsValidTreeWhenHeadPointsIntoDisconnectedCycle() {
+        let messages = [
+            message("r", parent: nil, order: 1),
+            message("c", parent: "r", order: 2),
+            message("x", parent: "y", order: 3),
+            message("y", parent: "x", order: 4),
+        ]
+        let path = ChatTree.activePath(messages: messages, headId: "y", choices: [:])
+        XCTAssertEqual(path.map(\.id), ["r", "c"])
+    }
 }

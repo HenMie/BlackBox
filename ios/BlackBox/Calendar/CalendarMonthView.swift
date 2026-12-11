@@ -171,7 +171,7 @@ struct CalendarMonthView: View {
                     )
                     let today = store.todayString
                     ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                        dayCell(cell, today: today)
+                        dayCell(cell, today: today, store: store)
                     }
                 }
             }
@@ -289,7 +289,7 @@ struct CalendarMonthView: View {
     }
 
     @ViewBuilder
-    private func dayCell(_ cell: CalendarGrid.Cell, today: String) -> some View {
+    private func dayCell(_ cell: CalendarGrid.Cell, today: String, store: CalendarStore) -> some View {
         if !cell.isInMonth {
             VStack(spacing: 3) {
                 Text("\(cell.day)")
@@ -301,12 +301,12 @@ struct CalendarMonthView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityHidden(true)
         } else {
-            let date = CalendarGrid.dateString(year: store!.year, month: store!.month, day: cell.day)
+            let date = CalendarGrid.dateString(year: store.year, month: store.month, day: cell.day)
             let isToday = date == today
-            let dayItems = store!.items(on: date)
+            let dayItems = store.items(on: date)
             let hasAnniversary = dayItems.contains(where: { if case .anniversary = $0.kind { return true }; return false })
             let hasFestival = dayItems.contains(where: { if case .festival = $0.kind { return true }; return false })
-            let hasDiary = store!.hasDiary(on: date)
+            let hasDiary = store.hasDiary(on: date)
             let isSelected = selectedDate == date
 
             Button {

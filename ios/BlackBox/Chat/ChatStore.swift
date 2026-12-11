@@ -145,6 +145,9 @@ final class ChatStore {
     private var pendingRecoveryTask: Task<Void, Never>?
     /// 主动停止流式生成时的兜底对账定时器。
     private var cancelFallbackTask: Task<Void, Never>?
+    /// 静默分支切换的服务端同步任务（串行化，避免快速切换导致乱序写入）。
+    private var branchSyncTask: Task<Void, Never>?
+    private var branchSyncGeneration = 0
     /// 每次启动或取消一个 SSE 消费任务都会递增。旧任务即使晚到，也不能
     /// 覆盖同一 ChatStore 中已经开始的新 run。
     private var streamGeneration = 0
@@ -179,6 +182,11 @@ final class ChatStore {
         self.onStreamingChange = onStreamingChange
         let key = Self.branchChoicesKey(conversationId: conversationId)
         self.branchChoices = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    isolated deinit {
+        branchSyncTask?.cancel()
+        branchSyncTask = nil
     }
 
     // MARK: - 派生
@@ -268,7 +276,11 @@ final class ChatStore {
         isLoadingEarlier = true
         let owner = currentOwnerUserId
         let generation = historyGeneration
-        defer { isLoadingEarlier = false }
+        defer {
+            if historyGeneration == generation {
+                isLoadingEarlier = false
+            }
+        }
         do {
             let page = try await transport.listMessages(
                 conversationId: conversationId,
@@ -289,9 +301,13 @@ final class ChatStore {
             self.earlierCursor = page.nextCursor
             historyHasMore = page.hasMore
             visibleCount += 60
+        } catch is CancellationError {
+            return
         } catch APIError.unauthenticated {
+            guard currentOwnerUserId == owner, historyGeneration == generation else { return }
             onSessionExpired()
         } catch {
+            guard currentOwnerUserId == owner, historyGeneration == generation else { return }
             toast = BBToastMessage("更早的消息没拉下来，稍后再试", isError: true)
         }
     }
@@ -302,6 +318,7 @@ final class ChatStore {
     @discardableResult
     private func refreshFromNetwork(preservingRun: ActiveRun? = nil) async -> Bool {
         historyGeneration &+= 1
+        isLoadingEarlier = false
         let generation = historyGeneration
         let owner = currentOwnerUserId
         do {
@@ -315,9 +332,9 @@ final class ChatStore {
             let fresh = page.messages
             // 已读总数追踪:截断状态下按"这次新出现在尾部的消息数"累加
             // (重试复用同一 id,不会被重复计数)。
-            if didSyncFromNetwork, page.hasMore, serverMessageCount != nil {
+            if didSyncFromNetwork, page.hasMore, let currentServerMessageCount = serverMessageCount {
                 let known = Set(messages.map(\.id))
-                serverMessageCount! += fresh.filter { !known.contains($0.id) }.count
+                serverMessageCount = currentServerMessageCount + fresh.filter { !known.contains($0.id) }.count
             }
             let trackedRun = activeRun ?? preservingRun
             let localRunMessages = trackedRun.map { run in
@@ -1180,6 +1197,7 @@ final class ChatStore {
     private func discardStaleRunIfAccountChanged(_ run: ActiveRun) {
         guard currentOwnerUserId != run.ownerUserId,
               activeRun?.idempotencyKey == run.idempotencyKey else { return }
+        cancelBranchSync()
         activeRun = nil
         streamPhase = .idle
         streamingAssistantId = nil
@@ -1273,6 +1291,12 @@ final class ChatStore {
 
     // MARK: - 分支(F7)
 
+    private func cancelBranchSync() {
+        branchSyncGeneration &+= 1
+        branchSyncTask?.cancel()
+        branchSyncTask = nil
+    }
+
     /// 左右滑动 / 点 ‹ › 静默切换分支;记住选择并同步后端分支头。
     func switchBranch(of message: ChatMessage, delta: Int) {
         guard !isStreaming, !isReconcilingRun, !isPreparingSend else { return }
@@ -1287,13 +1311,35 @@ final class ChatStore {
         let newLeaf = activePath.last?.id
         guard newLeaf != headId else { return }
         headId = newLeaf
-        Task {
+        let previousTask = branchSyncTask
+        previousTask?.cancel()
+        branchSyncGeneration &+= 1
+        let generation = branchSyncGeneration
+        let owner = currentOwnerUserId
+        let conversationId = self.conversationId
+        branchSyncTask = Task { [weak self] in
+            await previousTask?.value
+            guard let self,
+                  !Task.isCancelled,
+                  self.branchSyncGeneration == generation,
+                  self.currentOwnerUserId == owner else { return }
+            defer {
+                if self.branchSyncGeneration == generation {
+                    self.branchSyncTask = nil
+                }
+            }
             do {
-                try await transport.updateBranchHead(conversationId: conversationId, messageId: newLeaf)
+                try await self.transport.updateBranchHead(conversationId: conversationId, messageId: newLeaf)
+            } catch is CancellationError {
+                return
             } catch APIError.unauthenticated {
-                onSessionExpired()
+                guard self.branchSyncGeneration == generation, self.currentOwnerUserId == owner else { return }
+                self.onSessionExpired()
             } catch {
-                toast = BBToastMessage("没切换成功，稍后再试", isError: true)
+                guard !Task.isCancelled,
+                      self.branchSyncGeneration == generation,
+                      self.currentOwnerUserId == owner else { return }
+                self.toast = BBToastMessage("没切换成功，稍后再试", isError: true)
             }
         }
     }
@@ -1309,6 +1355,7 @@ final class ChatStore {
         edited.text = trimmed
         let parts = edited.wireParts
         guard !parts.isEmpty else { return }
+        cancelBranchSync()
         do {
             _ = try await transport.editMessage(conversationId: conversationId, messageId: message.id, parts: parts)
             try await transport.updateBranchHead(conversationId: conversationId, messageId: message.id)
@@ -1343,6 +1390,7 @@ final class ChatStore {
         }
         let parts = parent.wireParts
         guard !parts.isEmpty else { return }
+        cancelBranchSync()
         do {
             try await transport.updateBranchHead(conversationId: conversationId, messageId: parent.id)
             _ = startRun(
@@ -1367,6 +1415,7 @@ final class ChatStore {
         guard streamPhase == .idle else { return }
         let parts = message.wireParts
         guard !parts.isEmpty else { return }
+        cancelBranchSync()
         do {
             // 先把分支头移到分叉点,保证 run 的 parent 兼容性校验通过。
             try await transport.updateBranchHead(conversationId: conversationId, messageId: message.parentId)
@@ -1401,6 +1450,7 @@ final class ChatStore {
 
     /// 删除消息(单条;子消息由后端改挂到其父)。删除即生效,toast 反馈(P10)。
     func delete(_ message: ChatMessage) async {
+        cancelBranchSync()
         if message.status == .failed,
            let run = activeRun,
            run.userMessageId == message.id,
@@ -1432,6 +1482,7 @@ final class ChatStore {
     /// 删除指定消息及其之后的所有下游消息（截断分支/回滚上下文）。
     func deleteFrom(_ message: ChatMessage) async {
         guard !isStreaming, !isReconcilingRun, !isPreparingSend else { return }
+        cancelBranchSync()
         do {
             let deletedCount = try await transport.deleteMessagesFrom(conversationId: conversationId, messageId: message.id)
             clearActiveRunIfMatching(messageId: message.id)

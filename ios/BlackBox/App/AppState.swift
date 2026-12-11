@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OSLog
 import SwiftUI
 import SwiftData
 import Networking
@@ -40,6 +41,8 @@ final class AppState {
     /// 最近一次 refresh 失败的稳定错误码(auth_session_revoked /
     /// auth_account_disabled 等),仅用于登录页文案映射,不含敏感细节。
     private(set) var sessionRevocationCode: String?
+    /// 本机退出时清除 Keychain 凭据失败的可展示提示（供登录页显式提示，重新登录或重试清除时清空）。
+    private(set) var signOutError: String?
     /// App 级网络可达性；仅用于恢复边沿，不阻止离线浏览。
     private(set) var isNetworkReachable = true
     let client: BlackBoxClient
@@ -69,6 +72,10 @@ final class AppState {
     /// 晚于本地 last_seen 时亮;进发现页 / 打开 feed 即清除。按 user id 隔离。
     private(set) var momentsHasNew = false
 
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.henmie.blackbox",
+        category: "AppState"
+    )
     /// 登录成功记住邮箱(下次预填,密码不记,P1 边界)。
     private static let lastEmailKey = "bb.lastLoginEmail"
     private static let timezoneSyncPendingKey = "bb.timezoneSyncPending"
@@ -109,6 +116,7 @@ final class AppState {
     func start() async {
         lifecycleGeneration += 1
         let generation = lifecycleGeneration
+        signOutError = nil
         authState = .checking
         do {
             guard try await client.session.tokenStore.currentRefreshToken() != nil else {
@@ -142,6 +150,7 @@ final class AppState {
         clearVisibleAccount()
         UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
         sessionRevocationCode = nil
+        signOutError = nil
         await prepareAccount(generation: generation)
     }
 
@@ -153,6 +162,7 @@ final class AppState {
         clearVisibleAccount()
         UserDefaults.standard.set(email, forKey: Self.lastEmailKey)
         sessionRevocationCode = nil
+        signOutError = nil
         authState = .checking
         accountTask = Task { await prepareAccount(generation: generation) }
     }
@@ -309,8 +319,19 @@ final class AppState {
     /// 仅清除本机登录凭据并返回登录页（用于冷启动加载失败页的逃生通道，不依赖网络）。
     func signOutLocally() async {
         lifecycleGeneration += 1
+        let generation = lifecycleGeneration
         accountTask?.cancel()
-        try? await client.session.tokenStore.clear()
+        signOutError = nil
+        do {
+            try await client.session.tokenStore.clear()
+        } catch {
+            Self.logger.error(
+                "Failed to clear refresh token during local sign-out: \(error.localizedDescription, privacy: .public)"
+            )
+            guard generation == lifecycleGeneration else { return }
+            signOutError = "已退出当前界面，但本机登录凭据清除失败，请稍后重试或重新登录。"
+        }
+        guard generation == lifecycleGeneration else { return }
         clearVisibleAccount()
         sessionRevocationCode = nil
         authState = .unauthenticated(sessionExpired: false)
@@ -344,6 +365,7 @@ final class AppState {
         guard generation == lifecycleGeneration else { return }
         clearVisibleAccount()
         sessionRevocationCode = nil
+        signOutError = nil
         authState = .unauthenticated(sessionExpired: false)
     }
 
@@ -358,6 +380,7 @@ final class AppState {
         guard generation == lifecycleGeneration else { return }
         clearVisibleAccount()
         sessionRevocationCode = nil
+        signOutError = nil
         authState = .unauthenticated(sessionExpired: false)
     }
 }

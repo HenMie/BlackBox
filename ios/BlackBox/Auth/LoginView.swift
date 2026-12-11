@@ -55,6 +55,10 @@ struct LoginView: View {
                             .foregroundStyle(Color.bbSubtext)
                     }
 
+                    if let signOutError = appState.signOutError {
+                        BBInlineError(signOutError)
+                    }
+
                     Text("登录黑匣子")
                         .font(.bbLargeTitle)
                         .foregroundStyle(Color.bbInk)

@@ -43,17 +43,47 @@ final class MemoryItemSourceTests: XCTestCase {
 
 @MainActor
 final class MemoryListStorePaginationTests: XCTestCase {
+    private actor MemoryPageGate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var observer: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                observer?.resume()
+                observer = nil
+            }
+        }
+
+        func waitForArrival() async {
+            if continuation != nil { return }
+            await withCheckedContinuation { observer = $0 }
+        }
+
+        func release() {
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
     private actor StubMemoryTransport: MemoryTransporting {
         let total: Int64
         let rawItems: [Components.Schemas.MemoryListItem]
+        private var paginationGates: [MemoryPageGate]
         private(set) var recordedRequests: [(limit: Int32?, offset: Int32?, q: String?)] = []
         private(set) var recordedEdits: [(memoryId: String, text: String)] = []
         var editError: APIError?
 
-        init(rawItems: [Components.Schemas.MemoryListItem], total: Int64? = nil, editError: APIError? = nil) {
+        init(
+            rawItems: [Components.Schemas.MemoryListItem],
+            total: Int64? = nil,
+            editError: APIError? = nil,
+            paginationGates: [MemoryPageGate] = []
+        ) {
             self.rawItems = rawItems
             self.total = total ?? Int64(rawItems.count)
             self.editError = editError
+            self.paginationGates = paginationGates
         }
 
         func memoryOverview(characterId: String) async throws -> Components.Schemas.MemoryOverviewResponse {
@@ -66,6 +96,10 @@ final class MemoryListStorePaginationTests: XCTestCase {
 
         func listMemories(characterId: String, limit: Int32?, offset: Int32?, q: String?) async throws -> Components.Schemas.MemoryListResponse {
             recordedRequests.append((limit: limit, offset: offset, q: q))
+            if (offset ?? 0) > 0, !paginationGates.isEmpty {
+                let gate = paginationGates.removeFirst()
+                await gate.wait()
+            }
             let source: [Components.Schemas.MemoryListItem]
             let reportedTotal: Int64
             if let q, !q.isEmpty {
@@ -228,5 +262,45 @@ final class MemoryListStorePaginationTests: XCTestCase {
         XCTAssertEqual(edits.count, 1)
         XCTAssertEqual(edits.first?.memoryId, "m-1")
         XCTAssertEqual(edits.first?.text, "现在更喜欢拿铁")
+    }
+
+    func testStalePaginationDoesNotClearNewerPaginationIsLoadingMore() async {
+        let raw = (1...120).map { makeRawItem(id: "m-\($0)", text: "记忆 \($0)") }
+        let staleGate = MemoryPageGate()
+        let freshGate = MemoryPageGate()
+        let transport = StubMemoryTransport(
+            rawItems: raw,
+            total: 120,
+            paginationGates: [staleGate, freshGate]
+        )
+        let store = MemoryListStore(client: transport, characterId: "char-1", onSessionExpired: {})
+
+        await store.load()
+        XCTAssertEqual(store.items.count, 50)
+        XCTAssertTrue(store.hasMore)
+
+        let stalePaging = Task { await store.loadMoreIfAvailable() }
+        await staleGate.waitForArrival()
+        XCTAssertTrue(store.isLoadingMore)
+
+        // Reload advances loadGeneration and resets isLoadingMore.
+        await store.load()
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(store.items.count, 50)
+
+        let freshPaging = Task { await store.loadMoreIfAvailable() }
+        await freshGate.waitForArrival()
+        XCTAssertTrue(store.isLoadingMore)
+
+        // Finishing the stale generation-1 pagination must NOT clear isLoadingMore for generation 2.
+        await staleGate.release()
+        await stalePaging.value
+        XCTAssertTrue(store.isLoadingMore, "Stale MemoryListStore pagination must not clobber newer generation isLoadingMore")
+        XCTAssertEqual(store.items.count, 50)
+
+        await freshGate.release()
+        await freshPaging.value
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(store.items.count, 100)
     }
 }

@@ -222,7 +222,9 @@ struct DiaryListView: View {
                 .containerRelativeFrame(.vertical)
             }
         case .loaded:
-            if store?.entries.isEmpty ?? true {
+            if let store, !store.entries.isEmpty {
+                entryList(store)
+            } else {
                 ScrollView {
                     VStack(spacing: 0) {
                         BBEmptyState(
@@ -243,8 +245,6 @@ struct DiaryListView: View {
                     }
                     .containerRelativeFrame(.vertical)
                 }
-            } else {
-                entryList(store!)
             }
         }
     }

@@ -122,7 +122,9 @@ struct MomentsFeedView: View {
                 .containerRelativeFrame(.vertical)
             }
         case .loaded:
-            if store?.items.isEmpty ?? true {
+            if let store, !store.items.isEmpty {
+                feedList(store)
+            } else {
                 ScrollView {
                     VStack(spacing: 0) {
                         if isGeneratingMoment {
@@ -133,8 +135,6 @@ struct MomentsFeedView: View {
                     }
                     .containerRelativeFrame(.vertical)
                 }
-            } else {
-                feedList
             }
         }
     }
@@ -192,7 +192,7 @@ struct MomentsFeedView: View {
         .accessibilityLabel("TA 正在写动态")
     }
 
-    private var feedList: some View {
+    private func feedList(_ store: MomentsFeedStore) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 12) {
@@ -200,25 +200,25 @@ struct MomentsFeedView: View {
                         generatingPill
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
-                    ForEach(Array(store!.items.enumerated()), id: \.element.id) { index, card in
+                    ForEach(Array(store.items.enumerated()), id: \.element.id) { index, card in
                         let cardCharacter = character(for: card)
                         let isHighlighted = highlightedMomentId?.lowercased() == card.id.lowercased()
                         MomentCardView(
                             card: card,
                             character: cardCharacter,
                             showsIdentityUI: appState.identity.showsIdentityUI,
-                            isLiking: store?.likingIds.contains(card.id) == true,
-                            onLike: { await store?.toggleLike(card) },
+                            isLiking: store.likingIds.contains(card.id),
+                            onLike: { await store.toggleLike(card) },
                             draftStore: commentScope(for: card).flatMap { drafts[$0.key] },
-                            replyTasks: store?.replyTasks ?? [:],
-                            replyErrors: store?.replyErrors ?? [:],
-                            retryingReplyIds: store?.retryingReplyIds ?? [],
-                            onRetryReply: { await store?.retryReply(id: $0) },
-                            onRefreshReply: { store?.refreshReplyStatus() },
-                            memoryError: store?.memoryErrors[card.id],
-                            isSyncingMemory: store?.syncingMemoryIds.contains(card.id) == true,
-                            onRetryMemory: { await store?.retryMemorySync(momentId: card.id) },
-                            onRefreshMemory: { store?.refreshMemoryStatus() },
+                            replyTasks: store.replyTasks,
+                            replyErrors: store.replyErrors,
+                            retryingReplyIds: store.retryingReplyIds,
+                            onRetryReply: { await store.retryReply(id: $0) },
+                            onRefreshReply: { store.refreshReplyStatus() },
+                            memoryError: store.memoryErrors[card.id],
+                            isSyncingMemory: store.syncingMemoryIds.contains(card.id),
+                            onRetryMemory: { await store.retryMemorySync(momentId: card.id) },
+                            onRefreshMemory: { store.refreshMemoryStatus() },
                             onOpenCharacter: characterFilter == nil
                                 ? cardCharacter.map { target in { characterDetailTarget = target } }
                                 : nil
@@ -234,27 +234,27 @@ struct MomentsFeedView: View {
                         .task(id: commentScope(for: card)?.key) { prepareDraft(for: card) }
                         .task(id: ReplyObservationKey(active: scenePhase == .active,
                             ids: card.memorySyncStatus == "completed" && card.memorySyncError == nil ? [] : [card.id],
-                            revision: store?.memoryObservationRevision ?? 0)) {
+                            revision: store.memoryObservationRevision)) {
                             guard scenePhase == .active else { return }
                             guard card.memorySyncStatus != "completed" || card.memorySyncError != nil else { return }
-                            await store?.observeMemory(momentId: card.id)
+                            await store.observeMemory(momentId: card.id)
                         }
                         .task(id: ReplyObservationKey(active: scenePhase == .active,
-                            ids: card.comments.compactMap(\.replyTaskId), revision: store?.replyObservationRevision ?? 0)) {
+                            ids: card.comments.compactMap(\.replyTaskId), revision: store.replyObservationRevision)) {
                             guard scenePhase == .active else { return }
                             guard card.comments.contains(where: { $0.replyTaskId != nil }) else { return }
-                            await store?.observeReplies(momentId: card.id)
+                            await store.observeReplies(momentId: card.id)
                         }
                         // 首屏错落入场：appeared 只置真一次，后续刷新/分页插入的卡片不播。
                         .bbStaggeredEntrance(appeared: appeared, order: min(index, 6), reduceMotion: reduceMotion)
                         .onAppear {
                             // 滚到最后一卡预取下一页。
-                            if index == store!.items.count - 1 {
-                                Task { await store?.loadMoreIfAvailable() }
+                            if index == store.items.count - 1 {
+                                Task { await store.loadMoreIfAvailable() }
                             }
                         }
                     }
-                    if store?.isLoadingMore == true {
+                    if store.isLoadingMore {
                         ProgressView()
                             .controlSize(.small)
                             .padding(.vertical, 8)
@@ -270,7 +270,7 @@ struct MomentsFeedView: View {
                 appeared = true
                 scrollToHighlightedMomentIfNeeded(using: proxy)
             }
-            .onChange(of: store?.items.count) { _, _ in
+            .onChange(of: store.items.count) { _, _ in
                 scrollToHighlightedMomentIfNeeded(using: proxy)
             }
         }

@@ -276,6 +276,62 @@ final class MomentsFeedConcurrencyTests: XCTestCase {
         XCTAssertTrue(store.hasMore)
     }
 
+    func testStalePaginationDoesNotClearNewerPaginationIsLoadingMore() async throws {
+        let firstPageGate = MomentGate<Components.Schemas.MomentFeedResponse>()
+        let secondPageGate = MomentGate<Components.Schemas.MomentFeedResponse>()
+        let client = MomentTransport(
+            feeds: [try feed(["a"], cursor: "c1"), try feed(["b"], cursor: "c2")],
+            pageGates: [firstPageGate, secondPageGate]
+        )
+        let store = MomentsFeedStore(client: client, characterFilter: "character", onSessionExpired: {})
+        await store.load()
+
+        let stalePaging = Task { await store.loadMoreIfAvailable() }
+        await firstPageGate.waitForRequest()
+        XCTAssertTrue(store.isLoadingMore)
+
+        // A full reload starts a new generation and clears isLoadingMore for the fresh feed.
+        await store.load()
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(store.items.map(\.id), ["b"])
+
+        // Start a second-generation pagination while the first-generation page is still in flight.
+        let freshPaging = Task { await store.loadMoreIfAvailable() }
+        await secondPageGate.waitForRequest()
+        XCTAssertTrue(store.isLoadingMore)
+
+        // When the stale generation-1 pagination finishes, it MUST NOT clobber generation-2's isLoadingMore.
+        await firstPageGate.finish(try feed(["stale-page"]))
+        await stalePaging.value
+        XCTAssertTrue(store.isLoadingMore, "Stale pagination completion must not clear isLoadingMore of a newer generation")
+        XCTAssertEqual(store.items.map(\.id), ["b"])
+
+        // Completing generation-2 pagination clears isLoadingMore and appends generation-2 items.
+        await secondPageGate.finish(try feed(["b2"]))
+        await freshPaging.value
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(store.items.map(\.id), ["b", "b2"])
+    }
+
+    func testCancelPendingRefreshesResetsIsLoadingMore() async throws {
+        let gate = MomentGate<Components.Schemas.MomentFeedResponse>()
+        let client = MomentTransport(feeds: [try feed(["a"], cursor: "c1")], pageGate: gate)
+        let store = MomentsFeedStore(client: client, characterFilter: "character", onSessionExpired: {})
+        await store.load()
+
+        let paging = Task { await store.loadMoreIfAvailable() }
+        await gate.waitForRequest()
+        XCTAssertTrue(store.isLoadingMore)
+
+        store.cancelPendingRefreshes()
+        XCTAssertFalse(store.isLoadingMore)
+
+        await gate.finish(try feed(["stale"]))
+        await paging.value
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(store.items.map(\.id), ["a"])
+    }
+
     private func feed(_ ids: [String], cursor: String? = nil) throws -> Components.Schemas.MomentFeedResponse {
         let moments = ids.map { id in
             ["id":id,"character_id":"character","user_id":"user","content":"正文","published_at":"2026-09-06T00:00:00Z",
@@ -326,6 +382,7 @@ private actor MomentTransport: MomentsTransporting {
     let commentGate: MomentGate<Components.Schemas.MomentInteractionResponse>?
     let interactionGate: MomentGate<[Components.Schemas.MomentInteractionResponse]>?
     let pageGate: MomentGate<Components.Schemas.MomentFeedResponse>?
+    var pageGates: [MomentGate<Components.Schemas.MomentFeedResponse>]
     let comment: Components.Schemas.MomentInteractionResponse?
     private(set) var likeCalls = 0
     private(set) var likeTargets: [Bool] = []
@@ -347,6 +404,7 @@ private actor MomentTransport: MomentsTransporting {
          commentGate: MomentGate<Components.Schemas.MomentInteractionResponse>? = nil,
          interactionGate: MomentGate<[Components.Schemas.MomentInteractionResponse]>? = nil,
          pageGate: MomentGate<Components.Schemas.MomentFeedResponse>? = nil,
+         pageGates: [MomentGate<Components.Schemas.MomentFeedResponse>] = [],
          comment: Components.Schemas.MomentInteractionResponse? = nil,
          taskResponses: [Components.Schemas.SocialGenerationTask] = [],
          finalInteractions: [Components.Schemas.MomentInteractionResponse]? = nil,
@@ -356,13 +414,19 @@ private actor MomentTransport: MomentsTransporting {
          memoryRetry: Result<Components.Schemas.MomentResponse, APIError>? = nil,
          memoryGate: MomentGate<Components.Schemas.MomentResponse>? = nil) {
         self.feeds = feeds; self.likeGate = likeGate; self.commentGate = commentGate
-        self.interactionGate = interactionGate; self.pageGate = pageGate; self.comment = comment
+        self.interactionGate = interactionGate; self.pageGate = pageGate; self.pageGates = pageGates; self.comment = comment
         self.taskResponses = taskResponses; self.finalInteractions = finalInteractions
         self.retryResponse = retryResponse; self.taskGate = taskGate
         self.memoryResponses = memoryResponses; self.memoryRetry = memoryRetry; self.memoryGate = memoryGate
     }
     func momentsFeed(characterId: String?, cursor: String?, limit: Int64?) async throws -> Components.Schemas.MomentFeedResponse {
-        if cursor != nil, let pageGate { return await pageGate.call() }
+        if cursor != nil {
+            if !pageGates.isEmpty {
+                let gate = pageGates.removeFirst()
+                return await gate.call()
+            }
+            if let pageGate { return await pageGate.call() }
+        }
         return feeds.removeFirst()
     }
     func listCharacters() async throws -> [Components.Schemas.CharacterResponse] { [] }

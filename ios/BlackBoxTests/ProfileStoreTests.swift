@@ -280,6 +280,46 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed)
     }
 
+    func testUsageStoreStalePaginationDoesNotClearNewerPaginationIsLoadingMore() async {
+        let scenario = ProfileAndUsageScenario()
+        scenario.usageHistoryPageSize = 20
+        scenario.holdHistoryPagination = true
+        ProfileAndUsageURLProtocol.scenario = scenario
+        let client = makeClient()
+
+        let store = UsageStore(client: client, onSessionExpired: {})
+        await store.load()
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertFalse(store.historyExhausted)
+        XCTAssertEqual(store.history.count, 20)
+
+        let stalePaging = Task { await store.loadMoreHistory() }
+        await waitUntil { scenario.pendingHistoryPaginationCount == 1 }
+        XCTAssertTrue(store.isLoadingMore)
+
+        // Switching months triggers a full load(), advancing loadGeneration and resetting isLoadingMore.
+        await store.selectPreviousMonth()
+        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertFalse(store.historyExhausted)
+
+        let freshPaging = Task { await store.loadMoreHistory() }
+        await waitUntil { scenario.pendingHistoryPaginationCount == 2 }
+        XCTAssertTrue(store.isLoadingMore)
+
+        // Release the stale generation-1 pagination request first; it must NOT clear generation-2's isLoadingMore.
+        scenario.releaseOldestHeldHistoryPagination()
+        await stalePaging.value
+        XCTAssertTrue(store.isLoadingMore, "Stale UsageStore pagination must not clobber newer generation isLoadingMore")
+        XCTAssertEqual(store.history.count, 20)
+
+        // Release generation-2 pagination; isLoadingMore clears cleanly and items append.
+        scenario.releaseOldestHeldHistoryPagination()
+        await freshPaging.value
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(store.history.count, 40)
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
@@ -329,6 +369,9 @@ nonisolated private final class ProfileAndUsageScenario: @unchecked Sendable {
     private var summaryCallCount = 0
     private var shouldFailUsage = false
     private var shouldFailProfilePatchWith422 = false
+    private var historyPageCount = 1
+    private var shouldHoldHistoryPagination = false
+    private var heldHistoryCompletions: [() -> Void] = []
 
     var patchMeCalls: [[String: Any]] { lock.withLock { recordedPatchMe } }
     var patchProfileCalls: [ProfilePatchCall] { lock.withLock { recordedPatchProfiles } }
@@ -341,6 +384,40 @@ nonisolated private final class ProfileAndUsageScenario: @unchecked Sendable {
     var failProfilePatchWith422: Bool {
         get { lock.withLock { shouldFailProfilePatchWith422 } }
         set { lock.withLock { shouldFailProfilePatchWith422 = newValue } }
+    }
+    var usageHistoryPageSize: Int {
+        get { lock.withLock { historyPageCount } }
+        set { lock.withLock { historyPageCount = newValue } }
+    }
+    var holdHistoryPagination: Bool {
+        get { lock.withLock { shouldHoldHistoryPagination } }
+        set { lock.withLock { shouldHoldHistoryPagination = newValue } }
+    }
+    var pendingHistoryPaginationCount: Int {
+        lock.withLock { heldHistoryCompletions.count }
+    }
+
+    func shouldDelayRequest(_ request: URLRequest) -> Bool {
+        guard lock.withLock({ shouldHoldHistoryPagination }) else { return false }
+        guard let url = request.url, url.path == "/api/v1/usage/tokens/history",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let offsetRaw = components.queryItems?.first(where: { $0.name == "offset" })?.value,
+              let offset = Int(offsetRaw), offset > 0 else {
+            return false
+        }
+        return true
+    }
+
+    func enqueueHeldHistoryPagination(_ completion: @escaping @Sendable () -> Void) {
+        lock.withLock { heldHistoryCompletions.append(completion) }
+    }
+
+    func releaseOldestHeldHistoryPagination() {
+        let completion: (() -> Void)? = lock.withLock {
+            guard !heldHistoryCompletions.isEmpty else { return nil }
+            return heldHistoryCompletions.removeFirst()
+        }
+        completion?()
     }
 
     func response(_ request: URLRequest, bodyData: Data?) -> (Int, Data) {
@@ -405,25 +482,30 @@ nonisolated private final class ProfileAndUsageScenario: @unchecked Sendable {
                 if shouldFailUsage {
                     return (503, Data(#"{"code":"unavailable","message":"usage down","retryable":true}"#.utf8))
                 }
-                let json = """
-                [
-                  {
-                    "id": "usage-entry-1",
-                    "provider": "openai",
-                    "model": "gpt-5.6-terra",
-                    "task_type": "main_chat",
-                    "prompt_tokens": 1100,
-                    "cache_write_prompt_tokens": 0,
-                    "cache_read_prompt_tokens": 0,
-                    "completion_tokens": 400,
-                    "total_tokens": 1500,
-                    "estimated_cost": 0.015,
-                    "effective_config": {"provider": "openai", "model": "gpt-5.6-terra"},
-                    "created_at": "2026-03-15T10:00:00Z"
-                  }
-                ]
-                """
-                return (200, Data(json.utf8))
+                let offset = request.url
+                    .flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
+                    .queryItems?.first(where: { $0.name == "offset" })?.value
+                    .flatMap(Int.init) ?? 0
+                let items = (1 ... max(1, historyPageCount)).map { index -> String in
+                    let id = "usage-entry-\(offset + index)"
+                    return """
+                      {
+                        "id": "\(id)",
+                        "provider": "openai",
+                        "model": "gpt-5.6-terra",
+                        "task_type": "main_chat",
+                        "prompt_tokens": 1100,
+                        "cache_write_prompt_tokens": 0,
+                        "cache_read_prompt_tokens": 0,
+                        "completion_tokens": 400,
+                        "total_tokens": 1500,
+                        "estimated_cost": 0.015,
+                        "effective_config": {"provider": "openai", "model": "gpt-5.6-terra"},
+                        "created_at": "2026-03-15T10:00:00Z"
+                      }
+                    """
+                }
+                return (200, Data("[\(items.joined(separator: ","))]".utf8))
             }
             return (404, Data(#"{"code":"not_found","message":"unexpected route","retryable":false}"#.utf8))
         }
@@ -473,6 +555,14 @@ nonisolated private final class ProfileAndUsageScenario: @unchecked Sendable {
     }
 }
 
+nonisolated private final class WeakURLProtocolBox: @unchecked Sendable {
+    weak var value: URLProtocol?
+
+    init(_ value: URLProtocol) {
+        self.value = value
+    }
+}
+
 nonisolated private final class ProfileAndUsageURLProtocol: URLProtocol {
     nonisolated(unsafe) static var scenario: ProfileAndUsageScenario?
 
@@ -480,17 +570,30 @@ nonisolated private final class ProfileAndUsageURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        let scenario = Self.scenario!
+        let request = self.request
         let bodyData = Self.readBody(from: request)
-        let (code, data) = Self.scenario!.response(request, bodyData: bodyData)
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: code,
-            httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        let protocolBox = WeakURLProtocolBox(self)
+        let deliver: @Sendable () -> Void = {
+            guard let urlProtocol = protocolBox.value else { return }
+            let (code, data) = scenario.response(request, bodyData: bodyData)
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: code,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            urlProtocol.client?.urlProtocol(urlProtocol, didReceive: response, cacheStoragePolicy: .notAllowed)
+            urlProtocol.client?.urlProtocol(urlProtocol, didLoad: data)
+            urlProtocol.client?.urlProtocolDidFinishLoading(urlProtocol)
+        }
+        if scenario.shouldDelayRequest(request) {
+            scenario.enqueueHeldHistoryPagination {
+                DispatchQueue.global(qos: .userInitiated).async(execute: deliver)
+            }
+        } else {
+            deliver()
+        }
     }
 
     override func stopLoading() {}

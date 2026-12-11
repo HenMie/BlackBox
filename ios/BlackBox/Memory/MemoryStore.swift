@@ -184,6 +184,7 @@ final class MemoryListStore {
             }
             phase = .loaded
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch let error as APIError {
             guard generation == loadGeneration else { return }
@@ -240,6 +241,7 @@ final class MemoryListStore {
                 hasMore = rawCount > 0 && Int(nextOffset) < searchResultCount
             }
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
             guard generation == loadGeneration else { return }
@@ -254,7 +256,11 @@ final class MemoryListStore {
         let generation = loadGeneration
         let query = activeQuery.isEmpty ? nil : activeQuery
         isLoadingMore = true
-        defer { isLoadingMore = false }
+        defer {
+            if generation == loadGeneration {
+                isLoadingMore = false
+            }
+        }
 
         var seen = Set(items.map(\.id))
         do {
@@ -286,6 +292,7 @@ final class MemoryListStore {
                 }
             }
         } catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
             onSessionExpired()
         } catch {
             // 静默保留已加载条目与 hasMore，继续滚动或下拉刷新可重试。

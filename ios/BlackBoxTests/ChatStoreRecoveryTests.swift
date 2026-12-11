@@ -496,6 +496,139 @@ final class ChatStoreRecoveryTests: XCTestCase {
         XCTAssertEqual(store.messages.map(\.id), ["m1"])
     }
 
+    func testRapidSwitchBranchCancelsSupersededSyncAndCommitsLatestHead() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [])
+        let now = Date()
+        let emptyMeta = try JSONDecoder().decode(OpenAPIRuntime.OpenAPIValueContainer.self, from: Data("{}".utf8))
+        let root = Components.Schemas.StoredMessageResponse(
+            conversationId: "branch-sync-conv", createdAt: now, formatVersion: 2, id: "u1",
+            metadata: emptyMeta, parentId: nil, parts: [.text("问一个问题")], role: "user", status: "complete", updatedAt: now
+        )
+        let b1 = Components.Schemas.StoredMessageResponse(
+            conversationId: "branch-sync-conv", createdAt: now.addingTimeInterval(1), formatVersion: 2, id: "a1",
+            metadata: emptyMeta, parentId: "u1", parts: [.text("版本1")], role: "assistant", status: "complete", updatedAt: now
+        )
+        let b2 = Components.Schemas.StoredMessageResponse(
+            conversationId: "branch-sync-conv", createdAt: now.addingTimeInterval(2), formatVersion: 2, id: "a2",
+            metadata: emptyMeta, parentId: "u1", parts: [.text("版本2")], role: "assistant", status: "complete", updatedAt: now
+        )
+        let b3 = Components.Schemas.StoredMessageResponse(
+            conversationId: "branch-sync-conv", createdAt: now.addingTimeInterval(3), formatVersion: 2, id: "a3",
+            metadata: emptyMeta, parentId: "u1", parts: [.text("版本3")], role: "assistant", status: "complete", updatedAt: now
+        )
+        transport.setHistoryMessages([root, b1, b2, b3])
+        let defaults = UserDefaults(suiteName: "ChatStoreRecoveryTests.branchSync")!
+        defaults.removePersistentDomain(forName: "ChatStoreRecoveryTests.branchSync")
+        let store = ChatStore(
+            transport: transport,
+            cache: nil,
+            pendingRuns: pending,
+            ownerUserId: { "user-a" },
+            conversationId: "branch-sync-conv",
+            defaults: defaults,
+            onSessionExpired: {}
+        )
+        await store.load()
+        XCTAssertEqual(store.headId, "a3")
+
+        // Case 1: Hold the first branch-head sync in flight, then supersede it with another switch.
+        transport.suspendNextBranchHeadUpdate()
+        let msgA3 = try XCTUnwrap(store.messages.first(where: { $0.id == "a3" }))
+        store.switchBranch(of: msgA3, delta: -1) // a3 -> a2
+        XCTAssertEqual(store.headId, "a2")
+        await waitUntil { transport.branchHeadUpdateCalls == ["a2"] && transport.isBranchHeadUpdateSuspended }
+
+        let msgA2 = try XCTUnwrap(store.messages.first(where: { $0.id == "a2" }))
+        store.switchBranch(of: msgA2, delta: -1) // a2 -> a1 while a2 sync is still in flight
+        XCTAssertEqual(store.headId, "a1")
+
+        // The superseded a2 sync task must be cancelled and a1 committed strictly afterwards without error toast.
+        await waitUntil { transport.cancelledBranchHeadUpdates == ["a2"] && transport.branchHeadUpdateCalls == ["a2", "a1"] }
+        XCTAssertNil(store.toast, "Cancelled superseded branch sync must not emit a false error toast")
+
+        // Case 2: Rapid synchronous switching cancels intermediate tasks before hitting transport.
+        transport.resetBranchHeadTracking()
+        let msgA1 = try XCTUnwrap(store.messages.first(where: { $0.id == "a1" }))
+        store.switchBranch(of: msgA1, delta: 1) // a1 -> a2
+        store.switchBranch(of: msgA2, delta: 1) // a2 -> a3 immediately
+        XCTAssertEqual(store.headId, "a3")
+
+        await waitUntil { transport.branchHeadUpdateCalls.last == "a3" }
+        XCTAssertEqual(transport.branchHeadUpdateCalls, ["a3"], "Superseded synchronous switch must be cancelled before sending to server")
+        XCTAssertNil(store.toast)
+    }
+
+    func testStaleLoadEarlierFailureDoesNotClobberStateOrFireStaleErrors() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [])
+        let now = Date()
+        let emptyMeta = try JSONDecoder().decode(OpenAPIRuntime.OpenAPIValueContainer.self, from: Data("{}".utf8))
+        let m1 = Components.Schemas.StoredMessageResponse(
+            conversationId: "load-earlier-conv", createdAt: now, formatVersion: 2, id: "m1",
+            metadata: emptyMeta, parentId: nil, parts: [.text("最新消息")], role: "user", status: "complete", updatedAt: now
+        )
+        transport.setHistoryMessages([m1])
+        transport.setHistoryPagination(hasMore: true, nextCursor: "cursor-1")
+        transport.setHoldCursorListMessages(true)
+
+        let owner = Owner("user-a")
+        var sessionExpiredCalls = 0
+        let store = ChatStore(
+            transport: transport,
+            cache: nil,
+            pendingRuns: pending,
+            ownerUserId: { owner.value },
+            conversationId: "load-earlier-conv",
+            onSessionExpired: { sessionExpiredCalls += 1 }
+        )
+
+        await store.load()
+        XCTAssertTrue(store.historyHasMore)
+        XCTAssertFalse(store.isLoadingEarlier)
+
+        // Start generation-1 loadEarlierIfNeeded().
+        let staleGen1 = Task { await store.loadEarlierIfNeeded() }
+        await waitUntil { transport.pendingCursorListCount == 1 }
+        XCTAssertTrue(store.isLoadingEarlier)
+
+        // Supersede generation 1 with a fresh network reload (generation 2), then start generation-2 loadEarlier.
+        await store.reloadAfterImport()
+        XCTAssertFalse(store.isLoadingEarlier)
+        let staleGen2 = Task { await store.loadEarlierIfNeeded() }
+        await waitUntil { transport.pendingCursorListCount == 2 }
+        XCTAssertTrue(store.isLoadingEarlier)
+
+        // Fail stale generation-1 loadEarlier with 401: must NOT clobber gen-2 isLoadingEarlier, call onSessionExpired, or show toast.
+        transport.resumeOldestCursorListMessages(error: APIError.unauthenticated)
+        await staleGen1.value
+        XCTAssertTrue(store.isLoadingEarlier, "Stale generation-1 loadEarlier must not clear generation-2 isLoadingEarlier")
+        XCTAssertEqual(sessionExpiredCalls, 0, "Stale generation-1 401 must not trigger onSessionExpired")
+        XCTAssertNil(store.toast)
+
+        // Supersede generation 2 with generation 3, then fail stale generation-2 with a transport error.
+        await store.reloadAfterImport()
+        XCTAssertFalse(store.isLoadingEarlier)
+        let activeGen3 = Task { await store.loadEarlierIfNeeded() }
+        await waitUntil { transport.pendingCursorListCount == 2 }
+        XCTAssertTrue(store.isLoadingEarlier)
+
+        transport.resumeOldestCursorListMessages(error: APIError.transport("stale offline"))
+        await staleGen2.value
+        XCTAssertTrue(store.isLoadingEarlier, "Stale generation-2 failure must not clear generation-3 isLoadingEarlier")
+        XCTAssertEqual(sessionExpiredCalls, 0)
+        XCTAssertNil(store.toast, "Stale generation-2 transport error must not emit an error toast")
+
+        // Account switch while generation 3 is in flight: failing generation 3 must not fire onSessionExpired or toast.
+        owner.value = "user-b"
+        transport.resumeOldestCursorListMessages(error: APIError.transport("account switched"))
+        await activeGen3.value
+        XCTAssertEqual(sessionExpiredCalls, 0)
+        XCTAssertNil(store.toast, "Owner-mismatched loadEarlier failure must not emit an error toast")
+    }
+
     private func waitUntil(
         _ condition: @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
@@ -554,11 +687,44 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
     private var cancellationErrorCount = 0
     private var shouldSuspendNextListMessages = false
     private var listMessagesContinuation: CheckedContinuation<APIError?, Never>?
+    private var historyHasMore = false
+    private var historyNextCursor: String?
+    private var holdCursorListMessages = false
+    private var heldCursorContinuations: [CheckedContinuation<APIError?, Never>] = []
     private(set) var streamCalls: [StreamCall] = []
     private(set) var streamTexts: [String] = []
     private(set) var cancelCalls: [String] = []
     private(set) var deleteFromCalls: [String] = []
+    private var recordedBranchHeadCalls: [String?] = []
+    private var recordedCancelledBranchHeads: [String?] = []
+    private var shouldSuspendNextBranchHead = false
+    private var branchHeadContinuation: CheckedContinuation<Void, any Error>?
+    private var suspendedBranchHeadMessageId: String?
     var cancelBehavior: CancelBehavior = .returnTerminal("cancelled")
+
+    var branchHeadUpdateCalls: [String?] {
+        lock.withLock { recordedBranchHeadCalls }
+    }
+
+    var cancelledBranchHeadUpdates: [String?] {
+        lock.withLock { recordedCancelledBranchHeads }
+    }
+
+    var isBranchHeadUpdateSuspended: Bool {
+        lock.withLock { branchHeadContinuation != nil }
+    }
+
+    func suspendNextBranchHeadUpdate() {
+        lock.withLock { shouldSuspendNextBranchHead = true }
+    }
+
+    func resetBranchHeadTracking() {
+        lock.withLock {
+            recordedBranchHeadCalls.removeAll()
+            recordedCancelledBranchHeads.removeAll()
+            shouldSuspendNextBranchHead = false
+        }
+    }
 
     var listMessagesCancellationErrors: Int {
         lock.withLock { cancellationErrorCount }
@@ -566,6 +732,29 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
 
     var isListMessagesSuspended: Bool {
         lock.withLock { listMessagesContinuation != nil }
+    }
+
+    var pendingCursorListCount: Int {
+        lock.withLock { heldCursorContinuations.count }
+    }
+
+    func setHistoryPagination(hasMore: Bool, nextCursor: String?) {
+        lock.withLock {
+            historyHasMore = hasMore
+            historyNextCursor = nextCursor
+        }
+    }
+
+    func setHoldCursorListMessages(_ enabled: Bool) {
+        lock.withLock { holdCursorListMessages = enabled }
+    }
+
+    func resumeOldestCursorListMessages(error: APIError? = nil) {
+        let continuation: CheckedContinuation<APIError?, Never>? = lock.withLock {
+            guard !heldCursorContinuations.isEmpty else { return nil }
+            return heldCursorContinuations.removeFirst()
+        }
+        continuation?.resume(returning: error)
     }
 
     init(plans: [Plan]) {
@@ -603,14 +792,14 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
 
     func listMessages(
         conversationId _: String,
-        cursor _: String?,
+        cursor: String?,
         limit _: Int32?,
         order _: Components.Schemas.MessageHistoryOrder?
     ) async throws -> Components.Schemas.MessageHistoryResponse {
-        let (shouldCheckCancellation, shouldSuspend) = lock.withLock {
+        let (shouldCheckCancellation, shouldSuspend, shouldHoldCursor) = lock.withLock {
             let suspend = shouldSuspendNextListMessages
             shouldSuspendNextListMessages = false
-            return (checkCancellationOnListMessages, suspend)
+            return (checkCancellationOnListMessages, suspend, cursor != nil && holdCursorListMessages)
         }
         if shouldCheckCancellation {
             do {
@@ -620,15 +809,28 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
                 throw error
             }
         }
+        if shouldHoldCursor {
+            let resumedError = await withCheckedContinuation { continuation in
+                lock.withLock { heldCursorContinuations.append(continuation) }
+            }
+            if let resumedError { throw resumedError }
+        }
         if shouldSuspend {
             let resumedError = await withCheckedContinuation { continuation in
                 lock.withLock { listMessagesContinuation = continuation }
             }
             if let resumedError { throw resumedError }
         }
-        let (items, error) = lock.withLock { (historyMessages, listMessagesError) }
+        let (items, error, hasMore, nextCursor) = lock.withLock {
+            (historyMessages, listMessagesError, historyHasMore, historyNextCursor)
+        }
         if let error { throw error }
-        return Components.Schemas.MessageHistoryResponse(hasMore: false, headId: items.last?.id, messages: items.reversed())
+        return Components.Schemas.MessageHistoryResponse(
+            hasMore: hasMore,
+            headId: items.last?.id,
+            messages: items.reversed(),
+            nextCursor: nextCursor
+        )
     }
 
     func uploadFile(data _: Data, filename _: String) async throws -> Components.Schemas.MediaAssetResponse {
@@ -724,7 +926,43 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         continuation?.finish(throwing: APIError.transport("账号已切换"))
     }
 
-    func updateBranchHead(conversationId _: String, messageId _: String?) async throws {}
+    func updateBranchHead(conversationId _: String, messageId: String?) async throws {
+        try Task.checkCancellation()
+        let shouldSuspend = lock.withLock {
+            recordedBranchHeadCalls.append(messageId)
+            let suspend = shouldSuspendNextBranchHead
+            shouldSuspendNextBranchHead = false
+            return suspend
+        }
+        guard shouldSuspend else { return }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let alreadyCancelled = lock.withLock { () -> Bool in
+                    if Task.isCancelled {
+                        recordedCancelledBranchHeads.append(messageId)
+                        return true
+                    }
+                    branchHeadContinuation = continuation
+                    suspendedBranchHeadMessageId = messageId
+                    return false
+                }
+                if alreadyCancelled {
+                    continuation.resume(throwing: CancellationError())
+                }
+            }
+        } onCancel: {
+            let cont: CheckedContinuation<Void, any Error>? = lock.withLock {
+                let current = branchHeadContinuation
+                branchHeadContinuation = nil
+                if current != nil {
+                    recordedCancelledBranchHeads.append(suspendedBranchHeadMessageId)
+                    suspendedBranchHeadMessageId = nil
+                }
+                return current
+            }
+            cont?.resume(throwing: CancellationError())
+        }
+    }
 
     func editMessage(
         conversationId _: String,

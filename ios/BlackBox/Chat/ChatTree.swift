@@ -167,24 +167,29 @@ enum ChatTree {
         for message in messages.sorted(by: { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }) {
             children[anchorKey(forParentId: message.parentId), default: []].append(message)
         }
-        // head 及其祖先集合:初始路径沿 head 走。
+        // head 及其祖先集合:初始路径沿 head 走;防环避免损坏的 parentId 死循环。
         var onHeadPath: Set<String> = []
         var cursor = headId
-        while let id = cursor, let node = byId[id] {
-            onHeadPath.insert(id)
+        while let id = cursor, let node = byId[id], onHeadPath.insert(id).inserted {
             cursor = node.parentId
         }
+        var visited: Set<String> = []
         var path: [ChatMessage] = []
         // The oldest row in a desc history window can have an unloaded parent.
         // It still forms a visible root of this window.
-        var candidates = messages.filter { $0.parentId == nil || byId[$0.parentId!] == nil }
+        var candidates = messages.filter { message in
+            guard let parentId = message.parentId else { return true }
+            return byId[parentId] == nil
+        }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         while !candidates.isEmpty {
             let chosen = candidates.first(where: { choices[anchorKey(forParentId: $0.parentId)] == $0.id })
                 ?? candidates.first(where: { onHeadPath.contains($0.id) })
                 ?? candidates[candidates.count - 1]
+            guard visited.insert(chosen.id).inserted else { break }
             path.append(chosen)
-            candidates = children[anchorKey(forParentId: chosen.id)] ?? []
+            candidates = (children[anchorKey(forParentId: chosen.id)] ?? [])
+                .filter { !visited.contains($0.id) }
         }
         return path
     }

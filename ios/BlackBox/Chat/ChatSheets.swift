@@ -648,7 +648,36 @@ struct ChatImportSheet: View {
         .interactiveDismissDisabled(isImporting)
     }
 
+    private static let maxImportBytes = 50 << 20
+
+    private enum ImportFileError: Error {
+        case tooLarge
+        case empty
+    }
+
+    private nonisolated static func readPickedFileData(from url: URL, maxBytes: Int) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            if let fileSize = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+               fileSize > maxBytes {
+                throw ImportFileError.tooLarge
+            }
+            let data = try Data(contentsOf: url)
+            if data.count > maxBytes {
+                throw ImportFileError.tooLarge
+            }
+            guard !data.isEmpty else {
+                throw ImportFileError.empty
+            }
+            return data
+        }.value
+    }
+
     private func handlePickedFile(_ result: Result<[URL], any Error>) {
+        guard !isImporting else { return }
         switch result {
         case let .success(urls):
             guard let url = urls.first else { return }
@@ -657,28 +686,30 @@ struct ChatImportSheet: View {
                 errorMessage = "请选择 .\(format.expectedExtension) 格式的文件"
                 return
             }
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer {
-                if accessed { url.stopAccessingSecurityScopedResource() }
-            }
-            do {
-                let data = try Data(contentsOf: url)
-                guard !data.isEmpty else {
+            let selectedFormat = format.rawValue
+            let filename = url.lastPathComponent
+            isImporting = true
+            errorMessage = nil
+            Task {
+                defer { isImporting = false }
+                let data: Data
+                do {
+                    data = try await Self.readPickedFileData(from: url, maxBytes: Self.maxImportBytes)
+                } catch ImportFileError.tooLarge {
+                    errorMessage = "所选文件超过 50MB 上限，无法导入"
+                    return
+                } catch ImportFileError.empty {
                     errorMessage = "所选文件为空，请重新选择"
                     return
+                } catch {
+                    errorMessage = "无法读取所选文件，请重试"
+                    return
                 }
-                let filename = url.lastPathComponent
-                Task {
-                    isImporting = true
-                    defer { isImporting = false }
-                    if let error = await onImport(format.rawValue, data, filename) {
-                        errorMessage = error
-                    } else {
-                        dismiss()
-                    }
+                if let error = await onImport(selectedFormat, data, filename) {
+                    errorMessage = error
+                } else {
+                    dismiss()
                 }
-            } catch {
-                errorMessage = "无法读取所选文件，请重试"
             }
         case let .failure(error):
             if (error as NSError).code != NSUserCancelledError {

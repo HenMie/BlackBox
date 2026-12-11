@@ -78,9 +78,9 @@ struct CharacterAutomationView: View {
                         .listRowBackground(Color.bbCard)
                         .listRowSeparatorTint(Color.bbSeparator)
                     }
-                    if store.diary != nil, store.moment != nil {
-                        diarySection
-                        momentSection
+                    if let diary = store.diary, let moment = store.moment {
+                        diarySection(diary: diary)
+                        momentSection(moment: moment)
                     }
                     if let error = store.saveError {
                         Section {
@@ -162,11 +162,17 @@ struct CharacterAutomationView: View {
         .interactiveDismissDisabled(store.hasChanges || store.isSaving)
     }
 
-    private var diarySection: some View {
+    private func diarySection(diary: DiaryAutomationRule) -> some View {
         Section {
             Toggle("自动写日记", isOn: $store.diaryEnabled)
             if store.diaryEnabled {
-                clockPicker("写日记时间", minute: Binding(get: { store.diary!.time.minute }, set: { store.diary!.time.minute = $0 }))
+                clockPicker(
+                    "写日记时间",
+                    minute: Binding(
+                        get: { store.diary?.time.minute ?? diary.time.minute },
+                        set: { store.diary?.time.minute = $0 }
+                    )
+                )
             }
             templatePicker(scope: "diary", selection: $store.diaryTemplate)
         } header: {
@@ -180,35 +186,59 @@ struct CharacterAutomationView: View {
         .listRowSeparatorTint(Color.bbSeparator)
     }
 
-    private var momentSection: some View {
+    private func momentSection(moment: MomentAutomationRule) -> some View {
         Section {
             Toggle("自动发动态", isOn: $store.momentEnabled)
             if store.momentEnabled {
-                Picker("发布方式", selection: Binding(get: { store.moment!.mode }, set: { store.selectMode($0) })) {
+                Picker("发布方式", selection: Binding(get: { store.moment?.mode ?? moment.mode }, set: { store.selectMode($0) })) {
                     ForEach(MomentAutomationRule.Mode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                switch store.moment!.mode {
+                switch moment.mode {
                 case .fixedTime:
-                    clockPicker("发布时间", minute: Binding(get: { store.moment!.fixed_time!.time.minute }, set: { store.moment!.fixed_time!.time.minute = $0 }))
+                    if let fixedTime = moment.fixed_time {
+                        clockPicker(
+                            "发布时间",
+                            minute: Binding(
+                                get: { store.moment?.fixed_time?.time.minute ?? fixedTime.time.minute },
+                                set: { store.moment?.fixed_time?.time.minute = $0 }
+                            )
+                        )
+                    }
                 case .probability:
-                    probabilityControls
+                    if let probability = moment.probability {
+                        probabilityControls(moment: moment, probability: probability)
+                    }
                 case .randomWindow:
-                    clockPicker("开始时间", minute: Binding(get: { store.moment!.random_window!.start_time.minute }, set: { store.moment!.random_window!.start_time.minute = $0 }))
-                    clockPicker("结束时间", minute: Binding(get: { store.moment!.random_window!.end_time.minute }, set: { store.moment!.random_window!.end_time.minute = $0 }))
-                    Stepper(
-                        value: Binding(
-                            get: { store.moment!.random_window!.posts_per_day },
-                            set: { store.setRandomWindowDailyCount($0) }
-                        ),
-                        in: 1...99
-                    ) {
-                        Text("每天最多发 \(store.moment!.random_window!.posts_per_day) 条")
-                            .monospacedDigit()
+                    if let randomWindow = moment.random_window {
+                        clockPicker(
+                            "开始时间",
+                            minute: Binding(
+                                get: { store.moment?.random_window?.start_time.minute ?? randomWindow.start_time.minute },
+                                set: { store.moment?.random_window?.start_time.minute = $0 }
+                            )
+                        )
+                        clockPicker(
+                            "结束时间",
+                            minute: Binding(
+                                get: { store.moment?.random_window?.end_time.minute ?? randomWindow.end_time.minute },
+                                set: { store.moment?.random_window?.end_time.minute = $0 }
+                            )
+                        )
+                        Stepper(
+                            value: Binding(
+                                get: { store.moment?.random_window?.posts_per_day ?? randomWindow.posts_per_day },
+                                set: { store.setRandomWindowDailyCount($0) }
+                            ),
+                            in: 1...99
+                        ) {
+                            Text("每天最多发 \(randomWindow.posts_per_day) 条")
+                                .monospacedDigit()
+                        }
                     }
                 }
             }
             templatePicker(scope: "moment", selection: $store.momentTemplate)
-            if let error = store.moment?.validationError {
+            if let error = moment.validationError {
                 Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color.bbDanger)
             }
         } header: {
@@ -223,15 +253,18 @@ struct CharacterAutomationView: View {
     }
 
     @ViewBuilder
-    private var probabilityControls: some View {
-        let currentInterval = store.moment!.probability!.interval_minutes
-        let currentProbability = store.moment!.probability!.probability
+    private func probabilityControls(
+        moment: MomentAutomationRule,
+        probability: MomentAutomationRule.Probability
+    ) -> some View {
+        let currentInterval = probability.interval_minutes
+        let currentProbability = probability.probability
 
         Picker(
             "检查间隔",
             selection: Binding(
-                get: { store.moment!.probability!.interval_minutes },
-                set: { store.moment!.probability!.interval_minutes = $0 }
+                get: { store.moment?.probability?.interval_minutes ?? currentInterval },
+                set: { store.moment?.probability?.interval_minutes = $0 }
             )
         ) {
             ForEach(intervalOptions(including: currentInterval), id: \.self) { minutes in
@@ -241,12 +274,12 @@ struct CharacterAutomationView: View {
 
         Stepper(
             value: Binding(
-                get: { store.moment!.daily_max_posts },
+                get: { store.moment?.daily_max_posts ?? moment.daily_max_posts },
                 set: { store.setProbabilityDailyMaxPosts($0) }
             ),
             in: 1...99
         ) {
-            Text("每日上限：\(store.moment!.daily_max_posts) 条")
+            Text("每日上限：\(moment.daily_max_posts) 条")
                 .monospacedDigit()
         }
 
@@ -258,7 +291,7 @@ struct CharacterAutomationView: View {
                 ForEach(Self.probabilityPresets) { preset in
                     let isSelected = abs(currentProbability - preset.value) < 0.005
                     Button {
-                        store.moment!.probability!.probability = preset.value
+                        store.moment?.probability?.probability = preset.value
                     } label: {
                         HStack(spacing: 4) {
                             if isSelected {
@@ -293,8 +326,8 @@ struct CharacterAutomationView: View {
 
             Slider(
                 value: Binding(
-                    get: { store.moment!.probability!.probability },
-                    set: { store.moment!.probability!.probability = $0 }
+                    get: { store.moment?.probability?.probability ?? currentProbability },
+                    set: { store.moment?.probability?.probability = $0 }
                 ),
                 in: 0...1,
                 step: 0.01
@@ -335,11 +368,12 @@ struct CharacterAutomationView: View {
     }
 
     private func clockPicker(_ title: String, minute: Binding<Int>) -> some View {
-        let zone = TimeZone(secondsFromGMT: 0)!
+        let zone = TimeZone.gmt
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
+        let fallbackDate = Date(timeIntervalSinceReferenceDate: 0)
         let date = Binding<Date>(get: {
-            calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: minute.wrappedValue / 60, minute: minute.wrappedValue % 60))!
+            calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: minute.wrappedValue / 60, minute: minute.wrappedValue % 60)) ?? fallbackDate
         }, set: {
             minute.wrappedValue = calendar.component(.hour, from: $0) * 60 + calendar.component(.minute, from: $0)
         })

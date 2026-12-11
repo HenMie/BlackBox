@@ -147,4 +147,66 @@ final class AppStateSessionTests: XCTestCase {
         let error = APIError.http(statusCode: 403, code: "auth_account_disabled", message: "disabled", retryable: false)
         XCTAssertEqual(AuthErrorMapper.loginMessage(for: error), AuthErrorMapper.accountUnavailableMessage)
     }
+
+    // MARK: - 本机退出 Keychain 清理失败显式暴露
+
+    private final class FailingClearRefreshTokenStorage: RefreshTokenStorage, @unchecked Sendable {
+        struct KeychainDeleteFailure: LocalizedError {
+            var errorDescription: String? { "Keychain remove failed (-25308)" }
+        }
+
+        private let lock = NSLock()
+        private var token: String?
+        private var failClear = true
+
+        var shouldFailClear: Bool {
+            get { lock.withLock { failClear } }
+            set { lock.withLock { failClear = newValue } }
+        }
+
+        init(initialToken: String? = "rt-stuck") {
+            self.token = initialToken
+        }
+
+        func load() throws -> String? {
+            lock.withLock { token }
+        }
+
+        func save(_ token: String?) throws {
+            try lock.withLock {
+                if token == nil, failClear {
+                    throw KeychainDeleteFailure()
+                }
+                self.token = token
+            }
+        }
+    }
+
+    func testSignOutLocallySurfacesKeychainClearErrorAndStillClearsSessionState() async throws {
+        let storage = FailingClearRefreshTokenStorage(initialToken: "rt-stuck")
+        let client = BlackBoxClient(
+            baseURL: baseURL,
+            refreshTokenStorage: storage,
+            urlSession: makeStubbedSession()
+        )
+        try await client.session.tokenStore.setTokens(
+            TokenPair(accessToken: "at-active", refreshToken: "rt-stuck")
+        )
+        let appState = AppState(client: client)
+
+        await appState.signOutLocally()
+
+        XCTAssertNotNil(appState.signOutError, "Keychain deletion error during signOutLocally() must be surfaced rather than silently swallowed")
+        XCTAssertEqual(appState.authState, .unauthenticated(sessionExpired: false))
+        XCTAssertNil(appState.modelContainer)
+        XCTAssertNil(appState.sessionRevocationCode)
+        let remainingAccessToken = await client.session.tokenStore.currentAccessToken
+        XCTAssertNil(remainingAccessToken, "In-memory access token must still be cleared even when Keychain deletion fails")
+
+        // Retrying once Keychain succeeds clears the surfaced signOutError.
+        storage.shouldFailClear = false
+        await appState.signOutLocally()
+        XCTAssertNil(appState.signOutError)
+        XCTAssertEqual(appState.authState, .unauthenticated(sessionExpired: false))
+    }
 }
