@@ -82,6 +82,7 @@ final class ChatStore {
     private let onSessionExpired: () -> Void
     private let onStreamingChange: (Bool) -> Void
     private let defaults: UserDefaults
+    private let cancelFallbackDelay: Duration
 
     // MARK: - 对外状态
 
@@ -162,6 +163,7 @@ final class ChatStore {
         conversationId: String,
         serverMessageCount: Int? = nil,
         defaults: UserDefaults = .standard,
+        cancelFallbackDelay: Duration = .seconds(4),
         onSessionExpired: @escaping () -> Void,
         onStreamingChange: @escaping (Bool) -> Void = { _ in }
     ) {
@@ -172,6 +174,7 @@ final class ChatStore {
         self.conversationId = conversationId
         self.serverMessageCount = serverMessageCount
         self.defaults = defaults
+        self.cancelFallbackDelay = cancelFallbackDelay
         self.onSessionExpired = onSessionExpired
         self.onStreamingChange = onStreamingChange
         let key = Self.branchChoicesKey(conversationId: conversationId)
@@ -297,7 +300,7 @@ final class ChatStore {
     /// 更早的已翻页历史被丢弃(滚动锚点钉在底部,最新页覆盖视野内全部内容);
     /// 删除单条走 removeLocal + 本次刷新,旧窗里的陈旧消息随替换清掉。
     @discardableResult
-    private func refreshFromNetwork() async -> Bool {
+    private func refreshFromNetwork(preservingRun: ActiveRun? = nil) async -> Bool {
         historyGeneration &+= 1
         let generation = historyGeneration
         let owner = currentOwnerUserId
@@ -316,7 +319,8 @@ final class ChatStore {
                 let known = Set(messages.map(\.id))
                 serverMessageCount! += fresh.filter { !known.contains($0.id) }.count
             }
-            let localRunMessages = activeRun.map { run in
+            let trackedRun = activeRun ?? preservingRun
+            let localRunMessages = trackedRun.map { run in
                 messages.filter { $0.id == run.userMessageId || $0.id == run.assistantMessageId }
             } ?? []
             messages = fresh
@@ -337,7 +341,7 @@ final class ChatStore {
             )
             // 分支头以服务端为准(可能为 null = 空会话);乐观期不会走到这里
             // (刷新仅发生在空闲/收尾,见 loadEarlierIfNeeded 注释)。
-            headId = activeRun.flatMap { run in
+            headId = trackedRun.flatMap { run in
                 messages.contains(where: { $0.id == run.assistantMessageId }) ? run.assistantMessageId : run.userMessageId
             } ?? page.headId
             earlierCursor = page.nextCursor
@@ -363,7 +367,18 @@ final class ChatStore {
 
     // MARK: - 发送与排队
 
-    /// 发送文本 / 图片。流式中调用进入队列(P4 排队语义)。
+    private var canStartNewSend: Bool {
+        streamPhase == .idle
+            && !isReconcilingRun
+            && activeRun?.recoveryState != .pending
+            && activeRun?.recoveryState != .recovering
+    }
+
+    private var shouldEnqueueSend: Bool {
+        isPreparingSend || !canStartNewSend
+    }
+
+    /// 发送文本 / 图片。流式中调用进入队列(P4 排队语义)；若队列已有待发消息则追加到队尾并按 FIFO 排空。
     func send(text: String, image: PendingImage? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || image != nil else { return }
@@ -371,22 +386,34 @@ final class ChatStore {
             recoveryFailureReason = "账号已切换，请重新打开对话"
             return
         }
-        if isPreparingSend || streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
+        if shouldEnqueueSend {
             queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: trimmed, image: image))
+            return
+        }
+        if !queue.isEmpty {
+            queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: trimmed, image: image))
+            isPreparingSend = true
+            streamTask = Task { await self.drainQueueFromSend() }
             return
         }
         isPreparingSend = true
         streamTask = Task { await self.performSend(text: trimmed, image: image) }
     }
 
-    /// 发送贴纸(三期):点选即发,不动输入栏草稿;流式中进队列(同 P4 语义)。
+    /// 发送贴纸(三期):点选即发,不动输入栏草稿;流式中进队列(同 P4 语义)，队列非空时保持 FIFO。
     func send(stickerMediaId: String) {
         guard activeRun?.ownerUserId == nil || activeRun?.ownerUserId == currentOwnerUserId else {
             recoveryFailureReason = "账号已切换，请重新打开对话"
             return
         }
-        if isPreparingSend || streamPhase != .idle || isReconcilingRun || activeRun?.recoveryState == .pending || activeRun?.recoveryState == .recovering {
+        if shouldEnqueueSend {
             queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: "", image: nil, stickerMediaId: stickerMediaId))
+            return
+        }
+        if !queue.isEmpty {
+            queue.append(QueuedMessage(id: UUID().uuidString.lowercased(), text: "", image: nil, stickerMediaId: stickerMediaId))
+            isPreparingSend = true
+            streamTask = Task { await self.drainQueueFromSend() }
             return
         }
         isPreparingSend = true
@@ -454,15 +481,20 @@ final class ChatStore {
 
     private func scheduleCancelFallback(for run: ActiveRun, generation: Int) {
         cancelFallbackTask?.cancel()
+        let delay = cancelFallbackDelay
         cancelFallbackTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            guard let self, self.isCurrentRun(run, generation: generation), self.isStreaming else { return }
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self else { return }
+            // 先清掉自身句柄，避免 reconcileCancelledRun 取消当前任务导致后续 listMessages 抛 CancellationError。
+            self.cancelFallbackTask = nil
+            guard self.isCurrentRun(run, generation: generation), self.isStreaming else { return }
             await self.reconcileCancelledRun(run, generation: generation)
         }
     }
 
     private func reconcileCancelledRun(_ run: ActiveRun, generation: Int) async {
         guard isCurrentRun(run, generation: generation) else { return }
+        var cancelledRun = activeRun ?? run
         cancelFallbackTask?.cancel()
         cancelFallbackTask = nil
         pendingRecoveryTask?.cancel()
@@ -470,36 +502,71 @@ final class ChatStore {
         checkpointTask?.cancel()
         checkpointTask = nil
         streamGeneration &+= 1
+        let reconcileGeneration = streamGeneration
         streamTask?.cancel()
         streamTask = nil
         isCancelling = false
         streamPhase = .idle
         onStreamingChange(false)
 
-        let hadPartialText = !(activeRun?.progress.text.isEmpty ?? true)
+        let hadPartialText = !cancelledRun.progress.text.isEmpty
         if !hadPartialText {
-            removeLocal(id: run.assistantMessageId)
-            headId = run.userMessageId
-        } else if var current = activeRun {
-            current.progress.terminalStatus = "cancelled"
-            activeRun = current
-            applyProgress(current)
+            removeLocal(id: cancelledRun.assistantMessageId)
+            headId = cancelledRun.userMessageId
+        } else {
+            cancelledRun.progress.terminalStatus = "cancelled"
+            applyProgress(cancelledRun)
         }
         lastModelError = nil
         recoveryFailureReason = nil
         streamingAssistantId = nil
         failedRunPayload = nil
+        // 在 await 网络刷新前先移除持久化记录并清空 activeRun，防止刷新途中切后台/断网触发
+        // cancelInFlightRunForRecovery 时把已取消的 run 重新落盘、复活空占位或困死后续发送。
+        removePendingRun(for: cancelledRun)
+        activeRun = nil
 
         isReconcilingRun = true
-        defer { isReconcilingRun = false }
-        let didReconcile = await refreshFromNetwork()
+        let didReconcile = await refreshFromNetwork(preservingRun: cancelledRun)
+        isReconcilingRun = false
+
+        guard currentOwnerUserId == cancelledRun.ownerUserId else {
+            discardStaleRunIfAccountChanged(cancelledRun)
+            return
+        }
+        guard streamGeneration == reconcileGeneration else {
+            if activeRun?.idempotencyKey == cancelledRun.idempotencyKey {
+                activeRun = nil
+            }
+            return
+        }
+
         if didReconcile {
-            removePendingRun(for: run)
-            activeRun = nil
-            if !hadPartialText && !messages.contains(where: { $0.id == run.assistantMessageId }) {
+            if !hadPartialText && !messages.contains(where: { $0.id == cancelledRun.assistantMessageId }) {
                 toast = BBToastMessage("已停止回复")
             }
+            await drainQueueIfNeeded()
+        } else {
+            toast = BBToastMessage("已停止回复，最新记录暂未同步，稍后再试", isError: true)
         }
+    }
+
+    private func drainQueueIfNeeded() async {
+        guard !isPreparingSend,
+              canStartNewSend,
+              !queue.isEmpty else { return }
+        let next = queue.removeFirst()
+        await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
+    }
+
+    private func drainQueueFromSend() async {
+        guard canStartNewSend,
+              !queue.isEmpty else {
+            isPreparingSend = false
+            return
+        }
+        let next = queue.removeFirst()
+        await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
     }
 
     private func performSend(text: String, image: PendingImage?, stickerMediaId: String? = nil) async {
@@ -967,13 +1034,13 @@ final class ChatStore {
                 toast = BBToastMessage("已停止回复")
             }
             isReconcilingRun = false
+            if didReconcile {
+                await drainQueueIfNeeded()
+            }
         } else if error == nil {
             activeRun = nil
             isReconcilingRun = false
-            if !queue.isEmpty {
-                let next = queue.removeFirst()
-                await performSend(text: next.text, image: next.image, stickerMediaId: next.stickerMediaId)
-            }
+            await drainQueueIfNeeded()
         } else {
             isReconcilingRun = false
         }

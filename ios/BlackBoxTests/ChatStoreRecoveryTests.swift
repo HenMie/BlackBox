@@ -250,6 +250,207 @@ final class ChatStoreRecoveryTests: XCTestCase {
         XCTAssertEqual(store.toast?.isError, true)
     }
 
+    func testStopStreamingReconcileFailureClearsQueueTrapAndSurfacesError() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld, .success])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "cancel-reconcile-fail", onSessionExpired: {})
+
+        store.send(text: "先停掉这条")
+        await waitUntil { store.streamPhase == .streaming && store.messages.last?.text == "第一段👋" }
+
+        transport.setListMessagesError(APIError.transport("list offline"))
+        transport.cancelBehavior = .returnTerminal("cancelled")
+
+        await store.stopStreaming()
+        await waitUntil { store.streamPhase == .idle && !store.isCancelling && !store.isReconcilingRun }
+
+        XCTAssertTrue(store.isShowingStaleCache)
+        XCTAssertEqual(store.toast?.isError, true)
+        XCTAssertTrue(try pending.pendingRuns(ownerUserId: "user-a", conversationId: "cancel-reconcile-fail").isEmpty)
+
+        // 网络恢复后再次发送，绝不能被旧 activeRun 永久吞进 queue。
+        transport.setListMessagesError(nil)
+        store.send(text: "取消后的新消息")
+        await waitUntil { transport.streamCalls.count == 2 && store.streamPhase == .idle && !store.isReconcilingRun }
+
+        XCTAssertTrue(store.queue.isEmpty)
+        XCTAssertEqual(transport.streamTexts, ["先停掉这条", "取消后的新消息"])
+    }
+
+    func testStopStreamingDrainsQueuedMessageAfterReconcileSucceeds() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld, .success])
+        let store = ChatStore(transport: transport, cache: nil, pendingRuns: pending,
+            ownerUserId: { "user-a" }, conversationId: "cancel-drain-queue", onSessionExpired: {})
+
+        store.send(text: "正在生成")
+        await waitUntil { store.streamPhase == .streaming && store.messages.last?.text == "第一段👋" }
+
+        store.send(text: "排队等发送")
+        XCTAssertEqual(store.queue.count, 1)
+        XCTAssertEqual(store.queue.first?.text, "排队等发送")
+
+        let firstCall = try XCTUnwrap(transport.streamCalls.first)
+        let emptyMetadata = try JSONDecoder().decode(OpenAPIValueContainer.self, from: Data("{}".utf8))
+        transport.setHistoryMessages([
+            .init(conversationId: "cancel-drain-queue", createdAt: .now, formatVersion: 1, id: firstCall.userMessageId,
+                  metadata: emptyMetadata, parentId: nil, parts: [.text("正在生成")], role: "user", status: "complete", updatedAt: .now),
+            .init(conversationId: "cancel-drain-queue", createdAt: .now, formatVersion: 1, id: firstCall.assistantMessageId,
+                  metadata: emptyMetadata, parentId: firstCall.userMessageId, parts: [.text("第一段👋")], role: "assistant", status: "cancelled", updatedAt: .now),
+        ])
+        transport.cancelBehavior = .returnTerminal("cancelled")
+
+        await store.stopStreaming()
+        await waitUntil {
+            transport.streamCalls.count == 2
+                && store.queue.isEmpty
+                && store.streamPhase == .idle
+                && !store.isCancelling
+                && !store.isReconcilingRun
+        }
+
+        XCTAssertEqual(transport.cancelCalls, [firstCall.assistantMessageId])
+        XCTAssertTrue(store.queue.isEmpty)
+        XCTAssertEqual(transport.streamTexts, ["正在生成", "排队等发送"])
+    }
+
+    func testCancelFallbackReconcilesWithoutSelfCancellationAndDrainsQueue() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld, .success])
+        transport.setCheckCancellationOnListMessages(true)
+        let store = ChatStore(
+            transport: transport,
+            cache: nil,
+            pendingRuns: pending,
+            ownerUserId: { "user-a" },
+            conversationId: "cancel-fallback",
+            cancelFallbackDelay: .milliseconds(25),
+            onSessionExpired: {}
+        )
+
+        store.send(text: "等待兜底停止")
+        await waitUntil { store.streamPhase == .streaming && store.messages.last?.text == "第一段👋" }
+
+        store.send(text: "兜底后自动发送")
+        XCTAssertEqual(store.queue.map(\.text), ["兜底后自动发送"])
+
+        let firstCall = try XCTUnwrap(transport.streamCalls.first)
+        let emptyMetadata = try JSONDecoder().decode(OpenAPIValueContainer.self, from: Data("{}".utf8))
+        transport.setHistoryMessages([
+            .init(conversationId: "cancel-fallback", createdAt: .now, formatVersion: 1, id: firstCall.userMessageId,
+                  metadata: emptyMetadata, parentId: nil, parts: [.text("等待兜底停止")], role: "user", status: "complete", updatedAt: .now),
+            .init(conversationId: "cancel-fallback", createdAt: .now, formatVersion: 1, id: firstCall.assistantMessageId,
+                  metadata: emptyMetadata, parentId: firstCall.userMessageId, parts: [.text("第一段👋")], role: "assistant", status: "cancelled", updatedAt: .now),
+        ])
+        transport.cancelBehavior = .returnTerminal("cancel_requested")
+
+        await store.stopStreaming()
+        await waitUntil {
+            transport.streamCalls.count == 2
+                && store.queue.isEmpty
+                && store.streamPhase == .idle
+                && !store.isReconcilingRun
+        }
+
+        XCTAssertEqual(transport.listMessagesCancellationErrors, 0, "scheduleCancelFallback must not cancel itself before listMessages")
+        XCTAssertTrue(store.queue.isEmpty)
+        XCTAssertEqual(transport.streamTexts, ["等待兜底停止", "兜底后自动发送"])
+    }
+
+    func testLifecycleInterruptionDuringCancelReconcileDoesNotResurrectPlaceholderOrTrapSend() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.held, .success])
+        let store = ChatStore(
+            transport: transport,
+            cache: nil,
+            pendingRuns: pending,
+            ownerUserId: { "user-a" },
+            conversationId: "cancel-lifecycle-race",
+            onSessionExpired: {}
+        )
+
+        store.send(text: "空占位停止")
+        await waitUntil { store.streamPhase == .awaitingReply && transport.streamCalls.count == 1 }
+        let firstCall = try XCTUnwrap(transport.streamCalls.first)
+
+        transport.suspendNextListMessages()
+        transport.cancelBehavior = .returnTerminal("cancelled")
+
+        let stopTask = Task { await store.stopStreaming() }
+        await waitUntil { transport.isListMessagesSuspended }
+
+        // 对账尚未返回时触发断网与切后台：绝不能把已取消 run 重新落盘、复活空占位或卡死后续发送。
+        store.handleNetworkBecameUnavailable()
+        store.handleBecameInactive()
+
+        XCTAssertFalse(store.messages.contains(where: { $0.id == firstCall.assistantMessageId }))
+        XCTAssertTrue(try pending.pendingRuns(ownerUserId: "user-a", conversationId: "cancel-lifecycle-race").isEmpty)
+
+        transport.resumeSuspendedListMessages(error: APIError.transport("network interrupted"))
+        await stopTask.value
+
+        XCTAssertEqual(store.streamPhase, .idle)
+        XCTAssertFalse(store.isReconcilingRun)
+        XCTAssertFalse(store.isCancelling)
+        XCTAssertFalse(store.messages.contains(where: { $0.id == firstCall.assistantMessageId }))
+        XCTAssertTrue(try pending.pendingRuns(ownerUserId: "user-a", conversationId: "cancel-lifecycle-race").isEmpty)
+
+        store.send(text: "恢复后的新消息")
+        await waitUntil {
+            transport.streamCalls.count == 2
+                && store.streamPhase == .idle
+                && !store.isReconcilingRun
+        }
+
+        XCTAssertTrue(store.queue.isEmpty)
+        XCTAssertEqual(transport.streamTexts, ["空占位停止", "恢复后的新消息"])
+    }
+
+    func testFailedCancelReconcileWithPreQueuedMessagePreservesFIFOOrderOnSubsequentSend() async throws {
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let pending = SwiftDataPendingRunStore(container: container)
+        let transport = ChatTransportStub(plans: [.partialHeld, .success, .success])
+        let store = ChatStore(
+            transport: transport,
+            cache: nil,
+            pendingRuns: pending,
+            ownerUserId: { "user-a" },
+            conversationId: "cancel-fifo",
+            onSessionExpired: {}
+        )
+
+        store.send(text: "A")
+        await waitUntil { store.streamPhase == .streaming && store.messages.last?.text == "第一段👋" }
+
+        store.send(text: "B")
+        XCTAssertEqual(store.queue.map(\.text), ["B"])
+
+        transport.setListMessagesError(APIError.transport("offline"))
+        transport.cancelBehavior = .returnTerminal("cancelled")
+
+        await store.stopStreaming()
+        await waitUntil { store.streamPhase == .idle && !store.isCancelling && !store.isReconcilingRun }
+
+        XCTAssertEqual(store.toast?.isError, true)
+        XCTAssertEqual(store.queue.map(\.text), ["B"])
+
+        transport.setListMessagesError(nil)
+        store.send(text: "C")
+        await waitUntil {
+            transport.streamCalls.count == 3
+                && store.queue.isEmpty
+                && store.streamPhase == .idle
+                && !store.isReconcilingRun
+        }
+
+        XCTAssertEqual(transport.streamTexts, ["A", "B", "C"], "Queued message B must always send before newly sent message C (FIFO)")
+    }
+
     func testThinkingChunksAccumulateIntoAssistantReasoning() async throws {
         let container = try PersistenceModelContainer.makeContainer(inMemory: true)
         let pending = SwiftDataPendingRunStore(container: container)
@@ -348,10 +549,24 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
     private var heldAssistantId: String?
     private var heldNextEventId = 3
     private var historyMessages: [Components.Schemas.StoredMessageResponse] = []
+    private var listMessagesError: APIError?
+    private var checkCancellationOnListMessages = false
+    private var cancellationErrorCount = 0
+    private var shouldSuspendNextListMessages = false
+    private var listMessagesContinuation: CheckedContinuation<APIError?, Never>?
     private(set) var streamCalls: [StreamCall] = []
+    private(set) var streamTexts: [String] = []
     private(set) var cancelCalls: [String] = []
     private(set) var deleteFromCalls: [String] = []
     var cancelBehavior: CancelBehavior = .returnTerminal("cancelled")
+
+    var listMessagesCancellationErrors: Int {
+        lock.withLock { cancellationErrorCount }
+    }
+
+    var isListMessagesSuspended: Bool {
+        lock.withLock { listMessagesContinuation != nil }
+    }
 
     init(plans: [Plan]) {
         self.plans = plans
@@ -363,13 +578,56 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
         lock.unlock()
     }
 
+    func setListMessagesError(_ error: APIError?) {
+        lock.lock()
+        listMessagesError = error
+        lock.unlock()
+    }
+
+    func setCheckCancellationOnListMessages(_ enabled: Bool) {
+        lock.withLock { checkCancellationOnListMessages = enabled }
+    }
+
+    func suspendNextListMessages() {
+        lock.withLock { shouldSuspendNextListMessages = true }
+    }
+
+    func resumeSuspendedListMessages(error: APIError? = nil) {
+        let continuation: CheckedContinuation<APIError?, Never>? = lock.withLock {
+            let cont = listMessagesContinuation
+            listMessagesContinuation = nil
+            return cont
+        }
+        continuation?.resume(returning: error)
+    }
+
     func listMessages(
         conversationId _: String,
         cursor _: String?,
         limit _: Int32?,
         order _: Components.Schemas.MessageHistoryOrder?
     ) async throws -> Components.Schemas.MessageHistoryResponse {
-        let items = lock.withLock { historyMessages }
+        let (shouldCheckCancellation, shouldSuspend) = lock.withLock {
+            let suspend = shouldSuspendNextListMessages
+            shouldSuspendNextListMessages = false
+            return (checkCancellationOnListMessages, suspend)
+        }
+        if shouldCheckCancellation {
+            do {
+                try Task.checkCancellation()
+            } catch {
+                lock.withLock { cancellationErrorCount += 1 }
+                throw error
+            }
+        }
+        if shouldSuspend {
+            let resumedError = await withCheckedContinuation { continuation in
+                lock.withLock { listMessagesContinuation = continuation }
+            }
+            if let resumedError { throw resumedError }
+        }
+        let (items, error) = lock.withLock { (historyMessages, listMessagesError) }
+        if let error { throw error }
         return Components.Schemas.MessageHistoryResponse(hasMore: false, headId: items.last?.id, messages: items.reversed())
     }
 
@@ -383,7 +641,7 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
 
     func streamRun(
         conversationId _: String,
-        parts _: [Components.Schemas.MessagePart],
+        parts: [Components.Schemas.MessagePart],
         parentId _: String?,
         userMessageId: String,
         assistantMessageId: String,
@@ -397,6 +655,7 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
             assistantMessageId: assistantMessageId,
             idempotencyKey: idempotencyKey
         ))
+        streamTexts.append(parts.compactMap(\.textValue).joined(separator: "\n"))
         lock.unlock()
 
         return AsyncThrowingStream { continuation in

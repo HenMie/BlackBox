@@ -68,3 +68,15 @@ extension Components.Schemas.ConversationUpdateRequest {
         try ExplicitNullPatchContext.encode(userProfileId, forKey: .userProfileId, into: &container)
     }
 }
+
+extension Components.Schemas.UserUpdate {
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try ExplicitNullPatchContext.encode(barkEnabled, forKey: .barkEnabled, into: &container)
+        try ExplicitNullPatchContext.encode(barkNotifyChat, forKey: .barkNotifyChat, into: &container)
+        try ExplicitNullPatchContext.encode(barkUrl, forKey: .barkUrl, into: &container)
+        try ExplicitNullPatchContext.encode(displaySettings, forKey: .displaySettings, into: &container)
+        try ExplicitNullPatchContext.encode(timezone, forKey: .timezone, into: &container)
+        try ExplicitNullPatchContext.encode(username, forKey: .username, into: &container)
+    }
+}

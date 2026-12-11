@@ -1339,7 +1339,7 @@ public struct BlackBoxClient: Sendable {
     // MARK: - Settings / Profile
 
     /// 编辑个人资料(P8 + 三期):改名 / 时区 / Bark 推送配置;未传字段保持原值。
-    /// `barkUrl` 仅设置不清除(停用走 barkEnabled=false);地址校验在服务端
+    /// `clearBarkUrl = true` 发送显式 `null` 清空推送链接;地址校验在服务端
     /// (仅 https、拒绝内网目标),非法值 422。
     @discardableResult
     public func updateMe(
@@ -1347,15 +1347,19 @@ public struct BlackBoxClient: Sendable {
         timezone: String? = nil,
         barkUrl: String? = nil,
         barkEnabled: Bool? = nil,
-        barkNotifyChat: Bool? = nil
+        barkNotifyChat: Bool? = nil,
+        clearBarkUrl: Bool = false
     ) async throws -> Components.Schemas.UserResponse {
-        let output = try await client.updateMe(.init(body: .json(.init(
-            barkEnabled: barkEnabled,
-            barkNotifyChat: barkNotifyChat,
-            barkUrl: barkUrl,
-            timezone: timezone,
-            username: username
-        ))))
+        let nullKeys: Set<String> = clearBarkUrl ? ["bark_url"] : []
+        let output = try await ExplicitNullPatchContext.$nullKeys.withValue(nullKeys) {
+            try await client.updateMe(.init(body: .json(.init(
+                barkEnabled: barkEnabled,
+                barkNotifyChat: barkNotifyChat,
+                barkUrl: clearBarkUrl ? nil : barkUrl,
+                timezone: timezone,
+                username: username
+            ))))
+        }
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)

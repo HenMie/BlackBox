@@ -27,8 +27,101 @@ enum ProfileBirthdayFormatter {
     }
 }
 
+/// 个人资料编辑的保存协调器（与视图解耦，便于单元测试验证默认身份 vs 次级身份的保存契约）。
+@MainActor
+enum ProfileEditSaveCoordinator {
+    struct Changes: Equatable, Sendable {
+        let trimmedName: String
+        let trimmedPersona: String
+        let trimmedSignature: String
+        let formattedBirthday: String?
+        let nameChanged: Bool
+        let personaChanged: Bool
+        let signatureChanged: Bool
+        let birthdayChanged: Bool
+        let uploadedAvatarUrl: String?
+        let shouldClearAvatar: Bool
+
+        var needsProfileUpdate: Bool {
+            nameChanged
+                || personaChanged
+                || signatureChanged
+                || birthdayChanged
+                || uploadedAvatarUrl != nil
+                || shouldClearAvatar
+        }
+    }
+
+    enum Outcome: Equatable, Sendable {
+        case saved
+        case identityNotReady
+    }
+
+    static func save(
+        targetIdentity: IdentityStore.Identity?,
+        changes: Changes,
+        store: ProfileStore,
+        identityStore: IdentityStore
+    ) async throws -> Outcome {
+        var resolvedIdentity = targetIdentity
+        if resolvedIdentity == nil {
+            await identityStore.load()
+            resolvedIdentity = identityStore.current
+                ?? identityStore.identities.first(where: \.isDefault)
+                ?? identityStore.identities.first
+        }
+
+        guard let targetIdentity = resolvedIdentity else {
+            return changes.needsProfileUpdate ? .identityNotReady : .saved
+        }
+
+        let clearPersona = changes.personaChanged && changes.trimmedPersona.isEmpty
+        let clearSignature = changes.signatureChanged && changes.trimmedSignature.isEmpty
+        let clearBirthday = changes.birthdayChanged && changes.formattedBirthday == nil
+
+        var updatedIdentity: IdentityStore.Identity?
+        if changes.needsProfileUpdate {
+            updatedIdentity = try await identityStore.updateIdentity(
+                id: targetIdentity.id,
+                username: changes.nameChanged ? changes.trimmedName : nil,
+                avatarUrl: changes.uploadedAvatarUrl,
+                persona: (changes.personaChanged && !clearPersona) ? changes.trimmedPersona : nil,
+                signature: (changes.signatureChanged && !clearSignature) ? changes.trimmedSignature : nil,
+                birthday: (changes.birthdayChanged && !clearBirthday) ? changes.formattedBirthday : nil,
+                clearAvatar: changes.shouldClearAvatar,
+                clearPersona: clearPersona,
+                clearSignature: clearSignature,
+                clearBirthday: clearBirthday
+            )
+        }
+
+        // 仅编辑默认身份时同步更新根账号 auth/me 用户名；放在 user_profile 校验通过后执行，
+        // 避免 signature/persona 校验失败时提前覆盖根账号名；编辑次级身份绝不覆盖根账号名。
+        if targetIdentity.isDefault && changes.nameChanged {
+            try await store.updateAccountUsername(changes.trimmedName)
+        }
+
+        if targetIdentity.isDefault, let updated = updatedIdentity {
+            store.applySaved(
+                username: changes.nameChanged ? updated.username : nil,
+                avatarUrl: updated.avatarUrl,
+                clearAvatar: changes.shouldClearAvatar,
+                persona: updated.persona,
+                clearPersona: clearPersona,
+                signature: updated.signature,
+                clearSignature: clearSignature,
+                birthday: updated.birthday,
+                clearBirthday: clearBirthday
+            )
+        }
+
+        await store.refreshSilently()
+        return .saved
+    }
+}
+
 /// 编辑个人资料（从「我的」顶卡或「设置 → 账号」进入）：
-/// 支持修改头像、称呼、个性签名、生日与自我介绍，同步更新 auth/me 与当前/默认 user_profile。
+/// 支持修改头像、称呼、个性签名、生日与自我介绍：更新当前身份 user_profile，仅编辑默认身份时同步更新 auth/me 用户名。
 struct ProfileEditView: View {
     let store: ProfileStore
 
@@ -83,7 +176,10 @@ struct ProfileEditView: View {
     }
 
     private var existingAvatarUrl: String? {
-        targetIdentity?.avatarUrl ?? store.avatarUrl
+        if let identity = targetIdentity {
+            return identity.avatarUrl
+        }
+        return store.avatarUrl
     }
 
     private var displayedAvatarUrl: String? {
@@ -334,54 +430,29 @@ struct ProfileEditView: View {
                 uploadedAvatarUrl = nil
             }
 
-            if nameChanged {
-                try await store.updateAccountUsername(trimmedName)
-            }
-
-            var identity = targetIdentity
-            if identity == nil {
-                await appState.identity.load()
-                identity = targetIdentity
-            }
-
-            let needsProfileUpdate = nameChanged || personaChanged || signatureChanged || birthdayChanged || uploadedAvatarUrl != nil || shouldClearAvatar
-            if let identity, needsProfileUpdate {
-                let clearPersona = personaChanged && trimmedPersona.isEmpty
-                let clearSignature = signatureChanged && trimmedSignature.isEmpty
-                let clearBirthday = birthdayChanged && formattedBirthday == nil
-                let updated = try await appState.identity.updateIdentity(
-                    id: identity.id,
-                    username: nameChanged ? trimmedName : nil,
-                    avatarUrl: uploadedAvatarUrl,
-                    persona: (personaChanged && !clearPersona) ? trimmedPersona : nil,
-                    signature: (signatureChanged && !clearSignature) ? trimmedSignature : nil,
-                    birthday: (birthdayChanged && !clearBirthday) ? formattedBirthday : nil,
-                    clearAvatar: shouldClearAvatar,
-                    clearPersona: clearPersona,
-                    clearSignature: clearSignature,
-                    clearBirthday: clearBirthday
-                )
-                if identity.isDefault {
-                    store.applySaved(
-                        username: nameChanged ? updated.username : nil,
-                        avatarUrl: updated.avatarUrl,
-                        clearAvatar: shouldClearAvatar,
-                        persona: updated.persona,
-                        clearPersona: clearPersona,
-                        signature: updated.signature,
-                        clearSignature: clearSignature,
-                        birthday: updated.birthday,
-                        clearBirthday: clearBirthday
-                    )
-                } else if nameChanged {
-                    store.applySaved(username: updated.username)
-                }
-            } else if uploadedAvatarUrl != nil || shouldClearAvatar || personaChanged || signatureChanged || birthdayChanged {
+            let changes = ProfileEditSaveCoordinator.Changes(
+                trimmedName: trimmedName,
+                trimmedPersona: trimmedPersona,
+                trimmedSignature: trimmedSignature,
+                formattedBirthday: formattedBirthday,
+                nameChanged: nameChanged,
+                personaChanged: personaChanged,
+                signatureChanged: signatureChanged,
+                birthdayChanged: birthdayChanged,
+                uploadedAvatarUrl: uploadedAvatarUrl,
+                shouldClearAvatar: shouldClearAvatar
+            )
+            let outcome = try await ProfileEditSaveCoordinator.save(
+                targetIdentity: targetIdentity,
+                changes: changes,
+                store: store,
+                identityStore: appState.identity
+            )
+            if outcome == .identityNotReady {
                 toast = BBToastMessage("资料尚未就绪，请稍后再试", isError: true)
                 return
             }
 
-            await store.refreshSilently()
             initialName = trimmedName
             initialPersona = trimmedPersona
             initialSignature = trimmedSignature

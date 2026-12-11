@@ -93,7 +93,7 @@ struct BarkSettingsView: View {
                     }
                     .disabled(isBusy)
                     .onChange(of: url) { _, _ in
-                        if isLoaded { hasEditedUrl = true }
+                        if isLoaded, trimmedUrl != savedUrl { hasEditedUrl = true }
                     }
                 if hasEditedUrl, !trimmedUrl.isEmpty, !isUrlPlausible {
                     BBInlineError("请粘贴完整的 https:// 推送链接")
@@ -259,15 +259,21 @@ struct BarkSettingsView: View {
             let updated = try await appState.client.updateMe(
                 barkUrl: finalUrl.isEmpty ? nil : finalUrl,
                 barkEnabled: finalEnabled,
-                barkNotifyChat: notifyChat
+                barkNotifyChat: notifyChat,
+                clearBarkUrl: finalUrl.isEmpty
             )
-            url = finalUrl
-            enabled = finalEnabled
-            notifyChat = updated.barkNotifyChat
-            savedUrl = finalUrl
+            let serverUrl = updated.barkUrl ?? ""
+            savedUrl = serverUrl
             savedEnabled = updated.barkEnabled
             savedNotifyChat = updated.barkNotifyChat
+            url = serverUrl
+            enabled = updated.barkEnabled
+            notifyChat = updated.barkNotifyChat
             hasEditedUrl = false
+            if finalUrl.isEmpty && !serverUrl.isEmpty {
+                toast = BBToastMessage("服务端暂未清除推送链接，已按服务器状态同步", isError: true)
+                return false
+            }
             if showSuccessToast {
                 toast = BBToastMessage("已保存")
                 successHaptic += 1

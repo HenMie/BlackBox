@@ -6,7 +6,11 @@ import DesignSystem
 /// 用量统计页：支持按月切换、按场景分布统计、按场景筛选明细流水，以及缓存读取/写入展示。
 /// 数字一律等宽数字样式，不给数值加 `~` 前缀。
 struct UsageView: View {
-    let store: UsageStore
+    @State private var store: UsageStore
+
+    init(store: UsageStore) {
+        _store = State(initialValue: store)
+    }
 
     var body: some View {
         content

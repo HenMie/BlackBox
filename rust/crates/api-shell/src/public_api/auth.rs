@@ -133,10 +133,50 @@ pub struct UserUpdate {
     #[serde(default, deserialize_with = "deserialize_optional_display_settings")]
     #[schema(value_type = DisplaySettings, required = false)]
     pub display_settings: Option<DisplaySettings>,
-    /// Bark 推送地址(仅设置,不清除;停用走 bark_enabled=false)。
-    pub bark_url: Option<String>,
+    /// Bark 推送地址(传入 URL 设置,传入 null 清除;停用也可走 bark_enabled=false)。
+    #[serde(default, deserialize_with = "deserialize_double_option_string")]
+    #[schema(value_type = Option<String>, required = false)]
+    pub bark_url: Option<Option<String>>,
     pub bark_enabled: Option<bool>,
     pub bark_notify_chat: Option<bool>,
+}
+
+fn deserialize_double_option_string<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BarkUrlPatch {
+    Unchanged,
+    Set(String),
+    Clear,
+}
+
+fn resolve_bark_update(body: &UserUpdate) -> Result<(BarkUrlPatch, Option<bool>), ApiError> {
+    let url_patch = match &body.bark_url {
+        None => BarkUrlPatch::Unchanged,
+        Some(None) => BarkUrlPatch::Clear,
+        Some(Some(url)) => {
+            crate::notify::split_bark_url(url).map_err(ApiError::unprocessable)?;
+            BarkUrlPatch::Set(url.clone())
+        }
+    };
+    let effective_enabled = match (body.bark_enabled, &url_patch) {
+        (Some(true), BarkUrlPatch::Clear) => {
+            return Err(ApiError::unprocessable(
+                "bark_enabled cannot be true when clearing bark_url",
+            ));
+        }
+        (Some(enabled), _) => Some(enabled),
+        (None, BarkUrlPatch::Clear) => Some(false),
+        (None, _) => None,
+    };
+    Ok((url_patch, effective_enabled))
 }
 
 fn deserialize_optional_display_settings<'de, D>(
@@ -954,10 +994,8 @@ pub async fn update_me(
     if let Some(ref ds) = body.display_settings {
         validate_display_settings(ds)?;
     }
-    // bark 地址校验(https + 拒绝内网,与 notify 发送侧同一套判定)。
-    if let Some(ref url) = body.bark_url {
-        crate::notify::split_bark_url(url).map_err(ApiError::unprocessable)?;
-    }
+    // bark 地址校验(https + 拒绝内网,与 notify 发送侧同一套判定);显式 null 允许清除。
+    let (bark_url_patch, effective_bark_enabled) = resolve_bark_update(&body)?;
 
     let mut set_clauses = Vec::new();
     let mut bind_index = 1u32;
@@ -983,12 +1021,18 @@ pub async fn update_me(
                 .map_err(|_| ApiError::bad_request("invalid display settings"))?,
         );
     }
-    if let Some(ref url) = body.bark_url {
-        bind_index += 1;
-        set_clauses.push(format!("bark_url = ${bind_index}"));
-        binds_str.push(url.clone());
+    match &bark_url_patch {
+        BarkUrlPatch::Set(url) => {
+            bind_index += 1;
+            set_clauses.push(format!("bark_url = ${bind_index}"));
+            binds_str.push(url.clone());
+        }
+        BarkUrlPatch::Clear => {
+            set_clauses.push("bark_url = NULL".to_owned());
+        }
+        BarkUrlPatch::Unchanged => {}
     }
-    if let Some(enabled) = body.bark_enabled {
+    if let Some(enabled) = effective_bark_enabled {
         bind_index += 1;
         set_clauses.push(format!("bark_enabled = ${bind_index}"));
         binds_bool.push(enabled);
@@ -1027,10 +1071,10 @@ pub async fn update_me(
     if body.display_settings.is_some() {
         query = query.bind(&binds_json[ji]);
     }
-    if body.bark_url.is_some() {
+    if matches!(bark_url_patch, BarkUrlPatch::Set(_)) {
         query = query.bind(&binds_str[si]);
     }
-    if body.bark_enabled.is_some() {
+    if effective_bark_enabled.is_some() {
         query = query.bind(binds_bool[bi]);
         bi += 1;
     }
@@ -1272,6 +1316,64 @@ mod tests {
         let err = validate_display_settings(&settings).unwrap_err();
         assert_eq!(err.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "Invalid theme preset");
+    }
+
+    #[test]
+    fn deserialize_user_update_distinguishes_omitted_null_and_set_bark_url() {
+        let omitted: UserUpdate = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(omitted.bark_url, None);
+        assert_eq!(
+            resolve_bark_update(&omitted).unwrap(),
+            (BarkUrlPatch::Unchanged, None)
+        );
+
+        let cleared: UserUpdate =
+            serde_json::from_value(serde_json::json!({ "bark_url": null })).unwrap();
+        assert_eq!(cleared.bark_url, Some(None));
+        assert_eq!(
+            resolve_bark_update(&cleared).unwrap(),
+            (BarkUrlPatch::Clear, Some(false))
+        );
+
+        let cleared_with_false: UserUpdate = serde_json::from_value(serde_json::json!({
+            "bark_url": null,
+            "bark_enabled": false
+        }))
+        .unwrap();
+        assert_eq!(
+            resolve_bark_update(&cleared_with_false).unwrap(),
+            (BarkUrlPatch::Clear, Some(false))
+        );
+
+        let cleared_with_true: UserUpdate = serde_json::from_value(serde_json::json!({
+            "bark_url": null,
+            "bark_enabled": true
+        }))
+        .unwrap();
+        let err = resolve_bark_update(&cleared_with_true).unwrap_err();
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let valid_url: UserUpdate = serde_json::from_value(serde_json::json!({
+            "bark_url": "https://api.day.app/MyKey123",
+            "bark_enabled": true
+        }))
+        .unwrap();
+        assert_eq!(
+            resolve_bark_update(&valid_url).unwrap(),
+            (
+                BarkUrlPatch::Set("https://api.day.app/MyKey123".to_owned()),
+                Some(true)
+            )
+        );
+
+        let empty_url: UserUpdate = serde_json::from_value(serde_json::json!({
+            "bark_url": ""
+        }))
+        .unwrap();
+        assert_eq!(
+            resolve_bark_update(&empty_url).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 
     #[test]

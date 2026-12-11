@@ -38,6 +38,133 @@ final class ClientParityTests: XCTestCase {
         }
         XCTAssertEqual(characterCleared?["festivals_enabled"] as? Bool, false)
         XCTAssertTrue(characterCleared?["avatar_url"] is NSNull)
+
+        let userDefault = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(Components.Schemas.UserUpdate(barkEnabled: false, barkUrl: nil))
+        ) as? [String: Any]
+        XCTAssertEqual(userDefault?["bark_enabled"] as? Bool, false)
+        XCTAssertFalse(userDefault?.keys.contains("bark_url") ?? true)
+
+        let userBarkCleared = try ExplicitNullPatchContext.$nullKeys.withValue(["bark_url"]) {
+            try JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(Components.Schemas.UserUpdate(barkEnabled: false, barkUrl: nil))
+            ) as? [String: Any]
+        }
+        XCTAssertEqual(userBarkCleared?["bark_enabled"] as? Bool, false)
+        XCTAssertTrue(userBarkCleared?["bark_url"] is NSNull)
+    }
+
+    func testUpdateMeClearBarkUrlSendsExplicitNullAndOmitsWhenFalse() async throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://example.invalid"))
+        let tokens = TokenStore(storage: InMemoryRefreshTokenStorage())
+        try await tokens.setTokens(.init(accessToken: "valid-access", refreshToken: "valid-refresh"))
+        let session = AuthSession(tokenStore: tokens) { _ in
+            XCTFail("200 updateMe must not trigger refresh")
+            throw APIError.unauthenticated
+        }
+
+        final class BodyBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var bodies: [Data] = []
+            func append(_ data: Data?) {
+                lock.withLock {
+                    if let data { bodies.append(data) }
+                }
+            }
+            func snapshot() -> [Data] { lock.withLock { bodies } }
+        }
+        let captured = BodyBox()
+
+        let transport = CapturingTransport { _, body, operationID in
+            XCTAssertEqual(operationID, "update_me")
+            captured.append(body)
+            let decoded = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let returnedBarkUrl: String
+            if let value = decoded?["bark_url"] {
+                if value is NSNull {
+                    returnedBarkUrl = "null"
+                } else if let str = value as? String {
+                    returnedBarkUrl = "\"\(str)\""
+                } else {
+                    returnedBarkUrl = "null"
+                }
+            } else {
+                returnedBarkUrl = "\"https://api.day.app/existing\""
+            }
+            let barkEnabled = (decoded?["bark_enabled"] as? Bool) ?? false
+            let barkNotifyChat = (decoded?["bark_notify_chat"] as? Bool) ?? true
+            let json = """
+            {
+              "id": "u1",
+              "email": "u@example.com",
+              "username": "alice",
+              "timezone": "Asia/Shanghai",
+              "display_settings": {"font_scale": "md", "chat_timestamp_format": "time_only", "theme_preset": "warm_gold"},
+              "status": "active",
+              "role": "user",
+              "last_online_at": null,
+              "bark_url": \(returnedBarkUrl),
+              "bark_enabled": \(barkEnabled ? "true" : "false"),
+              "bark_notify_chat": \(barkNotifyChat ? "true" : "false")
+            }
+            """
+            var headers = HTTPFields()
+            headers.append(HTTPField(name: .contentType, value: "application/json"))
+            return (HTTPResponse(status: .ok, headerFields: headers), HTTPBody(Data(json.utf8)))
+        }
+
+        let client = BlackBoxClient(
+            baseURL: baseURL,
+            session: session,
+            client: Client(
+                serverURL: baseURL,
+                configuration: .init(dateTranscoder: LenientISO8601DateTranscoder()),
+                transport: transport,
+                middlewares: [AuthMiddleware(session: session)]
+            )
+        )
+
+        // 1. clearBarkUrl: true sends explicit "bark_url": null
+        let cleared = try await client.updateMe(
+            barkUrl: nil,
+            barkEnabled: false,
+            barkNotifyChat: true,
+            clearBarkUrl: true
+        )
+        XCTAssertNil(cleared.barkUrl)
+        XCTAssertFalse(cleared.barkEnabled)
+
+        // 2. clearBarkUrl: false with barkUrl: nil omits "bark_url"
+        let omitted = try await client.updateMe(
+            barkUrl: nil,
+            barkEnabled: false,
+            barkNotifyChat: true,
+            clearBarkUrl: false
+        )
+        XCTAssertEqual(omitted.barkUrl, "https://api.day.app/existing")
+
+        // 3. clearBarkUrl: true overrides even a non-nil barkUrl argument
+        let forceCleared = try await client.updateMe(
+            barkUrl: "https://api.day.app/should-be-ignored",
+            barkEnabled: false,
+            clearBarkUrl: true
+        )
+        XCTAssertNil(forceCleared.barkUrl)
+
+        let bodies = captured.snapshot()
+        XCTAssertEqual(bodies.count, 3)
+
+        let firstJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: bodies[0]) as? [String: Any])
+        XCTAssertTrue(firstJSON["bark_url"] is NSNull, "Expected explicit JSON null for bark_url when clearBarkUrl is true")
+        XCTAssertEqual(firstJSON["bark_enabled"] as? Bool, false)
+        XCTAssertEqual(firstJSON["bark_notify_chat"] as? Bool, true)
+
+        let secondJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: bodies[1]) as? [String: Any])
+        XCTAssertFalse(secondJSON.keys.contains("bark_url"), "Expected bark_url to be omitted when clearBarkUrl is false and barkUrl is nil")
+        XCTAssertEqual(secondJSON["bark_enabled"] as? Bool, false)
+
+        let thirdJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: bodies[2]) as? [String: Any])
+        XCTAssertTrue(thirdJSON["bark_url"] is NSNull, "Expected explicit JSON null for bark_url when clearBarkUrl is true")
     }
 
     func testReasoningMessagePartExtraction() throws {
