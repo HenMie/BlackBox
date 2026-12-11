@@ -11,14 +11,16 @@ ios
 Primary users use BlackBox as a long-running relationship and communication
 product. They return to ongoing conversations expecting tone, memory, identity,
 and relationship context to remain continuous instead of feeling reset on each
-session. Their primary surface is the native iOS client, on both iPhone and
-iPad.
+session. **100% of end-user functionality lives in the native iOS client** (on
+both iPhone and iPad) — including chat, thinking/reasoning view, chat history
+import, characters, memories, diaries, moments, calendar, prompt templates,
+stickers, usage analytics, self-service password change, and self-service data
+backup/export/restore/archive import. End users never need to open the web app.
 
-Secondary users are power users and admins who manage prompts, model presets,
-backups, token usage, profiles, and operational state. They work in the web
-frontend, which serves as the admin backend for the product. Those workflows
-must stay accessible and trustworthy while remaining visually secondary to the
-communication experience.
+Secondary users are system administrators who manage user accounts, model
+providers, model catalog & task defaults, error logs, audit logs, and system
+settings. They work exclusively in the web frontend (`frontend/`), which
+enforces strict administrator-only authentication and rejects non-admin logins.
 
 ## Product Purpose
 
@@ -46,8 +48,9 @@ chat tool with a settings page.
   goal is a reproducibly verifiable unsigned Prod archive and unsigned IPA
   packaged from it; Apple signing, signed export, and TestFlight are out of
   scope for this stage.
-- The web frontend (`frontend/`, Next.js 16) is the admin/management backend
-  surface, not a second consumer client.
+- The web frontend (`frontend/`, Next.js 16) is strictly the administrator
+  management console (`/admin/*`, `/auth/login`, `/forbidden`), not a consumer
+  client; non-admin logins are blocked before storing credentials.
 - The Rust workspace (`rust/`) is the production backend; `backend/` is legacy
   code and not a destination for new features.
 - The OpenAPI contract flows from Rust source to the docs snapshot to the two

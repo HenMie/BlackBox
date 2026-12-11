@@ -1,9 +1,11 @@
 # BlackBox
 
 BlackBox production backend is a Rust workspace with `/api/v1` as its client
-contract. The repository still contains `frontend/` for independent evolution,
-but it is not part of the deployment topology. Backend runtime, migrations,
-queues, and schedules require no Python or Node.js files.
+contract. All end-user functionality is delivered in the native SwiftUI iOS app
+(`ios/`), while `frontend/` is strictly the Next.js 16 administrator console
+(admin role only; excluded from the core Rust-only `docker-compose.yml` backend
+topology). Backend runtime, migrations, queues, and schedules require no Python
+or Node.js files.
 
 ## Runtime units
 

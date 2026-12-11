@@ -34,9 +34,9 @@ loadLocalEnv();
 
 export default defineConfig({
   testDir: "./tests",
-  timeout: 120_000,
+  timeout: 90_000,
   expect: {
-    timeout: 20_000,
+    timeout: 15_000,
   },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -46,8 +46,8 @@ export default defineConfig({
 
   use: {
     baseURL: "http://localhost:3000",
-    actionTimeout: 20_000,
-    navigationTimeout: 45_000,
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "retain-on-failure",
@@ -56,13 +56,6 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testIgnore: "**/full-flow.spec.ts",
-      use: { ...devices["Desktop Chrome"] },
-    },
-    {
-      name: "full-flow",
-      testMatch: "**/full-flow.spec.ts",
-      retries: 0,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

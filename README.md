@@ -1,8 +1,9 @@
 # BlackBox
 
 BlackBox 的生产后端是 Rust workspace，客户端契约面为 `/api/v1`。本仓库
-同时维护 Next.js Web 客户端和 SwiftUI iOS 客户端。后端运行、迁移、队列和
-定时任务不依赖任何 Python 或 Node.js 文件。
+同时维护面向终端用户的 SwiftUI iOS 客户端（完整承载全部用户功能）和仅面向
+系统管理员的 Next.js Web 管理后台。后端运行、迁移、队列和定时任务不依赖任何
+Python 或 Node.js 文件。
 
 ## 后端运行单元
 
@@ -27,11 +28,14 @@ make bootstrap-admin ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='use-a-real-se
 
 ## 客户端
 
-- `frontend/`：Next.js 16 Web 客户端，单元测试由 Vitest 执行，浏览器流程在
-  `e2e/` 中由 Playwright 执行。
-- `ios/`：iOS 26+ SwiftUI 客户端（显示名「黑匣子」）。Xcode 工程由 XcodeGen 2.46.0 根据
-  `ios/project.yml` 生成，应用版本为 `0.5.0 (1)`，Bundle ID 为
-  `com.henmie.blackbox`。
+- `frontend/`：Next.js 16 **管理员后台**（仅限 `admin` 角色登录，负责系统概览、
+  用户管理、模型供应商与目录、默认任务模型、系统设置、错误日志与审计日志；终端用户
+  完全不使用网页端）。单元测试由 Vitest 执行，管理端浏览器流程在 `e2e/` 中由 Playwright 执行。
+- `ios/`：iOS 26+ SwiftUI 客户端（显示名「黑匣子」），完整承载 100% 终端用户功能
+  （登录/注册/改密、多身份与个人资料、对话与思考过程、聊天记录导入、伙伴与记忆、
+  日记与动态、日历纪念日、表达模板、表情贴纸、用量统计、云端备份/恢复与本机归档导入）。
+  Xcode 工程由 XcodeGen 2.46.0 根据 `ios/project.yml` 生成，应用版本为 `0.5.0 (1)`，
+  Bundle ID 为 `com.henmie.blackbox`。
 
 iOS 无签名归档门禁会校验 OpenAPI、在 iPhone 和 iPad 模拟器运行测试，并验证
 Prod archive 的配置、图标、网络策略和无签名状态；归档后可继续打包无签名 IPA：
