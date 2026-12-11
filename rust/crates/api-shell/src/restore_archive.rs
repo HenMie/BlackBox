@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    fs::{self, File},
-    io::Read,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 #[cfg(unix)]
@@ -18,6 +18,81 @@ use crate::media_storage_path::media_relative_storage_path_is_safe;
 use crate::media_upload::validate_media_upload_same_user_storage_path;
 
 pub const CHAT_BACKUP_FORMAT_VERSION: i64 = 1;
+pub const MAX_ARCHIVE_ENTRIES: usize = 10_000;
+pub const MAX_DECOMPRESSED_DATA_JSON_BYTES: u64 = 100 * 1024 * 1024;
+pub const MAX_DECOMPRESSED_BANK_ARCHIVE_BYTES: u64 = 100 * 1024 * 1024;
+pub const MAX_DECOMPRESSED_UPLOAD_FILE_BYTES: u64 = 50 * 1024 * 1024;
+pub const MAX_DECOMPRESSED_ARCHIVE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
+
+const ARCHIVE_STREAM_LIMIT_SENTINEL: &str = "restore archive decompressed stream exceeded limit";
+
+#[derive(Debug, Clone, Copy)]
+struct RestoreArchiveLimits {
+    max_entries: usize,
+    max_data_json_bytes: u64,
+    max_bank_archive_bytes: u64,
+    max_upload_file_bytes: u64,
+    max_total_bytes: u64,
+}
+
+impl Default for RestoreArchiveLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: MAX_ARCHIVE_ENTRIES,
+            max_data_json_bytes: MAX_DECOMPRESSED_DATA_JSON_BYTES,
+            max_bank_archive_bytes: MAX_DECOMPRESSED_BANK_ARCHIVE_BYTES,
+            max_upload_file_bytes: MAX_DECOMPRESSED_UPLOAD_FILE_BYTES,
+            max_total_bytes: MAX_DECOMPRESSED_ARCHIVE_TOTAL_BYTES,
+        }
+    }
+}
+
+impl RestoreArchiveLimits {
+    fn max_raw_stream_bytes(&self) -> u64 {
+        // Allow tar header and 512-byte block padding overhead on top of entry payload caps,
+        // while still capping raw gzip decompression against PAX/trailing-data bombs.
+        const MAX_TAR_OVERHEAD_PER_ENTRY: u64 = 4096;
+        const TAR_EOF_OVERHEAD: u64 = 4096;
+        self.max_total_bytes
+            .saturating_add((self.max_entries as u64).saturating_mul(MAX_TAR_OVERHEAD_PER_ENTRY))
+            .saturating_add(TAR_EOF_OVERHEAD)
+    }
+}
+
+struct BoundedGzipReader<R> {
+    inner: R,
+    bytes_read: u64,
+    max_bytes: u64,
+}
+
+impl<R> BoundedGzipReader<R> {
+    fn new(inner: R, max_bytes: u64) -> Self {
+        Self {
+            inner,
+            bytes_read: 0,
+            max_bytes,
+        }
+    }
+}
+
+impl<R: Read> Read for BoundedGzipReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let remaining = self.max_bytes.saturating_sub(self.bytes_read);
+        let to_read = (buf.len() as u64).min(remaining.saturating_add(1)) as usize;
+        let read = self.inner.read(&mut buf[..to_read])?;
+        self.bytes_read = self.bytes_read.saturating_add(read as u64);
+        if self.bytes_read > self.max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{ARCHIVE_STREAM_LIMIT_SENTINEL} ({} bytes)", self.max_bytes),
+            ));
+        }
+        Ok(read)
+    }
+}
 
 const RESTORE_IMPORT_TABLES: &[&str] = &[
     "user_profiles",
@@ -174,6 +249,8 @@ pub enum RestoreArchiveInspectionError {
     InvalidMessageGraph(String),
     #[error("invalid restore import graph: {0}")]
     InvalidImportGraph(String),
+    #[error("restore archive limit exceeded: {0}")]
+    ArchiveLimitExceeded(String),
 }
 
 fn normalize_archive_path(path: &Path) -> String {
@@ -225,9 +302,106 @@ fn push_unique_upload_file_entry(
     Ok(())
 }
 
-fn open_restore_archive(
+fn map_archive_io_error(err: io::Error) -> RestoreArchiveInspectionError {
+    let message = err.to_string();
+    if message.contains(ARCHIVE_STREAM_LIMIT_SENTINEL) {
+        RestoreArchiveInspectionError::ArchiveLimitExceeded(message)
+    } else {
+        RestoreArchiveInspectionError::Io(message)
+    }
+}
+
+fn read_bounded<R: Read>(
+    reader: R,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, RestoreArchiveInspectionError> {
+    let mut limited = reader.take(max_bytes.saturating_add(1));
+    let mut buf = Vec::new();
+    limited
+        .read_to_end(&mut buf)
+        .map_err(map_archive_io_error)?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(
+            format!("{label} exceeds maximum decompressed size of {max_bytes} bytes"),
+        ));
+    }
+    Ok(buf)
+}
+
+fn read_bounded_string<R: Read>(
+    reader: R,
+    max_bytes: u64,
+    label: &str,
+) -> Result<String, RestoreArchiveInspectionError> {
+    let bytes = read_bounded(reader, max_bytes, label)?;
+    String::from_utf8(bytes).map_err(|err| {
+        RestoreArchiveInspectionError::Io(format!("{label} is not valid UTF-8: {err}"))
+    })
+}
+
+fn copy_bounded<R: Read, W: Write>(
+    reader: R,
+    writer: &mut W,
+    max_bytes: u64,
+    label: &str,
+) -> Result<u64, RestoreArchiveInspectionError> {
+    let mut limited = reader.take(max_bytes.saturating_add(1));
+    let copied = io::copy(&mut limited, writer).map_err(map_archive_io_error)?;
+    if copied > max_bytes {
+        return Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(
+            format!("{label} exceeds maximum decompressed size of {max_bytes} bytes"),
+        ));
+    }
+    Ok(copied)
+}
+
+fn increment_archive_entry_count(
+    entry_count: &mut usize,
+    max_entries: usize,
+) -> Result<(), RestoreArchiveInspectionError> {
+    *entry_count = entry_count.saturating_add(1);
+    if *entry_count > max_entries {
+        return Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(
+            format!("archive entry count exceeds maximum of {max_entries} entries"),
+        ));
+    }
+    Ok(())
+}
+
+fn check_entry_and_total_decompressed_size(
+    declared_size: u64,
+    max_entry_bytes: Option<u64>,
+    total_decompressed_bytes: u64,
+    max_total_bytes: u64,
+    label: &str,
+) -> Result<u64, RestoreArchiveInspectionError> {
+    if let Some(max_entry_bytes) = max_entry_bytes
+        && declared_size > max_entry_bytes
+    {
+        return Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(
+            format!("{label} exceeds maximum decompressed size of {max_entry_bytes} bytes"),
+        ));
+    }
+    let next_total = total_decompressed_bytes
+        .checked_add(declared_size)
+        .ok_or_else(|| {
+            RestoreArchiveInspectionError::ArchiveLimitExceeded(format!(
+                "archive total decompressed size exceeds maximum of {max_total_bytes} bytes"
+            ))
+        })?;
+    if next_total > max_total_bytes {
+        return Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(
+            format!("archive total decompressed size exceeds maximum of {max_total_bytes} bytes"),
+        ));
+    }
+    Ok(max_total_bytes - total_decompressed_bytes)
+}
+
+fn open_restore_archive_with_limits(
     archive_path: &Path,
-) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {
+    limits: RestoreArchiveLimits,
+) -> Result<Archive<BoundedGzipReader<GzDecoder<File>>>, RestoreArchiveInspectionError> {
     if let Some(parent) = archive_path.parent()
         && fs::symlink_metadata(parent).is_ok_and(|metadata| metadata.file_type().is_symlink())
     {
@@ -247,7 +421,10 @@ fn open_restore_archive(
     }
     let file = File::open(archive_path)
         .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-    Ok(Archive::new(GzDecoder::new(file)))
+    Ok(Archive::new(BoundedGzipReader::new(
+        GzDecoder::new(file),
+        limits.max_raw_stream_bytes(),
+    )))
 }
 
 fn parse_data_json_object(
@@ -735,45 +912,93 @@ fn plan_restore_import_normalization(
 pub fn inspect_restore_archive(
     archive_path: impl AsRef<Path>,
 ) -> Result<RestoreArchiveInspection, RestoreArchiveInspectionError> {
-    let mut archive = open_restore_archive(archive_path.as_ref())?;
+    inspect_restore_archive_with_limits(archive_path.as_ref(), RestoreArchiveLimits::default())
+}
+
+fn inspect_restore_archive_with_limits(
+    archive_path: &Path,
+    limits: RestoreArchiveLimits,
+) -> Result<RestoreArchiveInspection, RestoreArchiveInspectionError> {
+    let mut archive = open_restore_archive_with_limits(archive_path, limits)?;
     let mut data_json: Option<Value> = None;
     let mut upload_file_entries = Vec::new();
     let mut seen_upload_file_entries = BTreeSet::new();
+    let mut entry_count = 0usize;
+    let mut total_decompressed_bytes = 0u64;
 
-    let entries = archive
-        .entries()
-        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    let entries = archive.entries().map_err(map_archive_io_error)?;
     for entry in entries {
-        let mut entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        let entry_path: PathBuf = entry
-            .path()
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
-            .into_owned();
+        increment_archive_entry_count(&mut entry_count, limits.max_entries)?;
+        let mut entry = entry.map_err(map_archive_io_error)?;
+        let entry_path: PathBuf = entry.path().map_err(map_archive_io_error)?.into_owned();
         let raw_path = entry_path.to_string_lossy();
         let normalized_path = normalize_archive_path(&entry_path);
         reject_raw_backslash_upload_archive_path(&raw_path, &normalized_path)?;
+        let is_file = entry.header().entry_type().is_file();
+        let declared_size = entry.size();
 
         if normalized_path == "data.json" {
-            if entry.header().entry_type().is_file() {
-                let mut body = String::new();
-                entry
-                    .read_to_string(&mut body)
-                    .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            if is_file {
+                let remaining_total = check_entry_and_total_decompressed_size(
+                    declared_size,
+                    Some(limits.max_data_json_bytes),
+                    total_decompressed_bytes,
+                    limits.max_total_bytes,
+                    "data.json",
+                )?;
+                let effective_max = limits.max_data_json_bytes.min(remaining_total);
+                let body = read_bounded_string(&mut entry, effective_max, "data.json")?;
+                total_decompressed_bytes =
+                    total_decompressed_bytes.saturating_add(body.len() as u64);
                 data_json = Some(
                     serde_json::from_str(&body)
                         .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
                 );
+            } else {
+                check_entry_and_total_decompressed_size(
+                    declared_size,
+                    None,
+                    total_decompressed_bytes,
+                    limits.max_total_bytes,
+                    &normalized_path,
+                )?;
+                total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
             }
             continue;
         }
 
-        if normalized_path.starts_with("uploads/") && entry.header().entry_type().is_file() {
+        if normalized_path.starts_with("uploads/") && is_file {
+            check_entry_and_total_decompressed_size(
+                declared_size,
+                Some(limits.max_upload_file_bytes),
+                total_decompressed_bytes,
+                limits.max_total_bytes,
+                &normalized_path,
+            )?;
+            total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
             push_unique_upload_file_entry(
                 &mut upload_file_entries,
                 &mut seen_upload_file_entries,
                 normalized_path,
             )?;
+            continue;
         }
+
+        let category_limit = if normalized_path == "hindsight/manifest.json" && is_file {
+            Some(limits.max_data_json_bytes)
+        } else if normalized_path.starts_with("hindsight/banks/") && is_file {
+            Some(limits.max_bank_archive_bytes)
+        } else {
+            None
+        };
+        check_entry_and_total_decompressed_size(
+            declared_size,
+            category_limit,
+            total_decompressed_bytes,
+            limits.max_total_bytes,
+            &normalized_path,
+        )?;
+        total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
     }
 
     let object =
@@ -791,45 +1016,74 @@ pub fn inspect_restore_archive(
 pub fn read_restore_archive_payload(
     archive_path: impl AsRef<Path>,
 ) -> Result<RestoreArchivePayload, RestoreArchiveInspectionError> {
-    let mut archive = open_restore_archive(archive_path.as_ref())?;
+    read_restore_archive_payload_with_limits(archive_path.as_ref(), RestoreArchiveLimits::default())
+}
+
+fn read_restore_archive_payload_with_limits(
+    archive_path: &Path,
+    limits: RestoreArchiveLimits,
+) -> Result<RestoreArchivePayload, RestoreArchiveInspectionError> {
+    let mut archive = open_restore_archive_with_limits(archive_path, limits)?;
     let mut data_json: Option<Value> = None;
     let mut upload_file_entries = Vec::new();
     let mut seen_upload_file_entries = BTreeSet::new();
     let mut hindsight_manifest: Option<Value> = None;
     let mut hindsight_archives = BTreeMap::<String, Vec<u8>>::new();
+    let mut entry_count = 0usize;
+    let mut total_decompressed_bytes = 0u64;
 
-    let entries = archive
-        .entries()
-        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    let entries = archive.entries().map_err(map_archive_io_error)?;
     for entry in entries {
-        let mut entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-        let entry_path: PathBuf = entry
-            .path()
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
-            .into_owned();
+        increment_archive_entry_count(&mut entry_count, limits.max_entries)?;
+        let mut entry = entry.map_err(map_archive_io_error)?;
+        let entry_path: PathBuf = entry.path().map_err(map_archive_io_error)?.into_owned();
         let raw_path = entry_path.to_string_lossy();
         let normalized_path = normalize_archive_path(&entry_path);
         reject_raw_backslash_upload_archive_path(&raw_path, &normalized_path)?;
+        let is_file = entry.header().entry_type().is_file();
+        let declared_size = entry.size();
 
         if normalized_path == "data.json" {
-            if entry.header().entry_type().is_file() {
-                let mut body = String::new();
-                entry
-                    .read_to_string(&mut body)
-                    .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            if is_file {
+                let remaining_total = check_entry_and_total_decompressed_size(
+                    declared_size,
+                    Some(limits.max_data_json_bytes),
+                    total_decompressed_bytes,
+                    limits.max_total_bytes,
+                    "data.json",
+                )?;
+                let effective_max = limits.max_data_json_bytes.min(remaining_total);
+                let body = read_bounded_string(&mut entry, effective_max, "data.json")?;
+                total_decompressed_bytes =
+                    total_decompressed_bytes.saturating_add(body.len() as u64);
                 data_json = Some(
                     serde_json::from_str(&body)
                         .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
                 );
+            } else {
+                check_entry_and_total_decompressed_size(
+                    declared_size,
+                    None,
+                    total_decompressed_bytes,
+                    limits.max_total_bytes,
+                    &normalized_path,
+                )?;
+                total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
             }
             continue;
         }
 
-        if normalized_path == "hindsight/manifest.json" && entry.header().entry_type().is_file() {
-            let mut body = String::new();
-            entry
-                .read_to_string(&mut body)
-                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        if normalized_path == "hindsight/manifest.json" && is_file {
+            let remaining_total = check_entry_and_total_decompressed_size(
+                declared_size,
+                Some(limits.max_data_json_bytes),
+                total_decompressed_bytes,
+                limits.max_total_bytes,
+                "hindsight/manifest.json",
+            )?;
+            let effective_max = limits.max_data_json_bytes.min(remaining_total);
+            let body = read_bounded_string(&mut entry, effective_max, "hindsight/manifest.json")?;
+            total_decompressed_bytes = total_decompressed_bytes.saturating_add(body.len() as u64);
             hindsight_manifest = Some(
                 serde_json::from_str(&body)
                     .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
@@ -837,8 +1091,7 @@ pub fn read_restore_archive_payload(
             continue;
         }
 
-        if normalized_path.starts_with("hindsight/banks/") && entry.header().entry_type().is_file()
-        {
+        if normalized_path.starts_with("hindsight/banks/") && is_file {
             if !normalized_path.ends_with(".zip")
                 || normalized_path
                     .split('/')
@@ -848,10 +1101,16 @@ pub fn read_restore_archive_payload(
                     "invalid Hindsight archive path {normalized_path}"
                 )));
             }
-            let mut body = Vec::new();
-            entry
-                .read_to_end(&mut body)
-                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            let remaining_total = check_entry_and_total_decompressed_size(
+                declared_size,
+                Some(limits.max_bank_archive_bytes),
+                total_decompressed_bytes,
+                limits.max_total_bytes,
+                &normalized_path,
+            )?;
+            let effective_max = limits.max_bank_archive_bytes.min(remaining_total);
+            let body = read_bounded(&mut entry, effective_max, &normalized_path)?;
+            total_decompressed_bytes = total_decompressed_bytes.saturating_add(body.len() as u64);
             if body.is_empty()
                 || hindsight_archives
                     .insert(normalized_path.clone(), body)
@@ -864,13 +1123,31 @@ pub fn read_restore_archive_payload(
             continue;
         }
 
-        if normalized_path.starts_with("uploads/") && entry.header().entry_type().is_file() {
+        if normalized_path.starts_with("uploads/") && is_file {
+            check_entry_and_total_decompressed_size(
+                declared_size,
+                Some(limits.max_upload_file_bytes),
+                total_decompressed_bytes,
+                limits.max_total_bytes,
+                &normalized_path,
+            )?;
+            total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
             push_unique_upload_file_entry(
                 &mut upload_file_entries,
                 &mut seen_upload_file_entries,
                 normalized_path,
             )?;
+            continue;
         }
+
+        check_entry_and_total_decompressed_size(
+            declared_size,
+            None,
+            total_decompressed_bytes,
+            limits.max_total_bytes,
+            &normalized_path,
+        )?;
+        total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
     }
 
     let data_json = data_json.ok_or(RestoreArchiveInspectionError::MissingDataJson)?;
@@ -1366,12 +1643,23 @@ pub fn stage_restore_upload_files(
     stage_dir: impl AsRef<Path>,
     backup_dir: impl AsRef<Path>,
 ) -> Result<RestoreUploadStageResult, RestoreArchiveInspectionError> {
-    let archive_path = archive_path.as_ref();
-    let uploads_dir = uploads_dir.as_ref();
-    let stage_dir = stage_dir.as_ref();
-    let backup_dir = backup_dir.as_ref();
+    stage_restore_upload_files_with_limits(
+        archive_path.as_ref(),
+        uploads_dir.as_ref(),
+        stage_dir.as_ref(),
+        backup_dir.as_ref(),
+        RestoreArchiveLimits::default(),
+    )
+}
 
-    let inspection = inspect_restore_archive(archive_path)?;
+fn stage_restore_upload_files_with_limits(
+    archive_path: &Path,
+    uploads_dir: &Path,
+    stage_dir: &Path,
+    backup_dir: &Path,
+    limits: RestoreArchiveLimits,
+) -> Result<RestoreUploadStageResult, RestoreArchiveInspectionError> {
+    let inspection = inspect_restore_archive_with_limits(archive_path, limits)?;
 
     if paths_are_equal(uploads_dir, stage_dir)
         || paths_are_equal(uploads_dir, backup_dir)
@@ -1407,24 +1695,31 @@ pub fn stage_restore_upload_files(
         .canonicalize()
         .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
 
-    let mut archive = open_restore_archive(archive_path)?;
+    let mut archive = open_restore_archive_with_limits(archive_path, limits)?;
     let mut staged_files = Vec::new();
     let mut seen_upload_file_entries = BTreeSet::new();
+    let mut entry_count = 0usize;
+    let mut total_decompressed_bytes = 0u64;
     let result = (|| {
-        let entries = archive
-            .entries()
-            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        let entries = archive.entries().map_err(map_archive_io_error)?;
         for entry in entries {
-            let mut entry =
-                entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-            let entry_path: PathBuf = entry
-                .path()
-                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
-                .into_owned();
+            increment_archive_entry_count(&mut entry_count, limits.max_entries)?;
+            let mut entry = entry.map_err(map_archive_io_error)?;
+            let entry_path: PathBuf = entry.path().map_err(map_archive_io_error)?.into_owned();
             let raw_path = entry_path.to_string_lossy();
             let normalized_path = normalize_archive_path(&entry_path);
             reject_raw_backslash_upload_archive_path(&raw_path, &normalized_path)?;
-            if !normalized_path.starts_with("uploads/") || !entry.header().entry_type().is_file() {
+            let is_file = entry.header().entry_type().is_file();
+            let declared_size = entry.size();
+            if !normalized_path.starts_with("uploads/") || !is_file {
+                check_entry_and_total_decompressed_size(
+                    declared_size,
+                    None,
+                    total_decompressed_bytes,
+                    limits.max_total_bytes,
+                    &normalized_path,
+                )?;
+                total_decompressed_bytes = total_decompressed_bytes.saturating_add(declared_size);
                 continue;
             }
             validate_upload_archive_path(&normalized_path)?;
@@ -1433,6 +1728,13 @@ pub fn stage_restore_upload_files(
                     normalized_path,
                 ));
             }
+            let remaining_total = check_entry_and_total_decompressed_size(
+                declared_size,
+                Some(limits.max_upload_file_bytes),
+                total_decompressed_bytes,
+                limits.max_total_bytes,
+                &normalized_path,
+            )?;
             let relative_path = normalized_path.strip_prefix("uploads/").ok_or_else(|| {
                 RestoreArchiveInspectionError::UnsafeUploadPath(normalized_path.clone())
             })?;
@@ -1446,9 +1748,14 @@ pub fn stage_restore_upload_files(
                 fs::create_dir_all(parent)
                     .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
             }
-            entry
-                .unpack(&target)
+            let mut output = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
                 .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            let effective_max = limits.max_upload_file_bytes.min(remaining_total);
+            let written = copy_bounded(&mut entry, &mut output, effective_max, &normalized_path)?;
+            total_decompressed_bytes = total_decompressed_bytes.saturating_add(written);
             staged_files.push(format!("uploads/{relative_path}"));
         }
         Ok::<(), RestoreArchiveInspectionError>(())
@@ -1482,14 +1789,62 @@ pub fn stage_restore_upload_files(
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        fs::{self, File},
+        io::{self, Cursor, Write},
+        path::{Path, PathBuf},
+    };
+
+    use flate2::{Compression, read::GzDecoder, write::GzEncoder};
     use serde_json::json;
+    use tar::{Builder as TarBuilder, Header as TarHeader};
     use uuid::Uuid;
 
     use super::{
-        CHAT_BACKUP_FORMAT_VERSION, RestoreArchiveInspectionError,
-        plan_restore_import_from_data_json, validate_restore_media_assets_for_user,
-        validate_restore_media_storage_key,
+        CHAT_BACKUP_FORMAT_VERSION, MAX_ARCHIVE_ENTRIES, RestoreArchiveInspectionError,
+        RestoreArchiveLimits, copy_bounded, inspect_restore_archive,
+        inspect_restore_archive_with_limits, plan_restore_import_from_data_json, read_bounded,
+        read_restore_archive_payload, read_restore_archive_payload_with_limits,
+        stage_restore_upload_files, stage_restore_upload_files_with_limits,
+        validate_restore_media_assets_for_user, validate_restore_media_storage_key,
     };
+
+    struct TempTestDir(PathBuf);
+
+    impl TempTestDir {
+        fn new(prefix: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("blackbox-{prefix}-{}", Uuid::new_v4()));
+            fs::create_dir_all(&dir).expect("create temp test dir");
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_tar_gz_entries(archive_path: &Path, entries: &[(&str, &[u8])]) {
+        let file = File::create(archive_path).expect("create test archive");
+        let encoder = GzEncoder::new(file, Compression::fast());
+        let mut tar = TarBuilder::new(encoder);
+        for (name, bytes) in entries {
+            let mut header = TarHeader::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, name, Cursor::new(bytes))
+                .expect("append tar entry");
+        }
+        tar.finish().expect("finish tar");
+        let encoder = tar.into_inner().expect("unwrap gz encoder");
+        encoder.finish().expect("finish gz stream");
+    }
 
     fn base_archive_with_media(
         archive_user_id: Uuid,
@@ -1647,5 +2002,342 @@ mod tests {
             err,
             RestoreArchiveInspectionError::InvalidImportGraph(_)
         ));
+    }
+
+    #[test]
+    fn read_bounded_and_copy_bounded_reject_high_ratio_gzip_bomb_and_check_exact_boundary() {
+        // 4 MiB of zeros compresses into a few KiB (high-ratio gzip bomb).
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+        let zero_chunk = vec![0u8; 64 * 1024];
+        for _ in 0..64 {
+            encoder
+                .write_all(&zero_chunk)
+                .expect("write zeros to gzip bomb");
+        }
+        let bomb_gz = encoder.finish().expect("finish gzip bomb");
+        assert!(
+            bomb_gz.len() < 16 * 1024,
+            "expected high-ratio gzip bomb, compressed len was {}",
+            bomb_gz.len()
+        );
+
+        let err = read_bounded(GzDecoder::new(&bomb_gz[..]), 64 * 1024, "data.json")
+            .expect_err("read_bounded must reject 4 MiB gzip bomb at 64 KiB cap");
+        assert!(matches!(
+            err,
+            RestoreArchiveInspectionError::ArchiveLimitExceeded(_)
+        ));
+
+        let mut sink = io::sink();
+        let err = copy_bounded(
+            GzDecoder::new(&bomb_gz[..]),
+            &mut sink,
+            64 * 1024,
+            "uploads/bomb.bin",
+        )
+        .expect_err("copy_bounded must reject 4 MiB gzip bomb at 64 KiB cap");
+        assert!(matches!(
+            err,
+            RestoreArchiveInspectionError::ArchiveLimitExceeded(_)
+        ));
+
+        // Exact boundary: max_bytes succeeds, max_bytes + 1 fails.
+        let exact = vec![b'x'; 256];
+        let read_exact =
+            read_bounded(Cursor::new(&exact), 256, "exact").expect("exact limit must succeed");
+        assert_eq!(read_exact.len(), 256);
+
+        let mut copied_exact = Vec::new();
+        let copied_len = copy_bounded(Cursor::new(&exact), &mut copied_exact, 256, "exact")
+            .expect("exact copy limit must succeed");
+        assert_eq!(copied_len, 256);
+        assert_eq!(copied_exact, exact);
+
+        let over_by_one = vec![b'x'; 257];
+        assert!(matches!(
+            read_bounded(Cursor::new(&over_by_one), 256, "over"),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            copy_bounded(Cursor::new(&over_by_one), &mut Vec::new(), 256, "over"),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn restore_archive_rejects_high_ratio_data_json_bomb_across_all_entrypoints() {
+        let temp = TempTestDir::new("restore-data-bomb");
+        let archive_path = temp.path().join("bomb.tar.gz");
+        let two_mib_zeros = vec![b' '; 2 * 1024 * 1024];
+        write_tar_gz_entries(&archive_path, &[("data.json", &two_mib_zeros)]);
+
+        let compressed_size = fs::metadata(&archive_path).expect("archive metadata").len();
+        assert!(
+            compressed_size < 32 * 1024,
+            "archive should stay tiny on disk while decompressing to 2 MiB (got {compressed_size} bytes)"
+        );
+
+        let limits = RestoreArchiveLimits {
+            max_entries: 64,
+            max_data_json_bytes: 16 * 1024,
+            max_bank_archive_bytes: 16 * 1024,
+            max_upload_file_bytes: 16 * 1024,
+            max_total_bytes: 64 * 1024,
+        };
+
+        assert!(matches!(
+            inspect_restore_archive_with_limits(&archive_path, limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            read_restore_archive_payload_with_limits(&archive_path, limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            stage_restore_upload_files_with_limits(
+                &archive_path,
+                &temp.path().join("uploads"),
+                &temp.path().join("stage"),
+                &temp.path().join("backup"),
+                limits,
+            ),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn restore_archive_rejects_oversized_hindsight_bank_upload_and_total_decompressed_bytes() {
+        let temp = TempTestDir::new("restore-size-caps");
+        let char_id = Uuid::parse_str("00000000-0000-0000-0000-000000000971").expect("uuid");
+        let data_json = serde_json::to_vec(&json!({
+            "chat_format_version": CHAT_BACKUP_FORMAT_VERSION
+        }))
+        .expect("data.json bytes");
+        let manifest_json = serde_json::to_vec(&json!({
+            "format_version": 1,
+            "banks": [{
+                "character_id": char_id,
+                "archive": format!("hindsight/banks/{char_id}.zip")
+            }]
+        }))
+        .expect("manifest bytes");
+        let small_limits = RestoreArchiveLimits {
+            max_entries: 64,
+            max_data_json_bytes: 16 * 1024,
+            max_bank_archive_bytes: 16 * 1024,
+            max_upload_file_bytes: 16 * 1024,
+            max_total_bytes: 32 * 1024,
+        };
+
+        // 1. Oversized Hindsight bank zip bomb (2 MiB of zeros).
+        let bank_bomb_path = temp.path().join("bank-bomb.tar.gz");
+        let two_mib_zeros = vec![0u8; 2 * 1024 * 1024];
+        let bank_entry_name = format!("hindsight/banks/{char_id}.zip");
+        write_tar_gz_entries(
+            &bank_bomb_path,
+            &[
+                ("data.json", &data_json),
+                ("hindsight/manifest.json", &manifest_json),
+                (&bank_entry_name, &two_mib_zeros),
+            ],
+        );
+        assert!(matches!(
+            inspect_restore_archive_with_limits(&bank_bomb_path, small_limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            read_restore_archive_payload_with_limits(&bank_bomb_path, small_limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+
+        // 2. Oversized upload file bomb (2 MiB of zeros) leaves existing uploads untouched.
+        let upload_bomb_path = temp.path().join("upload-bomb.tar.gz");
+        write_tar_gz_entries(
+            &upload_bomb_path,
+            &[
+                ("data.json", &data_json),
+                ("uploads/2026/04/bomb.bin", &two_mib_zeros),
+            ],
+        );
+        let uploads_dir = temp.path().join("uploads");
+        let stage_dir = temp.path().join("stage");
+        let backup_dir = temp.path().join("backup");
+        fs::create_dir_all(&uploads_dir).expect("create uploads dir");
+        fs::write(uploads_dir.join("existing.txt"), b"keep-me").expect("seed existing upload");
+
+        assert!(matches!(
+            inspect_restore_archive_with_limits(&upload_bomb_path, small_limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            read_restore_archive_payload_with_limits(&upload_bomb_path, small_limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            stage_restore_upload_files_with_limits(
+                &upload_bomb_path,
+                &uploads_dir,
+                &stage_dir,
+                &backup_dir,
+                small_limits,
+            ),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert_eq!(
+            fs::read(uploads_dir.join("existing.txt")).expect("existing upload preserved"),
+            b"keep-me"
+        );
+        assert!(!stage_dir.exists());
+
+        // 3. Cumulative decompressed bytes across multiple individually valid entries exceed total cap.
+        let total_bomb_path = temp.path().join("total-bomb.tar.gz");
+        let chunk_12k = vec![b'a'; 12 * 1024];
+        write_tar_gz_entries(
+            &total_bomb_path,
+            &[
+                ("data.json", &data_json),
+                ("uploads/2026/04/part1.bin", &chunk_12k),
+                ("uploads/2026/04/part2.bin", &chunk_12k),
+                ("uploads/2026/04/part3.bin", &chunk_12k),
+            ],
+        );
+        assert!(matches!(
+            inspect_restore_archive_with_limits(&total_bomb_path, small_limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            read_restore_archive_payload_with_limits(&total_bomb_path, small_limits),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+        assert!(matches!(
+            stage_restore_upload_files_with_limits(
+                &total_bomb_path,
+                &uploads_dir,
+                &stage_dir,
+                &backup_dir,
+                small_limits,
+            ),
+            Err(RestoreArchiveInspectionError::ArchiveLimitExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn restore_archive_rejects_entry_count_bomb_against_public_default_limit() {
+        let temp = TempTestDir::new("restore-entry-bomb");
+        let archive_path = temp.path().join("many-entries.tar.gz");
+        {
+            let file = File::create(&archive_path).expect("create entry-bomb archive");
+            let encoder = GzEncoder::new(file, Compression::fast());
+            let mut tar = TarBuilder::new(encoder);
+
+            let data_json = br#"{"chat_format_version":1}"#;
+            let mut data_header = TarHeader::new_gnu();
+            data_header.set_size(data_json.len() as u64);
+            data_header.set_mode(0o644);
+            data_header.set_cksum();
+            tar.append_data(&mut data_header, "data.json", Cursor::new(data_json))
+                .expect("append data.json");
+
+            // Total entries = 1 (data.json) + MAX_ARCHIVE_ENTRIES = MAX_ARCHIVE_ENTRIES + 1.
+            for idx in 0..MAX_ARCHIVE_ENTRIES {
+                let mut header = TarHeader::new_gnu();
+                header.set_size(0);
+                header.set_mode(0o644);
+                header.set_cksum();
+                let name = format!("uploads/2026/04/f{idx}.txt");
+                tar.append_data(&mut header, &name, io::empty())
+                    .expect("append empty upload entry");
+            }
+            tar.finish().expect("finish tar");
+            let encoder = tar.into_inner().expect("unwrap gz encoder");
+            encoder.finish().expect("finish gz stream");
+        }
+
+        for err in [
+            inspect_restore_archive(&archive_path)
+                .expect_err("inspect must reject >MAX_ARCHIVE_ENTRIES"),
+            read_restore_archive_payload(&archive_path)
+                .expect_err("payload read must reject >MAX_ARCHIVE_ENTRIES"),
+            stage_restore_upload_files(
+                &archive_path,
+                temp.path().join("uploads"),
+                temp.path().join("stage"),
+                temp.path().join("backup"),
+            )
+            .expect_err("upload staging must reject >MAX_ARCHIVE_ENTRIES"),
+        ] {
+            assert!(
+                matches!(
+                    err,
+                    RestoreArchiveInspectionError::ArchiveLimitExceeded(ref msg)
+                        if msg.contains("entry count")
+                ),
+                "expected entry-count ArchiveLimitExceeded, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restore_archive_reads_and_stages_valid_archive_within_limits() {
+        let temp = TempTestDir::new("restore-valid-archive");
+        let archive_path = temp.path().join("valid.tar.gz");
+        let char_id = Uuid::parse_str("00000000-0000-0000-0000-000000000972").expect("uuid");
+        let data_json = serde_json::to_vec(&json!({
+            "chat_format_version": CHAT_BACKUP_FORMAT_VERSION,
+            "ai_characters": [{ "id": char_id, "name": "Mina" }]
+        }))
+        .expect("data.json bytes");
+        let manifest_json = serde_json::to_vec(&json!({
+            "format_version": 1,
+            "banks": [{
+                "character_id": char_id,
+                "archive": format!("hindsight/banks/{char_id}.zip")
+            }]
+        }))
+        .expect("manifest bytes");
+        let bank_zip = b"PK\x03\x04valid-hindsight-bank";
+        let upload_bytes = b"png-image-payload";
+        let bank_entry_name = format!("hindsight/banks/{char_id}.zip");
+
+        write_tar_gz_entries(
+            &archive_path,
+            &[
+                ("data.json", &data_json),
+                ("hindsight/manifest.json", &manifest_json),
+                (&bank_entry_name, bank_zip),
+                ("uploads/2026/04/photo.png", upload_bytes),
+            ],
+        );
+
+        let inspection = inspect_restore_archive(&archive_path).expect("inspect valid archive");
+        assert_eq!(
+            inspection.upload_file_entries,
+            vec!["uploads/2026/04/photo.png".to_string()]
+        );
+
+        let payload = read_restore_archive_payload(&archive_path).expect("read valid payload");
+        assert_eq!(payload.hindsight_bank_archives.len(), 1);
+        assert_eq!(payload.hindsight_bank_archives[0].character_id, char_id);
+        assert_eq!(payload.hindsight_bank_archives[0].archive, bank_zip);
+
+        let uploads_dir = temp.path().join("uploads");
+        let stage_dir = temp.path().join("stage");
+        let backup_dir = temp.path().join("backup");
+        fs::create_dir_all(&uploads_dir).expect("create existing uploads dir");
+        fs::write(uploads_dir.join("stale.txt"), b"old").expect("seed old file");
+
+        let staged =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect("stage valid uploads");
+        assert!(staged.replaced_existing_uploads);
+        assert_eq!(
+            staged.staged_files,
+            vec!["uploads/2026/04/photo.png".to_string()]
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("2026/04/photo.png")).expect("staged upload content"),
+            upload_bytes
+        );
+        assert!(!uploads_dir.join("stale.txt").exists());
     }
 }
