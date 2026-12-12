@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T08:50:45+08:00`
-- **Generations Logged**: `12` (`BASELINE`: 1, `KEEP`: 11, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`895.04`** / `1000.00` (**`+601.91`**)
-- **Mechanical Invariants**: **`27/34`** passing (`P0=0`, `P1=5`, `P2=2`)
-- **Backlog Closure**: **`11/13`** verified closed (2 remaining)
+- **Generated**: `2026-12-12T09:10:08+08:00`
+- **Generations Logged**: `13` (`BASELINE`: 1, `KEEP`: 12, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`952.33`** / `1000.00` (**`+659.20`**)
+- **Mechanical Invariants**: **`32/34`** passing (`P0=0`, `P1=2`, `P2=0`)
+- **Backlog Closure**: **`12/13`** verified closed (1 remaining)
 
 ## Generation Ledger
 
@@ -22,6 +22,7 @@
 | 9 | `EVO-IOS-04` | `ios-ux-a11y` | **KEEP** | 812.53 | +39.99 | 23/34 | 785 | `b00ae8e2` | Aligned MomentCardTextMetrics lineSpacing & fixed vertical clipping; synced SocialAcceptanceTests pickerWheels & restored StreamingAcceptanceTests contrast/textClipped audits; hardened FullscreenImageView Reduce Transparency/Motion, retry UI & double-tap gesture order; achieved >9:1 WCAG AA contrast on BBAvatar & glass-compatible BBEmptyState; added Dynamic Type sheet detents; localized English 4xx APIErrors with mixed-prose guard and mapped 401 auth_session_expired to .unauthenticated (Critic REJECT->PASS; DesignSystem 3/3, Networking 36/36, BlackBoxTests 282/282, 8/8 iOS invariants PASS). |
 | 10 | `EVO-WEB-01` | `web-admin-ops` | **KEEP** | 837.32 | +24.79 | 24/34 | 801 | `0e0b66a7` | Formatted Admin Error Logs dates as RFC3339 UTC bounds with rollover & inverted-range checks; validated Admin Audit Logs admin_id UUIDs with row click-to-filter/copy & model_preset.decrypt i18n; preserved provider & preset is_valid on non-connection edits and added explicit base_url & capability null clearing across Rust admin_model_providers.rs and ModelProvidersWorkspace plus positive-integer max_output_tokens validation (Critic PASS first-shot; 801 standard tests passed, 0 P0 invariants failing). |
 | 11 | `EVO-WEB-02` | `web-admin-ops` | **KEEP** | 895.04 | +57.72 | 27/34 | 829 | `533d116e` | Hardened logoutAllSessions with 401 refresh, sessionEpoch isolation & fallback refresh revocation; hardened cross-tab token refresh with SecurityError-safe Web Locks, superseded retry & JWT sub guard; added ModelProvidersWorkspace registerSessionReset, decrypt/import sessionGeneration guards & presetsLoading/Error forwarding; unified isHindsightHealthy; pruned dead exports & all 6 orphan i18n keys (Critic REJECT->PASS; Vitest 158/158, Next.js build exit 0, 4/4 Web Admin invariants PASS). |
+| 12 | `EVO-INFRA-01` | `infra-e2e-ci` | **KEEP** | 952.33 | +57.29 | 32/34 | 829 | `904b189e` | Fixed Playwright make target (dev-api), strict-mode table locator & unmaskable cleanup try/catch, and global regex replace; trimmed .dockerignore context; added ESLint + tsc + infra unit tests to CI; hardened non-root Dockerfile + production blackbox-storage-init bind-mount ownership init, Nginx security headers/dynamic resolver/WebSocket map & trailing-slash stripping, loopback-only docker-compose.dev.yml ports, and updated frontend/README.md & scripts/AGENTS.md (Critic REJECT->PASS; 32/34 invariants, 5/5 infra invariants PASS, 12/12 tests/infra PASS). |
 
 ## Backlog Status
 
@@ -38,7 +39,7 @@
 | `EVO-IOS-04` | `P1` | `ios-ux-a11y` | **done** | 9 | `b00ae8e2` | Resolve Moments iPhone textClipped residual, fix SocialAcceptanceTests month picker, fix FullscreenImageView Reduce Transparency & BBAvatar WCAG AA contrast, localize English 4xx errors |
 | `EVO-WEB-01` | `P0` | `web-admin-ops` | **done** | 10 | `0e0b66a7` | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
 | `EVO-WEB-02` | `P1` | `web-admin-ops` | **done** | 11 | `533d116e` | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
-| `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **open** | - | - | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
+| `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **done** | 12 | `904b189e` | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
 | `EVO-META-01` | `P1` | `meta-harness` | **open** | - | - | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
 
 ## Current Invariant Matrix
@@ -74,8 +75,8 @@
 | **PASS** | `P1` | `web-admin-ops` | `web.model_providers_session_reset` | ModelProvidersWorkspace registers registerSessionReset to isolate secrets & drafts across admin sessions |
 | **PASS** | `P1` | `web-admin-ops` | `web.logout_all_handles_expired_access_token` | logoutAllSessions retries on 401 refresh or falls back to refresh-token revocation instead of silently succeeding |
 | **PASS** | `P2` | `web-admin-ops` | `web.i18n_parity_and_no_orphans` | en.json and zh-CN.json maintain exact key parity with zero orphan message keys |
-| **FAIL** | `P1` | `infra-e2e-ci` | `infra.e2e_makefile_targets_valid` | Every `make <target>` referenced by e2e/playwright.config.ts exists in Makefile |
-| **FAIL** | `P1` | `infra-e2e-ci` | `infra.dockerignore_excludes_heavy_and_data` | .dockerignore excludes heavy/sensitive local paths (rust/target, ios, data, storage, backend) |
-| **FAIL** | `P1` | `infra-e2e-ci` | `infra.ci_frontend_lint_and_typecheck` | CI test-frontend job executes both ESLint (npm run lint) and TypeScript check (tsc --noEmit) |
-| **FAIL** | `P2` | `infra-e2e-ci` | `infra.nginx_security_headers` | nginx.conf configures server_tokens off and core HTTP security headers |
-| **FAIL** | `P2` | `infra-e2e-ci` | `infra.compose_dev_loopback_ports` | docker-compose.dev.yml binds dev infra ports exclusively to 127.0.0.1 |
+| **PASS** | `P1` | `infra-e2e-ci` | `infra.e2e_makefile_targets_valid` | Every `make <target>` referenced by e2e/playwright.config.ts exists in Makefile |
+| **PASS** | `P1` | `infra-e2e-ci` | `infra.dockerignore_excludes_heavy_and_data` | .dockerignore excludes heavy/sensitive local paths (rust/target, ios, data, storage, backend) |
+| **PASS** | `P1` | `infra-e2e-ci` | `infra.ci_frontend_lint_and_typecheck` | CI test-frontend job executes both ESLint (npm run lint) and TypeScript check (tsc --noEmit) |
+| **PASS** | `P2` | `infra-e2e-ci` | `infra.nginx_security_headers` | nginx.conf configures server_tokens off and core HTTP security headers |
+| **PASS** | `P2` | `infra-e2e-ci` | `infra.compose_dev_loopback_ports` | docker-compose.dev.yml binds dev infra ports exclusively to 127.0.0.1 |
