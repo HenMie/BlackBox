@@ -4,6 +4,14 @@ set -euo pipefail
 ROLE="${BLACKBOX_RUNTIME_ROLE:-frontend}"
 
 render_nginx_config() {
+  FRONTEND_UPSTREAM="${FRONTEND_UPSTREAM:-}"
+  RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-}"
+  while [[ "$FRONTEND_UPSTREAM" == */ ]]; do
+    FRONTEND_UPSTREAM="${FRONTEND_UPSTREAM%/}"
+  done
+  while [[ "$RUST_API_UPSTREAM" == */ ]]; do
+    RUST_API_UPSTREAM="${RUST_API_UPSTREAM%/}"
+  done
   : "${FRONTEND_UPSTREAM:?FRONTEND_UPSTREAM is required for gateway role}"
   : "${RUST_API_UPSTREAM:?RUST_API_UPSTREAM is required for gateway role}"
   export FRONTEND_UPSTREAM RUST_API_UPSTREAM

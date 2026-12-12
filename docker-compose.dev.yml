@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-blackbox}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-blackbox}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +37,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "8888:8888"
+      - "127.0.0.1:8888:8888"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8888/health"]
       interval: 10s
@@ -48,7 +48,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:

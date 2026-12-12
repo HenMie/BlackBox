@@ -17,7 +17,7 @@ test.describe("Admin console navigation", () => {
     const consolePage = new AdminPage(adminPage);
     for (const section of ADMIN_SECTIONS) {
       await consolePage.goto(section);
-      await expect(adminPage).toHaveURL(new RegExp(`${section.replace("/", "\\/")}$`));
+      await expect(adminPage).toHaveURL(new RegExp(`${section.replace(/\//g, "\\/")}$`));
       await expect(consolePage.main).toBeVisible();
     }
 

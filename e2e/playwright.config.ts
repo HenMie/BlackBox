@@ -65,7 +65,7 @@ export default defineConfig({
       command:
         "cd .. && make dev-infra && make dev-migrate && " +
         "(trap 'for pid in $(jobs -pr); do kill \"$pid\"; done' INT TERM EXIT; " +
-        "make dev-rust-api & " +
+        "make dev-api & " +
         "wait)",
       url: "http://localhost:8080/health",
       reuseExistingServer: true,

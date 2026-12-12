@@ -80,9 +80,28 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Typecheck
+        working-directory: frontend
+        run: |
+          npx next typegen
+          npx tsc --noEmit
+
       - name: Run tests
         working-directory: frontend
         run: npm test
+
+  test-infra:
+    name: Infra & Config Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Run infra config regression tests
+        run: python3 -m unittest discover -s tests/infra -v
 
   test-ios:
     name: iOS Contract, Tests, and Unsigned Archive

@@ -2,7 +2,9 @@
 .git
 .gitignore
 
-# IDE & editor
+# OS, IDE & editor
+.DS_Store
+**/.DS_Store
 .vscode
 .idea
 *.swp
@@ -15,31 +17,52 @@
 !.env.dev.example
 
 # Documentation & specs
+docs/
+design/
 openspec/
 *.md
 LICENSE
 
-# CI & scripts
+# CI, scripts, tests & evolution harness
 .github/
 scripts/
 Makefile
 e2e/
+tests/
+evolution/
+reports/
+paseo.json
 
-# Development
+# Development & local tooling caches
 .omc/
+.omx/
 .claude/
+.cursor/
+.agents/
+.codex-artifacts/
+.impeccable/
+.playwright-mcp/
+.zcf/
+.zcode/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
 
-# Backend dev artifacts
-backend/.venv
-backend/__pycache__
-backend/.pytest_cache
-backend/.coverage
-backend/tests/
-backend/.env
+# Heavy non-runtime trees & local build/data/storage paths
+rust/target
+ios
+backend
+build
+data
+storage
+tmp
 
-# Frontend dev artifacts
-frontend/node_modules
+# Node & Frontend dev artifacts
+node_modules
+**/node_modules
 frontend/.next
+frontend/tsconfig.tsbuildinfo
 frontend/tests/
 frontend/vitest.config.ts
 frontend/eslint.config.mjs

@@ -12,7 +12,7 @@ export class LoginPage {
     this.emailInput = page.locator("#email");
     this.passwordInput = page.locator("#password");
     this.submitButton = page.locator("form button[type='submit']");
-    this.errorAlert = page.locator('[role="alert"], .text-destructive');
+    this.errorAlert = page.locator('form [role="alert"]');
   }
 
   async goto() {

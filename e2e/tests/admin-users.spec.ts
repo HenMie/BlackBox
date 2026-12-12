@@ -28,14 +28,30 @@ test.describe("Admin user management", () => {
     expect(createRes.status()).toBe(201);
     const created = (await createRes.json()) as { id: string };
 
+    let deleteStatus: number | undefined;
+    let deleteError: unknown;
     try {
-      const searchInput = adminPage.locator('input[type="search"], input[placeholder*="搜索"], input[placeholder*="Search"]').first();
+      const searchInput = consolePage.main
+        .locator('input[type="search"], input[placeholder*="搜索"], input[placeholder*="Search"]')
+        .first();
       await searchInput.fill(email);
-      await expect(adminPage.getByText(email)).toBeVisible();
+      const userRow = consolePage.main.locator("table tbody tr", { hasText: email });
+      await expect(userRow).toHaveCount(1);
+      await expect(userRow.getByText(email, { exact: true })).toBeVisible();
     } finally {
-      await request.delete(`${baseURL}/api/v1/admin/users/${created.id}`, {
-        headers: { Authorization: `Bearer ${adminTokens.access}` },
-      });
+      try {
+        const deleteRes = await request.delete(`${baseURL}/api/v1/admin/users/${created.id}`, {
+          headers: { Authorization: `Bearer ${adminTokens.access}` },
+        });
+        deleteStatus = deleteRes.status();
+      } catch (error) {
+        deleteError = error;
+      }
     }
+    if (deleteError) {
+      throw deleteError;
+    }
+    expect(deleteStatus).toBeGreaterThanOrEqual(200);
+    expect(deleteStatus).toBeLessThan(300);
   });
 });

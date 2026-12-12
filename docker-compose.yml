@@ -86,6 +86,16 @@ services:
       start_period: 30s
     logging: *default-logging
 
+  blackbox-storage-init:
+    <<: *rust-runtime
+    restart: "no"
+    user: "0:0"
+    volumes:
+      - ./storage:/app/storage
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mkdir -p /app/storage && chown -R 10001:10001 /app/storage"]
+    logging: *default-logging
+
   blackbox-migrate:
     <<: *rust-service
     restart: "no"
@@ -105,6 +115,8 @@ services:
       RUST_API_PORT: ${RUST_API_PORT:-8080}
       RUST_API_BIND_ADDR: 0.0.0.0:${RUST_API_PORT:-8080}
     depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
       blackbox-migrate:
         condition: service_completed_successfully
       redis:
@@ -130,6 +142,8 @@ services:
       BLACKBOX_RUNTIME_ROLE: worker
       BLACKBOX_WORKER_KIND: all
     depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
       blackbox-migrate:
         condition: service_completed_successfully
       redis:
@@ -147,6 +161,8 @@ services:
       BLACKBOX_RUNTIME_ROLE: scheduler
       BLACKBOX_SCHEDULER_KIND: all
     depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
       blackbox-migrate:
         condition: service_completed_successfully
       redis:
