@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum DesignSystemResources {
+    static var bundle: Bundle { .module }
+}
+
 /// 颜色 token 与 iOS 26/27 材质 / 布局基础修饰器。
 /// light / dark 及 high-contrast 四象限定值位于 Resources/Colors.xcassets。
 public extension Color {

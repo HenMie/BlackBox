@@ -25,6 +25,7 @@ public struct BBBubble: View {
         Text(text)
             .bbMessageTextStyle()
             .foregroundStyle(Color.bbInk)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(

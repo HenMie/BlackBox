@@ -101,7 +101,7 @@ final class StreamingAcceptanceTests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 20))
         XCTAssertEqual(reply.label, text)
         capture(app, "chat-relaunch")
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
+        try app.performAccessibilityAudit(for: [.contrast, .sufficientElementDescription, .trait, .textClipped])
 
         app.terminate()
         app.launchArguments += ["-bb.appearanceMode", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
@@ -120,7 +120,7 @@ final class StreamingAcceptanceTests: XCTestCase {
             tab.tap()
             capture(app, "tab-\(title)-dark-large")
         }
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .textClipped])
+        try app.performAccessibilityAudit(for: [.contrast, .sufficientElementDescription, .trait, .textClipped])
         app.terminate()
         try await client.deleteCharacter(id: character.id)
         try await client.logoutAll()

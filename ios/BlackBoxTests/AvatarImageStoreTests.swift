@@ -128,4 +128,21 @@ final class AvatarImageStoreTests: XCTestCase {
         XCTAssertEqual(count.value, 3)
         XCTAssertNil(store.failure(forMediaId: "m1"))
     }
+
+    func testManualRetryOverridesCooldownAndRecovers() async throws {
+        let count = Counter()
+        stubMedia(failures: 2, count: count) // 前两次失败进入冷却，手动 retry 第三次成功
+        let store = AvatarImageStore(client: makeClient(), failureCooldown: 60, retryDelay: .zero)
+
+        XCTAssertNil(store.image(forMediaId: "m2"))
+        await waitFor { !store.isLoading(mediaId: "m2") && store.failure(forMediaId: "m2") != nil }
+        XCTAssertEqual(count.value, 2)
+
+        store.retry(mediaId: "m2")
+        await waitFor { count.value == 3 && !store.isLoading(mediaId: "m2") }
+        XCTAssertNotNil(store.image(forMediaId: "m2"))
+        XCTAssertEqual(count.value, 3)
+        XCTAssertNil(store.failure(forMediaId: "m2"))
+        XCTAssertFalse(store.isLoading(mediaId: "m2"))
+    }
 }

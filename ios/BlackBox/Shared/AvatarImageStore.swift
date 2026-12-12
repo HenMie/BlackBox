@@ -75,6 +75,8 @@ final class AvatarImageStore {
         failureMessages.removeAll()
     }
 
+    func isLoading(mediaId: String) -> Bool { inflight.contains(mediaId) }
+
     func failure(forMediaId id: String) -> String? { failureMessages[id] }
 
     func failure(forAvatarUrl url: String) -> String? {
@@ -153,7 +155,7 @@ final class AvatarImageStore {
         }
     }
 
-    private static func mediaId(from avatarUrl: String) -> String? {
+    static func mediaId(from avatarUrl: String) -> String? {
         guard let url = URL(string: avatarUrl),
               url.path.contains("/api/v1/media/") else { return nil }
         let id = url.lastPathComponent

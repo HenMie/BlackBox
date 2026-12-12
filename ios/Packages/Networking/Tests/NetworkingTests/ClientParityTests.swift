@@ -290,6 +290,145 @@ final class ClientParityTests: XCTestCase {
         )
         XCTAssertEqual(regClosed.userFacingMessage, "当前未开放公开注册，请联系管理员创建账号")
     }
+
+    func testUserFacingMessagesLocalizeEnglishBackend4xxErrors() {
+        let cases: [(APIError, String)] = [
+            (
+                .http(statusCode: 422, code: "unprocessable_entity", message: "Invalid timezone", retryable: false),
+                "所选时区无效，请重新选择"
+            ),
+            (
+                .http(statusCode: 422, code: "unprocessable_entity", message: "username must be between 1 and 100 characters", retryable: false),
+                "称呼长度需在 1 到 100 个字之间"
+            ),
+            (
+                .http(statusCode: 422, code: "unprocessable_entity", message: "bark url must use public HTTPS without embedded credentials", retryable: false),
+                "Bark 推送地址格式无效，请使用公网 HTTPS 链接"
+            ),
+            (
+                .http(statusCode: 404, code: "not_found", message: "Conversation not found", retryable: false),
+                "对话不存在或已被删除"
+            ),
+            (
+                .http(statusCode: 404, code: "not_found", message: "Ai Character not found", retryable: false),
+                "未找到该伙伴，可能已被删除"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "Selected model is unavailable", retryable: false),
+                "当前所选模型暂不可用，请更换其他模型后再试"
+            ),
+            (
+                .http(statusCode: 429, code: "rate_limited", message: "Too Many Requests", retryable: true),
+                "操作太快了，请稍等片刻再试"
+            ),
+            (
+                .http(statusCode: 413, code: "payload_too_large", message: "Payload Too Large", retryable: false),
+                "文件体积超出上限，请压缩或换一个小一点的文件"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "File too large. Maximum size is 50 MB", retryable: false),
+                "文件体积超出上限，请压缩或换一个小一点的文件"
+            ),
+            (
+                .http(statusCode: 403, code: "forbidden", message: "Admin access required", retryable: false),
+                "当前账号没有管理员权限"
+            ),
+            (
+                .http(statusCode: 409, code: "conflict", message: "Cannot delete the default profile", retryable: false),
+                "默认身份无法删除"
+            ),
+            (
+                .http(statusCode: 409, code: "conflict", message: "Memory is disabled for this character", retryable: false),
+                "该伙伴尚未开启记忆功能"
+            ),
+            // 未显式列出的英文 4xx 也应回落为自然中文，避免向用户透传英文错误。
+            (
+                .http(statusCode: 403, code: "forbidden", message: "Operation denied by policy", retryable: false),
+                "当前没有操作权限"
+            ),
+            (
+                .http(statusCode: 409, code: "conflict", message: "Duplicate resource conflict", retryable: false),
+                "当前状态有冲突，请刷新后再试"
+            ),
+            // 服务端已经给出的中文提示应保持原样透出（含合理英文专有名词与中文 413 文案）。
+            (
+                .http(statusCode: 403, code: "forbidden", message: "账号已被禁用", retryable: false),
+                "账号已被禁用"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "不支持非 JSON 文件", retryable: false),
+                "不支持非 JSON 文件"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "超出最大 Token 上限", retryable: false),
+                "超出最大 Token 上限"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "资源 Asset 无效", retryable: false),
+                "资源 Asset 无效"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "不支持 WebP，请换一张图片", retryable: false),
+                "不支持 WebP，请换一张图片"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: "图片大小超过 50MB", retryable: false),
+                "图片大小超过 50MB"
+            ),
+            (
+                .http(statusCode: 413, code: "payload_too_large", message: "导出文件过大", retryable: false),
+                "导出文件过大"
+            ),
+            // 英文错误里插值了中文用户输入时，不得被误判为中文透传。
+            (
+                .http(statusCode: 400, code: "bad_request", message: #"Invalid datetime: "2026年3月15日""#, retryable: false),
+                "时间格式不正确，请重新选择"
+            ),
+            (
+                .http(statusCode: 400, code: "bad_request", message: #"Unsupported LobeHub export version: String("旧版"). Only v2.0 is supported."#, retryable: false),
+                "暂不支持该版本的聊天记录导出文件"
+            ),
+            (
+                .http(statusCode: 422, code: "unprocessable_entity", message: #"Unexpected field value near "小满""#, retryable: false),
+                "提交的信息格式有误，请检查后再试"
+            ),
+            (
+                .http(statusCode: 413, code: "payload_too_large", message: "Request Entity Too Large", retryable: false),
+                "文件体积超出上限，请压缩或换一个小一点的文件"
+            ),
+        ]
+
+        for (error, expected) in cases {
+            XCTAssertEqual(error.userFacingMessage, expected, "Mismatch for \(error)")
+        }
+    }
+
+    func testMapUndocumentedReturnsUnauthenticatedForAuthSessionExpired401() async throws {
+        let withMessagePayload = UndocumentedPayload(
+            headerFields: HTTPFields(),
+            body: HTTPBody(Data(#"{"code":"auth_session_expired","message":"会话已失效,请重新登录","retryable":false}"#.utf8))
+        )
+        let mappedWithMessage = try await BlackBoxClient.mapUndocumented(statusCode: 401, payload: withMessagePayload)
+        XCTAssertEqual(mappedWithMessage, .unauthenticated)
+
+        let withoutMessagePayload = UndocumentedPayload(
+            headerFields: HTTPFields(),
+            body: HTTPBody(Data(#"{"code":"auth_session_expired"}"#.utf8))
+        )
+        let mappedWithoutMessage = try await BlackBoxClient.mapUndocumented(statusCode: 401, payload: withoutMessagePayload)
+        XCTAssertEqual(mappedWithoutMessage, .unauthenticated)
+
+        let business401Payload = UndocumentedPayload(
+            headerFields: HTTPFields(),
+            body: HTTPBody(Data(#"{"code":"invalid_current_password","message":"Current password is incorrect","retryable":false}"#.utf8))
+        )
+        let mappedBusiness401 = try await BlackBoxClient.mapUndocumented(statusCode: 401, payload: business401Payload)
+        XCTAssertEqual(
+            mappedBusiness401,
+            .http(statusCode: 401, code: "invalid_current_password", message: "Current password is incorrect", retryable: false)
+        )
+        XCTAssertEqual(mappedBusiness401.userFacingMessage, "当前密码不正确")
+    }
 }
 
 private struct CapturingTransport: ClientTransport {

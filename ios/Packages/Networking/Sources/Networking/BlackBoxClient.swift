@@ -1898,6 +1898,11 @@ public struct BlackBoxClient: Sendable {
         } catch {
             return .http(statusCode: statusCode, code: nil, message: "HTTP \(statusCode):错误响应不符合 JSON 契约", retryable: retryable)
         }
+        // 与 mapError 保持一致：未在 OpenAPI 声明 401 响应的接口会落入 undocumented，
+        // 仍需识别 AuthMiddleware 下发的合成 401 哨兵 code（auth_session_expired）。
+        if statusCode == 401, errorBody.code == "auth_session_expired" {
+            return .unauthenticated
+        }
         guard let message = errorBody.message, !message.isEmpty else {
             return .http(statusCode: statusCode, code: errorBody.code, message: "HTTP \(statusCode):错误响应缺少 message 字段", retryable: errorBody.retryable ?? retryable)
         }

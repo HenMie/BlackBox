@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 头像(设计基调 §6):有图显示图,无图 = 首字 + 主色淡染底(15%,深色 20%)。
+/// 头像(设计基调 §6):有图显示图,无图 = 首字(墨灰,满足 WCAG AA 对比度) + 主色淡染底(15%,深色 20%)。
 public struct BBAvatar: View {
     let url: URL?
     let name: String
@@ -39,7 +39,7 @@ public struct BBAvatar: View {
             Circle().fill(Color.bbAccentTint(for: colorScheme))
             Text(initial)
                 .font(.system(size: size * 0.42, weight: .medium))
-                .foregroundStyle(Color.bbAccent)
+                .foregroundStyle(Color.bbInk)
         }
     }
 

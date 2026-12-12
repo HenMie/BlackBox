@@ -115,7 +115,7 @@ struct DiaryListView: View {
                     let currentYear = currentYearInSelectedTimeZone
                     let minYear = min(2020, min(pickerYear, currentYear) - 2)
                     let maxYear = max(currentYear + 1, pickerYear + 1)
-                    HStack(spacing: 0) {
+                    let wheelRow = HStack(spacing: 0) {
                         Picker("年份", selection: $pickerYear) {
                             ForEach(minYear ... maxYear, id: \.self) { year in
                                 Text("\(year)年")
@@ -136,6 +136,13 @@ struct DiaryListView: View {
                         .accessibilityLabel("月份")
                     }
                     .padding(.horizontal, 16)
+
+                    ViewThatFits(in: .vertical) {
+                        wheelRow
+                        ScrollView {
+                            wheelRow
+                        }
+                    }
                     .navigationTitle("选择日记月份")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
@@ -159,7 +166,7 @@ struct DiaryListView: View {
                     }
                 }
                 .tint(Color.bbAccent)
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationSizing(.form)
             }
             .task(id: appState.timezoneSelection) { await prepareAndLoad() }

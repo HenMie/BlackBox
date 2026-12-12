@@ -34,11 +34,13 @@ public struct BBEmptyState: View {
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             if let message, !message.isEmpty {
                 Text(message)
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
@@ -52,7 +54,6 @@ public struct BBEmptyState: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.bbBackground)
         .accessibilityElement(children: .contain)
     }
 }
@@ -63,6 +64,7 @@ public struct BBEmptyState: View {
         message: "去创建你的第一个伙伴吧",
         actionTitle: "创建伙伴"
     ) {}
+    .background(Color.bbBackground)
     .preferredColorScheme(.light)
 }
 
@@ -72,5 +74,6 @@ public struct BBEmptyState: View {
         message: "去创建你的第一个伙伴吧",
         actionTitle: "创建伙伴"
     ) {}
+    .background(Color.bbBackground)
     .preferredColorScheme(.dark)
 }

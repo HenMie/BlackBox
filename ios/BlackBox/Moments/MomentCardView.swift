@@ -5,6 +5,20 @@ import DesignSystem
 import Networking
 
 enum MomentCardTextMetrics {
+    static let baseLineSpacing: CGFloat = 3
+
+    static func lineSpacing(for dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFontMetrics(forTextStyle: .body).scaledValue(for: baseLineSpacing, compatibleWith: traits)
+    }
+
+    static func paragraphStyle(for dynamicTypeSize: DynamicTypeSize) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = lineSpacing(for: dynamicTypeSize)
+        style.lineBreakMode = .byWordWrapping
+        return style
+    }
+
     static func exceedsLineLimit(
         _ text: String,
         maxLines: Int,
@@ -14,7 +28,11 @@ enum MomentCardTextMetrics {
         guard width > 0, maxLines > 0, !text.isEmpty else { return false }
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
-        let attributed = NSAttributedString(string: text, attributes: [.font: font])
+        let style = paragraphStyle(for: dynamicTypeSize)
+        let attributed = NSAttributedString(
+            string: text,
+            attributes: [.font: font, .paragraphStyle: style]
+        )
         let framesetter = CTFramesetterCreateWithAttributedString(attributed)
         let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100_000), transform: nil)
         let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
@@ -83,8 +101,11 @@ struct MomentCardView: View {
             if !contentExpanded && isCollapsible {
                 contentText
                     .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 contentText
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if contentExpanded || isCollapsible {
                 Button {
@@ -93,6 +114,7 @@ struct MomentCardView: View {
                     Label(contentExpanded ? "收起全文" : "展开全文", systemImage: contentExpanded ? "chevron.up" : "chevron.down")
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbAccent)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -103,6 +125,7 @@ struct MomentCardView: View {
                 .font(.bbCaption)
                 .monospacedDigit()
                 .foregroundStyle(Color.bbSubtext)
+                .fixedSize(horizontal: false, vertical: true)
             actionBar
             if shouldShowMemoryStatus {
                 memoryStatus
@@ -160,6 +183,7 @@ struct MomentCardView: View {
             Text(character?.name ?? "伙伴")
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
     }
@@ -277,6 +301,7 @@ struct MomentCardView: View {
                 Text("还没有评论，说点什么吧")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 let hiddenCount = showAllComments ? 0 : max(0, card.comments.count - 2)
                 let visibleComments = hiddenCount > 0 ? Array(card.comments.suffix(2)) : card.comments
@@ -288,6 +313,7 @@ struct MomentCardView: View {
                             Text("展开全部 \(card.comments.count) 条评论")
                                 .font(.bbCaption)
                                 .foregroundStyle(Color.bbAccent)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
@@ -313,15 +339,18 @@ struct MomentCardView: View {
                     Text(character?.name ?? "TA")
                         .font(.bbCaption.weight(.semibold))
                         .foregroundStyle(Color.bbAccent)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("我")
                         .font(.bbCaption.weight(.semibold))
                         .foregroundStyle(Color.bbInk)
+                        .fixedSize(horizontal: false, vertical: true)
                     // 身份归因小标:仅多身份用户可见,TA 回复时叫得对名字的语义来源。
                     if showsIdentityUI, let profile = comment.profileUsername {
                         Text(profile)
                             .font(.bbCaption)
                             .foregroundStyle(Color.bbSubtext)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(Color.bbSeparator.opacity(0.6), in: Capsule())
@@ -402,10 +431,15 @@ struct MomentCardView: View {
             }
             ForEach(draftStore.pending) { request in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(request.content).font(.bbMessage).textSelection(.enabled)
+                    Text(request.content)
+                        .font(.bbMessage)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                     HStack(alignment: .top) {
                         Text(draftStore.sendErrors[request.id] ?? "发送状态未确认")
-                            .font(.bbCaption).foregroundStyle(Color.bbSubtext)
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Button {
                             Task { await draftStore.retry(request) }
@@ -473,6 +507,7 @@ struct MomentCardView: View {
                 .font(.bbCaption)
                 .monospacedDigit()
                 .foregroundStyle(trimmedCount > maxLength ? Color.bbDanger : Color.bbSubtext)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 4)
             }
         }

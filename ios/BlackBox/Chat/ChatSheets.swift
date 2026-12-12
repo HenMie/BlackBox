@@ -77,62 +77,180 @@ struct ImagePreviewSheet: View {
     }
 }
 
-/// 图片全屏查看(P4 接收侧):支持双指缩放、下滑关闭与原生 Liquid Glass 关闭按钮。
+enum FullscreenImageLoadState: Equatable, Sendable {
+    case loaded
+    case loading
+    case failed(canRetry: Bool)
+
+    static func normalizedMediaId(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    static func resolve(
+        hasImage: Bool,
+        mediaId: String?,
+        isLoading: Bool,
+        hasFailure: Bool
+    ) -> Self {
+        if hasImage { return .loaded }
+        guard normalizedMediaId(mediaId) != nil else { return .failed(canRetry: false) }
+        if !isLoading && hasFailure { return .failed(canRetry: true) }
+        return .loading
+    }
+}
+
+struct FullscreenImagePresentation: Equatable, Sendable {
+    let backdropOpacity: Double
+    let usesOpaqueHighContrastChrome: Bool
+    let usesSpringAnimation: Bool
+
+    static func resolve(
+        dragOffset: CGFloat,
+        reduceTransparency: Bool,
+        reduceMotion: Bool
+    ) -> Self {
+        Self(
+            backdropOpacity: reduceTransparency ? 1.0 : max(0.4, 1 - Double(abs(dragOffset)) / 360),
+            usesOpaqueHighContrastChrome: reduceTransparency,
+            usesSpringAnimation: !reduceMotion
+        )
+    }
+}
+
+/// 图片全屏查看(P4 接收侧):支持双指缩放、下滑关闭、原生 Liquid Glass 关闭按钮及失败重试；
+/// 适配「降低透明度」高对比度实色控件与「减弱动态效果」。
 struct FullscreenImageView: View {
     let image: ChatMessage.ImageRef
     var onDismiss: () -> Void
 
     @Environment(AvatarImageStore.self) private var avatarImages
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var dragOffset: CGFloat = 0
 
+    private var resolvedMediaId: String? {
+        FullscreenImageLoadState.normalizedMediaId(image.mediaId)
+            ?? FullscreenImageLoadState.normalizedMediaId(AvatarImageStore.mediaId(from: image.url))
+    }
+
     var body: some View {
+        let presentation = FullscreenImagePresentation.resolve(
+            dragOffset: dragOffset,
+            reduceTransparency: reduceTransparency,
+            reduceMotion: reduceMotion
+        )
+        let mediaId = resolvedMediaId
+        let uiImage = mediaId.flatMap { avatarImages.image(forMediaId: $0) }
+        let isLoading = mediaId.map { avatarImages.isLoading(mediaId: $0) } ?? false
+        let hasFailure = mediaId.map { avatarImages.failure(forMediaId: $0) != nil } ?? false
+        let loadState = FullscreenImageLoadState.resolve(
+            hasImage: uiImage != nil,
+            mediaId: mediaId,
+            isLoading: isLoading,
+            hasFailure: hasFailure
+        )
+
         ZStack(alignment: .topTrailing) {
             Color.black
-                .opacity(max(0.4, 1 - Double(abs(dragOffset)) / 360))
+                .opacity(presentation.backdropOpacity)
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if scale <= 1.05 { onDismiss() }
+                }
 
-            if let uiImage = avatarImages.image(forAvatarUrl: image.url) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFit()
-                    .scaleEffect(scale)
-                    .offset(y: dragOffset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .gesture(
-                        MagnifyGesture()
-                            .onChanged { value in
-                                scale = min(max(lastScale * value.magnification, 1), 3.5)
-                            }
-                            .onEnded { _ in
-                                lastScale = scale
-                            }
-                    )
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 20)
-                            .onChanged { value in
-                                guard scale <= 1.05, abs(value.translation.height) > abs(value.translation.width) else { return }
-                                dragOffset = value.translation.height
-                            }
-                            .onEnded { value in
-                                if scale <= 1.05, abs(value.translation.height) > 100 {
-                                    onDismiss()
-                                } else {
-                                    withAnimation(.spring(duration: 0.25)) { dragOffset = 0 }
+            switch loadState {
+            case .loaded:
+                if let uiImage {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .scaleEffect(scale)
+                        .offset(y: dragOffset)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            let targetScale: CGFloat = scale > 1.2 ? 1 : 2
+                            if presentation.usesSpringAnimation {
+                                withAnimation(.spring(duration: 0.25)) {
+                                    scale = targetScale
+                                    lastScale = targetScale
                                 }
+                            } else {
+                                scale = targetScale
+                                lastScale = targetScale
                             }
-                    )
-                    .onTapGesture(count: 2) {
-                        withAnimation(.spring(duration: 0.25)) {
-                            scale = scale > 1.2 ? 1 : 2
-                            lastScale = scale
                         }
-                    }
-            } else {
+                        .onTapGesture {
+                            if scale <= 1.05 { onDismiss() }
+                        }
+                        .gesture(
+                            MagnifyGesture()
+                                .onChanged { value in
+                                    scale = min(max(lastScale * value.magnification, 1), 3.5)
+                                }
+                                .onEnded { _ in
+                                    lastScale = scale
+                                }
+                        )
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 20)
+                                .onChanged { value in
+                                    guard scale <= 1.05, abs(value.translation.height) > abs(value.translation.width) else { return }
+                                    dragOffset = value.translation.height
+                                }
+                                .onEnded { value in
+                                    if scale <= 1.05, abs(value.translation.height) > 100 {
+                                        onDismiss()
+                                    } else if presentation.usesSpringAnimation {
+                                        withAnimation(.spring(duration: 0.25)) { dragOffset = 0 }
+                                    } else {
+                                        dragOffset = 0
+                                    }
+                                }
+                        )
+                }
+            case .loading:
                 ProgressView()
                     .tint(.white)
+                    .accessibilityLabel("正在加载图片")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case let .failed(canRetry):
+                VStack(spacing: 14) {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .font(.largeTitle)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .accessibilityHidden(true)
+                    Text("图片没加载出来")
+                        .font(.bbListTitle)
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(canRetry ? "网络波动或图片暂不可用，请重试" : "当前图片地址暂无法预览")
+                        .font(.bbCaption)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if canRetry, let mediaId {
+                        Button {
+                            avatarImages.retry(mediaId: mediaId)
+                        } label: {
+                            Label("重新加载", systemImage: "arrow.clockwise")
+                                .font(.bbListTitle)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 20)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .modifier(FullscreenChromeCapsuleModifier(opaque: presentation.usesOpaqueHighContrastChrome))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 4)
+                    }
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             Button(action: onDismiss) {
@@ -140,14 +258,32 @@ struct FullscreenImageView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .bbFloatingGlassCapsule(interactive: true)
+                    .modifier(FullscreenChromeCapsuleModifier(opaque: presentation.usesOpaqueHighContrastChrome))
             }
             .buttonStyle(.plain)
             .padding(16)
             .accessibilityLabel("关闭")
         }
-        .onTapGesture {
-            if scale <= 1.05 { onDismiss() }
+    }
+}
+
+/// 全屏暗底上的悬浮控件容器：降低透明度时提供深灰实色底与白描边（避免浅色模式白底白字），
+/// 常规模式下强制暗色玻璃以确保在纯黑全屏背景上清晰可读。
+private struct FullscreenChromeCapsuleModifier: ViewModifier {
+    let opaque: Bool
+
+    func body(content: Content) -> some View {
+        if opaque {
+            content
+                .background(Color(white: 0.16), in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.32), lineWidth: 1)
+                }
+        } else {
+            content
+                .bbFloatingGlassCapsule(interactive: true)
+                .environment(\.colorScheme, .dark)
         }
     }
 }
@@ -475,32 +611,35 @@ struct RenameConversationSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("给这段对话起一个标题；留空保存将恢复默认显示「\(characterName)」。")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("给这段对话起一个标题；留空保存将恢复默认显示「\(characterName)」。")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                TextField("对话标题（可选）", text: $title)
-                    .focused($isFocused)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        if hasChanges && !isSaving { Task { await submit() } }
+                    TextField("对话标题（可选）", text: $title)
+                        .focused($isFocused)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            if hasChanges && !isSaving { Task { await submit() } }
+                        }
+                        .disabled(isSaving)
+                        .font(.bbMessage)
+                        .foregroundStyle(Color.bbInk)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .frame(minHeight: 48)
+                        .bbCardSurface(cornerRadius: 12)
+
+                    if let errorMessage {
+                        BBInlineError(errorMessage)
                     }
-                    .disabled(isSaving)
-                    .font(.bbMessage)
-                    .foregroundStyle(Color.bbInk)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(minHeight: 48)
-                    .bbCardSurface(cornerRadius: 12)
-
-                if let errorMessage {
-                    BBInlineError(errorMessage)
                 }
-
-                Spacer()
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(20)
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("重命名对话")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -526,7 +665,7 @@ struct RenameConversationSheet: View {
         }
         .tint(Color.bbAccent)
         .presentationSizing(.form)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(isSaving || hasChanges)
     }
 
@@ -591,40 +730,43 @@ struct ChatImportSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("导入格式")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("导入格式")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Picker("导入格式", selection: $format) {
+                            ForEach(Format.allCases) { item in
+                                Text(item.title).tag(item)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(isImporting)
+                    }
+
+                    Text(format.helperText)
                         .font(.bbCaption)
                         .foregroundStyle(Color.bbSubtext)
-                    Picker("导入格式", selection: $format) {
-                        ForEach(Format.allCases) { item in
-                            Text(item.title).tag(item)
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let errorMessage {
+                        BBInlineError(errorMessage)
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(isImporting)
+
+                    BBPrimaryButton(
+                        isImporting ? "正在导入…" : "选择文件并导入",
+                        isLoading: isImporting,
+                        isDisabled: isImporting
+                    ) {
+                        errorMessage = nil
+                        showFilePicker = true
+                    }
                 }
-
-                Text(format.helperText)
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-
-                if let errorMessage {
-                    BBInlineError(errorMessage)
-                }
-
-                BBPrimaryButton(
-                    isImporting ? "正在导入…" : "选择文件并导入",
-                    isLoading: isImporting,
-                    isDisabled: isImporting
-                ) {
-                    errorMessage = nil
-                    showFilePicker = true
-                }
-
-                Spacer()
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(20)
             .navigationTitle("导入聊天记录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -644,7 +786,7 @@ struct ChatImportSheet: View {
         }
         .tint(Color.bbAccent)
         .presentationSizing(.form)
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(isImporting)
     }
 
