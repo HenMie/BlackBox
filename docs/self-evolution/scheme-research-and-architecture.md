@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-12
 - **适用仓库**：`BlackBox`（Rust 生产后端 + SwiftUI iOS 26+ 原生客户端 + Next.js 16 管理员后台 + OpenAPI 三端契约）
-- **核心目标**：系统评估 2025–2026 前沿 AI Agent 全自动软件项目自进化方案，结合本仓库 2026 年 7 月 `docs/magi-goal/spiral-log.md`（695 轮 / 606 提交）的实证复盘，设计并落地一套**防空转、防作弊、可量化、可回滚、可元进化**的多端生产仓库自进化系统——**BlackBox EvoLoop v1.0**。
+- **核心目标**：系统评估 2025–2026 前沿 AI Agent 全自动软件项目自进化方案，结合本仓库 2026 年 7 月 `docs/magi-goal/spiral-log.md`（695 轮 / 606 提交）的实证复盘，设计并落地一套**防空转、防作弊、可量化、可回滚、可元进化**的多端生产仓库自进化系统——**BlackBox EvoLoop v1.1**（Gen 0 首发 v1.0，Gen 13 元进化升级至 v1.1）。
 
 ---
 
@@ -49,9 +49,9 @@
 
 ---
 
-## 3. 综合方案：BlackBox EvoLoop v1.0 架构设计
+## 3. 综合方案：BlackBox EvoLoop v1.1 架构设计
 
-针对 BlackBox（Rust 后端 + SwiftUI iOS + Next.js Admin + OpenAPI 三端契约 + 本地单机 macOS/Docker/Xcode 环境），单一范式均不够完整。**BlackBox EvoLoop v1.0** 将上述 7 条路线中最关键的 5 根支柱融合成一套零第三方 Python 依赖（纯 stdlib）、本地可全自动运行、也可由 Antigravity / Claude Code / Codex CLI 驱动的闭环自进化系统：
+针对 BlackBox（Rust 后端 + SwiftUI iOS + Next.js Admin + OpenAPI 三端契约 + 本地单机 macOS/Docker/Xcode 环境），单一范式均不够完整。**BlackBox EvoLoop v1.1** 将上述 7 条路线中最关键的 5 根支柱融合成一套零第三方 Python 依赖（纯 stdlib）、本地可全自动运行、也可由 Antigravity / Claude Code / Codex CLI 驱动的闭环自进化系统：
 
 ```mermaid
 flowchart TD
@@ -83,35 +83,37 @@ flowchart TD
 
 ### 3.2 不可变评估器与多维适应度函数（Fitness Vector）
 
-核心评估器 `scripts/evolution/evaluate_fitness.py` 受 SHA-256 清单锁保护：普通产品演化代禁止修改 `evaluate_fitness.py`、`scripts/check-ios-contract.sh` 或删除既有断言（触发即判 **REWARD_HACKING → REVERT**）。
+核心校验与编排脚本受 `PROTECTED_VERIFIER_FILES` 的 SHA-256 清单锁保护（`scripts/evolution/evaluate_fitness.py`、`scripts/evolution/invariants.py`、`scripts/evolution/evolve.py`、`scripts/check-ios-contract.sh`）：普通产品演化代禁止修改这 4 个受保护文件或删除既有断言（触发即判 **verifier_tampered → REVERT**）；即使在显式 `--allow-meta` 元进化代，也无条件禁止缩减不变量总数（`invariant_count_shrank`）或按名称删除任何既有硬门禁（`hard_gate_removed`）。
 
 适应度由两部分构成：
 
-1. **硬门禁（Binary Hard Gates — 任一失败即强制 REVERT）**：
+1. **硬门禁（Hard Gates — 任一失败即由 `verify_candidate` 强制 `REVERT`）**：
+   - `invariants_scan`：`python3 scripts/evolution/invariants.py --json`（信息性扫描并计入不变量分；不变量违规回归由 `verify_candidate` 差量拦截）
+   - `ios_contract`：`./scripts/check-ios-contract.sh`（Rust / docs / iOS 三处 OpenAPI 结构一致）
    - `rust_fmt`：`cargo fmt --all --check`
    - `rust_clippy`：`cargo clippy --workspace --all-targets --all-features -- -D warnings`
-   - `rust_test`：Rust workspace 单元测试（显式记录通过/失败/忽略计数，绝不静默掩盖）
-   - `ios_contract`：`./scripts/check-ios-contract.sh`（Rust / docs / iOS 三处 OpenAPI 结构一致）
    - `frontend_lint`：`cd frontend && npm run lint`
    - `frontend_tsc`：`cd frontend && npx tsc --noEmit`
-   - `frontend_test`：`cd frontend && npm test -- --run`
-   - `ios_networking_spm`：`cd ios/Packages/Networking && swift test --skip 'IntegrationTests'`
-   - `evo_harness_test`：`python3 -m unittest discover -s tests/evolution`
-   - `invariants_gate`：`python3 scripts/evolution/invariants.py`（禁止新增任何高危不变量违规）
-   - 里程碑/全量门禁附加：`frontend next build`、`make test-ios`（iPhone 17 + iPad Pro）、`make test-ios-prod`、`make archive-ios` + `make package-ios-ipa`、隔离 PostgreSQL Rust 集成回归测试。
+   - `frontend_vitest`：`cd frontend && npm test -- --run`
+   - `evolution_self_tests`：`python3 -m unittest discover -s tests/evolution -v`
+   - `infra_config_tests`：`python3 -m unittest discover -s tests/infra -v`（Gen 13 元进化晋升为永久硬门禁）
+   - `rust_tests`：`cargo test --manifest-path rust/Cargo.toml --workspace`（`standard`/`full-release`；未配置 `DATABASE_URL` 时显式跳过 1 条 live-Postgres 测试并记录在 `notes`，绝不静默掩盖）
+   - `ios_networking_spm`：`cd ios/Packages/Networking && swift test --skip 'IntegrationTests'`（`standard`/`full-release`）
+   - `full-release` 额外内置门禁：`frontend_build`（`next build`，默认启用 `NEXT_TURBOPACK_EXPERIMENTAL_USE_SYSTEM_TLS_CERTS=1`）、`ios_dev_tests`（`make test-ios`，iPhone 17 + iPad Pro）、`ios_prod_tests`（`make test-ios-prod`）。
+   - 发布级人工/脚本外挂验收补充（不在 `evaluate_fitness.py` 内自动调用）：`ios/Packages/DesignSystem` `swift test`、临时拉起本地 Postgres 的 `make dev-migrate` + 真库 Rust 测试、`make archive-ios` + `make package-ios-ipa` 无签名归档校验。
 
 2. **确定性综合适应度分（0–1000 分，100% 由仓库真实指标计算，可随时重算复核）**：
-   - **硬门禁健康度（300 分）**：所有必需硬门禁全绿得满分；任何失败即总分为 0 且否决。
-   - **机械不变量得分（300 分）**：基于 `scripts/evolution/invariants.py` 对安全、跨层契约、并发/强解包、WCAG 对比度、i18n/死代码、容器/CI 规范的确定性静态与数学核验（无主观打分）。
+   - **硬门禁健康度（300 分）**：按硬门禁通过比例线性计分（`300 × passed_hard_gates / total_hard_gates`），便于基线与演化过程保留可观测梯度；但任何硬门禁失败都会使 `all_hard_gates_passed = false`，并由 `verify_candidate` 直接否决（`REVERT`）。
+   - **机械不变量得分（300 分）**：基于 `scripts/evolution/invariants.py`（当前共 40 项规则）对安全、跨层契约、并发/强解包、WCAG 对比度、i18n/死代码、容器/CI 规范的确定性静态与数学核验（`300 × pass_rate`，无主观打分）。
    - **外部真值缺陷清零度（250 分）**：基于 `evolution/backlog.json` 中 P0（权重 10）、P1（权重 5）、P2（权重 2）已验证闭合率计算（仅当关联验证命令与测试新增均核验通过时才计为 `done`）。
-   - **测试深度与覆盖增量（150 分）**：基于真实测试总数增长（Rust + Frontend Vitest + iOS Networking SPM + iOS XCTest + Evolution Self-Tests）与零回退校验计算。
+   - **测试深度与覆盖增量（150 分）**：基于 `evaluate_fitness.py` 汇总的真实测试通过数平滑缩放（`min(150, 150 × passed / 850)`），只要存在任意失败测试（`total_tests_failed > 0`），该项即归零（`0.0`），并辅以测试通过数不得回退校验。
 
 ### 3.3 防空转与防作弊铁律（Anti-Churn & Anti-Gaming）
 
 | 风险 | 机械拦截规则 |
 |---|---|
-| **Reward Hacking（削弱评估/删测试）** | `verify-candidate` 比对受保护验证文件 SHA-256，校验既有测试通过数不得下降，校验不变量基线违规数不得上升。 |
-| **微文案/a11y 刷单（重演 `spiral-log`）** | 若 `backlog.json` 中仍存在未闭合 P0/P1，禁止提交仅修改 i18n/aria/title 的纯表面改动；若连续 2 轮改动模式重复或适应度增量 `≤ 0`，自动熔断。 |
+| **Reward Hacking（削弱评估/删测试/换门禁）** | `verify_candidate` 比对全部 4 个受保护文件的 SHA-256，校验既有测试通过数不得下降、不变量总数不得缩减、不变量违规数不得上升、既有硬门禁按名称集合不得被移除或替换。 |
+| **微文案刷单与连续失败空转（防重演 `spiral-log`）** | 机械层：`backlog.json` 仍有未闭合 P0/P1 时，`verify_candidate` 拒绝仅改动 `frontend/messages/`（`COSMETIC_ONLY_PATHS`）的纯文案提交，且适应度无净增（无指标提升且无新测试/不变量修复）即 `REVERT`；无人值守循环达到 `max_consecutive_reverts`（默认 **3** 次，见 `evolve.py` 与 `program.md`）自动熔断停机。宪章层（`program.md` + 独立 Critic）：严禁未闭合 P0/P1 时制造无外部真值依据的 `aria-*`/`title` 微调。 |
 | **越界污染非战略面** | 机械禁止修改 `backend/`、`docs/magi-goal/spiral-log.md`、读取/打印 `.env*` 凭据或执行 `git push` / `git tag`。 |
 | **上下文腐烂与自我偏袒** | 每代任务通过独立新鲜上下文子代理或 CLI 进程执行；实现完成后由独立对抗评审子代理审查 diff，再过不可变脚本门禁。 |
 | **日志膨胀** | 使用紧凑结构化 `evolution/ledger.jsonl` + `evolution/results.tsv`，单行记录每代摘要，替代 1.94 MB 散文流水账。 |
@@ -143,7 +145,9 @@ scripts/evolution/
   evaluate_fitness.py                   # 不可变硬门禁 + 适应度向量评估器
   evolve.py                             # 全自动自进化编排引擎（支持 worktree + 多 CLI 后端）
 tests/evolution/
-  test_evolution_harness.py             # 端到端自测（覆盖 KEEP / REVERT / 防作弊 / 停机收敛）
+  test_evolution_harness.py             # 端到端自测（覆盖 KEEP / REVERT / 防作弊 / 单调棘轮 / 正反不变量）
+tests/infra/
+  test_infra_config.py                  # E2E / Docker / Nginx / Compose / CI 静态与契约回归测试
 ```
 
 ### 日常与无人值守命令

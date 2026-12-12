@@ -5,7 +5,7 @@
 ## Seed Lessons (Baseline Gen 0 — 2026-12-12)
 
 ### L-001: Why July 2026's `MAGI Spiral` Devolved into Churn
-- **Observed**: `docs/magi-goal/spiral-log.md` ran 695 cycles (606 commits in 6 days), of which 87.9% were consumer-web UI cycles and 68.6% were `aria-*`/`title`/`label`/copy micro-tweaks—nearly all later deleted on 2026-12-11—while 41 real P0/P1 full-stack, security, and iOS bugs survived untouched.
+- **Observed**: `docs/magi-goal/spiral-log.md` ran 695 cycles (606 commits in 6 days), of which 87.9% were consumer-web UI cycles and 68.6% were `aria-*`/`title`/`label`/copy micro-tweaks—nearly all later deleted on 2026-12-11—while 41 real defects (10 P0, 23 P1, 8 P2) across Rust, iOS, Web Admin, and Infra survived untouched.
 - **Rule**: Never allow cosmetic micro-cycles while P0/P1 defects exist; ground every backlog item in external evidence (cross-layer schema/runtime diff, static invariant violation, live test failure, or security audit).
 
 ### L-002: Mocked Frontend Tests Hide Cross-Layer Contract Failures
