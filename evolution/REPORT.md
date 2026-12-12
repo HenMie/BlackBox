@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T09:10:08+08:00`
-- **Generations Logged**: `13` (`BASELINE`: 1, `KEEP`: 12, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`952.33`** / `1000.00` (**`+659.20`**)
-- **Mechanical Invariants**: **`32/34`** passing (`P0=0`, `P1=2`, `P2=0`)
-- **Backlog Closure**: **`12/13`** verified closed (1 remaining)
+- **Generated**: `2026-12-12T09:28:13+08:00`
+- **Generations Logged**: `14` (`BASELINE`: 1, `KEEP`: 12, `META`: 1, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`986.67`** / `1000.00` (**`+693.54`**)
+- **Mechanical Invariants**: **`40/40`** passing (`P0=0`, `P1=0`, `P2=0`)
+- **Backlog Closure**: **`13/13`** verified closed (0 remaining)
 
 ## Generation Ledger
 
@@ -23,6 +23,7 @@
 | 10 | `EVO-WEB-01` | `web-admin-ops` | **KEEP** | 837.32 | +24.79 | 24/34 | 801 | `0e0b66a7` | Formatted Admin Error Logs dates as RFC3339 UTC bounds with rollover & inverted-range checks; validated Admin Audit Logs admin_id UUIDs with row click-to-filter/copy & model_preset.decrypt i18n; preserved provider & preset is_valid on non-connection edits and added explicit base_url & capability null clearing across Rust admin_model_providers.rs and ModelProvidersWorkspace plus positive-integer max_output_tokens validation (Critic PASS first-shot; 801 standard tests passed, 0 P0 invariants failing). |
 | 11 | `EVO-WEB-02` | `web-admin-ops` | **KEEP** | 895.04 | +57.72 | 27/34 | 829 | `533d116e` | Hardened logoutAllSessions with 401 refresh, sessionEpoch isolation & fallback refresh revocation; hardened cross-tab token refresh with SecurityError-safe Web Locks, superseded retry & JWT sub guard; added ModelProvidersWorkspace registerSessionReset, decrypt/import sessionGeneration guards & presetsLoading/Error forwarding; unified isHindsightHealthy; pruned dead exports & all 6 orphan i18n keys (Critic REJECT->PASS; Vitest 158/158, Next.js build exit 0, 4/4 Web Admin invariants PASS). |
 | 12 | `EVO-INFRA-01` | `infra-e2e-ci` | **KEEP** | 952.33 | +57.29 | 32/34 | 829 | `904b189e` | Fixed Playwright make target (dev-api), strict-mode table locator & unmaskable cleanup try/catch, and global regex replace; trimmed .dockerignore context; added ESLint + tsc + infra unit tests to CI; hardened non-root Dockerfile + production blackbox-storage-init bind-mount ownership init, Nginx security headers/dynamic resolver/WebSocket map & trailing-slash stripping, loopback-only docker-compose.dev.yml ports, and updated frontend/README.md & scripts/AGENTS.md (Critic REJECT->PASS; 32/34 invariants, 5/5 infra invariants PASS, 12/12 tests/infra PASS). |
+| 13 | `EVO-META-01` | `meta-harness` | **META** | 986.67 | +34.34 | 40/40 | 849 | `bc59fd01` | Calibrated 2 Rust scanners with multiline/raw-string-safe comment stripping and numeric limit checks, promoted 6 Wave 1-3 Critic catches to 40/40 permanent invariants, wired tests/infra (12 tests) as a permanent hard gate in evaluate_fitness.py, protected all 4 harness/verifier files, and enforced unconditional invariant-count & hard-gate name-set monotonic ratchets (Critic REJECT->PASS across 2 rounds; 40/40 invariants PASS, 849/849 standard tests, 13/13 backlog closed). |
 
 ## Backlog Status
 
@@ -40,7 +41,7 @@
 | `EVO-WEB-01` | `P0` | `web-admin-ops` | **done** | 10 | `0e0b66a7` | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
 | `EVO-WEB-02` | `P1` | `web-admin-ops` | **done** | 11 | `533d116e` | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
 | `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **done** | 12 | `904b189e` | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
-| `EVO-META-01` | `P1` | `meta-harness` | **open** | - | - | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
+| `EVO-META-01` | `P1` | `meta-harness` | **done** | 13 | `bc59fd01` | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
 
 ## Current Invariant Matrix
 
@@ -58,11 +59,13 @@
 | **PASS** | `P0` | `rust-security` | `security.rust_legacy_preset_decrypt_audited` | POST /admin/model-presets/{id}/decrypt writes an admin audit log row |
 | **PASS** | `P0` | `rust-reliability` | `reliability.rust_backup_cron_lock_deterministic` | Daily backup cron lock key is deterministic per target_date (never timestamp_millis()) |
 | **PASS** | `P0` | `rust-security` | `reliability.rust_hindsight_timeouts_and_path_safety` | Hindsight client configures timeouts & bounded operation wait; memory routes reject dot/slash resource_id |
-| **FAIL** | `P1` | `rust-reliability` | `reliability.rust_chat_import_body_limit` | POST /conversations/{id}/import overrides Axum 2 MiB DefaultBodyLimit to match 50 MiB limit |
+| **PASS** | `P1` | `rust-reliability` | `reliability.rust_chat_import_body_limit` | POST /conversations/{id}/import overrides Axum 2 MiB DefaultBodyLimit to match 50 MiB limit |
 | **PASS** | `P1` | `rust-reliability` | `reliability.rust_sse_decoder_bounded` | provider-gateway SseDecoder uses a finite byte bound instead of NonZeroUsize::MAX |
 | **PASS** | `P1` | `rust-reliability` | `security.rust_error_sanitizes_db_redis` | ApiError From<sqlx::Error>/From<RedisError> never leaks raw driver internals in HTTP responses |
-| **FAIL** | `P1` | `rust-reliability` | `reliability.rust_restore_hindsight_and_bomb_cap` | Async /data/restore imports Hindsight banks and restore_archive enforces decompression limits |
+| **PASS** | `P1` | `rust-reliability` | `reliability.rust_restore_hindsight_and_bomb_cap` | Async /data/restore imports Hindsight banks and restore_archive enforces decompression limits |
 | **PASS** | `P2` | `rust-reliability` | `reliability.rust_no_dead_memory_rag_dir` | Dead empty directory rust/crates/memory-rag is removed |
+| **PASS** | `P1` | `rust-security` | `security.rust_auth_bark_url_double_option_clear` | PATCH /auth/me distinguishes omitted vs explicit null bark_url via serde(default, deserialize_with) and writes bark_url = NULL |
+| **PASS** | `P1` | `rust-reliability` | `reliability.rust_provider_capability_null_removal` | Admin provider update supports explicit null base_url clear (serde + SQL) and removes Value::Null capability overrides |
 | **PASS** | `P0` | `ios-core` | `ios.usage_view_state_retention` | UsageView retains UsageStore via @State (never recreated on parent re-render) |
 | **PASS** | `P0` | `ios-core` | `ios.chat_tree_cycle_guard` | ChatTree.activePath guards against parent reference cycles |
 | **PASS** | `P0` | `ios-core` | `ios.bark_clear_explicit_null` | BlackBoxClient.updateMe supports explicit JSON null for clearing bark_url |
@@ -71,6 +74,8 @@
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.bbavatar_wcag_aa_contrast` | BBAvatar fallback initials achieve >= 4.5:1 WCAG AA contrast on bbBackground and bbCard (light & dark) |
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.social_acceptance_month_picker_synced` | SocialAcceptanceTests uses pickerWheels matching DiaryListView month selector |
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.fullscreen_image_accessibility` | FullscreenImageView respects Reduce Transparency (visible close control) and Reduce Motion |
+| **PASS** | `P0` | `ios-core` | `ios.chat_store_cancel_fallback_no_self_cancel` | ChatStore clears cancelFallbackTask inside Task before reconcileCancelledRun, clears activeRun before refresh, and drains queued sends after refresh |
+| **PASS** | `P1` | `ios-core` | `ios.discover_no_self_cancelling_deeplink_task` | DiscoverView consumes pendingDeepLink via .onChange(of: ..., initial: true) instead of self-cancelling .task(id: appState.pendingDeepLink) |
 | **PASS** | `P0` | `web-admin-ops` | `web.error_logs_rfc3339_date_filter` | Admin Error Logs date filter converts YYYY-MM-DD inputs into RFC3339 UTC bounds for Rust DateTime<Utc> |
 | **PASS** | `P1` | `web-admin-ops` | `web.model_providers_session_reset` | ModelProvidersWorkspace registers registerSessionReset to isolate secrets & drafts across admin sessions |
 | **PASS** | `P1` | `web-admin-ops` | `web.logout_all_handles_expired_access_token` | logoutAllSessions retries on 401 refresh or falls back to refresh-token revocation instead of silently succeeding |
@@ -80,3 +85,5 @@
 | **PASS** | `P1` | `infra-e2e-ci` | `infra.ci_frontend_lint_and_typecheck` | CI test-frontend job executes both ESLint (npm run lint) and TypeScript check (tsc --noEmit) |
 | **PASS** | `P2` | `infra-e2e-ci` | `infra.nginx_security_headers` | nginx.conf configures server_tokens off and core HTTP security headers |
 | **PASS** | `P2` | `infra-e2e-ci` | `infra.compose_dev_loopback_ports` | docker-compose.dev.yml binds dev infra ports exclusively to 127.0.0.1 |
+| **PASS** | `P1` | `web-admin-ops` | `web.cross_tab_locks_security_error_fallback` | Web Admin guards navigator.locks against SecurityError without swallowing task errors and fences logoutAllSessions by sessionEpoch |
+| **PASS** | `P1` | `infra-e2e-ci` | `infra.compose_prod_storage_init_for_non_root` | Non-root Dockerfile USER blackbox (web-runtime & rust-runtime) is paired with production blackbox-storage-init chown init and service dependencies |

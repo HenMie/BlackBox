@@ -278,9 +278,9 @@
         "python3 -m unittest discover -s tests/evolution -v",
         "python3 scripts/evolution/evolve.py evaluate --profile standard"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 13,
+      "commit_sha": "bc59fd01"
     }
   ]
 }
