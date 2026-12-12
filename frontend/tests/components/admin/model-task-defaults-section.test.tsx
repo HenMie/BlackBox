@@ -273,4 +273,31 @@ describe("ModelTaskDefaultsSection", () => {
     expect(alert).toHaveAccessibleDescription("admin default denied");
     expect(alert).toHaveAttribute("aria-live", "assertive");
   });
+
+  it("shows loading skeletons instead of empty preset warnings while presets are loading", () => {
+    render(
+      <ModelTaskDefaultsSection
+        presets={[]}
+        presetsVersion={0}
+        presetsLoading={true}
+      />,
+    );
+
+    expect(screen.queryByText("noMatchingPresets")).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  });
+
+  it("surfaces presetsError inline and suppresses misleading empty-preset copy", () => {
+    render(
+      <ModelTaskDefaultsSection
+        presets={[]}
+        presetsVersion={0}
+        presetsError="admin preset registry unavailable"
+      />,
+    );
+
+    const alert = screen.getByRole("alert", { name: "defaultLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("admin preset registry unavailable");
+    expect(screen.queryByText("noMatchingPresets")).not.toBeInTheDocument();
+  });
 });

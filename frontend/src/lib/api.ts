@@ -1,10 +1,12 @@
 import {
-  clearTokens,
+  clearTokensForSession,
   getAccessToken,
   getRefreshToken,
+  parseJwtSubject,
   setRefreshedTokens,
 } from "./auth";
 import {
+  AuthSessionChangedError,
   assertSessionEpoch,
   getSessionEpoch,
 } from "./session-reset";
@@ -56,6 +58,49 @@ interface FetchOptions extends RequestInit {
 
 export type RefreshStatus = "success" | "invalid" | "network" | "superseded";
 
+const CROSS_TAB_REFRESH_LOCK = "blackbox_auth_refresh";
+
+async function withCrossTabRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  let lockManager: LockManager | undefined;
+  try {
+    if (typeof navigator !== "undefined") {
+      lockManager = navigator.locks;
+    }
+  } catch {
+    lockManager = undefined;
+  }
+
+  if (!lockManager || typeof lockManager.request !== "function") {
+    return task();
+  }
+
+  let entered = false;
+  try {
+    return await lockManager.request(CROSS_TAB_REFRESH_LOCK, () => {
+      entered = true;
+      return task();
+    });
+  } catch (error) {
+    if (entered) {
+      throw error;
+    }
+    return task();
+  }
+}
+
+function hasConflictingSessionSubject(
+  previousToken: string | null,
+  candidateToken: string,
+): boolean {
+  const previousSubject = parseJwtSubject(previousToken);
+  const candidateSubject = parseJwtSubject(candidateToken);
+  return Boolean(
+    previousSubject &&
+      candidateSubject &&
+      previousSubject !== candidateSubject,
+  );
+}
+
 let refreshRequest: {
   epoch: number;
   refreshToken: string | null;
@@ -87,50 +132,58 @@ async function doRefresh(
   requestEpoch: number,
   refreshToken: string | null,
 ): Promise<RefreshStatus> {
-  if (!refreshToken) {
-    clearTokens();
-    return "invalid";
-  }
-
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/v1/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-  } catch {
+  return withCrossTabRefreshLock(async () => {
     if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
       return "superseded";
     }
-    return "network";
-  }
 
-  if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
-    return "superseded";
-  }
+    if (!refreshToken) {
+      return clearTokensForSession(requestEpoch, { refreshToken })
+        ? "invalid"
+        : "superseded";
+    }
 
-  if (res.status === 401) {
-    clearTokens();
-    return "invalid";
-  }
-  if (!res.ok) {
-    const message = await getErrorMessage(res);
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    } catch {
+      if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
+        return "superseded";
+      }
+      return "network";
+    }
+
     if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
       return "superseded";
     }
-    throw new ApiError(res.status, message);
-  }
 
-  const data = await res.json();
-  return setRefreshedTokens(
-    data.access_token,
-    data.refresh_token,
-    requestEpoch,
-    refreshToken,
-  )
-    ? "success"
-    : "superseded";
+    if (res.status === 401) {
+      return clearTokensForSession(requestEpoch, { refreshToken })
+        ? "invalid"
+        : "superseded";
+    }
+    if (!res.ok) {
+      const message = await getErrorMessage(res);
+      if (getSessionEpoch() !== requestEpoch || getRefreshToken() !== refreshToken) {
+        return "superseded";
+      }
+      throw new ApiError(res.status, message);
+    }
+
+    const data = await res.json();
+    return setRefreshedTokens(
+      data.access_token,
+      data.refresh_token,
+      requestEpoch,
+      refreshToken,
+    )
+      ? "success"
+      : "superseded";
+  });
 }
 
 function buildHeaders(fetchOptions: RequestInit, skipAuth?: boolean) {
@@ -150,12 +203,33 @@ function buildHeaders(fetchOptions: RequestInit, skipAuth?: boolean) {
   return headers;
 }
 
+async function retryWithAccessToken(
+  path: string,
+  fetchOptions: RequestInit,
+  headers: Headers,
+  requestEpoch: number,
+  token: string,
+): Promise<{ response: Response; epoch: number }> {
+  headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
+  assertSessionEpoch(requestEpoch);
+  if (res.status === 401) {
+    const cleared = clearTokensForSession(requestEpoch, { accessToken: token });
+    return {
+      response: res,
+      epoch: cleared ? getSessionEpoch() : requestEpoch,
+    };
+  }
+  return { response: res, epoch: requestEpoch };
+}
+
 async function executeRequest(
   path: string,
   options: FetchOptions = {}
-): Promise<Response> {
+): Promise<{ response: Response; epoch: number | null }> {
   const { skipAuth, ...fetchOptions } = options;
   const requestEpoch = skipAuth ? null : getSessionEpoch();
+  let usedAccessToken = skipAuth ? null : getAccessToken();
   const headers = buildHeaders(fetchOptions, skipAuth);
 
   let res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
@@ -164,31 +238,75 @@ async function executeRequest(
   }
 
   if (res.status === 401 && !skipAuth) {
+    const latestAccessToken = getAccessToken();
+    if (latestAccessToken && latestAccessToken !== usedAccessToken) {
+      if (hasConflictingSessionSubject(usedAccessToken, latestAccessToken)) {
+        throw new AuthSessionChangedError();
+      }
+      headers.set("Authorization", `Bearer ${latestAccessToken}`);
+      res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
+      assertSessionEpoch(requestEpoch!);
+      if (res.status !== 401) {
+        return { response: res, epoch: requestEpoch };
+      }
+      usedAccessToken = latestAccessToken;
+    }
+
     const refreshStatus = await refreshTokens();
     if (refreshStatus === "superseded") {
       assertSessionEpoch(requestEpoch!);
+      const updatedToken = getAccessToken();
+      if (updatedToken && updatedToken !== usedAccessToken) {
+        if (hasConflictingSessionSubject(usedAccessToken, updatedToken)) {
+          throw new AuthSessionChangedError();
+        }
+        return retryWithAccessToken(
+          path,
+          fetchOptions,
+          headers,
+          requestEpoch!,
+          updatedToken,
+        );
+      }
+      return { response: res, epoch: requestEpoch };
     }
     if (refreshStatus === "success") {
       assertSessionEpoch(requestEpoch!);
       const newToken = getAccessToken();
       if (newToken) {
-        headers.set("Authorization", `Bearer ${newToken}`);
+        return retryWithAccessToken(
+          path,
+          fetchOptions,
+          headers,
+          requestEpoch!,
+          newToken,
+        );
       }
       res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
       assertSessionEpoch(requestEpoch!);
       if (res.status === 401) {
-        clearTokens();
-        return res;
+        const cleared = clearTokensForSession(requestEpoch!, {
+          accessToken: null,
+        });
+        return {
+          response: res,
+          epoch: cleared ? getSessionEpoch() : requestEpoch,
+        };
       }
-      return res;
+      return { response: res, epoch: requestEpoch };
     }
-    if (refreshStatus === "invalid") return res;
+    if (refreshStatus === "invalid") {
+      if (getAccessToken()) {
+        assertSessionEpoch(requestEpoch!);
+      }
+      return { response: res, epoch: getSessionEpoch() };
+    }
   }
 
   if (requestEpoch !== null) {
     assertSessionEpoch(requestEpoch);
   }
-  return res;
+  return { response: res, epoch: requestEpoch };
 }
 
 async function getErrorMessage(res: Response) {
@@ -243,24 +361,13 @@ export async function apiBlob(
   options: FetchOptions = {}
 ): Promise<Blob> {
   const { skipAuth, ...fetchOptions } = options;
-  const requestEpoch = skipAuth ? null : getSessionEpoch();
-  const res = await executeRequest(path, { ...fetchOptions, skipAuth });
-  const okRes = await ensureOkResponse(path, fetchOptions, res, requestEpoch);
+  const { response: res, epoch } = await executeRequest(path, { ...fetchOptions, skipAuth });
+  const okRes = await ensureOkResponse(path, fetchOptions, res, epoch);
   const blob = await okRes.blob();
-  if (requestEpoch !== null) {
-    assertSessionEpoch(requestEpoch);
+  if (epoch !== null) {
+    assertSessionEpoch(epoch);
   }
   return blob;
-}
-
-export async function apiResponse(
-  path: string,
-  options: FetchOptions = {},
-): Promise<Response> {
-  const { skipAuth, ...fetchOptions } = options;
-  const requestEpoch = skipAuth ? null : getSessionEpoch();
-  const response = await executeRequest(path, { ...fetchOptions, skipAuth });
-  return ensureOkResponse(path, fetchOptions, response, requestEpoch);
 }
 
 export async function api<T = unknown>(
@@ -268,17 +375,16 @@ export async function api<T = unknown>(
   options: FetchOptions = {}
 ): Promise<T> {
   const { skipAuth, ...fetchOptions } = options;
-  const requestEpoch = skipAuth ? null : getSessionEpoch();
-  const res = await executeRequest(path, { ...fetchOptions, skipAuth });
-  const okRes = await ensureOkResponse(path, fetchOptions, res, requestEpoch);
+  const { response: res, epoch } = await executeRequest(path, { ...fetchOptions, skipAuth });
+  const okRes = await ensureOkResponse(path, fetchOptions, res, epoch);
 
   if (okRes.status === 204) {
     return undefined as T;
   }
 
   const data = await okRes.json();
-  if (requestEpoch !== null) {
-    assertSessionEpoch(requestEpoch);
+  if (epoch !== null) {
+    assertSessionEpoch(epoch);
   }
   return data;
 }

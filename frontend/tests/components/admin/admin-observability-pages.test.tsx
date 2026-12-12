@@ -478,8 +478,18 @@ describe("Admin observability pages", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("admin.errorTable.invalidDateRange");
     expect(startInput).toHaveAttribute("aria-invalid", "true");
     expect(endInput).toHaveAttribute("aria-invalid", "true");
+    expect(startInput).toHaveAttribute(
+      "aria-describedby",
+      "error-logs-date-range-error",
+    );
+    expect(endInput).toHaveAttribute(
+      "aria-describedby",
+      "error-logs-date-range-error",
+    );
 
     fireEvent.change(endInput, { target: { value: "2026-03-21" } });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(startInput).not.toHaveAttribute("aria-describedby");
+    expect(endInput).not.toHaveAttribute("aria-describedby");
   });
 });

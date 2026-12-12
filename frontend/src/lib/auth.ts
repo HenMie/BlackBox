@@ -1,3 +1,4 @@
+import { api } from "@/lib/api";
 import { advanceSessionEpoch, getSessionEpoch } from "@/lib/session-reset";
 
 const TOKEN_KEY = "blackbox_access_token";
@@ -58,6 +59,29 @@ export function clearTokens() {
   emitAuthStateChanged();
 }
 
+export function clearTokensForSession(
+  expectedEpoch: number,
+  expected: { accessToken?: string | null; refreshToken?: string | null } = {},
+): boolean {
+  if (typeof window === "undefined" || getSessionEpoch() !== expectedEpoch) {
+    return false;
+  }
+  if (
+    expected.refreshToken !== undefined &&
+    getRefreshToken() !== expected.refreshToken
+  ) {
+    return false;
+  }
+  if (
+    expected.accessToken !== undefined &&
+    getAccessToken() !== expected.accessToken
+  ) {
+    return false;
+  }
+  clearTokens();
+  return true;
+}
+
 export function isAuthenticated(): boolean {
   return !!getAccessToken();
 }
@@ -111,21 +135,32 @@ export async function logoutSession(): Promise<void> {
 }
 
 export async function logoutAllSessions(): Promise<void> {
-  const accessToken = getAccessToken();
-  const refreshToken = getRefreshToken();
-  if (accessToken) {
-    try {
-      await fetch(`${API_BASE}/v1/auth/logout-all`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-    } catch {
-      await revokeRefreshToken(refreshToken);
-    }
-  } else {
-    await revokeRefreshToken(refreshToken);
+  const sessionEpoch = getSessionEpoch();
+  const initialAccessToken = getAccessToken();
+  const initialRefreshToken = getRefreshToken();
+
+  if (!initialAccessToken && !initialRefreshToken) {
+    clearTokensForSession(sessionEpoch);
+    return;
   }
-  clearTokens();
+
+  let logoutError: unknown = null;
+  try {
+    await api<void>("/v1/auth/logout-all", { method: "POST" });
+  } catch (error) {
+    logoutError = error;
+    const fallbackRefreshToken =
+      getSessionEpoch() === sessionEpoch
+        ? (getRefreshToken() ?? initialRefreshToken)
+        : initialRefreshToken;
+    await revokeRefreshToken(fallbackRefreshToken);
+  } finally {
+    clearTokensForSession(sessionEpoch);
+  }
+
+  if (logoutError) {
+    throw logoutError;
+  }
 }
 
 export function onAuthStateChanged(listener: () => void): () => void {
@@ -150,6 +185,16 @@ export function onAuthStateChanged(listener: () => void): () => void {
   };
 }
 
+export function parseJwtSubject(token: string | null): string | null {
+  if (!token || token.split(".").length < 2) return null;
+  try {
+    const subject = decodeTokenPayload(token).sub;
+    return typeof subject === "string" ? subject : null;
+  } catch {
+    return null;
+  }
+}
+
 function readTokenSubject(token: string | null) {
   if (!token) return null;
   try {
@@ -167,7 +212,11 @@ export function getSessionSubject() {
 
 function isCrossTabIdentityChange(event: StorageEvent) {
   if (event.key === null) return true;
-  if (event.key !== TOKEN_KEY || event.oldValue === event.newValue) return false;
+  if (event.oldValue === event.newValue) return false;
+  if (event.key === REFRESH_KEY) {
+    return event.newValue === null && !getAccessToken();
+  }
+  if (event.key !== TOKEN_KEY) return false;
   const previousSubject = readTokenSubject(event.oldValue);
   const nextSubject = readTokenSubject(event.newValue);
   return !previousSubject || !nextSubject || previousSubject !== nextSubject;

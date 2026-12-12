@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import {
   LayoutDashboard,
   Users,
@@ -94,10 +95,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     setLoggingOut(true);
     try {
       await logoutAllSessions();
-      setLogoutAllOpen(false);
-      router.replace("/auth/login");
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : tc("error"),
+      );
     } finally {
+      setLogoutAllOpen(false);
       setLoggingOut(false);
+      router.replace("/auth/login");
     }
   };
 

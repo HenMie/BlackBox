@@ -391,4 +391,353 @@ describe("api", () => {
     const result = await api("/v1/delete-something", { method: "DELETE" });
     expect(result).toBeUndefined();
   });
+
+  it("retries with the updated token without logging out when another tab supersedes refresh for the same session", async () => {
+    const makeJwt = (sub: string, version: number) =>
+      `header.${btoa(JSON.stringify({ sub, version }))}.signature`;
+    const initialAccess = makeJwt("admin-a", 1);
+    const rotatedAccess = makeJwt("admin-a", 2);
+
+    setTokens(initialAccess, "refresh-1");
+
+    let resolveRefresh!: (response: Response) => void;
+    const pendingRefresh = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Token expired" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockReturnValueOnce(pendingRefresh)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const request = api<{ ok: boolean }>("/v1/protected");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+
+    // Simulate Tab B rotating tokens for the same account while Tab A's refresh is in flight.
+    localStorage.setItem("blackbox_access_token", rotatedAccess);
+    localStorage.setItem("blackbox_refresh_token", "refresh-2");
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "blackbox_access_token",
+        oldValue: initialAccess,
+        newValue: rotatedAccess,
+      }),
+    );
+
+    // Tab A's stale refresh returns 401 because refresh-1 was already rotated by Tab B.
+    resolveRefresh(
+      new Response(JSON.stringify({ detail: "Refresh token has been revoked" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await expect(request).resolves.toEqual({ ok: true });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    const retryHeaders = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
+      .calls[2][1].headers as Headers;
+    expect(retryHeaders.get("Authorization")).toBe(`Bearer ${rotatedAccess}`);
+    expect(localStorage.getItem("blackbox_access_token")).toBe(rotatedAccess);
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("refresh-2");
+  });
+
+  it("reuses a token already rotated by another tab while the initial request was in flight", async () => {
+    const makeJwt = (sub: string, version: number) =>
+      `header.${btoa(JSON.stringify({ sub, version }))}.signature`;
+    const initialAccess = makeJwt("admin-a", 1);
+    const rotatedAccess = makeJwt("admin-a", 2);
+
+    setTokens(initialAccess, "refresh-1");
+
+    let resolveInitial!: (response: Response) => void;
+    const pendingInitial = new Promise<Response>((resolve) => {
+      resolveInitial = resolve;
+    });
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(pendingInitial)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ reused: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const request = api<{ reused: boolean }>("/v1/protected");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+
+    localStorage.setItem("blackbox_access_token", rotatedAccess);
+    localStorage.setItem("blackbox_refresh_token", "refresh-2");
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "blackbox_access_token",
+        oldValue: initialAccess,
+        newValue: rotatedAccess,
+      }),
+    );
+
+    resolveInitial(new Response(null, { status: 401 }));
+
+    await expect(request).resolves.toEqual({ reused: true });
+    // No redundant /v1/auth/refresh call was made.
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[1][0]).toBe(
+      "/api/v1/protected",
+    );
+    const retryHeaders = (globalThis.fetch as ReturnType<typeof vi.fn>).mock
+      .calls[1][1].headers as Headers;
+    expect(retryHeaders.get("Authorization")).toBe(`Bearer ${rotatedAccess}`);
+  });
+
+  it("does not clear tokens when a cross-tab Web Lock observes an already-rotated refresh token", async () => {
+    const makeJwt = (sub: string, version: number) =>
+      `header.${btoa(JSON.stringify({ sub, version }))}.signature`;
+    const initialAccess = makeJwt("admin-a", 1);
+    const rotatedAccess = makeJwt("admin-a", 2);
+
+    setTokens(initialAccess, "refresh-1");
+
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const lockRequest = vi.fn(
+      async (_name: string, callback: () => Promise<unknown>) => {
+        // Another tab held the lock and finished rotating tokens before releasing it.
+        localStorage.setItem("blackbox_access_token", rotatedAccess);
+        localStorage.setItem("blackbox_refresh_token", "refresh-2");
+        return callback();
+      },
+    );
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request: lockRequest },
+    });
+
+    try {
+      (globalThis.fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ unlocked: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+
+      await expect(api<{ unlocked: boolean }>("/v1/protected")).resolves.toEqual({
+        unlocked: true,
+      });
+
+      expect(lockRequest).toHaveBeenCalledWith(
+        "blackbox_auth_refresh",
+        expect.any(Function),
+      );
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      expect(localStorage.getItem("blackbox_access_token")).toBe(rotatedAccess);
+      expect(localStorage.getItem("blackbox_refresh_token")).toBe("refresh-2");
+    } finally {
+      if (originalLocks) {
+        Object.defineProperty(navigator, "locks", originalLocks);
+      } else {
+        delete (navigator as { locks?: unknown }).locks;
+      }
+    }
+  });
+
+  it("clears tokens and throws ApiError(401) when refresh is genuinely invalid for the current session", async () => {
+    setTokens("expired-access", "revoked-refresh");
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Session revoked" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    await expect(api("/v1/protected")).rejects.toMatchObject({
+      status: 401,
+      message: "Unauthorized",
+    });
+    expect(localStorage.getItem("blackbox_access_token")).toBeNull();
+    expect(localStorage.getItem("blackbox_refresh_token")).toBeNull();
+  });
+
+  it("does not clear newer tokens rotated by another tab while a retry request returns 401", async () => {
+    const makeJwt = (sub: string, version: number) =>
+      `header.${btoa(JSON.stringify({ sub, version }))}.signature`;
+    const access1 = makeJwt("admin-a", 1);
+    const access2 = makeJwt("admin-a", 2);
+    const access3 = makeJwt("admin-a", 3);
+
+    setTokens(access1, "refresh-1");
+
+    let resolveRetry!: (response: Response) => void;
+    const pendingRetry = new Promise<Response>((resolve) => {
+      resolveRetry = resolve;
+    });
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ access_token: access2, refresh_token: "refresh-2" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockReturnValueOnce(pendingRetry);
+
+    const request = api("/v1/protected");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+
+    localStorage.setItem("blackbox_access_token", access3);
+    localStorage.setItem("blackbox_refresh_token", "refresh-3");
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "blackbox_access_token",
+        oldValue: access2,
+        newValue: access3,
+      }),
+    );
+
+    resolveRetry(
+      new Response(JSON.stringify({ detail: "Stale token" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    await expect(request).rejects.toMatchObject({
+      status: 401,
+      message: "Stale token",
+    });
+    expect(localStorage.getItem("blackbox_access_token")).toBe(access3);
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("refresh-3");
+  });
+
+  it("falls back cleanly when navigator.locks.request rejects with SecurityError before entering the task", async () => {
+    setTokens("expired-access", "valid-refresh");
+
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const lockRequest = vi.fn().mockRejectedValueOnce(
+      new DOMException("Lock request is not allowed in this context", "SecurityError"),
+    );
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request: lockRequest },
+    });
+
+    try {
+      (globalThis.fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              access_token: "fallback-access",
+              refresh_token: "fallback-refresh",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+
+      await expect(api<{ ok: boolean }>("/v1/protected")).resolves.toEqual({
+        ok: true,
+      });
+      expect(lockRequest).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+      expect(localStorage.getItem("blackbox_access_token")).toBe("fallback-access");
+    } finally {
+      if (originalLocks) {
+        Object.defineProperty(navigator, "locks", originalLocks);
+      } else {
+        delete (navigator as { locks?: unknown }).locks;
+      }
+    }
+  });
+
+  it("does not retry refresh twice when the refresh task throws inside navigator.locks", async () => {
+    setTokens("expired-access", "valid-refresh");
+
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const lockRequest = vi.fn(
+      async (_name: string, callback: () => Promise<unknown>) => callback(),
+    );
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request: lockRequest },
+    });
+
+    try {
+      (globalThis.fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ detail: "refresh backend down" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+
+      await expect(api("/v1/protected")).rejects.toMatchObject({
+        status: 503,
+        message: "refresh backend down",
+      });
+      expect(lockRequest).toHaveBeenCalledTimes(1);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      if (originalLocks) {
+        Object.defineProperty(navigator, "locks", originalLocks);
+      } else {
+        delete (navigator as { locks?: unknown }).locks;
+      }
+    }
+  });
+
+  it("refuses to reuse a newly stored token belonging to a conflicting JWT subject before storage events arrive", async () => {
+    const makeJwt = (sub: string) =>
+      `header.${btoa(JSON.stringify({ sub }))}.signature`;
+    const adminAAccess = makeJwt("admin-a");
+    const adminBAccess = makeJwt("admin-b");
+
+    setTokens(adminAAccess, "admin-a-refresh");
+
+    let resolveInitial!: (response: Response) => void;
+    const pendingInitial = new Promise<Response>((resolve) => {
+      resolveInitial = resolve;
+    });
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockReturnValueOnce(pendingInitial);
+
+    const request = api("/v1/protected");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+
+    // Overwrite storage directly without dispatching StorageEvent yet.
+    localStorage.setItem("blackbox_access_token", adminBAccess);
+    localStorage.setItem("blackbox_refresh_token", "admin-b-refresh");
+
+    resolveInitial(new Response(null, { status: 401 }));
+
+    await expect(request).rejects.toThrow("Authenticated session changed");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("blackbox_access_token")).toBe(adminBAccess);
+    expect(localStorage.getItem("blackbox_refresh_token")).toBe("admin-b-refresh");
+  });
 });

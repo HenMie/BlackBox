@@ -7,6 +7,13 @@ const guardMock = vi.fn();
 const replaceMock = vi.fn();
 const logoutSessionMock = vi.fn();
 const logoutAllSessionsMock = vi.fn();
+const toastErrorMock = vi.fn();
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: (...args: unknown[]) => toastErrorMock(...args),
+  },
+}));
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
@@ -40,6 +47,7 @@ describe("AdminLayout", () => {
     replaceMock.mockReset();
     logoutSessionMock.mockReset().mockResolvedValue(undefined);
     logoutAllSessionsMock.mockReset().mockResolvedValue(undefined);
+    toastErrorMock.mockReset();
   });
 
   it("renders shell navigation with theme, locale, skip link, and logout controls", () => {
@@ -116,6 +124,28 @@ describe("AdminLayout", () => {
 
     await waitFor(() => {
       expect(logoutAllSessionsMock).toHaveBeenCalledTimes(1);
+      expect(replaceMock).toHaveBeenCalledWith("/auth/login");
+    });
+  });
+
+  it("surfaces server errors when signing out all devices fails while still redirecting to login", async () => {
+    const user = userEvent.setup();
+    logoutAllSessionsMock.mockRejectedValueOnce(
+      new Error("Server rejected logout-all"),
+    );
+    render(
+      <AdminLayout>
+        <div>admin-body</div>
+      </AdminLayout>,
+    );
+
+    await user.click(screen.getAllByRole("button", { name: "nav.logoutAll" })[0]);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "common.confirm" }));
+
+    await waitFor(() => {
+      expect(logoutAllSessionsMock).toHaveBeenCalledTimes(1);
+      expect(toastErrorMock).toHaveBeenCalledWith("Server rejected logout-all");
       expect(replaceMock).toHaveBeenCalledWith("/auth/login");
     });
   });

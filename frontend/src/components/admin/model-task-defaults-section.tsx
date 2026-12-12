@@ -88,11 +88,15 @@ function AdminTaskDefaultInlineAlert({
 interface ModelTaskDefaultsSectionProps {
   presets: NormalizedModelPreset[];
   presetsVersion: number;
+  presetsLoading?: boolean;
+  presetsError?: string | null;
 }
 
 export function ModelTaskDefaultsSection({
   presets,
   presetsVersion,
+  presetsLoading = false,
+  presetsError = null,
 }: ModelTaskDefaultsSectionProps) {
   const { defaults, loading, error, refresh } = useAdminModelTaskDefaults();
   const t = useTranslations("admin.modelPresets");
@@ -109,6 +113,11 @@ export function ModelTaskDefaultsSection({
     [defaults],
   );
 
+  const showLoadingSkeleton =
+    loading || (presetsLoading && presets.length === 0);
+  const distinctPresetsError =
+    presetsError && presetsError !== error ? presetsError : null;
+
   return (
     <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
       <CardHeader>
@@ -116,8 +125,8 @@ export function ModelTaskDefaultsSection({
         <CardDescription>{t("assignmentDescription")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {loading ? (
-          <div className="space-y-3">
+        {showLoadingSkeleton ? (
+          <div className="space-y-3" aria-busy="true">
             {Array.from({ length: TASK_TYPES.length }).map((_, index) => (
               <div key={index} className="rounded-2xl border p-4">
                 <Skeleton className="mb-3 h-4 w-32" />
@@ -139,6 +148,7 @@ export function ModelTaskDefaultsSection({
               presets={filterPresetsByType(presets, task.presetType).filter(
                 isModelPresetAssignable,
               )}
+              presetsLoadFailed={Boolean(presetsError)}
               onSaved={refresh}
             />
           ))
@@ -147,6 +157,12 @@ export function ModelTaskDefaultsSection({
           <AdminTaskDefaultInlineAlert
             title={t("defaultLoadFailed")}
             detail={error}
+          />
+        ) : null}
+        {distinctPresetsError ? (
+          <AdminTaskDefaultInlineAlert
+            title={t("defaultLoadFailed")}
+            detail={distinctPresetsError}
           />
         ) : null}
       </CardContent>
@@ -160,6 +176,7 @@ function AdminTaskDefaultRow({
   selectPresetLabel,
   taskType,
   presets,
+  presetsLoadFailed,
   onSaved,
 }: {
   current: AdminModelTaskDefault | null;
@@ -167,6 +184,7 @@ function AdminTaskDefaultRow({
   selectPresetLabel: string;
   taskType: string;
   presets: NormalizedModelPreset[];
+  presetsLoadFailed: boolean;
   onSaved: () => void;
 }) {
   const t = useTranslations("admin.modelPresets");
@@ -258,7 +276,7 @@ function AdminTaskDefaultRow({
           {saveButtonLabel}
         </Button>
       </div>
-      {presets.length === 0 ? (
+      {presets.length === 0 && !presetsLoadFailed ? (
         <p className="mt-2 text-xs text-muted-foreground">{t("noMatchingPresets")}</p>
       ) : null}
       {error ? (

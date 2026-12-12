@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
@@ -68,6 +68,7 @@ import {
   validateAdminModelProvider,
 } from "@/hooks/use-admin-model-providers";
 import { useAdminModelPresets } from "@/hooks/use-admin-model-presets";
+import { registerSessionReset } from "@/lib/session-reset";
 
 const ADAPTERS = [
   ["openai", "OpenAI"],
@@ -206,7 +207,12 @@ export default function ModelProvidersWorkspace() {
     error: providersError,
     refresh: refreshProviders,
   } = useAdminModelProviders();
-  const { presets, refresh: refreshPresets } = useAdminModelPresets();
+  const {
+    presets,
+    loading: presetsLoading,
+    error: presetsError,
+    refresh: refreshPresets,
+  } = useAdminModelPresets();
   const catalog = useAdminModelCatalog();
   const { data: systemSettings, refetch: refetchSystemSettings } =
     useAdminSystemSettings();
@@ -234,6 +240,9 @@ export default function ModelProvidersWorkspace() {
   const [pendingDelete, setPendingDelete] =
     useState<PendingDeleteTarget | null>(null);
   const [savingModel, setSavingModel] = useState(false);
+  const [importingModelKeys, setImportingModelKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [providerFormError, setProviderFormError] = useState("");
   const [createProviderError, setCreateProviderError] = useState("");
   const [maxOutputTokensError, setMaxOutputTokensError] = useState("");
@@ -246,6 +255,10 @@ export default function ModelProvidersWorkspace() {
   );
   const [providerSecretVisible, setProviderSecretVisible] = useState(false);
   const [modelForm, setModelForm] = useState<ModelForm>(EMPTY_MODEL);
+  const sessionGenerationRef = useRef(0);
+  const selectedProviderIdRef = useRef<string | null>(null);
+  const decryptRequestRef = useRef(0);
+  const importingModelKeysRef = useRef<Set<string>>(new Set());
 
   const selectedProvider =
     providers.find((provider) => provider.id === selectedId) ?? null;
@@ -278,7 +291,54 @@ export default function ModelProvidersWorkspace() {
       setSelectedId(providers[0]?.id ?? null);
   }, [providers, selectedId]);
 
+  useEffect(
+    () =>
+      registerSessionReset(() => {
+        sessionGenerationRef.current += 1;
+        decryptRequestRef.current += 1;
+        selectedProviderIdRef.current = null;
+        importingModelKeysRef.current.clear();
+        setPresetsRevision(0);
+        setSelectedId(null);
+        setProviderQuery("");
+        setModelQuery("");
+        setCatalogQuery("");
+        setCatalogProviderId("");
+        setSyncIntervalDraft("24");
+        setSavingSyncInterval(false);
+        setProviderDialogOpen(false);
+        setModelDialogOpen(false);
+        setEditingModel(null);
+        setSavingProvider(false);
+        setValidatingProvider(false);
+        setDecryptingKey(false);
+        setRevealedStoredKey(null);
+        setDeletingProvider(false);
+        setDeletingModel(false);
+        setPendingDelete(null);
+        setSavingModel(false);
+        setImportingModelKeys(new Set());
+        setProviderFormError("");
+        setCreateProviderError("");
+        setMaxOutputTokensError("");
+        setExtensionsError("");
+        setProviderForm(DEFAULT_PROVIDER_FORM);
+        setCreateProviderForm(DEFAULT_PROVIDER_FORM);
+        setProviderSecretVisible(false);
+        setModelForm(EMPTY_MODEL);
+      }),
+    [],
+  );
+
   useEffect(() => {
+    const providerChanged =
+      selectedProviderIdRef.current !== selectedProviderId;
+    selectedProviderIdRef.current = selectedProviderId;
+    if (providerChanged) {
+      decryptRequestRef.current += 1;
+      setDecryptingKey(false);
+      setProviderSecretVisible(false);
+    }
     setRevealedStoredKey(null);
     setProviderFormError("");
     if (!selectedProviderId) return;
@@ -346,6 +406,7 @@ export default function ModelProvidersWorkspace() {
 
     setCreateProviderError("");
     setProviderFormError("");
+    const sessionGeneration = sessionGenerationRef.current;
     setSavingProvider(true);
     try {
       const trimmedDisplayName = form.display_name.trim();
@@ -382,8 +443,13 @@ export default function ModelProvidersWorkspace() {
           api_key: trimmedApiKey,
         });
       }
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       await refreshProviders();
+      if (mode === "update") {
+        await entries.refresh();
+      }
       await syncPresets();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       if (mode === "create") {
         setSelectedId(next.id);
         setProviderDialogOpen(false);
@@ -391,43 +457,76 @@ export default function ModelProvidersWorkspace() {
       } else {
         setProviderForm((current) => ({ ...current, api_key: "" }));
         if (trimmedApiKey) {
+          decryptRequestRef.current += 1;
+          setDecryptingKey(false);
           setRevealedStoredKey(null);
         }
       }
       toast.success(t("saved"));
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(cause instanceof Error ? cause.message : t("saveFailed"));
     } finally {
-      setSavingProvider(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setSavingProvider(false);
+      }
     }
   }
 
   async function validateProvider() {
     if (!selectedProvider) return;
+    const sessionGeneration = sessionGenerationRef.current;
     setValidatingProvider(true);
     try {
       const result = await validateAdminModelProvider(selectedProvider.id);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast[result.is_valid ? "success" : "error"](result.message);
       await refreshProviders();
       await entries.refresh();
       await syncPresets();
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(cause instanceof Error ? cause.message : t("validateFailed"));
     } finally {
-      setValidatingProvider(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setValidatingProvider(false);
+      }
     }
   }
 
   async function handleDecryptStoredKey() {
     if (!selectedProvider || decryptingKey) return;
+    const targetProviderId = selectedProvider.id;
+    const sessionGeneration = sessionGenerationRef.current;
+    const requestId = ++decryptRequestRef.current;
     setDecryptingKey(true);
     try {
-      const result = await decryptAdminModelProviderKey(selectedProvider.id);
+      const result = await decryptAdminModelProviderKey(targetProviderId);
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        decryptRequestRef.current !== requestId ||
+        selectedProviderIdRef.current !== targetProviderId
+      ) {
+        return;
+      }
       setRevealedStoredKey(result.api_key);
     } catch (cause) {
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        decryptRequestRef.current !== requestId ||
+        selectedProviderIdRef.current !== targetProviderId
+      ) {
+        return;
+      }
       toast.error(cause instanceof Error ? cause.message : t("decryptFailed"));
     } finally {
-      setDecryptingKey(false);
+      if (
+        sessionGeneration === sessionGenerationRef.current &&
+        decryptRequestRef.current === requestId &&
+        selectedProviderIdRef.current === targetProviderId
+      ) {
+        setDecryptingKey(false);
+      }
     }
   }
 
@@ -462,18 +561,24 @@ export default function ModelProvidersWorkspace() {
 
   async function confirmDelete() {
     if (!pendingDelete) return;
+    const sessionGeneration = sessionGenerationRef.current;
     if (pendingDelete.kind === "provider") {
       setDeletingProvider(true);
       try {
         await deleteAdminModelProvider(pendingDelete.id);
+        if (sessionGeneration !== sessionGenerationRef.current) return;
         await refreshProviders();
         await syncPresets();
+        if (sessionGeneration !== sessionGenerationRef.current) return;
         setPendingDelete(null);
         toast.success(t("deleted"));
       } catch (cause) {
+        if (sessionGeneration !== sessionGenerationRef.current) return;
         toast.error(cause instanceof Error ? cause.message : t("deleteFailed"));
       } finally {
-        setDeletingProvider(false);
+        if (sessionGeneration === sessionGenerationRef.current) {
+          setDeletingProvider(false);
+        }
       }
       return;
     }
@@ -481,17 +586,22 @@ export default function ModelProvidersWorkspace() {
     setDeletingModel(true);
     try {
       await deleteAdminModelEntry(pendingDelete.providerId, pendingDelete.id);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       await entries.refresh();
       await refreshProviders();
       await syncPresets();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       setPendingDelete(null);
       toast.success(t("modelDeleted"));
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(
         cause instanceof Error ? cause.message : t("modelDeleteFailed"),
       );
     } finally {
-      setDeletingModel(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setDeletingModel(false);
+      }
     }
   }
 
@@ -512,6 +622,7 @@ export default function ModelProvidersWorkspace() {
       return;
     setMaxOutputTokensError("");
     setExtensionsError("");
+    const sessionGeneration = sessionGenerationRef.current;
     setSavingModel(true);
     try {
       const parsedMaxOutputTokens = parsePositiveIntegerInput(
@@ -602,46 +713,78 @@ export default function ModelProvidersWorkspace() {
       if (editingModel)
         await updateAdminModelEntry(selectedProvider.id, editingModel.id, body);
       else await createAdminModelEntry(selectedProvider.id, body);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       await entries.refresh();
       await refreshProviders();
       await syncPresets();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       setModelDialogOpen(false);
       toast.success(t("modelSaved"));
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(
         cause instanceof Error ? cause.message : t("modelSaveFailed"),
       );
     } finally {
-      setSavingModel(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setSavingModel(false);
+      }
     }
   }
 
   async function importCatalogModel(model: (typeof catalog.models)[number]) {
     if (!selectedProvider) return;
+    const providerId = selectedProvider.id;
+    const importKey = `${providerId}:${model.provider_id}:${model.model_id}`;
+    if (importingModelKeysRef.current.has(importKey)) return;
+
+    const sessionGeneration = sessionGenerationRef.current;
+    importingModelKeysRef.current.add(importKey);
+    setImportingModelKeys((current) => {
+      const next = new Set(current);
+      next.add(importKey);
+      return next;
+    });
     try {
-      await createAdminModelEntry(selectedProvider.id, {
+      await createAdminModelEntry(providerId, {
         name: model.name,
         model_id: model.model_id,
         catalog_provider_id: model.provider_id,
         catalog_model_id: model.model_id,
         is_enabled: true,
       });
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       await entries.refresh();
       await refreshProviders();
       await syncPresets();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.success(t("modelImported"));
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(
         cause instanceof Error ? cause.message : t("modelImportFailed"),
       );
+    } finally {
+      if (sessionGeneration === sessionGenerationRef.current) {
+        importingModelKeysRef.current.delete(importKey);
+        setImportingModelKeys((current) => {
+          if (!current.has(importKey)) return current;
+          const next = new Set(current);
+          next.delete(importKey);
+          return next;
+        });
+      }
     }
   }
 
   async function handleSyncCatalog() {
+    const sessionGeneration = sessionGenerationRef.current;
     try {
       await catalog.syncNow(catalogQuery, catalogProviderId);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.success(t("syncCatalogSuccess"));
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(
         cause instanceof Error ? cause.message : t("syncCatalogFailed"),
       );
@@ -651,17 +794,23 @@ export default function ModelProvidersWorkspace() {
   async function handleSaveSyncInterval() {
     const parsed = Math.max(0, Math.min(720, Math.round(Number(syncIntervalDraft) || 0)));
     setSyncIntervalDraft(String(parsed));
+    const sessionGeneration = sessionGenerationRef.current;
     setSavingSyncInterval(true);
     try {
       await updateAdminSystemSettings({
         model_catalog_sync_interval_hours: parsed,
       });
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       await refetchSystemSettings();
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.success(t("catalogIntervalSaved"));
     } catch (cause) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.error(cause instanceof Error ? cause.message : tc("saveFailed"));
     } finally {
-      setSavingSyncInterval(false);
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setSavingSyncInterval(false);
+      }
     }
   }
 
@@ -725,7 +874,14 @@ export default function ModelProvidersWorkspace() {
                 <button
                   type="button"
                   key={provider.id}
-                  onClick={() => setSelectedId(provider.id)}
+                  onClick={() => {
+                    selectedProviderIdRef.current = provider.id;
+                    decryptRequestRef.current += 1;
+                    setDecryptingKey(false);
+                    setRevealedStoredKey(null);
+                    setProviderSecretVisible(false);
+                    setSelectedId(provider.id);
+                  }}
                   className={`flex w-full items-center justify-between rounded-lg px-3 py-3 text-left transition-colors ${provider.id === selectedId ? "bg-gold-soft/70 text-foreground" : "text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"}`}
                 >
                   <span className="min-w-0">
@@ -1231,29 +1387,42 @@ export default function ModelProvidersWorkspace() {
                       {t("catalogEmpty")}
                     </p>
                   ) : (
-                    visibleCatalogModels.map((model) => (
-                      <div
-                        key={`${model.provider_id}:${model.model_id}`}
-                        className="flex items-center justify-between gap-3 px-3 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {model.name}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {model.provider_name} · {model.model_id}
-                          </p>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void importCatalogModel(model)}
+                    visibleCatalogModels.map((model) => {
+                      const importKey = `${selectedProvider.id}:${model.provider_id}:${model.model_id}`;
+                      const isImporting = importingModelKeys.has(importKey);
+                      return (
+                        <div
+                          key={`${model.provider_id}:${model.model_id}`}
+                          className="flex items-center justify-between gap-3 px-3 py-2.5"
                         >
-                          <Plus className="size-4" aria-hidden="true" />
-                          {t("import")}
-                        </Button>
-                      </div>
-                    ))
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">
+                              {model.name}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {model.provider_name} · {model.model_id}
+                            </p>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isImporting}
+                            aria-busy={isImporting ? "true" : undefined}
+                            onClick={() => void importCatalogModel(model)}
+                          >
+                            {isImporting ? (
+                              <Loader2
+                                className="size-4 animate-spin"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Plus className="size-4" aria-hidden="true" />
+                            )}
+                            {t("import")}
+                          </Button>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </section>
@@ -1275,6 +1444,8 @@ export default function ModelProvidersWorkspace() {
       <ModelTaskDefaultsSection
         presets={presets}
         presetsVersion={presetsRevision}
+        presetsLoading={presetsLoading}
+        presetsError={presetsError}
       />
 
       <Dialog
@@ -1489,6 +1660,11 @@ export default function ModelProvidersWorkspace() {
                 step={1}
                 value={modelForm.max_output_tokens}
                 aria-invalid={maxOutputTokensError ? "true" : undefined}
+                aria-describedby={
+                  maxOutputTokensError
+                    ? "model-max-output-tokens-error"
+                    : undefined
+                }
                 onChange={(event) => {
                   if (maxOutputTokensError) setMaxOutputTokensError("");
                   setModelForm((current) => ({
@@ -1498,7 +1674,11 @@ export default function ModelProvidersWorkspace() {
                 }}
               />
               {maxOutputTokensError ? (
-                <p role="alert" className="text-xs text-destructive">
+                <p
+                  id="model-max-output-tokens-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
                   {maxOutputTokensError}
                 </p>
               ) : null}
@@ -1573,6 +1753,11 @@ export default function ModelProvidersWorkspace() {
                   className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-xs"
                   value={modelForm.extensions}
                   aria-invalid={extensionsError ? "true" : undefined}
+                  aria-describedby={
+                    extensionsError
+                      ? "model-provider-extensions-error"
+                      : undefined
+                  }
                   onChange={(event) => {
                     if (extensionsError) setExtensionsError("");
                     setModelForm((current) => ({
@@ -1582,7 +1767,11 @@ export default function ModelProvidersWorkspace() {
                   }}
                 />
                 {extensionsError ? (
-                  <p role="alert" className="text-xs text-destructive">
+                  <p
+                    id="model-provider-extensions-error"
+                    role="alert"
+                    className="text-xs text-destructive"
+                  >
                     {extensionsError}
                   </p>
                 ) : null}

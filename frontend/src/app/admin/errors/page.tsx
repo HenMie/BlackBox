@@ -415,6 +415,9 @@ export default function AdminErrorLogsPage() {
             }}
             aria-label={tErr("startDate")}
             aria-invalid={dateRangeInvalid ? "true" : undefined}
+            aria-describedby={
+              dateRangeInvalid ? "error-logs-date-range-error" : undefined
+            }
             title={tErr("startDate")}
             className="w-[150px]"
           />
@@ -428,12 +431,19 @@ export default function AdminErrorLogsPage() {
             }}
             aria-label={tErr("endDate")}
             aria-invalid={dateRangeInvalid ? "true" : undefined}
+            aria-describedby={
+              dateRangeInvalid ? "error-logs-date-range-error" : undefined
+            }
             title={tErr("endDate")}
             className="w-[150px]"
           />
         </div>
         {dateRangeInvalid ? (
-          <p role="alert" className="mt-2 text-xs text-destructive">
+          <p
+            id="error-logs-date-range-error"
+            role="alert"
+            className="mt-2 text-xs text-destructive"
+          >
             {tErr("invalidDateRange")}
           </p>
         ) : null}

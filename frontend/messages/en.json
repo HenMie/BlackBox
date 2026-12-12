@@ -6,12 +6,9 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "create": "Create",
-    "back": "Back",
-    "add": "Add",
     "error": "An unexpected error occurred",
     "retry": "Retry",
     "confirm": "Confirm",
-    "more": "More",
     "select": "Select...",
     "saving": "Saving...",
     "creating": "Creating...",
@@ -23,7 +20,6 @@
     "saveFailed": "Save failed",
     "createFailed": "Create failed",
     "deleteFailed": "Delete failed",
-    "loadFailed": "Failed to load",
     "switchToLightTheme": "Switch to light theme",
     "switchToDarkTheme": "Switch to dark theme"
   },
@@ -216,7 +212,6 @@
       }
     },
     "modelProviders": {
-      "eyebrow": "Model configuration",
       "title": "Providers & Models",
       "description": "Configure provider connections, manage their model entries, sync the models.dev catalog, and assign task defaults.",
       "addProvider": "Add provider",
@@ -316,7 +311,6 @@
       "level": "Level",
       "source": "Source",
       "path": "Path",
-      "method": "Method",
       "message": "Message",
       "statusCode": "Status Code",
       "stackTrace": "Stack Trace",

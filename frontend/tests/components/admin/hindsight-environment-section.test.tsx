@@ -80,4 +80,28 @@ describe("HindsightEnvironmentSection", () => {
     await user.click(screen.getByRole("button", { name: "hindsightRefresh" }));
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
+
+  it("uses shared health semantics across ok, ready, and degraded runtime statuses", () => {
+    const previousStatus = mocks.config.runtime_status;
+    try {
+      for (const status of ["ok", "ready", "OK"]) {
+        mocks.config.runtime_status = status;
+        const { unmount } = render(<HindsightEnvironmentSection />);
+        expect(screen.getByText("hindsightHealthy")).toBeInTheDocument();
+        unmount();
+      }
+
+      mocks.config.runtime_status = "degraded";
+      const { unmount } = render(<HindsightEnvironmentSection />);
+      expect(screen.queryByText("hindsightHealthy")).not.toBeInTheDocument();
+      expect(screen.getByText("degraded")).toBeInTheDocument();
+      unmount();
+
+      mocks.config.runtime_status = "   ";
+      render(<HindsightEnvironmentSection />);
+      expect(screen.getByText("friendly.unknown")).toBeInTheDocument();
+    } finally {
+      mocks.config.runtime_status = previousStatus;
+    }
+  });
 });

@@ -6,12 +6,9 @@
     "cancel": "取消",
     "delete": "删除",
     "create": "创建",
-    "back": "返回",
-    "add": "添加",
     "error": "发生意外错误",
     "retry": "重试",
     "confirm": "确认",
-    "more": "更多",
     "select": "选择...",
     "saving": "保存中...",
     "creating": "创建中...",
@@ -23,7 +20,6 @@
     "saveFailed": "保存失败",
     "createFailed": "创建失败",
     "deleteFailed": "删除失败",
-    "loadFailed": "加载失败",
     "switchToLightTheme": "切换到浅色模式",
     "switchToDarkTheme": "切换到深色模式"
   },
@@ -216,7 +212,6 @@
       }
     },
     "modelProviders": {
-      "eyebrow": "模型配置",
       "title": "服务商与模型",
       "description": "先配置服务商连接，再管理其下的模型条目、models.dev 目录同步与任务默认值。",
       "addProvider": "添加服务商",
@@ -316,7 +311,6 @@
       "level": "级别",
       "source": "来源",
       "path": "路径",
-      "method": "方法",
       "message": "消息",
       "statusCode": "状态码",
       "stackTrace": "堆栈跟踪",

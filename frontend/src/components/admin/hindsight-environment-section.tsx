@@ -10,6 +10,7 @@ import {
   type HindsightModelDisplayConfig,
   useAdminHindsightConfig,
 } from "@/hooks/use-admin-hindsight-config";
+import { isHindsightHealthy } from "@/lib/hindsight-health";
 
 const MODEL_ROWS = [
   { key: "llm", label: "hindsightLlm", icon: BrainCircuit },
@@ -24,10 +25,9 @@ const CREDENTIAL_LABEL_KEYS = {
 
 export function HindsightEnvironmentSection() {
   const t = useTranslations("admin.modelPresets");
+  const tLog = useTranslations("admin.logTable");
   const { config, loading, error, refresh } = useAdminHindsightConfig();
-  const healthy = config
-    ? ["healthy", "ok", "ready"].includes(config.runtime_status.toLowerCase())
-    : false;
+  const healthy = isHindsightHealthy(config?.runtime_status);
 
   return (
     <section aria-labelledby="hindsight-environment-title" className="border-y border-border/70 py-5">
@@ -45,7 +45,9 @@ export function HindsightEnvironmentSection() {
           {config ? (
             <>
               <Badge variant={healthy ? "secondary" : "destructive"}>
-                {healthy ? t("hindsightHealthy") : config.runtime_status}
+                {healthy
+                  ? t("hindsightHealthy")
+                  : config.runtime_status?.trim() || tLog("friendly.unknown")}
               </Badge>
               <Badge variant="outline">v{config.version}</Badge>
               {config.changes_require_restart ? <Badge variant="outline">{t("hindsightRestartRequired")}</Badge> : null}

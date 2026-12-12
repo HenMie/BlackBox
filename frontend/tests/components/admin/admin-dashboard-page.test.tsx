@@ -166,4 +166,50 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("stats backend unavailable");
     expect(screen.getByRole("button", { name: "common.retry" })).toBeInTheDocument();
   });
+
+  it("treats ok and ready Hindsight statuses as healthy in parity with HindsightEnvironmentSection", () => {
+    for (const status of ["ok", "ready", "OK"]) {
+      useAdminHindsightConfigMock.mockReturnValue({
+        config: {
+          runtime_status: status,
+          llm: { model: "gpt-4o-mini" },
+        },
+        loading: false,
+        error: "",
+        refresh: vi.fn(),
+      });
+
+      const { unmount } = render(<AdminDashboardPage />);
+      expect(screen.getByText("admin.modelPresets.hindsightHealthy")).toBeInTheDocument();
+      unmount();
+    }
+
+    useAdminHindsightConfigMock.mockReturnValue({
+      config: {
+        runtime_status: "degraded",
+        llm: { model: "gpt-4o-mini" },
+      },
+      loading: false,
+      error: "",
+      refresh: vi.fn(),
+    });
+
+    const { unmount } = render(<AdminDashboardPage />);
+    expect(screen.queryByText("admin.modelPresets.hindsightHealthy")).not.toBeInTheDocument();
+    expect(screen.getByText("degraded")).toBeInTheDocument();
+    unmount();
+
+    useAdminHindsightConfigMock.mockReturnValue({
+      config: {
+        runtime_status: "   ",
+        llm: { model: "gpt-4o-mini" },
+      },
+      loading: false,
+      error: "",
+      refresh: vi.fn(),
+    });
+
+    render(<AdminDashboardPage />);
+    expect(screen.getByText("admin.logTable.friendly.unknown")).toBeInTheDocument();
+  });
 });

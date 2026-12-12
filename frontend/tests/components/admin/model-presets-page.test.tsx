@@ -18,6 +18,42 @@ const validateAdminModelProviderMock = vi.fn();
 const updateAdminSystemSettingsMock = vi.fn();
 const refetchSystemSettingsMock = vi.fn();
 
+type MockProvider = {
+  id: string;
+  provider_key: string;
+  display_name: string;
+  adapter_kind: string;
+  base_url: string | null;
+  key_hint: string | null;
+  is_enabled: boolean;
+  is_valid: boolean;
+  catalog_provider_id: string | null;
+  model_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+const defaultProviders: MockProvider[] = [
+  {
+    id: "provider-1",
+    provider_key: "openai",
+    display_name: "OpenAI",
+    adapter_kind: "openai",
+    base_url: "https://api.openai.com/v1",
+    key_hint: "sk-...1234",
+    is_enabled: true,
+    is_valid: true,
+    catalog_provider_id: "openai",
+    model_count: 2,
+    created_at: "2026-01-01",
+    updated_at: "2026-01-01",
+  },
+];
+
+let mockProviders: MockProvider[] = defaultProviders;
+let mockPresetsLoading = false;
+let mockPresetsError: string | null = null;
+
 vi.mock("next-intl", () => ({
   useLocale: () => "zh-CN",
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -45,22 +81,7 @@ vi.mock("@/hooks/use-admin", () => ({
 }));
 vi.mock("@/hooks/use-admin-model-providers", () => ({
   useAdminModelProviders: () => ({
-    providers: [
-      {
-        id: "provider-1",
-        provider_key: "openai",
-        display_name: "OpenAI",
-        adapter_kind: "openai",
-        base_url: "https://api.openai.com/v1",
-        key_hint: "sk-...1234",
-        is_enabled: true,
-        is_valid: true,
-        catalog_provider_id: "openai",
-        model_count: 2,
-        created_at: "2026-01-01",
-        updated_at: "2026-01-01",
-      },
-    ],
+    providers: mockProviders,
     loading: false,
     error: null,
     refresh: refreshProviders,
@@ -132,18 +153,38 @@ vi.mock("@/hooks/use-admin-model-catalog", () => ({
   }),
 }));
 vi.mock("@/hooks/use-admin-model-presets", () => ({
-  useAdminModelPresets: () => ({ presets: [], loading: false, error: null, refresh: refreshPresets }),
+  useAdminModelPresets: () => ({
+    presets: [],
+    loading: mockPresetsLoading,
+    error: mockPresetsError,
+    refresh: refreshPresets,
+  }),
 }));
 vi.mock("@/components/admin/hindsight-environment-section", () => ({
   HindsightEnvironmentSection: () => <div />,
 }));
 vi.mock("@/components/admin/model-task-defaults-section", () => ({
-  ModelTaskDefaultsSection: ({ presetsVersion }: { presetsVersion: number }) => (
-    <div data-testid="task-defaults-version">{presetsVersion}</div>
+  ModelTaskDefaultsSection: ({
+    presetsVersion,
+    presetsLoading,
+    presetsError,
+  }: {
+    presetsVersion: number;
+    presetsLoading?: boolean;
+    presetsError?: string | null;
+  }) => (
+    <div>
+      <div data-testid="task-defaults-version">{presetsVersion}</div>
+      <div data-testid="task-defaults-presets-loading">
+        {String(Boolean(presetsLoading))}
+      </div>
+      <div data-testid="task-defaults-presets-error">{presetsError ?? ""}</div>
+    </div>
   ),
 }));
 
 import AdminModelPresetsPage from "@/app/admin/model-presets/page";
+import { runSessionResets } from "@/lib/session-reset";
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -155,6 +196,9 @@ function createDeferred<T>() {
 
 describe("AdminModelPresetsPage", () => {
   beforeEach(() => {
+    mockProviders = defaultProviders;
+    mockPresetsLoading = false;
+    mockPresetsError = null;
     refreshProviders.mockReset().mockResolvedValue(undefined);
     refreshModels.mockReset().mockResolvedValue(undefined);
     refreshPresets.mockReset().mockResolvedValue(undefined);
@@ -259,6 +303,10 @@ describe("AdminModelPresetsPage", () => {
     await user.click(saveButton);
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("invalidExtensionsJson");
+    expect(extensionsField).toHaveAttribute(
+      "aria-describedby",
+      "model-provider-extensions-error",
+    );
     expect(toastError).toHaveBeenCalledWith("invalidExtensionsJson");
     expect(createAdminModelEntryMock).not.toHaveBeenCalled();
     expect(saveButton).not.toBeDisabled();
@@ -310,6 +358,7 @@ describe("AdminModelPresetsPage", () => {
         is_enabled: false,
       }),
     );
+    expect(refreshModels).toHaveBeenCalledTimes(1);
 
     updateAdminModelProviderMock.mockClear();
 
@@ -383,6 +432,10 @@ describe("AdminModelPresetsPage", () => {
 
       expect(await within(dialog).findByRole("alert")).toHaveTextContent("invalidMaxOutputTokens");
       expect(maxTokensInput).toHaveAttribute("aria-invalid", "true");
+      expect(maxTokensInput).toHaveAttribute(
+        "aria-describedby",
+        "model-max-output-tokens-error",
+      );
       expect(toastError).toHaveBeenCalledWith("invalidMaxOutputTokens");
       expect(createAdminModelEntryMock).not.toHaveBeenCalled();
       expect(saveButton).not.toBeDisabled();
@@ -397,5 +450,212 @@ describe("AdminModelPresetsPage", () => {
         expect.objectContaining({ max_output_tokens: 8192 }),
       ),
     );
+  });
+
+  it("prevents a stale decrypt response from leaking into another provider when switching mid-flight", async () => {
+    const user = userEvent.setup();
+    mockProviders = [
+      ...defaultProviders,
+      {
+        id: "provider-2",
+        provider_key: "claude",
+        display_name: "Claude",
+        adapter_kind: "claude",
+        base_url: "https://api.anthropic.com/v1",
+        key_hint: "sk-ant-...5678",
+        is_enabled: true,
+        is_valid: true,
+        catalog_provider_id: "anthropic",
+        model_count: 1,
+        created_at: "2026-01-01",
+        updated_at: "2026-01-01",
+      },
+    ];
+    const providerOneDecrypt = createDeferred<{ id: string; api_key: string }>();
+    decryptAdminModelProviderKeyMock.mockReturnValueOnce(providerOneDecrypt.promise);
+
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "decryptStoredKey" }));
+    expect(decryptAdminModelProviderKeyMock).toHaveBeenCalledWith("provider-1");
+
+    await user.click(screen.getByRole("button", { name: /Claude/i }));
+    expect(screen.getByRole("button", { name: "decryptStoredKey" })).toBeEnabled();
+
+    await act(async () => {
+      providerOneDecrypt.resolve({
+        id: "provider-1",
+        api_key: "sk-provider-1-secret-must-not-leak",
+      });
+      await providerOneDecrypt.promise;
+    });
+
+    expect(
+      screen.queryByText("sk-provider-1-secret-must-not-leak"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("wipes revealed secrets, unsaved drafts, dialogs, and blocks in-flight decrypt on session reset", async () => {
+    const user = userEvent.setup();
+    const pendingDecrypt = createDeferred<{ id: string; api_key: string }>();
+    decryptAdminModelProviderKeyMock
+      .mockResolvedValueOnce({ id: "provider-1", api_key: "sk-active-session-key" })
+      .mockReturnValueOnce(pendingDecrypt.promise);
+
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "decryptStoredKey" }));
+    expect(await screen.findByText("sk-active-session-key")).toBeInTheDocument();
+
+    const apiKeyInput = screen.getByLabelText("apiKey");
+    await user.type(apiKeyInput, "sk-unsaved-draft");
+    expect(apiKeyInput).toHaveValue("sk-unsaved-draft");
+
+    await user.click(screen.getByRole("button", { name: "addProvider" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    act(() => runSessionResets());
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText("sk-active-session-key")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("apiKey")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: "decryptStoredKey" }));
+    act(() => runSessionResets());
+
+    await act(async () => {
+      pendingDecrypt.resolve({
+        id: "provider-1",
+        api_key: "sk-previous-admin-secret",
+      });
+      await pendingDecrypt.promise;
+    });
+
+    expect(
+      screen.queryByText("sk-previous-admin-secret"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("locks per-model catalog import while in flight to prevent duplicate creation requests", async () => {
+    const pendingImport = createDeferred<unknown>();
+    createAdminModelEntryMock.mockReturnValueOnce(pendingImport.promise);
+
+    render(<AdminModelPresetsPage />);
+
+    const importButton = screen.getByRole("button", { name: "import" });
+    fireEvent.click(importButton);
+    fireEvent.click(importButton);
+
+    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(importButton).toBeDisabled());
+
+    await act(async () => {
+      pendingImport.resolve({});
+      await pendingImport.promise;
+    });
+
+    await waitFor(() => expect(importButton).not.toBeDisabled());
+  });
+
+  it("forwards presetsLoading and presetsError to ModelTaskDefaultsSection", () => {
+    mockPresetsLoading = true;
+    mockPresetsError = "preset registry offline";
+
+    render(<AdminModelPresetsPage />);
+
+    expect(
+      screen.getByTestId("task-defaults-presets-loading"),
+    ).toHaveTextContent("true");
+    expect(
+      screen.getByTestId("task-defaults-presets-error"),
+    ).toHaveTextContent("preset registry offline");
+  });
+
+  it("releases the catalog import lock after failure so the admin can retry", async () => {
+    createAdminModelEntryMock
+      .mockRejectedValueOnce(new Error("catalog import conflict"))
+      .mockResolvedValueOnce({});
+
+    render(<AdminModelPresetsPage />);
+
+    const importButton = screen.getByRole("button", { name: "import" });
+    fireEvent.click(importButton);
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("catalog import conflict"),
+    );
+    expect(importButton).not.toBeDisabled();
+
+    fireEvent.click(importButton);
+    await waitFor(() => expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("modelImported"));
+  });
+
+  it("does not let a settling previous-session import unlock a newer session's active import lock", async () => {
+    const sessionOneImport = createDeferred<unknown>();
+    const sessionTwoImport = createDeferred<unknown>();
+    createAdminModelEntryMock
+      .mockReturnValueOnce(sessionOneImport.promise)
+      .mockReturnValueOnce(sessionTwoImport.promise);
+
+    render(<AdminModelPresetsPage />);
+
+    const importButton = screen.getByRole("button", { name: "import" });
+    fireEvent.click(importButton);
+    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(1);
+
+    // Session switches mid-import: old lock is cleared and Session 2 starts importing the same model.
+    act(() => runSessionResets());
+    const sessionTwoImportButton = await screen.findByRole("button", {
+      name: "import",
+    });
+    fireEvent.click(sessionTwoImportButton);
+    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(sessionTwoImportButton).toBeDisabled());
+
+    // Session 1's request settles while Session 2's import is still in flight.
+    await act(async () => {
+      sessionOneImport.resolve({});
+      await sessionOneImport.promise;
+    });
+
+    // Session 2's lock MUST remain active and block duplicate imports.
+    expect(sessionTwoImportButton).toBeDisabled();
+    fireEvent.click(sessionTwoImportButton);
+    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      sessionTwoImport.resolve({});
+      await sessionTwoImport.promise;
+    });
+
+    await waitFor(() => expect(sessionTwoImportButton).not.toBeDisabled());
+  });
+
+  it("invalidates an in-flight stored-key decrypt when saving a replacement API key", async () => {
+    const user = userEvent.setup();
+    const staleDecrypt = createDeferred<{ id: string; api_key: string }>();
+    decryptAdminModelProviderKeyMock.mockReturnValueOnce(staleDecrypt.promise);
+
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "decryptStoredKey" }));
+    expect(decryptAdminModelProviderKeyMock).toHaveBeenCalledWith("provider-1");
+
+    const apiKeyInput = screen.getByLabelText("apiKey");
+    await user.type(apiKeyInput, "sk-brand-new-replacement");
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("saved"));
+    expect(screen.getByRole("button", { name: "decryptStoredKey" })).toBeEnabled();
+
+    await act(async () => {
+      staleDecrypt.resolve({ id: "provider-1", api_key: "sk-stale-old-key" });
+      await staleDecrypt.promise;
+    });
+
+    expect(screen.queryByText("sk-stale-old-key")).not.toBeInTheDocument();
   });
 });

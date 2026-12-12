@@ -29,6 +29,7 @@ import {
   formatTaskTypeLabel,
   type AuditDisplayOptions,
 } from "@/lib/admin-audit-log";
+import { isHindsightHealthy } from "@/lib/hindsight-health";
 
 const STAT_CARDS = [
   { key: "totalUsers", icon: Users },
@@ -144,7 +145,7 @@ export default function AdminDashboardPage() {
     [tLog, tTask],
   );
 
-  const hindsightHealthy = hindsightConfig?.runtime_status === "healthy";
+  const hindsightHealthy = isHindsightHealthy(hindsightConfig?.runtime_status);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
@@ -225,7 +226,8 @@ export default function AdminDashboardPage() {
                     />
                     {hindsightHealthy
                       ? tPreset("hindsightHealthy")
-                      : hindsightConfig?.runtime_status ?? tLog("friendly.unknown")}
+                      : hindsightConfig?.runtime_status?.trim() ||
+                        tLog("friendly.unknown")}
                   </span>
                 )}
                 <Brain className="size-4 text-primary" aria-hidden="true" />
