@@ -29,6 +29,8 @@ from invariants import run_all_invariants  # noqa: E402
 
 PROTECTED_VERIFIER_FILES = [
     "scripts/evolution/evaluate_fitness.py",
+    "scripts/evolution/invariants.py",
+    "scripts/evolution/evolve.py",
     "scripts/check-ios-contract.sh",
 ]
 
@@ -234,12 +236,19 @@ def evaluate(repo: Path, profile: str = "standard") -> dict[str, Any]:
     g.tests_passed, g.tests_failed = fp, ff
     gates.append(g)
 
-    # 5. Evolution harness self-tests (if present)
+    # 5. Evolution harness & infrastructure self-tests (if present)
     evo_test_dir = repo / "tests" / "evolution"
     if evo_test_dir.exists() and list(evo_test_dir.glob("test_*.py")):
         g, out = _run_cmd("evolution_self_tests", ["python3", "-m", "unittest", "discover", "-s", "tests/evolution", "-v"], repo, timeout=120)
         ep, ef = _parse_unittest_totals(out)
         g.tests_passed, g.tests_failed = ep, ef
+        gates.append(g)
+
+    infra_test_dir = repo / "tests" / "infra"
+    if infra_test_dir.exists() and list(infra_test_dir.glob("test_*.py")):
+        g, out = _run_cmd("infra_config_tests", ["python3", "-m", "unittest", "discover", "-s", "tests/infra", "-v"], repo, timeout=120)
+        ip_cfg, if_cfg = _parse_unittest_totals(out)
+        g.tests_passed, g.tests_failed = ip_cfg, if_cfg
         gates.append(g)
 
     if profile in ("standard", "full-release"):
@@ -264,8 +273,13 @@ def evaluate(repo: Path, profile: str = "standard") -> dict[str, Any]:
         gates.append(g)
 
     if profile == "full-release":
-        # 8. Frontend production build
-        g, _ = _run_cmd("frontend_build", ["npm", "run", "build"], fe_dir, timeout=240)
+        # 8. Frontend production build (preserve system TLS cert support under HTTPS proxies)
+        build_env = (
+            {"NEXT_TURBOPACK_EXPERIMENTAL_USE_SYSTEM_TLS_CERTS": "1"}
+            if "NEXT_TURBOPACK_EXPERIMENTAL_USE_SYSTEM_TLS_CERTS" not in os.environ
+            else None
+        )
+        g, _ = _run_cmd("frontend_build", ["npm", "run", "build"], fe_dir, timeout=240, env_override=build_env)
         gates.append(g)
 
         # 9. iOS Dev & Prod simulator tests

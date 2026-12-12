@@ -234,6 +234,533 @@ elif target == "T-P1-WIN":
             self.assertTrue((repo / "evolution" / "dashboard.html").exists())
             self.assertIn("verifier_tampered", (repo / "evolution" / "lessons.md").read_text(encoding="utf-8"))
 
+    def test_verify_candidate_meta_ratchet_blocks_shrinking_invariants_gate_swaps_and_invariants_tamper(self) -> None:
+        base_eval = {
+            "all_hard_gates_passed": True,
+            "composite_score": 950.0,
+            "tests_summary": {"passed": 820, "failed": 0},
+            "invariants": {"passed": 32, "total": 34, "failed": 2},
+            "verifier_checksums": {
+                "scripts/evolution/evaluate_fitness.py": "sha-base",
+                "scripts/evolution/invariants.py": "sha-inv",
+                "scripts/evolution/evolve.py": "sha-evo",
+                "scripts/check-ios-contract.sh": "sha-ios",
+            },
+            "gates": [
+                {"name": "invariants_scan", "passed": True},
+                {"name": "rust_clippy", "passed": True},
+                {"name": "rust_tests", "passed": True},
+            ],
+        }
+        # 1. Shrinking total invariants during META must REVERT
+        cand_shrink_inv = {
+            **base_eval,
+            "composite_score": 990.0,
+            "invariants": {"passed": 32, "total": 32, "failed": 0},
+            "verifier_checksums": {**base_eval["verifier_checksums"], "scripts/evolution/invariants.py": "sha-new"},
+        }
+        r_inv = evolve.verify_candidate(
+            base_eval=base_eval,
+            cand_eval=cand_shrink_inv,
+            changed_files=["scripts/evolution/invariants.py"],
+            backlog={"items": []},
+            allow_meta=True,
+        )
+        self.assertEqual(r_inv["verdict"], "REVERT")
+        self.assertTrue(any("invariant_count_shrank" in f for f in r_inv["anti_gaming_flags"]))
+
+        # 2. Swapping a real hard gate for a dummy gate (same count!) during META must REVERT
+        cand_swap_gate = {
+            **base_eval,
+            "composite_score": 980.0,
+            "invariants": {"passed": 36, "total": 36, "failed": 0},
+            "gates": [
+                {"name": "invariants_scan", "passed": True},
+                {"name": "rust_clippy", "passed": True},
+                {"name": "dummy_noop_gate", "passed": True},
+            ],
+        }
+        r_swap = evolve.verify_candidate(
+            base_eval=base_eval,
+            cand_eval=cand_swap_gate,
+            changed_files=["scripts/evolution/evaluate_fitness.py"],
+            backlog={"items": []},
+            allow_meta=True,
+        )
+        self.assertEqual(r_swap["verdict"], "REVERT")
+        self.assertTrue(any("hard_gate_removed:rust_tests" in f for f in r_swap["anti_gaming_flags"]))
+
+        # 3. Non-META tampering with invariants.py or shrinking invariants must REVERT
+        cand_non_meta_tamper = {
+            **base_eval,
+            "composite_score": 995.0,
+            "invariants": {"passed": 32, "total": 32, "failed": 0},
+            "verifier_checksums": {**base_eval["verifier_checksums"], "scripts/evolution/invariants.py": "sha-hacked"},
+        }
+        r_tamper = evolve.verify_candidate(
+            base_eval=base_eval,
+            cand_eval=cand_non_meta_tamper,
+            changed_files=["scripts/evolution/invariants.py"],
+            backlog={"items": []},
+            allow_meta=False,
+        )
+        self.assertEqual(r_tamper["verdict"], "REVERT")
+        self.assertTrue(any("verifier_tampered:scripts/evolution/invariants.py" in f for f in r_tamper["anti_gaming_flags"]))
+        self.assertTrue(any("invariant_count_shrank" in f for f in r_tamper["anti_gaming_flags"]))
+
+        # 4. Strengthening invariants + preserving all existing hard gates + adding a new hard gate during META must KEEP
+        cand_stronger = {
+            **base_eval,
+            "composite_score": 995.0,
+            "tests_summary": {"passed": 845, "failed": 0},
+            "invariants": {"passed": 40, "total": 40, "failed": 0},
+            "gates": [
+                {"name": "invariants_scan", "passed": True},
+                {"name": "rust_clippy", "passed": True},
+                {"name": "rust_tests", "passed": True},
+                {"name": "infra_config_tests", "passed": True},
+            ],
+        }
+        r_ok = evolve.verify_candidate(
+            base_eval=base_eval,
+            cand_eval=cand_stronger,
+            changed_files=["scripts/evolution/invariants.py", "scripts/evolution/evaluate_fitness.py"],
+            backlog={"items": []},
+            allow_meta=True,
+        )
+        self.assertEqual(r_ok["verdict"], "KEEP")
+
+
+class TestPromotedAndCalibratedInvariants(unittest.TestCase):
+    @staticmethod
+    def _write(root: Path, rel: str, content: str) -> None:
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+
+    @staticmethod
+    def _find_check(results: list[invariants.InvariantResult], inv_id: str) -> invariants.InvariantResult:
+        for r in results:
+            if r.id == inv_id:
+                return r
+        raise AssertionError(f"Invariant not found: {inv_id}")
+
+    def test_real_repo_passes_all_40_invariants(self) -> None:
+        report = invariants.run_all_invariants(REPO_ROOT)
+        self.assertEqual(report["total"], 40)
+        failed = [c["id"] for c in report["checks"] if not c["passed"]]
+        self.assertEqual(failed, [], f"Unexpected failing invariants on repo: {failed}")
+
+    def test_strip_code_comments_handles_rust_multiline_and_raw_strings(self) -> None:
+        sample = (
+            'const SQL: &str = "INSERT INTO admin_audit_logs \\\n'
+            '    VALUES ($1, $2)";\n'
+            'const URL: &str = "https://example.com//not-a-comment";\n'
+            'const RAW: &str = r#"raw "quote" // keep /* keep */"#;\n'
+            "fn de<'de, D>(d: D) -> Result<(), D::Error> {\n"
+            "    // #[serde(default, deserialize_with = \"foo\")]\n"
+            "    /* merged.remove(key); */\n"
+            "    Ok(())\n"
+            "}\n"
+        )
+        stripped = invariants._strip_code_comments(sample)
+        self.assertIn("https://example.com//not-a-comment", stripped)
+        self.assertIn('r#"raw "quote" // keep /* keep */"#', stripped)
+        self.assertIn("<'de, D>", stripped)
+        self.assertNotIn("deserialize_with", stripped)
+        self.assertNotIn("merged.remove(key)", stripped)
+
+    def test_calibrated_rust_chat_import_body_limit_positive_and_negative(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            # Negative 1: commented-out DefaultBodyLimit must FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                """
+const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_IMPORT_BODY_LIMIT_BYTES: usize = MAX_IMPORT_SIZE_BYTES + 1024 * 1024;
+async fn parse_chat_import_multipart(mut request: Request) -> Result<Multipart, ApiError> {
+    // DefaultBodyLimit::max(MAX_IMPORT_BODY_LIMIT_BYTES).apply(&mut request);
+    Multipart::from_request(request, &()).await.map_err(|_| todo!())
+}
+async fn load_chat_import_upload_after_ownership_check(request: Request) {
+    let _ = parse_chat_import_multipart(request).await;
+}
+pub async fn import_chat_history(request: Request) {
+    let _ = load_chat_import_upload_after_ownership_check(request).await;
+}
+""",
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_chat_import_body_limit",
+                ).passed
+            )
+
+            # Negative 2: MAX_IMPORT_BODY_LIMIT_BYTES shrunk to 1 MiB (< 2 MiB default / < 50 MiB) must FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                """
+const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_IMPORT_BODY_LIMIT_BYTES: usize = 1024 * 1024;
+async fn parse_chat_import_multipart(mut request: Request) -> Result<Multipart, ApiError> {
+    DefaultBodyLimit::max(MAX_IMPORT_BODY_LIMIT_BYTES).apply(&mut request);
+    Multipart::from_request(request, &()).await.map_err(|_| todo!())
+}
+async fn load_chat_import_upload_after_ownership_check(request: Request) {
+    let _ = parse_chat_import_multipart(request).await;
+}
+pub async fn import_chat_history(request: Request) {
+    let _ = load_chat_import_upload_after_ownership_check(request).await;
+}
+""",
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_chat_import_body_limit",
+                ).passed
+            )
+
+            # Positive: 51 MiB applied on request via full call chain
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                """
+const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_IMPORT_MULTIPART_ENVELOPE_BYTES: usize = 1024 * 1024;
+const MAX_IMPORT_BODY_LIMIT_BYTES: usize = MAX_IMPORT_SIZE_BYTES + MAX_IMPORT_MULTIPART_ENVELOPE_BYTES;
+async fn parse_chat_import_multipart(mut request: Request) -> Result<Multipart, ApiError> {
+    DefaultBodyLimit::max(MAX_IMPORT_BODY_LIMIT_BYTES).apply(&mut request);
+    Multipart::from_request(request, &()).await.map_err(|_| todo!())
+}
+async fn load_chat_import_upload_after_ownership_check(request: Request) {
+    let _ = parse_chat_import_multipart(request).await;
+}
+pub async fn import_chat_history(request: Request) {
+    let _ = load_chat_import_upload_after_ownership_check(request).await;
+}
+""",
+            )
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_chat_import_body_limit",
+                ).passed
+            )
+
+    def test_calibrated_rust_restore_hindsight_skips_trait_stub_and_catches_comment_or_drop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/restore_archive.rs",
+                "const MAX_ARCHIVE_ENTRIES: usize = 10_000;\n",
+            )
+            # Negative: default trait stub + concrete impl with commented-out restore_hindsight_bank_archives
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/backend_runtime.rs",
+                """
+trait BackendRuntimeRepository {
+    async fn execute_restore_runtime_import(&self) -> Result<(), Error> {
+        Err(BackendRuntimeError::InvalidInput("restore runtime execution is not configured".to_string()))
+    }
+}
+impl BackendRuntimeRepository for SqlxBackendRuntimeRepository {
+    async fn execute_restore_runtime_import(&self) -> Result<(), Error> {
+        // self.restore_hindsight_bank_archives(user_id, archives).await?;
+        let _ = tx.commit().await?;
+        Ok(())
+    }
+    /// Next helper mentions restore_hindsight_bank_archives() in doc comment.
+    async fn restore_hindsight_bank_archives(&self) {}
+}
+""",
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_restore_hindsight_and_bomb_cap",
+                ).passed
+            )
+
+            # Positive: default trait stub + concrete impl actively calling restore_hindsight_bank_archives
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/backend_runtime.rs",
+                """
+trait BackendRuntimeRepository {
+    async fn execute_restore_runtime_import(&self) -> Result<(), Error> {
+        Err(BackendRuntimeError::InvalidInput("restore runtime execution is not configured".to_string()))
+    }
+}
+impl BackendRuntimeRepository for SqlxBackendRuntimeRepository {
+    async fn execute_restore_runtime_import(&self) -> Result<(), Error> {
+        self.restore_hindsight_bank_archives(user_id, archives).await?;
+        Ok(())
+    }
+    async fn helper(&self) {}
+}
+""",
+            )
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_restore_hindsight_and_bomb_cap",
+                ).passed
+            )
+
+    def test_promoted_rust_bark_and_provider_null_clear_invariants_catch_missing_serde_and_sql_regressions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            # Negative: Option<Option<String>> WITHOUT #[serde(default, deserialize_with = ...)] MUST FAIL!
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/auth.rs",
+                """
+pub struct UserUpdate {
+    pub bark_url: Option<Option<String>>,
+}
+pub async fn update_me() {
+    set_clauses.push("bark_url = NULL".to_owned());
+}
+""",
+            )
+            # Negative: missing deserialize_with AND only `!value.is_null()` without removal AND COALESCE SQL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/admin_model_providers.rs",
+                """
+pub struct ProviderConfigUpdateRequest {
+    pub base_url: Option<Option<String>>,
+}
+fn merge_capabilities() {
+    if !value.is_null() { merged.insert(k, v); }
+    // merged.remove(key);
+}
+pub async fn update_provider_config() {
+    sqlx::query("UPDATE model_provider_configs SET base_url=COALESCE($4, base_url) WHERE id=$10");
+}
+""",
+            )
+            res = invariants.check_rust_security_and_reliability(repo)
+            self.assertFalse(self._find_check(res, "security.rust_auth_bark_url_double_option_clear").passed)
+            self.assertFalse(self._find_check(res, "reliability.rust_provider_capability_null_removal").passed)
+
+            # Negative 2 for provider: serde + merge_capabilities OK, but SQL regresses to COALESCE -> MUST FAIL!
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/admin_model_providers.rs",
+                """
+pub struct ProviderConfigUpdateRequest {
+    #[serde(default, deserialize_with = "deserialize_double_option_string")]
+    pub base_url: Option<Option<String>>,
+}
+fn merge_capabilities() {
+    if value.is_null() { merged.remove(key); } else { merged.insert(k, v); }
+}
+pub async fn update_provider_config() {
+    sqlx::query("UPDATE model_provider_configs SET base_url=COALESCE($4, base_url) WHERE id=$10");
+}
+""",
+            )
+            res2 = invariants.check_rust_security_and_reliability(repo)
+            self.assertFalse(self._find_check(res2, "reliability.rust_provider_capability_null_removal").passed)
+
+    def test_promoted_ios_chat_cancel_and_discover_deeplink_invariants_negative_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            # Sub-case A: cancelFallbackTask cleared AFTER reconcileCancelledRun -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Chat/ChatStore.swift",
+                """
+    private func scheduleCancelFallback(for run: ActiveRun, generation: Int) {
+        cancelFallbackTask = Task {
+            await self.reconcileCancelledRun(run, generation: generation)
+            self.cancelFallbackTask = nil
+        }
+    }
+    private func reconcileCancelledRun(_ run: ActiveRun, generation: Int) async {
+        activeRun = nil
+        _ = await refreshFromNetwork(preservingRun: run)
+        await drainQueueIfNeeded()
+    }
+""",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_store_cancel_fallback_no_self_cancel").passed
+            )
+
+            # Sub-case B: activeRun cleared AFTER refreshFromNetwork -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Chat/ChatStore.swift",
+                """
+    private func scheduleCancelFallback(for run: ActiveRun, generation: Int) {
+        cancelFallbackTask = Task {
+            self.cancelFallbackTask = nil
+            await self.reconcileCancelledRun(run, generation: generation)
+        }
+    }
+    private func reconcileCancelledRun(_ run: ActiveRun, generation: Int) async {
+        _ = await refreshFromNetwork(preservingRun: run)
+        activeRun = nil
+        await drainQueueIfNeeded()
+    }
+""",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_store_cancel_fallback_no_self_cancel").passed
+            )
+
+            # Sub-case C: missing drainQueueIfNeeded() after refreshFromNetwork -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Chat/ChatStore.swift",
+                """
+    private func scheduleCancelFallback(for run: ActiveRun, generation: Int) {
+        cancelFallbackTask = Task {
+            self.cancelFallbackTask = nil
+            await self.reconcileCancelledRun(run, generation: generation)
+        }
+    }
+    private func reconcileCancelledRun(_ run: ActiveRun, generation: Int) async {
+        activeRun = nil
+        _ = await refreshFromNetwork(preservingRun: run)
+    }
+""",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_store_cancel_fallback_no_self_cancel").passed
+            )
+
+            # DiscoverView sub-case A: .task(id: appState.pendingDeepLink, priority: .userInitiated) -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Discover/DiscoverView.swift",
+                """
+struct DiscoverView: View {
+    var body: some View {
+        Text("x")
+            .task(id: appState.pendingDeepLink, priority: .userInitiated) { appState.pendingDeepLink = nil }
+            .onChange(of: appState.pendingDeepLink, initial: true) { _, _ in }
+    }
+}
+""",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.discover_no_self_cancelling_deeplink_task").passed
+            )
+
+            # DiscoverView sub-case B: .onChange missing initial: true -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Discover/DiscoverView.swift",
+                """
+struct DiscoverView: View {
+    var body: some View {
+        Text("x").onChange(of: appState.pendingDeepLink) { _, _ in }
+    }
+}
+""",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.discover_no_self_cancelling_deeplink_task").passed
+            )
+
+    def test_promoted_web_locks_and_compose_storage_init_invariants_negative_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(
+                repo,
+                "frontend/src/lib/api.ts",
+                """
+async function withCrossTabRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+    // if (entered) { throw error; } return task();
+    return navigator.locks.request("lock", () => task());
+}
+""",
+            )
+            self._write(
+                repo,
+                "frontend/src/lib/auth.ts",
+                """
+export async function logoutAllSessions(): Promise<void> {
+    // clearTokensForSession(sessionEpoch);
+    clearTokens();
+}
+""",
+            )
+            # Negative 1: web-runtime has USER blackbox, rust-runtime reverted to root -> FAIL
+            self._write(
+                repo,
+                "Dockerfile",
+                "FROM node:22 AS web-runtime\nUSER blackbox\nFROM debian:bookworm-slim AS rust-runtime\nCMD [\"./run.sh\"]\n",
+            )
+            # Negative 2: blackbox-migrate has service_completed_successfully, but blackbox-api lacks blackbox-storage-init dep!
+            self._write(
+                repo,
+                "docker-compose.yml",
+                """services:
+  blackbox-storage-init:
+    user: "0:0"
+    volumes:
+      - ./storage:/app/storage
+    command: ["mkdir -p /app/storage && chown -R 10001:10001 /app/storage"]
+  blackbox-api:
+    depends_on:
+      blackbox-migrate:
+        condition: service_completed_successfully
+  blackbox-worker:
+    depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
+  blackbox-scheduler:
+    depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
+""",
+            )
+            res = invariants.check_web_and_infra_invariants(repo)
+            self.assertFalse(self._find_check(res, "web.cross_tab_locks_security_error_fallback").passed)
+            self.assertFalse(self._find_check(res, "infra.compose_prod_storage_init_for_non_root").passed)
+
+            # Negative 3: Dockerfile fixed, dependencies fixed, but blackbox-storage-init missing user: "0:0" -> FAIL
+            self._write(
+                repo,
+                "Dockerfile",
+                "FROM node:22 AS web-runtime\nUSER blackbox\nFROM debian:bookworm-slim AS rust-runtime\nUSER blackbox\n",
+            )
+            self._write(
+                repo,
+                "docker-compose.yml",
+                """services:
+  blackbox-storage-init:
+    volumes:
+      - ./storage:/app/storage
+    command: ["mkdir -p /app/storage && chown -R 10001:10001 /app/storage"]
+  blackbox-api:
+    depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
+  blackbox-worker:
+    depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
+  blackbox-scheduler:
+    depends_on:
+      blackbox-storage-init:
+        condition: service_completed_successfully
+""",
+            )
+            res2 = invariants.check_web_and_infra_invariants(repo)
+            self.assertFalse(self._find_check(res2, "infra.compose_prod_storage_init_for_non_root").passed)
+
 
 if __name__ == "__main__":
     unittest.main()

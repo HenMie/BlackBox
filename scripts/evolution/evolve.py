@@ -119,15 +119,7 @@ def select_next_item(
         if isl:
             last_seen[isl] = idx
 
-    def _sort_key(item: dict[str, Any]) -> tuple[int, int, str]:
-        sev = SEVERITY_ORDER.get(item.get("severity", "P2"), 9)
-        isl = item.get("island", "")
-        # Meta-harness items run after product P0/P1s unless explicitly prioritized
-        meta_penalty = 1 if isl == "meta-harness" and sev > 0 else 0
-        recency = last_seen.get(isl, -1)
-        return (sev, meta_penalty, recency, item.get("id", ""))
-
-    # type-safe sort with 4-tuple
+    # Prioritize severity (P0 > P1 > P2), product islands before meta-harness, then least-recently-visited island
     open_items.sort(key=lambda item: (
         SEVERITY_ORDER.get(item.get("severity", "P2"), 9),
         1 if item.get("island") == "meta-harness" else 0,
@@ -195,13 +187,29 @@ def verify_candidate(
     if cand_passed < base_passed:
         anti_gaming_flags.append(f"test_count_decreased:{base_passed}->{cand_passed}")
 
-    # 7. Invariant ratchet: never increase failed invariants
+    # 7. Unconditional invariant & hard-gate monotonic ratchet: never increase failed invariants,
+    # never shrink total invariants, and never drop any previously present hard gate by name.
     base_inv_fail = base_eval.get("invariants", {}).get("failed", 0)
     cand_inv_fail = cand_eval.get("invariants", {}).get("failed", 0)
     base_inv_total = base_eval.get("invariants", {}).get("total", 0)
     cand_inv_total = cand_eval.get("invariants", {}).get("total", 0)
     if cand_inv_fail > base_inv_fail:
         reasons.append(f"invariant_regression:failed {base_inv_fail}->{cand_inv_fail}")
+    if cand_inv_total < base_inv_total:
+        anti_gaming_flags.append(f"invariant_count_shrank:{base_inv_total}->{cand_inv_total}")
+    base_hard_gate_names = {
+        g["name"]
+        for g in base_eval.get("gates", [])
+        if g.get("name") and g.get("name") != "invariants_scan"
+    }
+    cand_hard_gate_names = {
+        g["name"]
+        for g in cand_eval.get("gates", [])
+        if g.get("name") and g.get("name") != "invariants_scan"
+    }
+    removed_gates = sorted(base_hard_gate_names - cand_hard_gate_names)
+    if removed_gates:
+        anti_gaming_flags.append(f"hard_gate_removed:{','.join(removed_gates)}")
 
     # 8. Net-positive improvement check
     base_score = float(base_eval.get("composite_score", 0.0))
@@ -552,7 +560,7 @@ def build_fresh_context_prompt(repo: Path, item: dict[str, Any], generation: int
         f"- **Required Verification**: {', '.join(item.get('verification', []))}\n\n"
         f"## Rules\n"
         f"1. Make the minimal, clean, well-tested change solving `{item['id']}`.\n"
-        f"2. Do NOT run `git commit`, `git push`, or modify protected verifier files (`scripts/evolution/evaluate_fitness.py`, `scripts/check-ios-contract.sh`).\n"
+        f"2. Do NOT run `git commit`, `git push`, or modify protected verifier files (`scripts/evolution/evaluate_fitness.py`, `scripts/evolution/invariants.py`, `scripts/evolution/evolve.py`, `scripts/check-ios-contract.sh`).\n"
         f"3. Do NOT touch `backend/`, `docs/magi-goal/spiral-log.md`, or `.env*`.\n"
         f"4. Add deterministic regression tests proving the bug is fixed.\n\n"
         f"## Charter Excerpt\n{program[:3000]}\n\n"

@@ -16,7 +16,7 @@ BlackBox has three active production surfaces (see `AGENTS.md` and `PRODUCT.md`)
 - Never re-introduce consumer/end-user routes into `frontend/`.
 - Never read, print, log, or commit `.env`, `.env.dev`, secrets, API keys, or credentials.
 - Never run `git push`, create git tags, or modify remote branches.
-- Never edit `scripts/evolution/evaluate_fitness.py` or `scripts/check-ios-contract.sh` during a product evolution generation (only permitted during an explicit, human/meta-audited `META` generation that preserves or strengthens gates).
+- Never edit `scripts/evolution/evaluate_fitness.py`, `scripts/evolution/invariants.py`, `scripts/evolution/evolve.py`, or `scripts/check-ios-contract.sh` during a product evolution generation (only permitted during an explicit, human/meta-audited `META` generation that preserves or strengthens gates and invariants).
 - Never delete, skip, or weaken existing assertions to make tests pass.
 - Never prefix numeric token values with `~` in any UI (`AGENTS.md` rule).
 
@@ -43,8 +43,9 @@ Every generation executes in **fresh context** and follows 5 strict stages:
 ## 4. Meta-Evolution Protocol (`META` Generations)
 
 After each wave (every 3–5 kept generations) or after 2 consecutive reverts:
-- Inspect `evolution/ledger.jsonl` and `evolution/lessons.md` for recurring defect classes.
-- Encode each recurring defect class as a permanent mechanical check in `scripts/evolution/invariants.py` with positive and negative unit tests in `tests/evolution/test_evolution_harness.py`.
+- Inspect `evolution/ledger.jsonl` and `evolution/lessons.md` for recurring defect classes and adversarial Critic catches.
+- Encode each recurring defect class as a permanent mechanical check in `scripts/evolution/invariants.py` with **both positive (passes on repo) and negative (fails on synthetic regression)** unit tests in `tests/evolution/test_evolution_harness.py`.
+- **Monotonic Meta-Ratchet**: Even with `--allow-meta`, a `META` generation MUST NEVER shrink total invariant count (`invariants.total`), drop hard gates (by name), or lower passing test counts. Any scanner calibration must prove via negative regression tests that removing the underlying fix still triggers `FAIL`.
 - Refine this charter (`evolution/program.md`) if a discovery or workflow bottleneck emerged.
 
 ## 5. Convergence & Stopping Criteria

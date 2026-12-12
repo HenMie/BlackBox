@@ -33,6 +33,50 @@ def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
+def _strip_code_comments(text: str) -> str:
+    """Strip // line comments and /* ... */ block comments while preserving string/char/raw literals."""
+    pattern = re.compile(
+        r'\br(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|\'(?:\\.|[^\'\\\n])\'|//[^\n]*|/\*[\s\S]*?\*/'
+    )
+    return pattern.sub(
+        lambda m: "" if (m.group(0).startswith("//") or m.group(0).startswith("/*")) else m.group(0),
+        text,
+    )
+
+
+def _eval_rust_const_usize(code: str, name: str, env: dict[str, int] | None = None) -> int | None:
+    """Safely evaluate simple Rust `const NAME: usize = <int/const expr>;` (+ and * only)."""
+    m = re.search(rf"\bconst\s+{re.escape(name)}\s*:\s*usize\s*=\s*([^;]+);", code)
+    if not m:
+        return None
+    expr = m.group(1)
+    env_map = env or {}
+    total = 0
+    for add_part in expr.split("+"):
+        prod = 1
+        for factor in add_part.split("*"):
+            tok = factor.strip()
+            if not tok:
+                return None
+            if tok in env_map:
+                prod *= env_map[tok]
+            elif tok.replace("_", "").isdigit():
+                prod *= int(tok.replace("_", ""))
+            else:
+                return None
+        total += prod
+    return total
+
+
+def _extract_yaml_service_block(compose_text: str, service_name: str) -> str:
+    m = re.search(
+        rf"^  {re.escape(service_name)}:\s*\n([\s\S]*?)(?=^(?:  )?[a-zA-Z0-9_-]+:|\Z)",
+        compose_text,
+        re.M,
+    )
+    return m.group(0) if m else ""
+
+
 def _canonical_json_sha256(path: Path) -> str | None:
     if not path.exists():
         return None
@@ -339,12 +383,49 @@ def check_rust_security_and_reliability(repo: Path) -> list[InvariantResult]:
         ],
     ))
 
-    # 9. Chat import body limit > 2 MiB
-    conv_prod = _read_text(api_shell / "public_api" / "conversations.rs").split("#[cfg(test)]", 1)[0]
+    # 9. Chat import body limit > 2 MiB (via router layer or per-request DefaultBodyLimit::max)
+    conv_prod = _strip_code_comments(
+        _read_text(api_shell / "public_api" / "conversations.rs").split("#[cfg(test)]", 1)[0]
+    )
+    import_fn_match = re.search(
+        r"pub async fn import_chat_history\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
+        conv_prod,
+    )
+    import_fn_body = import_fn_match.group(0) if import_fn_match else ""
+    parse_mp_match = re.search(
+        r"async fn parse_chat_import_multipart\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
+        conv_prod,
+    )
+    parse_mp_body = parse_mp_match.group(0) if parse_mp_match else ""
+    load_after_owner_match = re.search(
+        r"async fn load_chat_import_upload_after_ownership_check\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
+        conv_prod,
+    )
+    load_after_owner_body = load_after_owner_match.group(0) if load_after_owner_match else ""
+
+    const_env: dict[str, int] = {}
+    import_size = _eval_rust_const_usize(conv_prod, "MAX_IMPORT_SIZE_BYTES", const_env)
+    if import_size is not None:
+        const_env["MAX_IMPORT_SIZE_BYTES"] = import_size
+    envelope_size = _eval_rust_const_usize(conv_prod, "MAX_IMPORT_MULTIPART_ENVELOPE_BYTES", const_env)
+    if envelope_size is not None:
+        const_env["MAX_IMPORT_MULTIPART_ENVELOPE_BYTES"] = envelope_size
+    body_limit_bytes = _eval_rust_const_usize(conv_prod, "MAX_IMPORT_BODY_LIMIT_BYTES", const_env)
+    limit_above_axum_default = (
+        import_size is not None
+        and import_size > 2 * 1024 * 1024
+        and body_limit_bytes is not None
+        and body_limit_bytes >= import_size
+    )
+    via_per_request_limit = (
+        limit_above_axum_default
+        and bool(re.search(r"DefaultBodyLimit::max\(\s*MAX_IMPORT_BODY_LIMIT_BYTES\s*\)\s*\.apply\(", parse_mp_body))
+        and "parse_chat_import_multipart(" in load_after_owner_body
+        and "load_chat_import_upload_after_ownership_check(" in import_fn_body
+    )
     import_route_has_limit = bool(
         re.search(r"/conversations/\{conversation_id\}/import[\s\S]{0,240}DefaultBodyLimit", conv_prod)
-        or re.search(r"import_conversation[\s\S]{0,200}DefaultBodyLimit", conv_prod)
-        or "import_conversation_body_limit" in conv_prod
+        or via_per_request_limit
     )
     results.append(InvariantResult(
         id="reliability.rust_chat_import_body_limit",
@@ -352,7 +433,7 @@ def check_rust_security_and_reliability(repo: Path) -> list[InvariantResult]:
         severity="P1",
         passed=import_route_has_limit,
         summary="POST /conversations/{id}/import overrides Axum 2 MiB DefaultBodyLimit to match 50 MiB limit",
-        evidence=["rust/crates/api-shell/src/public_api/conversations.rs /import route missing DefaultBodyLimit"] if not import_route_has_limit else [],
+        evidence=["rust/crates/api-shell/src/public_api/conversations.rs /import route missing applied DefaultBodyLimit > 2 MiB"] if not import_route_has_limit else [],
     ))
 
     # 10. Bounded SSE decoder in provider-gateway
@@ -382,13 +463,23 @@ def check_rust_security_and_reliability(repo: Path) -> list[InvariantResult]:
     ))
 
     # 12. Async restore imports Hindsight banks & restore_archive caps decompressed bytes
-    exec_restore_match = re.search(
-        r"async fn execute_restore_runtime_import\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
-        backend_runtime_rs,
+    # Inspect concrete impl body/bodies in comment-stripped production code, skipping the default trait "not configured" stub.
+    backend_runtime_prod = _strip_code_comments(backend_runtime_rs.split("#[cfg(test)]", 1)[0])
+    exec_restore_bodies = [
+        m.group(0)
+        for m in re.finditer(
+            r"async fn execute_restore_runtime_import\b[^;{]*\{[\s\S]*?(?=\n    (?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\n\}|\Z)",
+            backend_runtime_prod,
+        )
+        if "restore runtime execution is not configured" not in m.group(0)
+    ]
+    restores_hindsight = bool(exec_restore_bodies) and all(
+        ("import_bank_archive(" in body or "restore_hindsight_bank_archives(" in body)
+        for body in exec_restore_bodies
     )
-    exec_restore_body = exec_restore_match.group(0) if exec_restore_match else ""
-    restores_hindsight = "import_bank_archive" in exec_restore_body or "restore_hindsight_bank_archives" in exec_restore_body
-    restore_archive_prod = _read_text(api_shell / "restore_archive.rs").split("#[cfg(test)]", 1)[0]
+    restore_archive_prod = _strip_code_comments(
+        _read_text(api_shell / "restore_archive.rs").split("#[cfg(test)]", 1)[0]
+    )
     has_decomp_cap = "MAX_ARCHIVE_ENTRIES" in restore_archive_prod or "MAX_DECOMPRESSED" in restore_archive_prod or "read_bounded" in restore_archive_prod
     results.append(InvariantResult(
         id="reliability.rust_restore_hindsight_and_bomb_cap",
@@ -414,6 +505,78 @@ def check_rust_security_and_reliability(repo: Path) -> list[InvariantResult]:
         passed=not has_dead_dir,
         summary="Dead empty directory rust/crates/memory-rag is removed",
         evidence=["rust/crates/memory-rag still exists as an unwired empty crate directory"] if has_dead_dir else [],
+    ))
+
+    # 14. Promoted (Gen 6 Critic Catch): PATCH /auth/me supports explicit null clearing for bark_url
+    auth_prod_clean = _strip_code_comments(auth_prod)
+    user_update_match = re.search(r"pub struct UserUpdate\b[\s\S]*?\n\}", auth_prod_clean)
+    user_update_body = user_update_match.group(0) if user_update_match else ""
+    update_me_match = re.search(
+        r"pub async fn update_me\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
+        auth_prod_clean,
+    )
+    update_me_body = update_me_match.group(0) if update_me_match else ""
+    bark_double_option_serde = bool(re.search(
+        r"#\[serde\([^)]*(?:default[^)]*deserialize_with\s*=|deserialize_with\s*=[^)]*default)[^)]*\)\]\s*"
+        r"(?:#\[[^\]]*\]\s*)*"
+        r"pub\s+bark_url\s*:\s*Option<\s*Option<String>\s*>",
+        user_update_body,
+    ))
+    bark_clears_sql = '"bark_url = NULL"' in update_me_body
+    results.append(InvariantResult(
+        id="security.rust_auth_bark_url_double_option_clear",
+        island="rust-security",
+        severity="P1",
+        passed=bark_double_option_serde and bark_clears_sql,
+        summary="PATCH /auth/me distinguishes omitted vs explicit null bark_url via serde(default, deserialize_with) and writes bark_url = NULL",
+        evidence=[
+            msg for msg, ok in [
+                ("auth.rs::UserUpdate.bark_url missing #[serde(default, deserialize_with = ...)] on Option<Option<String>>", bark_double_option_serde),
+                ("auth.rs::update_me missing 'bark_url = NULL' clear clause", bark_clears_sql),
+            ] if not ok
+        ],
+    ))
+
+    # 15. Promoted (Gen 10): Provider config update supports explicit null base_url & capability key removal
+    amp_prod_clean = _strip_code_comments(
+        _read_text(api_shell / "public_api" / "admin_model_providers.rs").split("#[cfg(test)]", 1)[0]
+    )
+    prov_update_match = re.search(r"pub struct ProviderConfigUpdateRequest\b[\s\S]*?\n\}", amp_prod_clean)
+    prov_update_body = prov_update_match.group(0) if prov_update_match else ""
+    merge_cap_match = re.search(
+        r"fn merge_capabilities\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
+        amp_prod_clean,
+    )
+    merge_cap_body = merge_cap_match.group(0) if merge_cap_match else ""
+    update_prov_match = re.search(
+        r"pub async fn update_provider_config\b[\s\S]*?(?=\n(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn |\Z)",
+        amp_prod_clean,
+    )
+    update_prov_body = update_prov_match.group(0) if update_prov_match else ""
+    prov_base_url_double_opt_serde = bool(re.search(
+        r"#\[serde\([^)]*(?:default[^)]*deserialize_with\s*=|deserialize_with\s*=[^)]*default)[^)]*\)\]\s*"
+        r"(?:#\[[^\]]*\]\s*)*"
+        r"pub\s+base_url\s*:\s*Option<\s*Option<String>\s*>",
+        prov_update_body,
+    ))
+    prov_sql_clears_base_url = bool(
+        re.search(r"base_url\s*=\s*\$\d+", update_prov_body)
+        and not re.search(r"base_url\s*=\s*COALESCE\(", update_prov_body, re.I)
+    )
+    merge_cap_removes_null = bool(re.search(r"\bif\s+value\.is_null\(\)\s*\{[^}]*merged\.remove\(", merge_cap_body))
+    results.append(InvariantResult(
+        id="reliability.rust_provider_capability_null_removal",
+        island="rust-reliability",
+        severity="P1",
+        passed=prov_base_url_double_opt_serde and prov_sql_clears_base_url and merge_cap_removes_null,
+        summary="Admin provider update supports explicit null base_url clear (serde + SQL) and removes Value::Null capability overrides",
+        evidence=[
+            msg for msg, ok in [
+                ("admin_model_providers.rs::ProviderConfigUpdateRequest.base_url missing #[serde(default, deserialize_with = ...)] on Option<Option<String>>", prov_base_url_double_opt_serde),
+                ("admin_model_providers.rs::update_provider_config SQL uses COALESCE for base_url or omits direct base_url=$N bind", prov_sql_clears_base_url),
+                ("admin_model_providers.rs::merge_capabilities does not remove keys inside `if value.is_null() { ... merged.remove(...) }`", merge_cap_removes_null),
+            ] if not ok
+        ],
     ))
 
     return results
@@ -551,6 +714,62 @@ def check_ios_invariants(repo: Path) -> list[InvariantResult]:
         passed=fs_rt_safe,
         summary="FullscreenImageView respects Reduce Transparency (visible close control) and Reduce Motion",
         evidence=["ios/BlackBox/Chat/ChatSheets.swift::FullscreenImageView lacks Reduce Transparency / Reduce Motion handling"] if not fs_rt_safe else [],
+    ))
+
+    # 9. Promoted (Gen 6 Critic Catch): ChatStore cancel fallback clears handle before reconcile & drains queue
+    chat_store_swift = _strip_code_comments(_read_text(ios_app / "Chat" / "ChatStore.swift"))
+    fallback_match = re.search(
+        r"private func scheduleCancelFallback\b[\s\S]*?(?=\n    private func |\n    func |\Z)",
+        chat_store_swift,
+    )
+    fallback_code = fallback_match.group(0) if fallback_match else ""
+    reconcile_match = re.search(
+        r"private func reconcileCancelledRun\b[\s\S]*?(?=\n    private func |\n    func |\Z)",
+        chat_store_swift,
+    )
+    reconcile_code = reconcile_match.group(0) if reconcile_match else ""
+    task_pos = fallback_code.find("cancelFallbackTask = Task")
+    nil_pos = fallback_code.find("self.cancelFallbackTask = nil", max(0, task_pos))
+    rec_pos = fallback_code.find("reconcileCancelledRun(", max(0, task_pos))
+    clears_before_reconcile = task_pos != -1 and nil_pos != -1 and rec_pos != -1 and task_pos < nil_pos < rec_pos
+    active_nil_pos = reconcile_code.find("activeRun = nil")
+    refresh_pos = reconcile_code.find("refreshFromNetwork(")
+    drain_pos = reconcile_code.find("drainQueueIfNeeded()")
+    clears_active_before_refresh = active_nil_pos != -1 and refresh_pos != -1 and active_nil_pos < refresh_pos
+    drains_after_reconcile = drain_pos != -1 and refresh_pos != -1 and refresh_pos < drain_pos
+    results.append(InvariantResult(
+        id="ios.chat_store_cancel_fallback_no_self_cancel",
+        island="ios-core",
+        severity="P0",
+        passed=clears_before_reconcile and clears_active_before_refresh and drains_after_reconcile,
+        summary="ChatStore clears cancelFallbackTask inside Task before reconcileCancelledRun, clears activeRun before refresh, and drains queued sends after refresh",
+        evidence=[
+            msg for msg, ok in [
+                ("ChatStore.scheduleCancelFallback does not nil cancelFallbackTask inside Task before reconcileCancelledRun", clears_before_reconcile),
+                ("ChatStore.reconcileCancelledRun does not clear activeRun before refreshFromNetwork", clears_active_before_refresh),
+                ("ChatStore.reconcileCancelledRun missing drainQueueIfNeeded() after refreshFromNetwork", drains_after_reconcile),
+            ] if not ok
+        ],
+    ))
+
+    # 10. Promoted (Gen 8 Critic Catch): DiscoverView never uses self-cancelling .task(id: appState.pendingDeepLink)
+    discover_swift = _strip_code_comments(_read_text(ios_app / "Discover" / "DiscoverView.swift"))
+    has_bad_deeplink_task = bool(re.search(r"\.task\(\s*id:\s*appState\.pendingDeepLink\b", discover_swift))
+    uses_onchange_deeplink = bool(
+        re.search(r"\.onChange\(\s*of:\s*appState\.pendingDeepLink\s*,\s*initial:\s*true\s*\)", discover_swift)
+    )
+    results.append(InvariantResult(
+        id="ios.discover_no_self_cancelling_deeplink_task",
+        island="ios-core",
+        severity="P1",
+        passed=(not has_bad_deeplink_task) and uses_onchange_deeplink,
+        summary="DiscoverView consumes pendingDeepLink via .onChange(of: ..., initial: true) instead of self-cancelling .task(id: appState.pendingDeepLink)",
+        evidence=[
+            msg for msg, ok in [
+                ("DiscoverView.swift uses self-cancelling .task(id: appState.pendingDeepLink...)", not has_bad_deeplink_task),
+                ("DiscoverView.swift missing .onChange(of: appState.pendingDeepLink, initial: true)", uses_onchange_deeplink),
+            ] if not ok
+        ],
     ))
 
     return results
@@ -717,6 +936,78 @@ def check_web_and_infra_invariants(repo: Path) -> list[InvariantResult]:
         passed=len(exposed_ports) == 0,
         summary="docker-compose.dev.yml binds dev infra ports exclusively to 127.0.0.1",
         evidence=[f"0.0.0.0 port binding: {p}" for p in exposed_ports],
+    ))
+
+    # 10. Promoted (Gen 11 Critic Catch): Web Locks SecurityError fallback + sessionEpoch-fenced logoutAllSessions
+    api_ts_clean = _strip_code_comments(_read_text(fe_src / "lib" / "api.ts"))
+    auth_ts_clean = _strip_code_comments(auth_ts)
+    lock_fn_match = re.search(
+        r"async function withCrossTabRefreshLock\b[\s\S]*?(?=\n(?:export\s+)?(?:async\s+)?function |\Z)",
+        api_ts_clean,
+    )
+    lock_fn_body = lock_fn_match.group(0) if lock_fn_match else ""
+    locks_has_fallback = bool(
+        "navigator.locks" in lock_fn_body
+        and re.search(
+            r"if\s*\(\s*entered\s*\)\s*\{\s*throw\s+error\s*;\s*\}\s*return\s+task\(\)\s*;",
+            lock_fn_body,
+        )
+    )
+    logout_all_clean_match = re.search(r"export async function logoutAllSessions\b[\s\S]*?(?=\nexport |\Z)", auth_ts_clean)
+    logout_all_clean_body = logout_all_clean_match.group(0) if logout_all_clean_match else ""
+    logout_uses_epoch_clear = "clearTokensForSession(sessionEpoch)" in logout_all_clean_body
+    results.append(InvariantResult(
+        id="web.cross_tab_locks_security_error_fallback",
+        island="web-admin-ops",
+        severity="P1",
+        passed=locks_has_fallback and logout_uses_epoch_clear,
+        summary="Web Admin guards navigator.locks against SecurityError without swallowing task errors and fences logoutAllSessions by sessionEpoch",
+        evidence=[
+            msg for msg, ok in [
+                ("frontend/src/lib/api.ts::withCrossTabRefreshLock missing pre-entry SecurityError fallback (`if (entered) { throw error; } return task();`)", locks_has_fallback),
+                ("frontend/src/lib/auth.ts::logoutAllSessions missing clearTokensForSession(sessionEpoch)", logout_uses_epoch_clear),
+            ] if not ok
+        ],
+    ))
+
+    # 11. Promoted (Gen 12 Critic Catch): Non-root Dockerfile (both runtime stages) paired with production bind-mount ownership init
+    dockerfile = _read_text(repo / "Dockerfile")
+    prod_compose = _read_text(repo / "docker-compose.yml")
+    web_stage_match = re.search(r"FROM\s+\S+\s+AS\s+web-runtime\b[\s\S]*?(?=^FROM\s+|\Z)", dockerfile, re.M)
+    rust_stage_match = re.search(r"FROM\s+\S+\s+AS\s+rust-runtime\b[\s\S]*?(?=^FROM\s+|\Z)", dockerfile, re.M)
+    web_non_root = bool(web_stage_match and re.search(r"^\s*USER\s+blackbox\b", web_stage_match.group(0), re.M))
+    rust_non_root = bool(rust_stage_match and re.search(r"^\s*USER\s+blackbox\b", rust_stage_match.group(0), re.M))
+
+    init_block = _extract_yaml_service_block(prod_compose, "blackbox-storage-init")
+    init_valid = bool(
+        init_block
+        and re.search(r'^\s*user:\s*"?0:0"?\s*$', init_block, re.M)
+        and "./storage:/app/storage" in init_block
+        and "chown -R 10001:10001 /app/storage" in init_block
+    )
+    missing_storage_deps: list[str] = []
+    for svc in ("blackbox-api", "blackbox-worker", "blackbox-scheduler"):
+        svc_block = _extract_yaml_service_block(prod_compose, svc)
+        if not re.search(
+            r"blackbox-storage-init:\s*\n\s+condition:\s*service_completed_successfully\b",
+            svc_block,
+        ):
+            missing_storage_deps.append(svc)
+
+    results.append(InvariantResult(
+        id="infra.compose_prod_storage_init_for_non_root",
+        island="infra-e2e-ci",
+        severity="P1",
+        passed=web_non_root and rust_non_root and init_valid and len(missing_storage_deps) == 0,
+        summary="Non-root Dockerfile USER blackbox (web-runtime & rust-runtime) is paired with production blackbox-storage-init chown init and service dependencies",
+        evidence=[
+            msg for msg, ok in [
+                ("Dockerfile web-runtime stage missing USER blackbox", web_non_root),
+                ("Dockerfile rust-runtime stage missing USER blackbox", rust_non_root),
+                ("docker-compose.yml blackbox-storage-init missing user: '0:0', ./storage:/app/storage, or chown -R 10001:10001 /app/storage", init_valid),
+                (f"docker-compose.yml services missing blackbox-storage-init service_completed_successfully dependency: {', '.join(missing_storage_deps)}", len(missing_storage_deps) == 0),
+            ] if not ok
+        ],
     ))
 
     return results
