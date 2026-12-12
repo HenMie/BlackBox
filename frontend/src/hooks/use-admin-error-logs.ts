@@ -37,6 +37,49 @@ export interface ErrorLogStats {
   last_24h: number;
 }
 
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const RFC3339_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const LOCAL_DATETIME_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+export function formatErrorLogDateParam(
+  value: string | undefined,
+  boundary: "start" | "end",
+): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+
+  const dateOnlyMatch = DATE_ONLY_PATTERN.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const suffix = boundary === "start" ? "T00:00:00.000" : "T23:59:59.999";
+    const localDate = new Date(`${trimmed}${suffix}`);
+    if (
+      Number.isNaN(localDate.getTime()) ||
+      localDate.getFullYear() !== year ||
+      localDate.getMonth() + 1 !== month ||
+      localDate.getDate() !== day
+    ) {
+      return null;
+    }
+    return localDate.toISOString();
+  }
+
+  if (RFC3339_PATTERN.test(trimmed)) {
+    return Number.isNaN(Date.parse(trimmed)) ? null : trimmed;
+  }
+
+  if (LOCAL_DATETIME_PATTERN.test(trimmed)) {
+    const localDate = new Date(trimmed);
+    return Number.isNaN(localDate.getTime()) ? null : localDate.toISOString();
+  }
+
+  return null;
+}
+
 function resolveAdminErrorLogError(error: unknown, fallback: string) {
   if (error instanceof Error && error.message.trim()) {
     return error.message;
@@ -78,6 +121,24 @@ export function useAdminErrorLogs(params: {
     const requestParamsKey = paramsKey;
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
+
+    const hasStartDate = Boolean(params.start_date?.trim());
+    const hasEndDate = Boolean(params.end_date?.trim());
+    const formattedStartDate = formatErrorLogDateParam(params.start_date, "start");
+    const formattedEndDate = formatErrorLogDateParam(params.end_date, "end");
+    const hasInvalidDateRange =
+      (hasStartDate && !formattedStartDate) ||
+      (hasEndDate && !formattedEndDate) ||
+      (formattedStartDate !== null &&
+        formattedEndDate !== null &&
+        Date.parse(formattedStartDate) > Date.parse(formattedEndDate));
+
+    if (hasInvalidDateRange) {
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
@@ -87,8 +148,8 @@ export function useAdminErrorLogs(params: {
       if (params.level) qs.set("level", params.level);
       if (params.source) qs.set("source", params.source);
       if (params.path) qs.set("path", params.path);
-      if (params.start_date) qs.set("start_date", params.start_date);
-      if (params.end_date) qs.set("end_date", params.end_date);
+      if (formattedStartDate) qs.set("start_date", formattedStartDate);
+      if (formattedEndDate) qs.set("end_date", formattedEndDate);
       const res = await api<ErrorLogListResponse>(`/v1/admin/error-logs?${qs}`);
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 

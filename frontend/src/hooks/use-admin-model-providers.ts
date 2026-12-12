@@ -57,7 +57,10 @@ export type ProviderConfigCreate = {
   catalog_provider_id?: string;
 };
 
-export type ProviderConfigUpdate = Partial<Omit<ProviderConfigCreate, "api_key">> & {
+export type ProviderConfigUpdate = Partial<
+  Omit<ProviderConfigCreate, "api_key" | "base_url">
+> & {
+  base_url?: string | null;
   api_key?: string;
 };
 

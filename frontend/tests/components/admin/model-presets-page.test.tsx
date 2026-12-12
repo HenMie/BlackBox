@@ -78,7 +78,13 @@ vi.mock("@/hooks/use-admin-model-providers", () => ({
         catalog_model_id: null,
         preset_type: "text",
         max_output_tokens: 65535,
-        capabilities: { temperature: true },
+        capabilities: {
+          temperature: true,
+          top_k: 40,
+          reasoning_budget: 2048,
+          response_format: "json_object",
+          reasoning_efforts: ["low", "high"],
+        },
         is_enabled: true,
         is_valid: true,
         catalog_available: true,
@@ -282,5 +288,114 @@ describe("AdminModelPresetsPage", () => {
 
     await waitFor(() => expect(saveButton).not.toBeDisabled());
     expect(toastSuccess).toHaveBeenCalledWith("saved");
+  });
+
+  it("sends minimal provider PATCH on display_name/is_enabled edits and explicit null when clearing base_url", async () => {
+    const user = userEvent.setup();
+    render(<AdminModelPresetsPage />);
+
+    const displayNameInput = screen.getByLabelText("displayName");
+    await user.clear(displayNameInput);
+    await user.type(displayNameInput, "OpenAI Production");
+
+    const enabledCheckbox = screen.getByRole("checkbox", { name: "enabled" });
+    await user.click(enabledCheckbox);
+
+    const saveButton = screen.getAllByRole("button", { name: "save" })[0];
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(updateAdminModelProviderMock).toHaveBeenCalledWith("provider-1", {
+        display_name: "OpenAI Production",
+        is_enabled: false,
+      }),
+    );
+
+    updateAdminModelProviderMock.mockClear();
+
+    const baseUrlInput = screen.getByLabelText("baseUrl");
+    await user.clear(baseUrlInput);
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(updateAdminModelProviderMock).toHaveBeenCalledWith("provider-1", {
+        display_name: "OpenAI Production",
+        is_enabled: false,
+        base_url: null,
+      }),
+    );
+  });
+
+  it("sends explicit null capability keys when clearing top_k, reasoning_budget, and response_format", async () => {
+    const user = userEvent.setup();
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "editModel.GPT-5.6 Terra" }));
+    const dialog = await screen.findByRole("dialog");
+
+    const topKInput = within(dialog).getByLabelText("topK");
+    const reasoningBudgetInput = within(dialog).getByLabelText("reasoningBudget");
+    const responseFormatInput = within(dialog).getByLabelText("responseFormat");
+
+    expect(topKInput).toHaveValue(40);
+    expect(reasoningBudgetInput).toHaveValue(2048);
+    expect(responseFormatInput).toHaveValue("json_object");
+
+    await user.clear(topKInput);
+    await user.clear(reasoningBudgetInput);
+    await user.clear(responseFormatInput);
+
+    await user.click(within(dialog).getByRole("button", { name: "save" }));
+
+    await waitFor(() =>
+      expect(updateAdminModelEntryMock).toHaveBeenCalledWith(
+        "provider-1",
+        "model-1",
+        expect.objectContaining({
+          capabilities: expect.objectContaining({
+            top_k: null,
+            reasoning_budget: null,
+            response_format: null,
+            reasoning_efforts: ["low", "high"],
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("rejects non-integer, zero, and negative max_output_tokens client-side before submitting", async () => {
+    const user = userEvent.setup();
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "addModel" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText("modelDisplayName"), "GPT-5.6 Mini");
+    await user.type(within(dialog).getByLabelText("modelId"), "gpt-5.6-mini");
+
+    const maxTokensInput = within(dialog).getByLabelText("maxOutputTokens");
+    const saveButton = within(dialog).getByRole("button", { name: "save" });
+
+    for (const badValue of ["100.5", "0", "-10"]) {
+      toastError.mockClear();
+      fireEvent.change(maxTokensInput, { target: { value: badValue } });
+      await user.click(saveButton);
+
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("invalidMaxOutputTokens");
+      expect(maxTokensInput).toHaveAttribute("aria-invalid", "true");
+      expect(toastError).toHaveBeenCalledWith("invalidMaxOutputTokens");
+      expect(createAdminModelEntryMock).not.toHaveBeenCalled();
+      expect(saveButton).not.toBeDisabled();
+    }
+
+    fireEvent.change(maxTokensInput, { target: { value: "8192" } });
+    await user.click(saveButton);
+
+    await waitFor(() =>
+      expect(createAdminModelEntryMock).toHaveBeenCalledWith(
+        "provider-1",
+        expect.objectContaining({ max_output_tokens: 8192 }),
+      ),
+    );
   });
 });

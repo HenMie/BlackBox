@@ -181,4 +181,39 @@ describe("admin list hooks", () => {
 
     expect(result.current.data?.items[0]?.id).toBe("delete-row");
   });
+
+  it("useAdminAuditLogs skips requests for non-UUID admin_id and queries valid UUIDs", async () => {
+    const requestedAdminIds: Array<string | null> = [];
+    const validUuid = "550e8400-e29b-41d4-a716-446655440000";
+
+    server.use(
+      http.get("/api/v1/admin/audit-logs", ({ request }) => {
+        requestedAdminIds.push(new URL(request.url).searchParams.get("admin_id"));
+        return HttpResponse.json({
+          items: [buildAuditLog("audit-1", "model_preset.decrypt")],
+          total: 1,
+          page: 1,
+          per_page: 20,
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ adminId }) => useAdminAuditLogs({ page: 1, per_page: 20, admin_id: adminId }),
+      { initialProps: { adminId: "not-a-uuid" } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(requestedAdminIds).toEqual([]);
+    expect(result.current.error).toBeNull();
+
+    rerender({ adminId: validUuid });
+
+    await waitFor(() => {
+      expect(result.current.data?.items[0]?.id).toBe("audit-1");
+    });
+    expect(requestedAdminIds).toEqual([validUuid]);
+  });
 });

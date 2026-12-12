@@ -60,6 +60,9 @@ export interface AdminSystemSettings {
   updated_at: string;
 }
 
+const ADMIN_ID_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function resolveHookError(err: unknown, fallback = "Request failed"): string {
   if (err instanceof ApiError && err.message.trim()) return err.message;
   if (err instanceof Error && err.message.trim()) return err.message;
@@ -162,6 +165,12 @@ export function useAdminAuditLogs(params: {
     const requestParamsKey = paramsKey;
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
+    const trimmedAdminId = params.admin_id?.trim() ?? "";
+    if (trimmedAdminId && !ADMIN_ID_UUID_PATTERN.test(trimmedAdminId)) {
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -169,7 +178,7 @@ export function useAdminAuditLogs(params: {
       if (params.page) qs.set("page", String(params.page));
       if (params.per_page) qs.set("per_page", String(params.per_page));
       if (params.action) qs.set("action", params.action);
-      if (params.admin_id) qs.set("admin_id", params.admin_id);
+      if (trimmedAdminId) qs.set("admin_id", trimmedAdminId);
       const res = await api<AdminAuditLogListResponse>(`/v1/admin/audit-logs?${qs}`);
       if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
 

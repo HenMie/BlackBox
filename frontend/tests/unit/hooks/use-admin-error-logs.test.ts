@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import {
+  formatErrorLogDateParam,
   useAdminErrorLogDetail,
   useAdminErrorLogs,
   type ErrorLog,
@@ -179,5 +180,124 @@ describe("useAdminErrorLogs", () => {
     });
 
     expect(result.current.data?.items[0]?.id).toBe("frontend-row");
+  });
+
+  it("serializes YYYY-MM-DD start_date and end_date into RFC3339 UTC bounds", async () => {
+    const capturedUrls: URL[] = [];
+
+    server.use(
+      http.get("/api/v1/admin/error-logs", ({ request }) => {
+        capturedUrls.push(new URL(request.url));
+        return HttpResponse.json({
+          items: [buildErrorLog("range-row")],
+          total: 1,
+          page: 1,
+          per_page: 20,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useAdminErrorLogs({
+        page: 1,
+        per_page: 20,
+        start_date: "2026-03-18",
+        end_date: "2026-03-19",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(capturedUrls).toHaveLength(1);
+    const startParam = capturedUrls[0].searchParams.get("start_date");
+    const endParam = capturedUrls[0].searchParams.get("end_date");
+    expect(startParam).toBe(new Date("2026-03-18T00:00:00.000").toISOString());
+    expect(endParam).toBe(new Date("2026-03-19T23:59:59.999").toISOString());
+    expect(startParam).not.toBe("2026-03-18");
+    expect(endParam).not.toBe("2026-03-19");
+  });
+
+  it("preserves already-RFC3339 timestamps without double-appending T00:00:00", async () => {
+    const capturedUrls: URL[] = [];
+
+    server.use(
+      http.get("/api/v1/admin/error-logs", ({ request }) => {
+        capturedUrls.push(new URL(request.url));
+        return HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          per_page: 20,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useAdminErrorLogs({
+        page: 1,
+        per_page: 20,
+        start_date: "2026-03-18T08:30:00Z",
+        end_date: "2026-03-18T18:45:00+08:00",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(capturedUrls).toHaveLength(1);
+    expect(capturedUrls[0].searchParams.get("start_date")).toBe("2026-03-18T08:30:00Z");
+    expect(capturedUrls[0].searchParams.get("end_date")).toBe("2026-03-18T18:45:00+08:00");
+  });
+
+  it("does not fire a request when start_date is after end_date", async () => {
+    let requestCount = 0;
+
+    server.use(
+      http.get("/api/v1/admin/error-logs", () => {
+        requestCount += 1;
+        return HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          per_page: 20,
+        });
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useAdminErrorLogs({
+        page: 1,
+        per_page: 20,
+        start_date: "2026-03-20",
+        end_date: "2026-03-18",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(requestCount).toBe(0);
+    expect(result.current.error).toBeNull();
+  });
+});
+
+describe("formatErrorLogDateParam", () => {
+  it("converts date-only strings, preserves RFC3339, and rejects invalid dates", () => {
+    expect(formatErrorLogDateParam("2026-03-18", "start")).toBe(
+      new Date("2026-03-18T00:00:00.000").toISOString(),
+    );
+    expect(formatErrorLogDateParam("2026-03-18", "end")).toBe(
+      new Date("2026-03-18T23:59:59.999").toISOString(),
+    );
+    expect(formatErrorLogDateParam("2026-03-18T12:00:00Z", "start")).toBe(
+      "2026-03-18T12:00:00Z",
+    );
+    expect(formatErrorLogDateParam("2026-02-31", "start")).toBeNull();
+    expect(formatErrorLogDateParam("not-a-date", "end")).toBeNull();
+    expect(formatErrorLogDateParam("", "start")).toBeNull();
   });
 });

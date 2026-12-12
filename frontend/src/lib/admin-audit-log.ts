@@ -293,6 +293,7 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
   if (
     log.action === "model_preset.create" ||
     log.action === "model_preset.delete" ||
+    log.action === "model_preset.decrypt" ||
     log.action.startsWith("model_entry.")
   ) {
     const name = modelPresetName(detail);

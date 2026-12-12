@@ -60,6 +60,7 @@ import {
   deleteAdminModelEntry,
   deleteAdminModelProvider,
   type ModelEntry,
+  type ProviderConfigUpdate,
   updateAdminModelEntry,
   updateAdminModelProvider,
   useAdminModelEntries,
@@ -181,6 +182,20 @@ function numeric(value: string, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function parsePositiveIntegerInput(
+  raw: string,
+  fallbackWhenEmpty: number,
+): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallbackWhenEmpty;
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 2_147_483_647) {
+    return null;
+  }
+  return parsed;
+}
+
 export default function ModelProvidersWorkspace() {
   const locale = useLocale();
   const t = useTranslations("admin.modelProviders");
@@ -221,6 +236,7 @@ export default function ModelProvidersWorkspace() {
   const [savingModel, setSavingModel] = useState(false);
   const [providerFormError, setProviderFormError] = useState("");
   const [createProviderError, setCreateProviderError] = useState("");
+  const [maxOutputTokensError, setMaxOutputTokensError] = useState("");
   const [extensionsError, setExtensionsError] = useState("");
   const [providerForm, setProviderForm] = useState<ProviderForm>(
     DEFAULT_PROVIDER_FORM,
@@ -332,19 +348,40 @@ export default function ModelProvidersWorkspace() {
     setProviderFormError("");
     setSavingProvider(true);
     try {
-      const next =
-        mode === "update" && selectedProvider
-          ? await updateAdminModelProvider(selectedProvider.id, {
-              ...form,
-              display_name: form.display_name.trim(),
-              provider_key: form.provider_key.trim(),
-              api_key: form.api_key || undefined,
-            })
-          : await createAdminModelProvider({
-              ...form,
-              display_name: form.display_name.trim(),
-              provider_key: form.provider_key.trim(),
-            });
+      const trimmedDisplayName = form.display_name.trim();
+      const trimmedProviderKey = form.provider_key.trim();
+      const trimmedBaseUrl = form.base_url.trim();
+      const trimmedApiKey = form.api_key.trim();
+
+      let next;
+      if (mode === "update" && selectedProvider) {
+        const currentBaseUrl = (selectedProvider.base_url ?? "").trim();
+        const patch: ProviderConfigUpdate = {
+          display_name: trimmedDisplayName,
+          is_enabled: form.is_enabled,
+        };
+        if (trimmedProviderKey !== selectedProvider.provider_key) {
+          patch.provider_key = trimmedProviderKey;
+        }
+        if (form.adapter_kind !== selectedProvider.adapter_kind) {
+          patch.adapter_kind = form.adapter_kind;
+        }
+        if (trimmedBaseUrl !== currentBaseUrl) {
+          patch.base_url = trimmedBaseUrl ? trimmedBaseUrl : null;
+        }
+        if (trimmedApiKey) {
+          patch.api_key = trimmedApiKey;
+        }
+        next = await updateAdminModelProvider(selectedProvider.id, patch);
+      } else {
+        next = await createAdminModelProvider({
+          ...form,
+          display_name: trimmedDisplayName,
+          provider_key: trimmedProviderKey,
+          base_url: trimmedBaseUrl || undefined,
+          api_key: trimmedApiKey,
+        });
+      }
       await refreshProviders();
       await syncPresets();
       if (mode === "create") {
@@ -353,7 +390,7 @@ export default function ModelProvidersWorkspace() {
         setCreateProviderForm(DEFAULT_PROVIDER_FORM);
       } else {
         setProviderForm((current) => ({ ...current, api_key: "" }));
-        if (form.api_key) {
+        if (trimmedApiKey) {
           setRevealedStoredKey(null);
         }
       }
@@ -461,6 +498,7 @@ export default function ModelProvidersWorkspace() {
   function openModelDialog(model?: ModelEntry) {
     setEditingModel(model ?? null);
     setModelForm(model ? modelFormFromEntry(model) : EMPTY_MODEL);
+    setMaxOutputTokensError("");
     setExtensionsError("");
     setModelDialogOpen(true);
   }
@@ -472,9 +510,21 @@ export default function ModelProvidersWorkspace() {
       !modelForm.model_id.trim()
     )
       return;
+    setMaxOutputTokensError("");
     setExtensionsError("");
     setSavingModel(true);
     try {
+      const parsedMaxOutputTokens = parsePositiveIntegerInput(
+        modelForm.max_output_tokens,
+        65535,
+      );
+      if (parsedMaxOutputTokens === null) {
+        const message = t("invalidMaxOutputTokens");
+        setMaxOutputTokensError(message);
+        toast.error(message);
+        return;
+      }
+
       let providerExtensions: unknown;
       try {
         providerExtensions = JSON.parse(modelForm.extensions.trim() || "{}");
@@ -496,25 +546,48 @@ export default function ModelProvidersWorkspace() {
         return;
       }
 
+      const topKValue = modelForm.topK.trim();
+      const reasoningBudgetValue = modelForm.reasoningBudget.trim();
+      const responseFormatValue = modelForm.responseFormat.trim();
+
+      const capabilities: Record<string, unknown> = {
+        ...editingModel?.capabilities,
+        temperature: modelForm.temperature,
+        reasoning: modelForm.reasoning,
+        parallel_tool_calls: modelForm.parallelToolCalls,
+        provider_extensions: providerExtensions as Record<string, unknown>,
+      };
+
+      if (topKValue) {
+        capabilities.top_k = numeric(topKValue);
+      } else if (editingModel) {
+        capabilities.top_k = null;
+      } else {
+        delete capabilities.top_k;
+      }
+
+      if (reasoningBudgetValue) {
+        capabilities.reasoning_budget = numeric(reasoningBudgetValue);
+      } else if (editingModel) {
+        capabilities.reasoning_budget = null;
+      } else {
+        delete capabilities.reasoning_budget;
+      }
+
+      if (responseFormatValue) {
+        capabilities.response_format = responseFormatValue;
+      } else if (editingModel) {
+        capabilities.response_format = null;
+      } else {
+        delete capabilities.response_format;
+      }
+
       const body = {
         name: modelForm.name.trim(),
         model_id: modelForm.model_id.trim(),
         preset_type: modelForm.preset_type,
-        max_output_tokens: numeric(modelForm.max_output_tokens, 65535),
-        capabilities: {
-          ...editingModel?.capabilities,
-          temperature: modelForm.temperature,
-          reasoning: modelForm.reasoning,
-          top_k: modelForm.topK.trim() ? numeric(modelForm.topK) : undefined,
-          reasoning_budget: modelForm.reasoningBudget.trim()
-            ? numeric(modelForm.reasoningBudget)
-            : undefined,
-          parallel_tool_calls: modelForm.parallelToolCalls,
-          response_format: modelForm.responseFormat.trim()
-            ? modelForm.responseFormat.trim()
-            : undefined,
-          provider_extensions: providerExtensions as Record<string, unknown>,
-        },
+        max_output_tokens: parsedMaxOutputTokens,
+        capabilities,
         is_enabled: modelForm.is_enabled,
         input_price_per_million: numeric(modelForm.input_price_per_million),
         cache_write_input_price_per_million: numeric(
@@ -1337,7 +1410,10 @@ export default function ModelProvidersWorkspace() {
         onOpenChange={(open) => {
           if (savingModel) return;
           setModelDialogOpen(open);
-          if (!open) setExtensionsError("");
+          if (!open) {
+            setMaxOutputTokensError("");
+            setExtensionsError("");
+          }
         }}
       >
         <DialogContent>
@@ -1410,14 +1486,22 @@ export default function ModelProvidersWorkspace() {
                 id="model-max-output-tokens"
                 type="number"
                 min={1}
+                step={1}
                 value={modelForm.max_output_tokens}
-                onChange={(event) =>
+                aria-invalid={maxOutputTokensError ? "true" : undefined}
+                onChange={(event) => {
+                  if (maxOutputTokensError) setMaxOutputTokensError("");
                   setModelForm((current) => ({
                     ...current,
                     max_output_tokens: event.target.value,
-                  }))
-                }
+                  }));
+                }}
               />
+              {maxOutputTokensError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {maxOutputTokensError}
+                </p>
+              ) : null}
             </div>
             <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
               <div className="space-y-1.5">

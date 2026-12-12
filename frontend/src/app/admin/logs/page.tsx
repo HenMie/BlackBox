@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { FileText, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { Copy, FileText, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +42,7 @@ const ACTION_TYPES = [
   "model_preset.create",
   "model_preset.update",
   "model_preset.delete",
+  "model_preset.decrypt",
   "model_task_default.update",
   "model_task_default.clear",
   "system_settings.update",
@@ -73,11 +75,20 @@ const ACTION_COLORS: Record<string, string> = {
   "model_preset.update": "border-paper-border/70 bg-paper text-foreground",
   "model_preset.delete":
     "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
+  "model_preset.decrypt":
+    "border-amber-500/30 bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
   "model_task_default.update": "border-paper-border/70 bg-paper text-foreground",
   "model_task_default.clear":
     "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
   "system_settings.update": "border-paper-border/70 bg-paper text-foreground",
 };
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
 
 function shortAdminId(id: string | null): string {
   if (!id) return "—";
@@ -100,12 +111,38 @@ export default function AdminLogsPage() {
   const [adminIdFilter, setAdminIdFilter] = useState<string>("");
   const [page, setPage] = useState(1);
 
+  const trimmedAdminIdInput = adminIdInput.trim();
+  const adminIdInvalid =
+    trimmedAdminIdInput.length > 0 && !isValidUuid(trimmedAdminIdInput);
+
   useEffect(() => {
+    const trimmed = adminIdInput.trim();
+    if (trimmed.length > 0 && !isValidUuid(trimmed)) {
+      return;
+    }
     const timer = window.setTimeout(() => {
-      setAdminIdFilter(adminIdInput.trim());
+      setAdminIdFilter(trimmed);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [adminIdInput]);
+
+  const handleFilterByAdminId = (adminId: string) => {
+    const trimmed = adminId.trim();
+    setAdminIdInput(trimmed);
+    if (isValidUuid(trimmed)) {
+      setAdminIdFilter(trimmed);
+    }
+    setPage(1);
+  };
+
+  const handleCopyAdminId = async (adminId: string) => {
+    try {
+      await navigator.clipboard.writeText(adminId);
+      toast.success(tCommon("copied"));
+    } catch {
+      toast.error(tCommon("copyFailed"));
+    }
+  };
 
   const { data, loading, error, refetch } = useAdminAuditLogs({
     page,
@@ -177,17 +214,30 @@ export default function AdminLogsPage() {
       <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("auditLogs")}</h1>
-          <div className="flex flex-wrap gap-2">
-            <Input
-              value={adminIdInput}
-              onChange={(event) => {
-                setAdminIdInput(event.target.value);
-                setPage(1);
-              }}
-              placeholder={tLog("adminIdFilter")}
-              aria-label={tLog("adminIdFilter")}
-              className="w-[210px]"
-            />
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="flex flex-col gap-1">
+              <Input
+                value={adminIdInput}
+                onChange={(event) => {
+                  setAdminIdInput(event.target.value);
+                  setPage(1);
+                }}
+                placeholder={tLog("adminIdFilter")}
+                aria-label={tLog("adminIdFilter")}
+                aria-invalid={adminIdInvalid ? "true" : undefined}
+                aria-describedby={adminIdInvalid ? "admin-id-filter-error" : undefined}
+                className="w-[210px] sm:w-[290px]"
+              />
+              {adminIdInvalid ? (
+                <p
+                  id="admin-id-filter-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {tLog("invalidAdminId")}
+                </p>
+              ) : null}
+            </div>
             <Select
               value={actionFilter || "all"}
               onValueChange={(v) => {
@@ -267,11 +317,33 @@ export default function AdminLogsPage() {
                         <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">
                           {new Date(log.created_at).toLocaleString(locale)}
                         </td>
-                        <td
-                          className="whitespace-nowrap px-4 py-4 font-mono text-xs text-muted-foreground"
-                          title={log.admin_id ?? undefined}
-                        >
-                          {shortAdminId(log.admin_id)}
+                        <td className="whitespace-nowrap px-4 py-4 font-mono text-xs text-muted-foreground">
+                          {log.admin_id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleFilterByAdminId(log.admin_id!)}
+                                className="font-mono text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                                aria-label={tLog("filterByAdminId", { id: log.admin_id })}
+                                title={tLog("filterByAdminId", { id: log.admin_id })}
+                              >
+                                {shortAdminId(log.admin_id)}
+                              </button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                onClick={() => void handleCopyAdminId(log.admin_id!)}
+                                aria-label={tLog("copyAdminId", { id: log.admin_id })}
+                                title={tLog("copyAdminId", { id: log.admin_id })}
+                              >
+                                <Copy className="size-3" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="px-4 py-4">
                           <Badge
@@ -320,8 +392,31 @@ export default function AdminLogsPage() {
                     <p className="text-xs text-muted-foreground">
                       {formatAuditDetail(log, auditOptions)}
                     </p>
-                    <div className="flex flex-wrap gap-3 font-mono text-xs text-muted-foreground">
-                      {log.admin_id ? <span>{shortAdminId(log.admin_id)}</span> : null}
+                    <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted-foreground">
+                      {log.admin_id ? (
+                        <span className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleFilterByAdminId(log.admin_id!)}
+                            className="font-mono text-xs text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                            aria-label={tLog("filterByAdminId", { id: log.admin_id })}
+                            title={tLog("filterByAdminId", { id: log.admin_id })}
+                          >
+                            {shortAdminId(log.admin_id)}
+                          </button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                            onClick={() => void handleCopyAdminId(log.admin_id!)}
+                            aria-label={tLog("copyAdminId", { id: log.admin_id })}
+                            title={tLog("copyAdminId", { id: log.admin_id })}
+                          >
+                            <Copy className="size-3" aria-hidden="true" />
+                          </Button>
+                        </span>
+                      ) : null}
                       {log.ip_address ? <span>{log.ip_address}</span> : null}
                     </div>
                   </div>

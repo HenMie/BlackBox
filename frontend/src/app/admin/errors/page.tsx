@@ -129,6 +129,8 @@ export default function AdminErrorLogsPage() {
     return key ? tErr(key as Parameters<typeof tErr>[0]) : source;
   };
 
+  const dateRangeInvalid = Boolean(startDate && endDate && startDate > endDate);
+
   const {
     data,
     loading,
@@ -406,26 +408,35 @@ export default function AdminErrorLogsPage() {
           <Input
             type="date"
             value={startDate}
+            max={endDate || undefined}
             onChange={(e) => {
               setStartDate(e.target.value);
               setPage(1);
             }}
             aria-label={tErr("startDate")}
+            aria-invalid={dateRangeInvalid ? "true" : undefined}
             title={tErr("startDate")}
             className="w-[150px]"
           />
           <Input
             type="date"
             value={endDate}
+            min={startDate || undefined}
             onChange={(e) => {
               setEndDate(e.target.value);
               setPage(1);
             }}
             aria-label={tErr("endDate")}
+            aria-invalid={dateRangeInvalid ? "true" : undefined}
             title={tErr("endDate")}
             className="w-[150px]"
           />
         </div>
+        {dateRangeInvalid ? (
+          <p role="alert" className="mt-2 text-xs text-destructive">
+            {tErr("invalidDateRange")}
+          </p>
+        ) : null}
       </section>
 
       {pageError ? (

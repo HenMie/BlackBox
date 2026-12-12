@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,7 +29,10 @@ vi.mock("next-intl", () => ({
     }) as ((key: string, values?: Record<string, unknown>) => string) & {
       raw: (key: string) => Record<string, string>;
     };
-    translator.raw = () => ({ user_create: "创建用户" });
+    translator.raw = () => ({
+      user_create: "创建用户",
+      model_preset_decrypt: "查看模型方案密钥",
+    });
     return translator;
   },
 }));
@@ -68,9 +71,11 @@ describe("Admin observability pages", () => {
     refetchErrorStatsMock.mockReset();
     deleteErrorLogsMock.mockReset().mockResolvedValue({ deleted: 1 });
     cleanupErrorLogsMock.mockReset().mockResolvedValue({ status: "ok" });
-    formatAuditActionLabelMock.mockImplementation((action: string) =>
-      action === "user.create" ? "创建用户" : action,
-    );
+    formatAuditActionLabelMock.mockImplementation((action: string) => {
+      if (action === "user.create") return "创建用户";
+      if (action === "model_preset.decrypt") return "查看模型方案密钥";
+      return action;
+    });
     formatAuditTargetMock.mockReturnValue("用户 Alice");
     formatAuditDetailMock.mockReturnValue("角色变更");
 
@@ -173,6 +178,67 @@ describe("Admin observability pages", () => {
     await user.click(actionSelect);
     expect(await screen.findByRole("option", { name: "system_settings.update" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "model_provider.decrypt" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "查看模型方案密钥" })).toBeInTheDocument();
+  });
+
+  it("validates admin_id UUID before querying, filters by full row UUID on click, and renders model_preset.decrypt", async () => {
+    const user = userEvent.setup();
+    const fullAdminUuid = "550e8400-e29b-41d4-a716-446655440000";
+    useAdminAuditLogsMock.mockClear();
+    useAdminAuditLogsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "log-decrypt",
+            action: "model_preset.decrypt",
+            ip_address: "127.0.0.1",
+            created_at: "2026-03-18T01:02:03Z",
+            detail: { provider: "openai" },
+            target_id: "preset-1",
+            target_type: "model_preset",
+            admin_id: fullAdminUuid,
+          },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 20,
+      },
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<AdminLogsPage />);
+
+    expect(screen.getAllByText("查看模型方案密钥").length).toBeGreaterThanOrEqual(1);
+
+    const adminIdInput = screen.getByRole("textbox", { name: "admin.logTable.adminIdFilter" });
+    await user.type(adminIdInput, "550e8400");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("admin.logTable.invalidAdminId");
+    expect(adminIdInput).toHaveAttribute("aria-invalid", "true");
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    for (const [params] of useAdminAuditLogsMock.mock.calls) {
+      expect((params as { admin_id?: string }).admin_id).toBeUndefined();
+    }
+
+    const table = screen.getByRole("table");
+    const rowFilterButton = within(table).getByRole("button", {
+      name: "admin.logTable.filterByAdminId",
+    });
+    await user.click(rowFilterButton);
+
+    expect(adminIdInput).toHaveValue(fullAdminUuid);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(useAdminAuditLogsMock).toHaveBeenLastCalledWith({
+      page: 1,
+      per_page: 20,
+      action: undefined,
+      admin_id: fullAdminUuid,
+    });
   });
 
   it("names audit-log pagination controls", () => {
@@ -398,5 +464,22 @@ describe("Admin observability pages", () => {
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith("cleanup retention locked");
     });
+  });
+
+  it("shows an inline validation alert when error-log start date is after end date", () => {
+    render(<AdminErrorLogsPage />);
+
+    const startInput = screen.getByLabelText("admin.errorTable.startDate");
+    const endInput = screen.getByLabelText("admin.errorTable.endDate");
+
+    fireEvent.change(startInput, { target: { value: "2026-03-20" } });
+    fireEvent.change(endInput, { target: { value: "2026-03-18" } });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("admin.errorTable.invalidDateRange");
+    expect(startInput).toHaveAttribute("aria-invalid", "true");
+    expect(endInput).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(endInput, { target: { value: "2026-03-21" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

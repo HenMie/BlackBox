@@ -109,15 +109,114 @@ pub struct ProviderConfigCreateRequest {
     pub catalog_provider_id: Option<String>,
 }
 
+fn deserialize_double_option_string<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct ProviderConfigUpdateRequest {
     pub provider_key: Option<String>,
     pub display_name: Option<String>,
     pub adapter_kind: Option<String>,
-    pub base_url: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option_string")]
+    pub base_url: Option<Option<String>>,
     pub api_key: Option<String>,
     pub is_enabled: Option<bool>,
     pub catalog_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProviderConfigSnapshot {
+    provider_key: String,
+    display_name: String,
+    adapter_kind: String,
+    base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResolvedProviderConfigUpdate {
+    provider_key: String,
+    display_name: String,
+    adapter_kind: String,
+    base_url: Option<String>,
+    key_rotated: bool,
+    connection_changed: bool,
+}
+
+fn resolve_base_url_update(
+    current: Option<&str>,
+    incoming: Option<&Option<String>>,
+) -> Result<Option<String>, ApiError> {
+    match incoming {
+        None => Ok(current
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)),
+        Some(None) => Ok(None),
+        Some(Some(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                validate_custom_base_url(trimmed)
+                    .map_err(|error| ApiError::unprocessable(error.to_string()))?;
+                Ok(Some(trimmed.to_owned()))
+            }
+        }
+    }
+}
+
+fn resolve_provider_config_update(
+    current: &ProviderConfigSnapshot,
+    body: &ProviderConfigUpdateRequest,
+) -> Result<ResolvedProviderConfigUpdate, ApiError> {
+    let provider_key = body
+        .provider_key
+        .as_deref()
+        .map(|v| validate_text(v, "provider_key", 50))
+        .transpose()?
+        .map(|v| v.to_ascii_lowercase())
+        .unwrap_or_else(|| current.provider_key.clone());
+    let display_name = body
+        .display_name
+        .as_deref()
+        .map(|v| validate_text(v, "display_name", 100))
+        .transpose()?
+        .unwrap_or_else(|| current.display_name.clone());
+    let adapter_kind = body
+        .adapter_kind
+        .as_deref()
+        .map(|v| validate_text(v, "adapter_kind", 32))
+        .transpose()?
+        .unwrap_or_else(|| current.adapter_kind.clone());
+    validate_adapter(&adapter_kind)?;
+    let base_url = resolve_base_url_update(current.base_url.as_deref(), body.base_url.as_ref())?;
+    let key_rotated = body
+        .api_key
+        .as_deref()
+        .is_some_and(|v| !v.trim().is_empty());
+    let current_base_url = current
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let connection_changed = key_rotated
+        || provider_key != current.provider_key
+        || adapter_kind != current.adapter_kind
+        || base_url.as_deref() != current_base_url;
+    Ok(ResolvedProviderConfigUpdate {
+        provider_key,
+        display_name,
+        adapter_kind,
+        base_url,
+        key_rotated,
+        connection_changed,
+    })
 }
 
 fn default_true() -> bool {
@@ -174,11 +273,27 @@ fn default_model_type() -> String {
 
 fn merge_capabilities(base: Option<&Value>, overrides: Option<&Value>) -> Result<Value, ApiError> {
     let mut merged = serde_json::Map::new();
-    for value in [base, overrides].into_iter().flatten() {
-        let object = value
+    if let Some(base) = base {
+        let object = base
             .as_object()
             .ok_or_else(|| ApiError::unprocessable("capabilities must be an object"))?;
-        merged.extend(object.clone());
+        for (key, value) in object {
+            if !value.is_null() {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    if let Some(overrides) = overrides {
+        let object = overrides
+            .as_object()
+            .ok_or_else(|| ApiError::unprocessable("capabilities must be an object"))?;
+        for (key, value) in object {
+            if value.is_null() {
+                merged.remove(key);
+            } else {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
     }
     Ok(Value::Object(merged))
 }
@@ -366,41 +481,13 @@ pub async fn update_provider_config(
 ) -> Result<Json<ProviderConfigResponse>, ApiError> {
     let pool = pool(&state)?;
     let current = load_provider(pool, id).await?;
-    let provider_key = body
-        .provider_key
-        .as_deref()
-        .map(|v| validate_text(v, "provider_key", 50))
-        .transpose()?
-        .map(|v| v.to_ascii_lowercase())
-        .unwrap_or_else(|| current.get("provider_key"));
-    let display_name = body
-        .display_name
-        .as_deref()
-        .map(|v| validate_text(v, "display_name", 100))
-        .transpose()?
-        .unwrap_or_else(|| current.get("display_name"));
-    let adapter_kind = body
-        .adapter_kind
-        .as_deref()
-        .map(|v| validate_text(v, "adapter_kind", 32))
-        .transpose()?
-        .unwrap_or_else(|| current.get("adapter_kind"));
-    validate_adapter(&adapter_kind)?;
-    let base_url = body
-        .base_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_owned)
-        .or_else(|| current.get("base_url"));
-    if let Some(url) = base_url.as_deref() {
-        validate_custom_base_url(url)
-            .map_err(|error| ApiError::unprocessable(error.to_string()))?;
-    }
-    let key_rotated = body
-        .api_key
-        .as_deref()
-        .is_some_and(|v| !v.trim().is_empty());
+    let snapshot = ProviderConfigSnapshot {
+        provider_key: current.get("provider_key"),
+        display_name: current.get("display_name"),
+        adapter_kind: current.get("adapter_kind"),
+        base_url: current.get("base_url"),
+    };
+    let resolved = resolve_provider_config_update(&snapshot, &body)?;
     let (encrypted, hint) = if let Some(api_key) =
         body.api_key.as_deref().filter(|v| !v.trim().is_empty())
     {
@@ -418,8 +505,23 @@ pub async fn update_provider_config(
         .await
         .map_err(|_| ApiError::internal("Failed to update model provider"))?;
     sqlx::query("UPDATE model_provider_configs SET provider_key=$1, display_name=$2, adapter_kind=$3, base_url=$4, encrypted_api_key=$5, key_hint=$6, is_enabled=COALESCE($7,is_enabled), is_valid=CASE WHEN $8 THEN FALSE ELSE is_valid END, catalog_provider_id=COALESCE($9,catalog_provider_id), updated_at=NOW() WHERE id=$10")
-        .bind(&provider_key).bind(&display_name).bind(&adapter_kind).bind(&base_url).bind(&encrypted).bind(&hint).bind(body.is_enabled).bind(key_rotated || body.base_url.is_some() || body.provider_key.is_some() || body.adapter_kind.is_some()).bind(&body.catalog_provider_id).bind(id)
+        .bind(&resolved.provider_key).bind(&resolved.display_name).bind(&resolved.adapter_kind).bind(&resolved.base_url).bind(&encrypted).bind(&hint).bind(body.is_enabled).bind(resolved.connection_changed).bind(&body.catalog_provider_id).bind(id)
         .execute(&mut *tx).await.map_err(|_| ApiError::internal("Failed to update model provider"))?;
+    if resolved.connection_changed {
+        sqlx::query(
+            "UPDATE model_presets \
+             SET provider=$1, base_url=$2, encrypted_key=$3, key_hint=$4, is_valid=FALSE, updated_at=NOW() \
+             WHERE provider_config_id=$5",
+        )
+        .bind(&resolved.provider_key)
+        .bind(&resolved.base_url)
+        .bind(&encrypted)
+        .bind(&hint)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model provider entries"))?;
+    }
     write_provider_audit_in_tx(
         &mut tx,
         &admin,
@@ -428,10 +530,10 @@ pub async fn update_provider_config(
         "model_provider",
         id,
         &json!({
-            "display_name": display_name,
-            "provider_key": provider_key,
-            "adapter_kind": adapter_kind,
-            "api_key_updated": key_rotated,
+            "display_name": resolved.display_name,
+            "provider_key": resolved.provider_key,
+            "adapter_kind": resolved.adapter_kind,
+            "api_key_updated": resolved.key_rotated,
             "is_enabled": body.is_enabled,
         }),
     )
@@ -877,4 +979,197 @@ pub async fn delete_model_entry(
         .await
         .map_err(|_| ApiError::internal("Failed to delete model entry"))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{
+        ProviderConfigSnapshot, ProviderConfigUpdateRequest, merge_capabilities,
+        record_metadata_overrides, resolve_provider_config_update,
+    };
+
+    fn sample_provider(base_url: Option<&str>) -> ProviderConfigSnapshot {
+        ProviderConfigSnapshot {
+            provider_key: "openai".to_owned(),
+            display_name: "OpenAI".to_owned(),
+            adapter_kind: "openai".to_owned(),
+            base_url: base_url.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn merge_capabilities_removes_null_keys_and_preserves_untouched_keys() {
+        let base = json!({
+            "temperature": true,
+            "top_k": 40,
+            "reasoning_budget": 2048,
+            "response_format": "json_object",
+            "reasoning_efforts": ["low", "high"],
+        });
+        let overrides = json!({
+            "temperature": false,
+            "top_k": null,
+            "reasoning_budget": null,
+            "response_format": null,
+            "parallel_tool_calls": true,
+        });
+
+        let merged = merge_capabilities(Some(&base), Some(&overrides)).expect("merge succeeds");
+        assert_eq!(
+            merged,
+            json!({
+                "temperature": false,
+                "parallel_tool_calls": true,
+                "reasoning_efforts": ["low", "high"],
+            })
+        );
+        assert!(merged.get("top_k").is_none());
+        assert!(merged.get("reasoning_budget").is_none());
+        assert!(merged.get("response_format").is_none());
+    }
+
+    #[test]
+    fn merge_capabilities_without_base_omits_null_keys_and_rejects_non_objects() {
+        let merged = merge_capabilities(
+            None,
+            Some(&json!({
+                "top_k": null,
+                "temperature": true,
+            })),
+        )
+        .expect("merge succeeds");
+        assert_eq!(merged, json!({ "temperature": true }));
+
+        assert!(merge_capabilities(None, Some(&json!(["bad"]))).is_err());
+        assert!(merge_capabilities(Some(&json!("bad")), None).is_err());
+    }
+
+    #[test]
+    fn record_metadata_overrides_removes_cleared_capability_keys() {
+        let current = json!({
+            "capabilities": {
+                "temperature": true,
+                "top_k": 40,
+                "response_format": "json_object",
+            },
+            "limit": { "output": 4096 },
+        });
+        let updated = record_metadata_overrides(
+            &current,
+            Some(&json!({ "top_k": null, "response_format": null })),
+            None,
+            &[],
+        )
+        .expect("metadata overrides merge succeeds");
+
+        assert_eq!(
+            updated,
+            json!({
+                "capabilities": { "temperature": true },
+                "limit": { "output": 4096 },
+            })
+        );
+    }
+
+    #[test]
+    fn provider_update_deserializes_omitted_null_and_empty_base_url() {
+        let current = sample_provider(Some("https://proxy.example.com/v1"));
+
+        let omitted: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "display_name": "OpenAI Prod" })).unwrap();
+        assert_eq!(omitted.base_url, None);
+        let resolved = resolve_provider_config_update(&current, &omitted).unwrap();
+        assert_eq!(resolved.display_name, "OpenAI Prod");
+        assert_eq!(
+            resolved.base_url.as_deref(),
+            Some("https://proxy.example.com/v1")
+        );
+        assert!(!resolved.connection_changed);
+
+        let explicit_null: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "base_url": null })).unwrap();
+        assert_eq!(explicit_null.base_url, Some(None));
+        let resolved_null = resolve_provider_config_update(&current, &explicit_null).unwrap();
+        assert_eq!(resolved_null.base_url, None);
+        assert!(resolved_null.connection_changed);
+
+        let explicit_empty: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "base_url": "   " })).unwrap();
+        assert_eq!(explicit_empty.base_url, Some(Some("   ".to_owned())));
+        let resolved_empty = resolve_provider_config_update(&current, &explicit_empty).unwrap();
+        assert_eq!(resolved_empty.base_url, None);
+        assert!(resolved_empty.connection_changed);
+    }
+
+    #[test]
+    fn provider_update_preserves_validity_for_non_connection_edits_and_invalidates_on_connection_change()
+     {
+        let current = sample_provider(Some("https://api.openai.com/v1"));
+
+        // Renaming display_name + toggling is_enabled even with unchanged connection fields echoed back
+        let non_connection: ProviderConfigUpdateRequest = serde_json::from_value(json!({
+            "display_name": "OpenAI Primary",
+            "is_enabled": false,
+            "provider_key": "openai",
+            "adapter_kind": "openai",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "   ",
+        }))
+        .unwrap();
+        let resolved = resolve_provider_config_update(&current, &non_connection).unwrap();
+        assert!(!resolved.connection_changed);
+        assert!(!resolved.key_rotated);
+
+        // Clearing an already-empty base_url does not mark connection changed
+        let default_provider = sample_provider(None);
+        let noop_clear: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "base_url": null, "is_enabled": false })).unwrap();
+        let resolved_noop_clear =
+            resolve_provider_config_update(&default_provider, &noop_clear).unwrap();
+        assert_eq!(resolved_noop_clear.base_url, None);
+        assert!(!resolved_noop_clear.connection_changed);
+
+        // Changing base_url invalidates
+        let new_url: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "base_url": "https://gateway.example.com/v1" }))
+                .unwrap();
+        let resolved_url = resolve_provider_config_update(&current, &new_url).unwrap();
+        assert!(resolved_url.connection_changed);
+        assert_eq!(
+            resolved_url.base_url.as_deref(),
+            Some("https://gateway.example.com/v1")
+        );
+
+        // Changing adapter_kind invalidates
+        let new_adapter: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "adapter_kind": "openai_responses" })).unwrap();
+        assert!(
+            resolve_provider_config_update(&current, &new_adapter)
+                .unwrap()
+                .connection_changed
+        );
+
+        // Changing provider_key invalidates
+        let new_key: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "provider_key": "openrouter" })).unwrap();
+        assert!(
+            resolve_provider_config_update(&current, &new_key)
+                .unwrap()
+                .connection_changed
+        );
+
+        // Rotating api_key invalidates
+        let rotated_key: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "api_key": "sk-new-secret-key" })).unwrap();
+        let resolved_key = resolve_provider_config_update(&current, &rotated_key).unwrap();
+        assert!(resolved_key.key_rotated);
+        assert!(resolved_key.connection_changed);
+
+        // Private/localhost base_url is still rejected
+        let ssrf_url: ProviderConfigUpdateRequest =
+            serde_json::from_value(json!({ "base_url": "http://127.0.0.1:8080/v1" })).unwrap();
+        assert!(resolve_provider_config_update(&current, &ssrf_url).is_err());
+    }
 }
