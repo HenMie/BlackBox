@@ -189,9 +189,9 @@
         "make test-ios",
         "make test-ios-prod"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 9,
+      "commit_sha": "b00ae8e2"
     },
     {
       "id": "EVO-WEB-01",
