@@ -210,9 +210,9 @@
         "cd frontend && npm test -- --run",
         "cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell admin_model_providers"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 10,
+      "commit_sha": "0e0b66a7"
     },
     {
       "id": "EVO-WEB-02",

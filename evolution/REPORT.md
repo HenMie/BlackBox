@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T08:13:22+08:00`
-- **Generations Logged**: `10` (`BASELINE`: 1, `KEEP`: 9, `META`: 0, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`812.53`** / `1000.00` (**`+519.40`**)
-- **Mechanical Invariants**: **`23/34`** passing (`P0=1`, `P1=7`, `P2=3`)
-- **Backlog Closure**: **`9/13`** verified closed (4 remaining)
+- **Generated**: `2026-12-12T08:29:14+08:00`
+- **Generations Logged**: `11` (`BASELINE`: 1, `KEEP`: 10, `META`: 0, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`837.32`** / `1000.00` (**`+544.19`**)
+- **Mechanical Invariants**: **`24/34`** passing (`P0=0`, `P1=7`, `P2=3`)
+- **Backlog Closure**: **`10/13`** verified closed (3 remaining)
 
 ## Generation Ledger
 
@@ -20,6 +20,7 @@
 | 7 | `EVO-IOS-02` | `ios-core` | **KEEP** | 746.21 | +43.94 | 20/34 | 783 | `4640ff46` | Moved Backup/ChatImport file I/O off MainActor; hardened BackupStore export filename sanitization & temp-dir containment; added ChatTree.activePath cycle guards; fenced pagination & ChatStore.loadEarlierIfNeeded catch blocks by generation/owner; serialized switchBranch sync tasks & eliminated force unwraps; surfaced Keychain clear error on signOutLocally (Critic REJECT->PASS; 261/261 iOS BlackBoxTests, 0 warnings). |
 | 8 | `EVO-IOS-03` | `ios-core` | **KEEP** | 772.54 | +26.33 | 20/34 | 783 | `01313e36` | Surfaced & searched custom conversation titles; fixed Discover deep-link .task(id:) self-cancellation via .onChange + coalesced DiscoverStore refresh & Moments characterId routing; fixed ConversationListStore delete cascade with strict ownerUserId scoping & rollback; wired CharacterDetailView onCharacterDeleted; fixed ChatView haptic, ConversationTimeFormatter/UsageView timeZone, disabled preset filtering, and secondary identity display (Critic REJECT->PASS; 277/277 iOS BlackBoxTests, 0 warnings). |
 | 9 | `EVO-IOS-04` | `ios-ux-a11y` | **KEEP** | 812.53 | +39.99 | 23/34 | 785 | `b00ae8e2` | Aligned MomentCardTextMetrics lineSpacing & fixed vertical clipping; synced SocialAcceptanceTests pickerWheels & restored StreamingAcceptanceTests contrast/textClipped audits; hardened FullscreenImageView Reduce Transparency/Motion, retry UI & double-tap gesture order; achieved >9:1 WCAG AA contrast on BBAvatar & glass-compatible BBEmptyState; added Dynamic Type sheet detents; localized English 4xx APIErrors with mixed-prose guard and mapped 401 auth_session_expired to .unauthenticated (Critic REJECT->PASS; DesignSystem 3/3, Networking 36/36, BlackBoxTests 282/282, 8/8 iOS invariants PASS). |
+| 10 | `EVO-WEB-01` | `web-admin-ops` | **KEEP** | 837.32 | +24.79 | 24/34 | 801 | `0e0b66a7` | Formatted Admin Error Logs dates as RFC3339 UTC bounds with rollover & inverted-range checks; validated Admin Audit Logs admin_id UUIDs with row click-to-filter/copy & model_preset.decrypt i18n; preserved provider & preset is_valid on non-connection edits and added explicit base_url & capability null clearing across Rust admin_model_providers.rs and ModelProvidersWorkspace plus positive-integer max_output_tokens validation (Critic PASS first-shot; 801 standard tests passed, 0 P0 invariants failing). |
 
 ## Backlog Status
 
@@ -34,7 +35,7 @@
 | `EVO-IOS-02` | `P0` | `ios-core` | **done** | 7 | `4640ff46` | Move Backup/ChatImport file reads off MainActor, sanitize export temp filenames, guard ChatTree cycles, fence pagination & branch sync races |
 | `EVO-IOS-03` | `P1` | `ios-core` | **done** | 8 | `01313e36` | Surface renamed conversation titles, fix Discover stale cache & Moments deep link characterId, fix conversation delete cleanup & haptics/timezone |
 | `EVO-IOS-04` | `P1` | `ios-ux-a11y` | **done** | 9 | `b00ae8e2` | Resolve Moments iPhone textClipped residual, fix SocialAcceptanceTests month picker, fix FullscreenImageView Reduce Transparency & BBAvatar WCAG AA contrast, localize English 4xx errors |
-| `EVO-WEB-01` | `P0` | `web-admin-ops` | **open** | - | - | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
+| `EVO-WEB-01` | `P0` | `web-admin-ops` | **done** | 10 | `0e0b66a7` | Fix Admin Error Logs HTTP 400 date filter, Audit admin_id filter validation, provider PATCH invalidation & base_url/capabilities clearing |
 | `EVO-WEB-02` | `P1` | `web-admin-ops` | **open** | - | - | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
 | `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **open** | - | - | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
 | `EVO-META-01` | `P1` | `meta-harness` | **open** | - | - | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
@@ -68,7 +69,7 @@
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.bbavatar_wcag_aa_contrast` | BBAvatar fallback initials achieve >= 4.5:1 WCAG AA contrast on bbBackground and bbCard (light & dark) |
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.social_acceptance_month_picker_synced` | SocialAcceptanceTests uses pickerWheels matching DiaryListView month selector |
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.fullscreen_image_accessibility` | FullscreenImageView respects Reduce Transparency (visible close control) and Reduce Motion |
-| **FAIL** | `P0` | `web-admin-ops` | `web.error_logs_rfc3339_date_filter` | Admin Error Logs date filter converts YYYY-MM-DD inputs into RFC3339 UTC bounds for Rust DateTime<Utc> |
+| **PASS** | `P0` | `web-admin-ops` | `web.error_logs_rfc3339_date_filter` | Admin Error Logs date filter converts YYYY-MM-DD inputs into RFC3339 UTC bounds for Rust DateTime<Utc> |
 | **FAIL** | `P1` | `web-admin-ops` | `web.model_providers_session_reset` | ModelProvidersWorkspace registers registerSessionReset to isolate secrets & drafts across admin sessions |
 | **FAIL** | `P1` | `web-admin-ops` | `web.logout_all_handles_expired_access_token` | logoutAllSessions retries on 401 refresh or falls back to refresh-token revocation instead of silently succeeding |
 | **FAIL** | `P2` | `web-admin-ops` | `web.i18n_parity_and_no_orphans` | en.json and zh-CN.json maintain exact key parity with zero orphan message keys |
