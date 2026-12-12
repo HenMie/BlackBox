@@ -232,9 +232,9 @@
       "verification": [
         "cd frontend && npm run lint && npx tsc --noEmit && npm test -- --run && npm run build"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 11,
+      "commit_sha": "533d116e"
     },
     {
       "id": "EVO-INFRA-01",
