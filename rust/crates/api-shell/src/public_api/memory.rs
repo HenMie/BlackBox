@@ -643,6 +643,68 @@ async fn proxy(
     Ok(sanitized(response))
 }
 
+fn mental_models_overview_count(response: &Value) -> u64 {
+    response
+        .get("total")
+        .and_then(Value::as_u64)
+        .unwrap_or_else(|| {
+            response
+                .get("items")
+                .and_then(Value::as_array)
+                .map_or(0, |items| items.len() as u64)
+        })
+}
+
+async fn fetch_overview_counts(
+    state: &AppState,
+    bank_id: &str,
+) -> Result<MemoryOverviewCounts, ApiError> {
+    let one = vec![("limit".to_string(), "1".to_string())];
+    let mental_model_page = vec![
+        ("limit".to_string(), "1".to_string()),
+        ("detail".to_string(), "basic".to_string()),
+    ];
+    let memories = state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::GET,
+            bank_id,
+            &["memories", "list"],
+            &one,
+            None,
+        )
+        .await
+        .map_err(map_hindsight_error)?;
+    let documents = state
+        .hindsight
+        .bank_request(ReqwestMethod::GET, bank_id, &["documents"], &one, None)
+        .await
+        .map_err(map_hindsight_error)?;
+    let mental_models = state
+        .hindsight
+        .bank_request(
+            ReqwestMethod::GET,
+            bank_id,
+            &["mental-models"],
+            &mental_model_page,
+            None,
+        )
+        .await
+        .map_err(map_hindsight_error)?;
+    let operations = state
+        .hindsight
+        .bank_request(ReqwestMethod::GET, bank_id, &["operations"], &one, None)
+        .await
+        .map_err(map_hindsight_error)?;
+
+    Ok(MemoryOverviewCounts {
+        memories: memories.get("total").and_then(Value::as_u64).unwrap_or(0),
+        documents: documents.get("total").and_then(Value::as_u64).unwrap_or(0),
+        mental_models: mental_models_overview_count(&mental_models),
+        operations: operations.get("total").and_then(Value::as_u64).unwrap_or(0),
+    })
+}
+
 #[utoipa::path(
     get,
     path = "/api/v1/memory/{character_id}/overview",
@@ -680,53 +742,12 @@ pub async fn overview(
         .health_ready()
         .await
         .map_err(map_hindsight_error)?;
-    let one = vec![("limit".to_string(), "1".to_string())];
-    let mental_model_page = vec![
-        ("limit".to_string(), "1000".to_string()),
-        ("detail".to_string(), "metadata".to_string()),
-    ];
-    let memories = state
-        .hindsight
-        .bank_request(
-            ReqwestMethod::GET,
-            &bank_id,
-            &["memories", "list"],
-            &one,
-            None,
-        )
-        .await
-        .map_err(map_hindsight_error)?;
-    let documents = state
-        .hindsight
-        .bank_request(ReqwestMethod::GET, &bank_id, &["documents"], &one, None)
-        .await
-        .map_err(map_hindsight_error)?;
-    let mental_models = state
-        .hindsight
-        .bank_request(
-            ReqwestMethod::GET,
-            &bank_id,
-            &["mental-models"],
-            &mental_model_page,
-            None,
-        )
-        .await
-        .map_err(map_hindsight_error)?;
-    let operations = state
-        .hindsight
-        .bank_request(ReqwestMethod::GET, &bank_id, &["operations"], &one, None)
-        .await
-        .map_err(map_hindsight_error)?;
+    let counts = fetch_overview_counts(&state, &bank_id).await?;
 
     Ok(Json(json!({
         "status": health.get("status").and_then(Value::as_str).unwrap_or("healthy"),
         "memory_enabled": character.memory_enabled,
-        "counts": {
-            "memories": memories.get("total").and_then(Value::as_u64).unwrap_or(0),
-            "documents": documents.get("total").and_then(Value::as_u64).unwrap_or(0),
-            "mental_models": mental_models.get("items").and_then(Value::as_array).map_or(0, Vec::len),
-            "operations": operations.get("total").and_then(Value::as_u64).unwrap_or(0)
-        }
+        "counts": counts
     })))
 }
 
@@ -1570,7 +1591,7 @@ mod tests {
             item["observation_scopes"],
             json!([[format!("profile:{profile_id}")]])
         );
-        // Hindsight 0.9.1 rejects `update_mode="append"` without a `document_id`
+        // Hindsight 0.9.1+ rejects `update_mode="append"` without a `document_id`
         // (`ValueError: update_mode='append' requires a document_id`); manual
         // memories intentionally omit `document_id` so deleting a conversation
         // never deletes them, so they must omit `update_mode` as well.
@@ -1952,5 +1973,101 @@ mod tests {
         .expect("valid update accepted");
         let serialized = serde_json::to_value(updated).expect("update serializes");
         assert_eq!(serialized, json!({ "name": "新标题", "max_tokens": 1 }));
+    }
+
+    #[test]
+    fn mental_models_overview_count_prefers_total_and_falls_back_to_items_len() {
+        assert_eq!(
+            super::mental_models_overview_count(&json!({
+                "total": 42,
+                "items": [{"id": "mm-1"}]
+            })),
+            42
+        );
+        assert_eq!(
+            super::mental_models_overview_count(&json!({
+                "total": null,
+                "items": [{"id": "mm-1"}, {"id": "mm-2"}]
+            })),
+            2
+        );
+        assert_eq!(
+            super::mental_models_overview_count(&json!({
+                "total": "not-a-number",
+                "items": [{"id": "mm-1"}]
+            })),
+            1
+        );
+        assert_eq!(super::mental_models_overview_count(&json!({})), 0);
+    }
+
+    #[tokio::test]
+    async fn fetch_overview_counts_requests_basic_single_page_and_reads_totals() {
+        struct RecordedOverviewCall {
+            path: Vec<String>,
+            query: Vec<(String, String)>,
+        }
+
+        struct OverviewStub {
+            calls: Arc<Mutex<Vec<RecordedOverviewCall>>>,
+        }
+
+        #[async_trait]
+        impl HindsightPort for OverviewStub {
+            async fn health_ready(&self) -> Result<Value, HindsightError> {
+                Ok(json!({"status": "healthy"}))
+            }
+
+            async fn bank_request(
+                &self,
+                _method: reqwest::Method,
+                _bank_id: &str,
+                path: &[&str],
+                query: &[(String, String)],
+                _body: Option<Value>,
+            ) -> Result<Value, HindsightError> {
+                self.calls
+                    .lock()
+                    .expect("calls lock")
+                    .push(RecordedOverviewCall {
+                        path: path.iter().map(ToString::to_string).collect(),
+                        query: query.to_vec(),
+                    });
+                match path {
+                    ["memories", "list"] => Ok(json!({"total": 12, "items": [{"id": "m1"}]})),
+                    ["documents"] => Ok(json!({"total": 3, "items": [{"id": "d1"}]})),
+                    ["mental-models"] => Ok(json!({"total": 7, "items": [{"id": "mm1"}]})),
+                    ["operations"] => Ok(json!({"total": 5, "operations": [{"id": "op1"}]})),
+                    other => panic!("unexpected path: {other:?}"),
+                }
+            }
+        }
+
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut state = AppState::test_stub();
+        state.hindsight = Arc::new(OverviewStub {
+            calls: Arc::clone(&calls),
+        });
+
+        let counts = super::fetch_overview_counts(&state, "bb-test")
+            .await
+            .expect("overview counts should succeed");
+        assert_eq!(counts.memories, 12);
+        assert_eq!(counts.documents, 3);
+        assert_eq!(counts.mental_models, 7);
+        assert_eq!(counts.operations, 5);
+
+        let recorded = calls.lock().expect("calls lock");
+        let mm_call = recorded
+            .iter()
+            .find(|call| call.path == vec!["mental-models".to_string()])
+            .expect("mental-models call recorded");
+        assert_eq!(
+            mm_call.query,
+            vec![
+                ("limit".to_string(), "1".to_string()),
+                ("detail".to_string(), "basic".to_string()),
+            ]
+        );
     }
 }

@@ -9,7 +9,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 pub const DEFAULT_HINDSIGHT_API_URL: &str = "http://127.0.0.1:8888";
-const DEFAULT_HINDSIGHT_VERSION: &str = "0.9.1";
+const DEFAULT_HINDSIGHT_VERSION: &str = "1.3.3";
 const HINDSIGHT_LLM_PROVIDER: &str = "openai";
 const HINDSIGHT_EMBEDDINGS_PROVIDER: &str = "openai";
 const HINDSIGHT_RERANKER_PROVIDER: &str = "cohere";
@@ -697,7 +697,7 @@ mod tests {
     fn deployment_config_defaults_match_compose_defaults() {
         let config = HindsightDeploymentConfig::default();
 
-        assert_eq!(config.version, "0.9.1");
+        assert_eq!(config.version, "1.3.3");
         assert_eq!(config.configuration_source, "environment");
         assert!(config.changes_require_restart);
         assert!(config.fail_on_extraction_errors);
@@ -812,7 +812,7 @@ mod tests {
         })
         .expect("fixed config should parse");
 
-        assert_eq!(config.version, "0.9.1");
+        assert_eq!(config.version, "1.3.3");
         assert_eq!(config.llm.provider, "openai");
         assert_eq!(config.embeddings.provider, "openai");
         assert_eq!(config.reranker.provider, "cohere");

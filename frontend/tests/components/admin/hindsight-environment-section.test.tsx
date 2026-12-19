@@ -6,7 +6,7 @@ import { HindsightEnvironmentSection } from "@/components/admin/hindsight-enviro
 
 const mocks = vi.hoisted(() => ({
   config: {
-    version: "0.9.1",
+    version: "1.3.3",
     configuration_source: "environment" as const,
     changes_require_restart: true,
     fail_on_extraction_errors: true,

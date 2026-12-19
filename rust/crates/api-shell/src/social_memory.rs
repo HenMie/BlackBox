@@ -297,7 +297,7 @@ async fn execute(pool: &PgPool, port: &dyn HindsightPort, claim: &MemoryClaim) -
     };
     match response.get("status").and_then(Value::as_str) {
         Some("completed") => ExecuteOutcome::Status("completed"),
-        Some("pending" | "processing") => ExecuteOutcome::Status("processing"),
+        Some("pending" | "processing" | "running") => ExecuteOutcome::Status("processing"),
         Some("failed" | "cancelled") if claim.phase == "retry" => {
             // Only mark `retry_sent` right before issuing the non-idempotent
             // POST retry, never before the read-only status GET above.

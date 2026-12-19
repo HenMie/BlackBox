@@ -345,9 +345,9 @@ class TestPromotedAndCalibratedInvariants(unittest.TestCase):
                 return r
         raise AssertionError(f"Invariant not found: {inv_id}")
 
-    def test_real_repo_passes_all_50_invariants(self) -> None:
+    def test_real_repo_passes_all_51_invariants(self) -> None:
         report = invariants.run_all_invariants(REPO_ROOT)
-        self.assertEqual(report["total"], 50)
+        self.assertEqual(report["total"], 51)
         failed = [c["id"] for c in report["checks"] if not c["passed"]]
         self.assertEqual(failed, [], f"Unexpected failing invariants on repo: {failed}")
 
@@ -1508,6 +1508,142 @@ pub async fn run() {
                 self._find_check(
                     invariants.check_rust_security_and_reliability(repo),
                     "reliability.rust_social_worker_fast_wakeup",
+                ).passed
+            )
+
+    def test_hindsight_compose_version_and_python_healthcheck_invariant_catches_drift_and_curl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            good_rs = 'const DEFAULT_HINDSIGHT_VERSION: &str = "1.3.3";\n'
+            good_compose = (
+                "services:\n"
+                "  hindsight:\n"
+                "    image: ghcr.io/vectorize-io/hindsight:1.3.3-slim\n"
+                "    healthcheck:\n"
+                '      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open(\'http://127.0.0.1:8888/health\', timeout=4).read()"]\n'
+            )
+            self._write(repo, "rust/crates/api-shell/src/hindsight.rs", good_rs)
+            self._write(repo, "docker-compose.yml", good_compose)
+            self._write(repo, "docker-compose.dev.yml", good_compose)
+
+            # Baseline: synced version + proxy-bypassing Python healthcheck -> PASS
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+
+            # Fault 1: compose drifts to older image tag -> FAIL
+            self._write(
+                repo,
+                "docker-compose.yml",
+                good_compose.replace("1.3.3-slim", "0.9.1-slim"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+            self._write(repo, "docker-compose.yml", good_compose)
+
+            # Fault 2: dev compose reintroduces curl healthcheck -> FAIL
+            self._write(
+                repo,
+                "docker-compose.dev.yml",
+                "services:\n"
+                "  hindsight:\n"
+                "    image: ghcr.io/vectorize-io/hindsight:1.3.3-slim\n"
+                "    healthcheck:\n"
+                '      test: ["CMD", "curl", "-fsS", "http://localhost:8888/health"]\n',
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+
+            # Fault 3: disable: true inside healthcheck -> FAIL
+            self._write(
+                repo,
+                "docker-compose.dev.yml",
+                good_compose + "      disable: true\n",
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+
+            # Fault 4: /health/live (liveness-only, no DB check) -> FAIL
+            self._write(
+                repo,
+                "docker-compose.dev.yml",
+                good_compose.replace("/health", "/health/live"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+
+            # Fault 5: missing ProxyHandler({}) -> FAIL
+            self._write(
+                repo,
+                "docker-compose.dev.yml",
+                "services:\n"
+                "  hindsight:\n"
+                "    image: ghcr.io/vectorize-io/hindsight:1.3.3-slim\n"
+                "    healthcheck:\n"
+                '      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(\'http://127.0.0.1:8888/health\').read()"]\n',
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+
+            # Fault 6: commented-out python/ProxyHandler bypass with CMD true -> FAIL
+            self._write(
+                repo,
+                "docker-compose.dev.yml",
+                "services:\n"
+                "  hindsight:\n"
+                "    image: ghcr.io/vectorize-io/hindsight:1.3.3-slim\n"
+                "    healthcheck:\n"
+                "      # python http://127.0.0.1:8888/health ProxyHandler({})\n"
+                '      test: ["CMD", "true"]\n',
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
+                ).passed
+            )
+
+            # Positive edge case: quoted image + comment mentioning curl/wget + YAML block-sequence - python -> PASS
+            self._write(
+                repo,
+                "docker-compose.dev.yml",
+                "services:\n"
+                "  hindsight:\n"
+                '    image: "ghcr.io/vectorize-io/hindsight:1.3.3-slim" # pinned\n'
+                "    healthcheck: # curl and wget removed in 1.x-slim\n"
+                "      test:\n"
+                "        - CMD\n"
+                "        - python3\n"
+                "        - -c\n"
+                "        - \"import urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:8888/health/ready', timeout=3).read()\"\n",
+            )
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "infra.compose_hindsight_version_and_python_healthcheck",
                 ).passed
             )
 

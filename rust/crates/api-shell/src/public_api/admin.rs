@@ -4292,7 +4292,7 @@ mod tests {
     async fn read_hindsight_config_returns_injected_environment_summary() {
         let mut state = AppState::test_stub();
         state.hindsight = Arc::new(HealthyHindsight);
-        state.hindsight_deployment_config.version = "0.9.1-test".to_string();
+        state.hindsight_deployment_config.version = "1.3.3-test".to_string();
 
         let Json(response): Json<AdminHindsightConfigResponse> =
             read_hindsight_config(State(state), sample_admin())
@@ -4300,7 +4300,7 @@ mod tests {
                 .expect("healthy Hindsight config should be readable");
 
         assert_eq!(response.runtime_status, "healthy");
-        assert_eq!(response.deployment.version, "0.9.1-test");
+        assert_eq!(response.deployment.version, "1.3.3-test");
         assert_eq!(response.deployment.configuration_source, "environment");
         assert!(response.deployment.changes_require_restart);
     }

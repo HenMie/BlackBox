@@ -1716,6 +1716,116 @@ def check_web_and_infra_invariants(repo: Path) -> list[InvariantResult]:
         ],
     ))
 
+    # 13. Hindsight compose version sync & curl-free Python healthcheck (Hindsight 1.x-slim dropped curl/wget)
+    def _strip_yaml_comments(text: str) -> str:
+        cleaned_lines: list[str] = []
+        for raw_line in text.splitlines():
+            in_single = False
+            in_double = False
+            escaped = False
+            cut = len(raw_line)
+            for idx, ch in enumerate(raw_line):
+                if in_double:
+                    if escaped:
+                        escaped = False
+                    elif ch == "\\":
+                        escaped = True
+                    elif ch == '"':
+                        in_double = False
+                elif in_single:
+                    if ch == "'":
+                        in_single = False
+                else:
+                    if ch == '"':
+                        in_double = True
+                    elif ch == "'":
+                        in_single = True
+                    elif ch == "#" and (idx == 0 or raw_line[idx - 1].isspace()):
+                        cut = idx
+                        break
+            cleaned_lines.append(raw_line[:cut].rstrip())
+        return "\n".join(cleaned_lines)
+
+    def _extract_yaml_indented_block(block_text: str, key: str, indent: int) -> str:
+        prefix = " " * indent
+        lines = block_text.splitlines()
+        out: list[str] = []
+        capturing = False
+        for line in lines:
+            if not capturing:
+                m = re.match(rf"^{prefix}{re.escape(key)}:[ \t]*(.*)$", line)
+                if m:
+                    capturing = True
+                    if m.group(1):
+                        out.append(m.group(1))
+                continue
+            if not line.strip():
+                out.append("")
+                continue
+            leading = len(line) - len(line.lstrip(" "))
+            if leading <= indent:
+                break
+            out.append(line)
+        return "\n".join(out)
+
+    hindsight_rs_prod = _strip_code_comments(
+        _read_text(repo / "rust" / "crates" / "api-shell" / "src" / "hindsight.rs").split("#[cfg(test)]", 1)[0]
+    )
+    ver_match = re.search(r'const\s+DEFAULT_HINDSIGHT_VERSION\s*:\s*&str\s*=\s*"([^"]+)"', hindsight_rs_prod)
+    default_hindsight_ver = ver_match.group(1) if ver_match else ""
+    hindsight_compose_errors: list[str] = []
+    if not default_hindsight_ver:
+        hindsight_compose_errors.append("hindsight.rs missing DEFAULT_HINDSIGHT_VERSION constant")
+    for compose_name, compose_text in (
+        ("docker-compose.yml", prod_compose),
+        ("docker-compose.dev.yml", dev_compose),
+    ):
+        svc_block = _strip_yaml_comments(_extract_yaml_service_block(compose_text, "hindsight"))
+        if not svc_block:
+            hindsight_compose_errors.append(f"{compose_name} missing hindsight service block")
+            continue
+        expected_image = f"ghcr.io/vectorize-io/hindsight:{default_hindsight_ver}-slim"
+        if default_hindsight_ver and not re.search(
+            rf"""^[ ]{{4}}image:[ \t]*["']?{re.escape(expected_image)}["']?[ \t]*$""",
+            svc_block,
+            re.M,
+        ):
+            hindsight_compose_errors.append(
+                f"{compose_name} hindsight image does not match {expected_image}"
+            )
+        hc_block = _extract_yaml_indented_block(svc_block, "healthcheck", 4)
+        if not hc_block.strip():
+            hindsight_compose_errors.append(f"{compose_name} hindsight service missing healthcheck")
+            continue
+        if re.search(r"^[ ]{6}disable:[ \t]*true[ \t]*$", hc_block, re.M | re.I):
+            hindsight_compose_errors.append(f"{compose_name} hindsight healthcheck is disabled")
+            continue
+        test_block = _extract_yaml_indented_block(hc_block, "test", 6)
+        if not test_block.strip():
+            hindsight_compose_errors.append(f"{compose_name} hindsight healthcheck missing test command")
+            continue
+        if re.search(r"\b(?:curl|wget)\b", test_block):
+            hindsight_compose_errors.append(
+                f"{compose_name} hindsight healthcheck invokes curl/wget (removed in Hindsight 1.x-slim)"
+            )
+        has_python_cmd = bool(re.search(r"""(?:["']|-\s+|\b)python3?(?:["']|\b)""", test_block))
+        has_readiness_path = bool(
+            re.search(r"""https?://(?:127\.0\.0\.1|localhost):8888/health(?:/ready)?(?=["'\s]|$)""", test_block)
+        )
+        has_proxy_bypass = bool(re.search(r"ProxyHandler\s*\(\s*\{\s*\}\s*\)", test_block))
+        if not (has_python_cmd and has_readiness_path and has_proxy_bypass):
+            hindsight_compose_errors.append(
+                f"{compose_name} hindsight healthcheck test must probe /health (or /health/ready) with python and ProxyHandler({{}})"
+            )
+    results.append(InvariantResult(
+        id="infra.compose_hindsight_version_and_python_healthcheck",
+        island="infra-e2e-ci",
+        severity="P0",
+        passed=len(hindsight_compose_errors) == 0,
+        summary="Hindsight compose images match DEFAULT_HINDSIGHT_VERSION and use a proxy-bypassing Python healthcheck (no curl/wget)",
+        evidence=hindsight_compose_errors,
+    ))
+
     return results
 
 
