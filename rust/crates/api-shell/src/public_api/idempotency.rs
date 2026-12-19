@@ -35,6 +35,13 @@ pub fn required_key(headers: &HeaderMap) -> Result<String, ApiError> {
     Ok(value.to_string())
 }
 
+pub fn optional_key(headers: &HeaderMap) -> Result<Option<String>, ApiError> {
+    if !headers.contains_key(IDEMPOTENCY_HEADER) {
+        return Ok(None);
+    }
+    required_key(headers).map(Some)
+}
+
 pub fn request_hash<T: Serialize>(request: &T) -> Result<String, ApiError> {
     let encoded = serde_json::to_vec(request)
         .map_err(|_| ApiError::internal("Failed to hash idempotent request"))?;

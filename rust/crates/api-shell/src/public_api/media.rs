@@ -71,11 +71,17 @@ pub struct MediaListQuery {
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct MediaPageResponse {
     pub items: Vec<MediaAssetResponse>,
     pub next_cursor: Option<String>,
     pub has_more: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub total_count: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub total_bytes: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +120,11 @@ fn list_media_assets_query() -> &'static str {
      FROM media_assets WHERE user_id = $1 \
        AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3)) \
      ORDER BY created_at DESC, id DESC LIMIT $4"
+}
+
+fn media_assets_summary_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT AS total_count, COALESCE(SUM(file_size), 0)::BIGINT AS total_bytes \
+     FROM media_assets WHERE user_id = $1"
 }
 
 fn lookup_media_asset_query() -> &'static str {
@@ -266,6 +277,22 @@ fn media_file_visibility_matches_asset_row(
         && visibility.byte_size == Some(expected_size)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/media",
+    tag = "media",
+    params(
+        ("cursor" = Option<String>, Query, description = "Opaque cursor returned by the previous page"),
+        ("limit" = Option<u32>, Query, description = "Page size (default 50, max 100)"),
+    ),
+    responses(
+        (status = 200, description = "Paginated media assets owned by the current user with optional total count and byte size summary", body = MediaPageResponse),
+        (status = 400, description = "Invalid cursor or limit", body = ErrorBody),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_media_assets(
     Query(query): Query<MediaListQuery>,
     State(state): State<AppState>,
@@ -286,6 +313,13 @@ pub async fn list_media_assets(
         .fetch_all(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to list media assets"))?;
+    let summary_row = sqlx::query(media_assets_summary_query())
+        .bind(user.id)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to summarize media assets"))?;
+    let total_count: i64 = summary_row.get("total_count");
+    let total_bytes: i64 = summary_row.get("total_bytes");
     let mut rows = rows.into_iter().map(row_from_pg).collect::<Vec<_>>();
     let has_more = rows.len() > limit as usize;
     if has_more {
@@ -309,6 +343,8 @@ pub async fn list_media_assets(
         items,
         next_cursor,
         has_more,
+        total_count: Some(total_count),
+        total_bytes: Some(total_bytes),
     }))
 }
 
@@ -793,6 +829,19 @@ pub async fn upload_file(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/media/{media_id}",
+    tag = "media",
+    params(("media_id" = Uuid, Path, description = "Media asset id")),
+    responses(
+        (status = 204, description = "Media asset deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Media asset not found", body = ErrorBody),
+        (status = 422, description = "Validation failed", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_media(
     State(state): State<AppState>,
     user: AuthUser,
@@ -943,6 +992,40 @@ mod tests {
         assert!(query.contains("ORDER BY created_at DESC"));
         assert!(!query.contains("storage_path"));
         assert!(!query.contains("user_id,"));
+    }
+
+    #[test]
+    fn media_assets_summary_query_is_read_only_and_user_scoped() {
+        let query = super::media_assets_summary_query();
+        assert!(query.contains("COUNT(*)"));
+        assert!(query.contains("SUM(file_size)"));
+        assert!(query.contains("WHERE user_id = $1"));
+        assert!(!query.contains("storage_path"));
+    }
+
+    #[test]
+    fn media_page_response_omits_optional_summary_when_absent() {
+        let page = super::MediaPageResponse {
+            items: vec![],
+            next_cursor: None,
+            has_more: false,
+            total_count: None,
+            total_bytes: None,
+        };
+        let json = serde_json::to_value(&page).expect("serializes");
+        assert!(json.get("total_count").is_none());
+        assert!(json.get("total_bytes").is_none());
+
+        let with_summary = super::MediaPageResponse {
+            items: vec![],
+            next_cursor: None,
+            has_more: false,
+            total_count: Some(3),
+            total_bytes: Some(2048),
+        };
+        let json_summary = serde_json::to_value(&with_summary).expect("serializes");
+        assert_eq!(json_summary["total_count"], 3);
+        assert_eq!(json_summary["total_bytes"], 2048);
     }
 
     #[test]

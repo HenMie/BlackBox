@@ -140,6 +140,12 @@ struct TaskModelView: View {
             }
         } header: {
             Text("模型").foregroundStyle(Color.bbSubtext)
+        } footer: {
+            if let description = store.task.helperDescription {
+                Text(description)
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+            }
         }
         .listRowBackground(Color.bbCard)
         .listRowSeparatorTint(Color.bbSeparator)

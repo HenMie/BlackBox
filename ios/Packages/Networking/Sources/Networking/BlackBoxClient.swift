@@ -210,11 +210,20 @@ public struct BlackBoxClient: Sendable {
     }
 
     @discardableResult
-    public func createCharacter(name: String, avatarUrl: String? = nil) async throws -> Components.Schemas.CharacterResponse {
-        let output = try await client.createCharacter(.init(body: .json(.init(avatarUrl: avatarUrl, name: name))))
+    public func createCharacter(
+        name: String,
+        avatarUrl: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws -> Components.Schemas.CharacterResponse {
+        let output = try await client.createCharacter(.init(
+            headers: .init(idempotencyKey: idempotencyKey),
+            body: .json(.init(avatarUrl: avatarUrl, name: name))
+        ))
         switch output {
         case let .created(created): return try created.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
         case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
@@ -1255,6 +1264,35 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
+    /// 列出当前用户上传的全部媒体资产（游标分页 + 总数量/总字节数汇总）。
+    public func listMedia(
+        cursor: String? = nil,
+        limit: Int32? = nil
+    ) async throws -> Components.Schemas.MediaPageResponse {
+        let output = try await client.listMediaAssets(.init(
+            query: .init(cursor: cursor, limit: limit)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除指定媒体资产（204）。
+    public func deleteMedia(id: String) async throws {
+        let output = try await client.deleteMedia(.init(path: .init(mediaId: id)))
+        switch output {
+        case .noContent(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
     /// 由媒体 id 拼展示 URL(与 Web 端 `getMediaUrl` 一致:`{base}/api/v1/media/{id}`),
     /// 用于写入 `avatar_url` 等字段。
     public func mediaURL(forMediaId id: String) -> URL {
@@ -1617,6 +1655,7 @@ public struct BlackBoxClient: Sendable {
     public func updateMe(
         username: String? = nil,
         timezone: String? = nil,
+        displaySettings: Components.Schemas.DisplaySettings? = nil,
         barkUrl: String? = nil,
         barkEnabled: Bool? = nil,
         barkNotifyChat: Bool? = nil,
@@ -1628,6 +1667,7 @@ public struct BlackBoxClient: Sendable {
                 barkEnabled: barkEnabled,
                 barkNotifyChat: barkNotifyChat,
                 barkUrl: clearBarkUrl ? nil : barkUrl,
+                displaySettings: displaySettings,
                 timezone: timezone,
                 username: username
             ))))
@@ -1638,6 +1678,13 @@ public struct BlackBoxClient: Sendable {
         case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
+    }
+
+    @discardableResult
+    public func updateDisplaySettings(
+        _ displaySettings: Components.Schemas.DisplaySettings
+    ) async throws -> Components.Schemas.UserResponse {
+        try await updateMe(displaySettings: displaySettings)
     }
 
     /// 发一条测试 Bark 推送(设置页闭环):未配置/停用 409,地址非法 422,
@@ -1658,6 +1705,16 @@ public struct BlackBoxClient: Sendable {
     /// `model` 为 nil 表示未配置。
     public func currentChatModel() async throws -> Components.Schemas.SettingsModelResponse {
         try await taskModel(taskType: "main_chat")
+    }
+
+    /// 批量读取全部任务模型配置（单次往返）。
+    public func listTaskModels() async throws -> [Components.Schemas.SettingsModelResponse] {
+        let output = try await client.listSettingsModels(.init())
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
     }
 
     public func taskModel(taskType: String) async throws -> Components.Schemas.SettingsModelResponse {

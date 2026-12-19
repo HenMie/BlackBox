@@ -720,7 +720,11 @@ struct ChatView: View {
     }
 
     private func timeMark(_ date: Date) -> some View {
-        Text(ConversationTimeFormatter.string(for: date, timeZone: appState.timezoneSelection.timeZone))
+        Text(ChatTimestampFormatter.string(
+            for: date,
+            format: ChatTimestampFormat.from(raw: appState.displaySettings.chatTimestampFormat),
+            timeZone: appState.timezoneSelection.timeZone
+        ))
             .font(.bbCaption)
             .monospacedDigit()
             .foregroundStyle(Color.bbSubtext)

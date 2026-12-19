@@ -36,6 +36,11 @@ struct ConversationListView: View {
                 .bbPaperBackdrop()
                 .navigationTitle("对话")
                 .toolbar {
+                    if appState.identity.showsIdentityUI {
+                        ToolbarItem(placement: .topBarLeading) {
+                            identitySwitcherMenu
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             showCreateSheet = true
@@ -155,6 +160,53 @@ struct ConversationListView: View {
                 emptyState(nil)
             }
         }
+    }
+
+    /// 多身份快捷切换胶囊（仅在 identities.count > 1 时显示）。
+    private var identitySwitcherMenu: some View {
+        let current = appState.identity.current
+        return Menu {
+            ForEach(appState.identity.identities) { identity in
+                Button {
+                    guard identity.id != current?.id else { return }
+                    appState.identity.switchTo(identity)
+                    store?.toast = BBToastMessage("已切换到 \(identity.username)")
+                } label: {
+                    let title = identity.isDefault ? "\(identity.username)（默认）" : identity.username
+                    if identity.id == current?.id {
+                        Label(title, systemImage: "checkmark")
+                    } else {
+                        Text(title)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "person.2")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbAccent)
+                    .accessibilityHidden(true)
+                Text(current?.username ?? "身份")
+                    .font(.bbCaption.weight(.medium))
+                    .foregroundStyle(Color.bbInk)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .background(Color.bbCard, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+            }
+        }
+        .accessibilityLabel("切换身份")
+        .accessibilityValue(current?.username ?? "未选择")
+        .accessibilityHint("点按切换当前聊天的身份")
     }
 
     // MARK: - 状态视图

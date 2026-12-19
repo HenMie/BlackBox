@@ -77,6 +77,7 @@ final class IdentityStore {
 
     /// 身份归属的账号(user id):持久化 key 按它隔离。
     private(set) var userId: String?
+    private(set) var user: Components.Schemas.UserResponse?
     private(set) var identities: [Identity] = []
     private(set) var current: Identity?
     private(set) var hasLoaded = false
@@ -102,6 +103,7 @@ final class IdentityStore {
             let me = try await client.me()
             let profiles = try await client.listUserProfiles()
             guard generation == requestGeneration, !Task.isCancelled else { return }
+            user = me
             apply(userId: me.id, identities: profiles.map(Identity.init))
             loadError = nil
         } catch APIError.unauthenticated {
@@ -202,6 +204,7 @@ final class IdentityStore {
             defaults.removeObject(forKey: IdentityResolution.storageKey(userId: userId))
         }
         userId = nil
+        user = nil
         identities = []
         current = nil
         hasLoaded = false

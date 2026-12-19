@@ -5,11 +5,11 @@ import XCTest
 
 @MainActor
 final class TaskModelTests: XCTestCase {
-    private func response(mode: String = "follow_admin", effective: String? = "model", max: Int32 = 512) -> Components.Schemas.SettingsModelResponse {
+    private func response(taskType: String = "diary", mode: String = "follow_admin", effective: String? = "model", max: Int32 = 512) -> Components.Schemas.SettingsModelResponse {
         .init(adminPresetId: "model", adminPresetName: "默认模型", assignmentMode: mode,
               effectivePresetId: effective, effectivePresetName: effective == nil ? nil : "模型",
               generationConfig: .init(maxTokens: max, temperature: 0.7, thinkingMode: "auto"),
-              isAdminDefaultConfigured: true, taskType: "diary")
+              isAdminDefaultConfigured: true, taskType: taskType)
     }
 
     private func preset(
@@ -47,7 +47,7 @@ final class TaskModelTests: XCTestCase {
     }
 
     func testSwitchingModelDoesNotSilentlyDropUnsupportedParameters() async throws {
-        let client = TaskModelTestClient(response: response(), presets: [try preset(), try preset(id: "other", capabilities: [:])])
+        let client = TaskModelTestClient(response: response(taskType: "moment"), presets: [try preset(), try preset(id: "other", capabilities: [:])])
         let store = TaskModelStore(task: .moment, client: client, onSessionExpired: {})
         await store.load()
         store.draft?.selection = .preset("other")
@@ -94,7 +94,7 @@ final class TaskModelTests: XCTestCase {
     }
 
     func testFailureKeepsInputsAndCanRetrySameTask() async throws {
-        let client = TaskModelTestClient(response: response(), presets: [try preset()], failSave: true)
+        let client = TaskModelTestClient(response: response(taskType: "moment"), presets: [try preset()], failSave: true)
         let store = TaskModelStore(task: .moment, client: client, onSessionExpired: {})
         await store.load()
         store.draft?.maxTokens = "2048"
@@ -119,7 +119,7 @@ final class TaskModelTests: XCTestCase {
     }
 
     func testChatTaskModelIsEditable() async throws {
-        let client = TaskModelTestClient(response: response(), presets: [try preset(id: "model"), try preset(id: "chat-v2")])
+        let client = TaskModelTestClient(response: response(taskType: "main_chat"), presets: [try preset(id: "model"), try preset(id: "chat-v2")])
         let store = TaskModelStore(task: .chat, client: client, onSessionExpired: {})
         await store.load()
         XCTAssertEqual(SocialModelTask.chat.rawValue, "main_chat")
@@ -138,7 +138,7 @@ final class TaskModelTests: XCTestCase {
         let enabled = try preset(id: "enabled-model", isEnabled: true)
         let disabled = try preset(id: "disabled-model", isEnabled: false)
         let client = TaskModelTestClient(
-            response: response(mode: "custom", effective: "disabled-model"),
+            response: response(taskType: "main_chat", mode: "custom", effective: "disabled-model"),
             presets: [enabled, disabled]
         )
         let store = TaskModelStore(task: .chat, client: client, onSessionExpired: {})
@@ -160,6 +160,41 @@ final class TaskModelTests: XCTestCase {
         let savedAfterSwitch = await client.lastSaved()
         XCTAssertEqual(savedAfterSwitch?.preset, "enabled-model")
     }
+    func testVisionTaskModelIsSupportedAndBatchLoadHandlesMissingEntries() async throws {
+        let visionPreset = try preset(id: "vision-model", capabilities: ["temperature": true])
+        let visionResponse = Components.Schemas.SettingsModelResponse(
+            adminPresetId: "vision-model",
+            adminPresetName: "视觉默认",
+            assignmentMode: "follow_admin",
+            effectivePresetId: "vision-model",
+            effectivePresetName: "视觉默认",
+            generationConfig: .init(maxTokens: 1024, thinkingMode: "auto"),
+            isAdminDefaultConfigured: true,
+            taskType: "vision"
+        )
+        let client = TaskModelTestClient(response: visionResponse, presets: [visionPreset])
+        XCTAssertEqual(SocialModelTask.vision.rawValue, "vision")
+        XCTAssertEqual(SocialModelTask.vision.title, "识图模型")
+        XCTAssertNotNil(SocialModelTask.vision.helperDescription)
+
+        let summaries = try await TaskModelStore.loadAllSummaries(using: client)
+        let listCalls = await client.listTaskModelsCalls()
+        XCTAssertEqual(listCalls, 1)
+        XCTAssertEqual(summaries[.vision], "视觉默认")
+        XCTAssertEqual(summaries[.chat], "未配置")
+        XCTAssertEqual(summaries[.diary], "未配置")
+        XCTAssertEqual(summaries[.moment], "未配置")
+
+        let store = TaskModelStore(task: .vision, client: client, onSessionExpired: {})
+        await store.load()
+        XCTAssertNil(store.loadError)
+        XCTAssertEqual(store.selectedPreset?.id, "vision-model")
+        store.draft?.selection = .preset("vision-model")
+        let saved = await store.save()
+        XCTAssertTrue(saved)
+        let savedRequest = await client.lastSaved()
+        XCTAssertEqual(savedRequest?.task, "vision")
+    }
 }
 
 private actor TaskModelTestClient: TaskModelTransporting {
@@ -173,10 +208,16 @@ private actor TaskModelTestClient: TaskModelTransporting {
     let presets: [Components.Schemas.ModelPresetResponse]
     let failSave: Bool
     private var saved: Saved?
+    private var listCalls = 0
     init(response: Components.Schemas.SettingsModelResponse, presets: [Components.Schemas.ModelPresetResponse], failSave: Bool = false) {
         self.response = response; self.presets = presets; self.failSave = failSave
     }
     func lastSaved() -> Saved? { saved }
+    func listTaskModelsCalls() -> Int { listCalls }
+    func listTaskModels() async throws -> [Components.Schemas.SettingsModelResponse] {
+        listCalls += 1
+        return [response]
+    }
     func taskModel(taskType: String) async throws -> Components.Schemas.SettingsModelResponse { response }
     func listModelPresets(presetType: String?) async throws -> [Components.Schemas.ModelPresetResponse] { presets }
     func updateTaskModel(taskType: String, assignmentMode: String, modelPresetId: String?, generationConfig: Components.Schemas.SettingsGenerationConfig) async throws -> Components.Schemas.SettingsModelResponse {

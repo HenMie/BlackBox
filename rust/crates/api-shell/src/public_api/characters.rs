@@ -1,7 +1,7 @@
 use axum::{
     Json,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use chrono::{DateTime, Utc};
 use reqwest::Method;
@@ -12,6 +12,10 @@ use uuid::Uuid;
 
 use super::{
     error::{ApiError, ErrorBody},
+    idempotency::{
+        Claim as IdempotencyClaim, abandon as abandon_idempotency, claim as claim_idempotency,
+        complete as complete_idempotency, optional_key as optional_idempotency_key, request_hash,
+    },
     middleware::AuthUser,
     prompts::ensure_default_prompt_schemes,
 };
@@ -22,7 +26,7 @@ use crate::{
     social_auto_rules::{AutoRuleError, DiaryAutoRule, MomentAutoRule},
 };
 
-#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct CharacterResponse {
     pub id: Uuid,
     pub created_at: DateTime<Utc>,
@@ -386,10 +390,15 @@ fn patch_uuid(
     post,
     path = "/api/v1/characters",
     tag = "characters",
+    params(
+        ("Idempotency-Key" = Option<String>, Header, description = "Optional idempotency key scoped to character.create; replays return the stored response for 24h"),
+    ),
     request_body = CharacterCreateRequest,
     responses(
         (status = 201, description = "Character created", body = CharacterResponse),
+        (status = 400, description = "Invalid Idempotency-Key", body = ErrorBody),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 409, description = "Idempotency-Key replay conflict", body = ErrorBody),
         (status = 422, description = "Validation failed", body = ErrorBody),
     ),
     security(("bearer_auth" = []))
@@ -397,6 +406,7 @@ fn patch_uuid(
 pub async fn create_character(
     State(state): State<AppState>,
     user: AuthUser,
+    headers: HeaderMap,
     Json(body): Json<CharacterCreateRequest>,
 ) -> Result<(StatusCode, Json<CharacterResponse>), ApiError> {
     validate_character_name(&body.name)?;
@@ -404,7 +414,74 @@ pub async fn create_character(
         body.diary_auto_rule.as_ref(),
         body.moment_auto_rule.as_ref(),
     )?;
+    let idempotency_key = optional_idempotency_key(&headers)?;
     let pool = db_pool(&state)?;
+    if let Some(key) = idempotency_key.as_deref() {
+        let req_hash = request_hash(&body)?;
+        let mut claim_tx = pool
+            .begin()
+            .await
+            .map_err(|_| ApiError::internal("Failed to create character"))?;
+        match claim_idempotency(&mut claim_tx, user.id, "character.create", key, &req_hash).await? {
+            IdempotencyClaim::New => {
+                claim_tx
+                    .commit()
+                    .await
+                    .map_err(|_| ApiError::internal("Failed to create character"))?;
+            }
+            IdempotencyClaim::Replay { status, body } => {
+                claim_tx
+                    .commit()
+                    .await
+                    .map_err(|_| ApiError::internal("Failed to create character"))?;
+                let response: CharacterResponse = serde_json::from_value(body).map_err(|_| {
+                    ApiError::internal("Stored character idempotent response is invalid")
+                })?;
+                return Ok((status, Json(response)));
+            }
+        }
+    }
+
+    let created = create_character_inner(pool, &state, &user, &body).await;
+    match (created, idempotency_key.as_deref()) {
+        (Ok(response), Some(key)) => {
+            let mut complete_tx = pool
+                .begin()
+                .await
+                .map_err(|_| ApiError::internal("Failed to record idempotent response"))?;
+            complete_idempotency(
+                &mut complete_tx,
+                user.id,
+                "character.create",
+                key,
+                StatusCode::CREATED,
+                &response,
+            )
+            .await?;
+            complete_tx
+                .commit()
+                .await
+                .map_err(|_| ApiError::internal("Failed to record idempotent response"))?;
+            Ok((StatusCode::CREATED, Json(response)))
+        }
+        (Ok(response), None) => Ok((StatusCode::CREATED, Json(response))),
+        (Err(error), Some(key)) => {
+            if let Ok(mut tx) = pool.begin().await {
+                let _ = abandon_idempotency(&mut tx, user.id, "character.create", key).await;
+                let _ = tx.commit().await;
+            }
+            Err(error)
+        }
+        (Err(error), None) => Err(error),
+    }
+}
+
+async fn create_character_inner(
+    pool: &PgPool,
+    state: &AppState,
+    user: &AuthUser,
+    body: &CharacterCreateRequest,
+) -> Result<CharacterResponse, ApiError> {
     ensure_default_prompt_schemes(pool, user.id).await?;
 
     let mut chat_scheme_id = body.chat_scheme_id;
@@ -470,7 +547,7 @@ pub async fn create_character(
     .bind(character_id)
     .bind(user.id)
     .bind(&body.name)
-    .bind(body.avatar_url)
+    .bind(&body.avatar_url)
     .bind(body.memory_enabled)
     .bind(body.prompt_template_id)
     .bind(body.diary_template_id)
@@ -524,7 +601,7 @@ pub async fn create_character(
         return Err(map_hindsight_error(error));
     }
 
-    Ok((StatusCode::CREATED, Json(response_from_row(row))))
+    Ok(response_from_row(row))
 }
 
 #[utoipa::path(
@@ -890,7 +967,7 @@ mod tests {
         use axum::{
             Json,
             extract::{Path, State},
-            http::StatusCode,
+            http::{HeaderMap, StatusCode},
         };
         for rule in ["diary_auto_rule", "moment_auto_rule"] {
             let mut body = serde_json::json!({"name":"Magi"});
@@ -898,6 +975,7 @@ mod tests {
             let created = create_character(
                 State(crate::app::AppState::test_stub()),
                 user(),
+                HeaderMap::new(),
                 Json(serde_json::from_value(body.clone()).unwrap()),
             )
             .await
@@ -915,6 +993,37 @@ mod tests {
             assert_eq!(updated.status, StatusCode::UNPROCESSABLE_ENTITY);
             assert_eq!(updated.code, Some("invalid_auto_rule"));
         }
+    }
+
+    #[tokio::test]
+    async fn create_character_rejects_blank_idempotency_key_and_allows_absent_key() {
+        use axum::{
+            Json,
+            extract::State,
+            http::{HeaderMap, HeaderValue, StatusCode},
+        };
+        let mut headers = HeaderMap::new();
+        headers.insert("idempotency-key", HeaderValue::from_static("  bad  "));
+        let err = create_character(
+            State(crate::app::AppState::test_stub()),
+            user(),
+            headers,
+            Json(serde_json::from_str(r#"{"name":"Magi"}"#).unwrap()),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+
+        let missing_err = create_character(
+            State(crate::app::AppState::test_stub()),
+            user(),
+            HeaderMap::new(),
+            Json(serde_json::from_str(r#"{"name":"Magi"}"#).unwrap()),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(missing_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(missing_err.detail, "database pool not configured");
     }
 
     #[test]

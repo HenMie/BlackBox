@@ -920,7 +920,7 @@ fn response_from_model_preset(row: ModelPresetRow) -> ModelPresetResponse {
     }
 }
 
-const SETTINGS_MODEL_TASK_TYPES: [&str; 3] = ["main_chat", "diary", "moment"];
+const SETTINGS_MODEL_TASK_TYPES: [&str; 4] = ["main_chat", "diary", "moment", "vision"];
 
 fn response_from_settings_model(
     task_type: &str,
@@ -4167,6 +4167,16 @@ pub async fn delete_model_preset(
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/settings/models",
+    tag = "settings",
+    responses(
+        (status = 200, description = "Effective model assignments for all configurable task types (main_chat, diary, moment, vision)", body = [SettingsModelResponse]),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_settings_models(
     State(state): State<AppState>,
     user: AuthUser,
@@ -4194,7 +4204,7 @@ pub async fn list_settings_models(
     get,
     path = "/api/v1/settings/models/{task_type}",
     tag = "settings",
-    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment")),
+    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment, vision")),
     responses(
         (status = 200, description = "Effective model assignment for the task; model is null when nothing usable is configured", body = SettingsModelResponse),
         (status = 400, description = "Unknown task_type", body = ErrorBody),
@@ -4227,7 +4237,7 @@ pub async fn get_settings_model(
     patch,
     path = "/api/v1/settings/models/{task_type}",
     tag = "settings",
-    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment")),
+    params(("task_type" = String, Path, description = "One of: main_chat, diary, moment, vision")),
     request_body = SettingsModelUpdateRequest,
     responses(
         (status = 200, description = "Saved effective task model assignment and parameters", body = SettingsModelResponse),
@@ -5088,12 +5098,15 @@ mod tests {
 
     #[test]
     fn settings_model_write_sidecar_validates_task_preset_compatibility() {
-        assert_eq!(super::SETTINGS_MODEL_TASK_TYPES.len(), 3);
+        assert_eq!(super::SETTINGS_MODEL_TASK_TYPES.len(), 4);
+        assert!(super::SETTINGS_MODEL_TASK_TYPES.contains(&"vision"));
         let mut chat_preset = model_preset_row(None, "text");
         chat_preset.provider = "openai".to_string();
         chat_preset.model_name = "gpt-5.6-terra".to_string();
         validate_settings_model_preset_matches_task("main_chat", &chat_preset)
             .expect("main chat task accepts text preset");
+        validate_settings_model_preset_matches_task("vision", &chat_preset)
+            .expect("vision task accepts text preset");
 
         let mut text_preset = model_preset_row(None, "text");
         text_preset.provider = "openai".to_string();

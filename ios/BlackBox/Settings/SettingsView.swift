@@ -25,6 +25,9 @@ struct SettingsView: View {
     @State private var showServerSheet = false
     @State private var modelTask: SocialModelTask?
     @State private var showTimezonePicker = false
+    @State private var showMediaGallery = false
+    @State private var isUpdatingTimestampFormat = false
+    @State private var displaySettingsRevision = 0
     @State private var showLogoutConfirm = false
     @State private var showLogoutAllConfirm = false
     @State private var isSigningOut = false
@@ -81,6 +84,15 @@ struct SettingsView: View {
             .onDisappear {
                 timezoneSelection = TimezoneSelection.load()
             }
+        }
+        .navigationDestination(isPresented: $showMediaGallery) {
+            MediaGalleryView(store: MediaGalleryStore(
+                client: appState.client,
+                onInvalidateImage: { mediaId in
+                    appState.avatarImages.invalidate(avatarUrl: appState.client.mediaURL(forMediaId: mediaId).absoluteString)
+                },
+                onSessionExpired: { appState.noteSessionExpired() }
+            ))
         }
         .sheet(item: $modelTask, onDismiss: {
             Task { await loadModels() }
@@ -276,6 +288,47 @@ struct SettingsView: View {
             .listRowBackground(Color.bbCard)
             .listRowSeparatorTint(Color.bbSeparator)
 
+            Picker(selection: chatTimestampFormatBinding) {
+                ForEach(ChatTimestampFormat.allCases) { format in
+                    Text("\(format.title)（\(format.previewExample(timeZone: appState.timezoneSelection.timeZone))）")
+                        .tag(format)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "text.badge.checkmark")
+                        .font(.body.weight(.regular))
+                        .foregroundStyle(Color.bbSubtext)
+                        .frame(width: iconColumnWidth)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("聊天时间显示")
+                            .font(.bbListTitle)
+                            .foregroundStyle(Color.bbInk)
+                        Text(selectedChatTimestampFormat.previewExample(timeZone: appState.timezoneSelection.timeZone))
+                            .font(.bbCaption)
+                            .monospacedDigit()
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                }
+                .frame(minHeight: 44)
+            }
+            .pickerStyle(.menu)
+            .disabled(isUpdatingTimestampFormat)
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+
+            Button { showMediaGallery = true } label: {
+                rowLabel(
+                    "媒体与存储",
+                    systemImage: "photo.on.rectangle.angled",
+                    showsChevron: true
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("查看和管理已上传的聊天图片、头像与贴纸")
+            .listRowBackground(Color.bbCard)
+            .listRowSeparatorTint(Color.bbSeparator)
+
             Button { showTimezonePicker = true } label: {
                 rowLabel("时区", systemImage: "clock", value: timezoneSelection.displayTitle, showsChevron: true)
             }
@@ -335,6 +388,7 @@ struct SettingsView: View {
         case .chat: "bubble.left.and.bubble.right"
         case .diary: "book.closed"
         case .moment: "newspaper"
+        case .vision: "eye"
         }
     }
 
@@ -388,11 +442,48 @@ struct SettingsView: View {
         _ = await (modelsTask, barkTask)
     }
 
+    private var selectedChatTimestampFormat: ChatTimestampFormat {
+        ChatTimestampFormat.from(raw: appState.displaySettings.chatTimestampFormat)
+    }
+
+    private var chatTimestampFormatBinding: Binding<ChatTimestampFormat> {
+        Binding(
+            get: { selectedChatTimestampFormat },
+            set: { newFormat in
+                guard newFormat != selectedChatTimestampFormat, !isUpdatingTimestampFormat else { return }
+                Task { await saveChatTimestampFormat(newFormat) }
+            }
+        )
+    }
+
+    private func saveChatTimestampFormat(_ format: ChatTimestampFormat) async {
+        isUpdatingTimestampFormat = true
+        displaySettingsRevision &+= 1
+        defer { isUpdatingTimestampFormat = false }
+        do {
+            try await appState.updateChatTimestampFormat(format)
+            guard !Task.isCancelled else { return }
+            toast = BBToastMessage("已切换为「\(format.title)」")
+        } catch APIError.unauthenticated {
+            guard !Task.isCancelled else { return }
+            appState.noteSessionExpired()
+        } catch {
+            guard !Task.isCancelled else { return }
+            toast = BBToastMessage("没保存成功，请稍后再试", isError: true)
+        }
+    }
+
     private func loadBarkStatus() async {
+        let revision = displaySettingsRevision
         do {
             let me = try await appState.client.me()
+            guard !Task.isCancelled else { return }
             barkEnabled = me.barkEnabled
+            if revision == displaySettingsRevision {
+                appState.applyUser(me)
+            }
         } catch APIError.unauthenticated {
+            guard !Task.isCancelled else { return }
             appState.noteSessionExpired()
         } catch {
             // 保留上次状态或回退默认标签「Bark 提醒」
@@ -403,39 +494,22 @@ struct SettingsView: View {
         for task in SocialModelTask.allCases where modelStates[task] == nil {
             modelStates[task] = .loading
         }
-        let client = appState.client
-        var sessionExpired = false
-        await withTaskGroup(of: (SocialModelTask, Result<Components.Schemas.SettingsModelResponse, any Error>).self) { group in
+        do {
+            let summaries = try await TaskModelStore.loadAllSummaries(using: appState.client)
+            guard !Task.isCancelled else { return }
             for task in SocialModelTask.allCases {
-                group.addTask {
-                    do {
-                        let settings = try await client.taskModel(taskType: task.rawValue)
-                        return (task, .success(settings))
-                    } catch {
-                        return (task, .failure(error))
-                    }
-                }
+                modelStates[task] = .loaded(summaries[task] ?? "未配置")
             }
-            for await (task, result) in group {
-                switch result {
-                case let .success(settings):
-                    let name = settings.effectivePresetName ?? settings.model ?? "未配置"
-                    modelStates[task] = .loaded(name)
-                case let .failure(error):
-                    if error is CancellationError {
-                        continue
-                    }
-                    if case APIError.unauthenticated = error {
-                        sessionExpired = true
-                    } else {
-                        modelStates[task] = .failed
-                    }
-                }
-            }
-        }
-        guard !Task.isCancelled else { return }
-        if sessionExpired {
+        } catch is CancellationError {
+            return
+        } catch APIError.unauthenticated {
+            guard !Task.isCancelled else { return }
             appState.noteSessionExpired()
+        } catch {
+            guard !Task.isCancelled else { return }
+            for task in SocialModelTask.allCases {
+                modelStates[task] = .failed
+            }
         }
     }
 

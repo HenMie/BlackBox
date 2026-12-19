@@ -76,8 +76,10 @@ use super::{
         structured_messages::update_branch_head,
         structured_messages::create_run,
         run_journal::cancel_run,
+        media::list_media_assets,
         media::upload_file,
         media::serve_media_file,
+        media::delete_media,
         memory::overview,
         memory::query_memory,
         memory::list_memories,
@@ -92,6 +94,7 @@ use super::{
         memory::get_operation,
         memory::retry_operation,
         error_reports::create_error_report,
+        prompts::list_settings_models,
         prompts::get_settings_model,
         prompts::update_settings_model,
         user_profiles::list_profiles,
@@ -282,5 +285,35 @@ mod tests {
                 "missing OpenAPI schema {schema_name}"
             );
         }
+    }
+
+    #[test]
+    fn media_list_delete_and_settings_models_batch_are_exposed() {
+        let document = serde_json::to_value(ApiDoc::openapi()).expect("OpenAPI should serialize");
+
+        let media_list_schema = document
+            .pointer("/paths/~1api~1v1~1media/get/responses/200/content/application~1json/schema")
+            .expect("GET /api/v1/media 200 schema should exist");
+        assert_eq!(
+            media_list_schema.get("$ref").and_then(Value::as_str),
+            Some("#/components/schemas/MediaPageResponse")
+        );
+        assert!(
+            document
+                .pointer("/paths/~1api~1v1~1media~1{media_id}/delete/responses/204")
+                .is_some()
+        );
+        assert!(
+            document
+                .pointer(
+                    "/paths/~1api~1v1~1settings~1models/get/responses/200/content/application~1json/schema"
+                )
+                .is_some()
+        );
+        let task_desc = document
+            .pointer("/paths/~1api~1v1~1settings~1models~1{task_type}/get/parameters/0/description")
+            .and_then(Value::as_str)
+            .expect("task_type parameter description should exist");
+        assert!(task_desc.contains("vision"));
     }
 }

@@ -1,7 +1,73 @@
 import SwiftUI
+import CryptoKit
 import PhotosUI
 import Networking
 import DesignSystem
+
+/// 纯状态辅助：同一份创建输入在网络重试期间保持同一个 `Idempotency-Key` UUID，
+/// 避免连点或弱网重试造成重复创建；表单字段变化或创建成功后自动重置。
+struct CharacterCreateIdempotencyTracker: Equatable, Sendable {
+    private(set) var currentKey: String?
+    private(set) var fingerprint: String?
+    private(set) var uploadedAvatarUrl: String?
+    private(set) var createdCharacter: CharacterSummary?
+    private let keyFactory: @Sendable () -> String
+
+    init(keyFactory: @escaping @Sendable () -> String = IdempotencyKey.make) {
+        self.keyFactory = keyFactory
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.currentKey == rhs.currentKey
+            && lhs.fingerprint == rhs.fingerprint
+            && lhs.uploadedAvatarUrl == rhs.uploadedAvatarUrl
+            && lhs.createdCharacter == rhs.createdCharacter
+    }
+
+    static func makeFingerprint(name: String, imageData: Data?) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let imageData else { return "name:\(trimmed)|img:none" }
+        let digest = SHA256.hash(data: imageData).map { String(format: "%02x", $0) }.joined()
+        return "name:\(trimmed)|img:\(imageData.count):\(digest)"
+    }
+
+    mutating func sync(name: String, imageData: Data?) {
+        let next = Self.makeFingerprint(name: name, imageData: imageData)
+        if next != fingerprint {
+            fingerprint = next
+            currentKey = nil
+            uploadedAvatarUrl = nil
+            createdCharacter = nil
+        }
+    }
+
+    mutating func keyForAttempt(name: String, imageData: Data?) -> String {
+        sync(name: name, imageData: imageData)
+        if let currentKey {
+            return currentKey
+        }
+        let generated = keyFactory()
+        currentKey = generated
+        return generated
+    }
+
+    mutating func recordUploadedAvatar(url: String?, name: String, imageData: Data?) {
+        sync(name: name, imageData: imageData)
+        uploadedAvatarUrl = url
+    }
+
+    mutating func recordCreatedCharacter(_ character: CharacterSummary, name: String, imageData: Data?) {
+        sync(name: name, imageData: imageData)
+        createdCharacter = character
+    }
+
+    mutating func reset() {
+        currentKey = nil
+        fingerprint = nil
+        uploadedAvatarUrl = nil
+        createdCharacter = nil
+    }
+}
 
 /// P5 创建 / 编辑伙伴。
 /// 创建:名字(必填,空则禁用完成)+ 头像(可选,相册选图经 media 上传;
@@ -49,6 +115,7 @@ struct CharacterFormView: View {
     @State private var personaTemplateFailed = false
     @State private var pickerStore: PromptTemplatePickerStore?
     @State private var showAutomation = false
+    @State private var createIdempotency = CharacterCreateIdempotencyTracker()
     @FocusState private var nameFocused: Bool
 
     private let existingAvatarUrl: String?
@@ -94,7 +161,13 @@ struct CharacterFormView: View {
                         .onSubmit {
                             if isNameValid { Task { await save() } }
                         }
-                        .onChange(of: name) { _, _ in hasEditedName = true }
+                        .disabled(isSaving || isDeleting)
+                        .onChange(of: name) { _, newValue in
+                            hasEditedName = true
+                            if !mode.isEditing {
+                                createIdempotency.sync(name: newValue, imageData: pickedImageData)
+                            }
+                        }
                     if hasEditedName && !isNameValid {
                         BBInlineError("名字不能为空")
                     }
@@ -430,7 +503,11 @@ struct CharacterFormView: View {
             if newValue != nil {
                 removeAvatar = false
             }
+            if !mode.isEditing {
+                createIdempotency.sync(name: name, imageData: newValue)
+            }
         }
+        .disabled(isSaving)
     }
 
     // MARK: - 校验与提交
@@ -477,15 +554,35 @@ struct CharacterFormView: View {
 
     private func create() async {
         do {
-            let avatarUrl = try await uploadAvatarIfNeeded()
-            let character = try await appState.client.createCharacter(name: trimmedName, avatarUrl: avatarUrl)
+            let attemptKey = createIdempotency.keyForAttempt(name: trimmedName, imageData: pickedImageData)
+            let character: CharacterSummary
+            if let existing = createIdempotency.createdCharacter {
+                character = existing
+            } else {
+                let avatarUrl: String?
+                if let cachedAvatar = createIdempotency.uploadedAvatarUrl {
+                    avatarUrl = cachedAvatar
+                } else {
+                    let uploaded = try await uploadAvatarIfNeeded()
+                    createIdempotency.recordUploadedAvatar(url: uploaded, name: trimmedName, imageData: pickedImageData)
+                    avatarUrl = uploaded
+                }
+                let created = try await appState.client.createCharacter(
+                    name: trimmedName,
+                    avatarUrl: avatarUrl,
+                    idempotencyKey: attemptKey
+                )
+                character = CharacterSummary(created)
+                createIdempotency.recordCreatedCharacter(character, name: trimmedName, imageData: pickedImageData)
+            }
             // 后端创建角色不附带会话:补建一个(绑当前身份,§5),创建成功即进聊天页(F3 最短闭环)。
             let conversation = try await appState.client.createConversation(
                 characterId: character.id,
                 userProfileId: appState.identity.current?.id
             )
+            createIdempotency.reset()
             saveFeedbackCount += 1
-            onCreated?(CharacterSummary(character), conversation.id)
+            onCreated?(character, conversation.id)
         } catch APIError.unauthenticated {
             appState.noteSessionExpired()
         } catch {

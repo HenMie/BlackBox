@@ -5,6 +5,7 @@ enum SocialModelTask: String, Identifiable, CaseIterable, Sendable {
     case chat = "main_chat"
     case diary
     case moment
+    case vision
 
     var id: String { rawValue }
     var title: String {
@@ -12,6 +13,14 @@ enum SocialModelTask: String, Identifiable, CaseIterable, Sendable {
         case .chat: "默认对话模型"
         case .diary: "日记模型"
         case .moment: "动态模型"
+        case .vision: "识图模型"
+        }
+    }
+
+    var helperDescription: String? {
+        switch self {
+        case .vision: "用于贴纸自动打标与图片理解"
+        default: nil
         }
     }
 }
@@ -46,6 +55,7 @@ struct TaskModelDraft: Equatable {
 }
 
 protocol TaskModelTransporting: Sendable {
+    func listTaskModels() async throws -> [Components.Schemas.SettingsModelResponse]
     func taskModel(taskType: String) async throws -> Components.Schemas.SettingsModelResponse
     func listModelPresets(presetType: String?) async throws -> [Components.Schemas.ModelPresetResponse]
     func updateTaskModel(taskType: String, assignmentMode: String, modelPresetId: String?,
@@ -111,13 +121,41 @@ final class TaskModelStore {
         draft = current
     }
 
+    /// 通过批量端点 `GET /api/v1/settings/models` 一次拉取全部任务模型摘要，兼容缺失的可选任务。
+    static func loadAllSummaries(
+        using client: any TaskModelTransporting
+    ) async throws -> [SocialModelTask: String] {
+        let items = try await client.listTaskModels()
+        let byTask = Dictionary(uniqueKeysWithValues: items.map { ($0.taskType, $0) })
+        var summaries: [SocialModelTask: String] = [:]
+        for task in SocialModelTask.allCases {
+            if let settings = byTask[task.rawValue] {
+                summaries[task] = settings.effectivePresetName ?? settings.model ?? "未配置"
+            } else {
+                summaries[task] = "未配置"
+            }
+        }
+        return summaries
+    }
+
+    static func emptySettings(for task: SocialModelTask) -> Components.Schemas.SettingsModelResponse {
+        .init(
+            assignmentMode: "follow_admin",
+            generationConfig: .init(maxTokens: 4096, thinkingMode: "auto"),
+            isAdminDefaultConfigured: false,
+            taskType: task.rawValue
+        )
+    }
+
     func load() async {
         loadGeneration += 1
         let generation = loadGeneration
         do {
-            async let settingsResult = client.taskModel(taskType: task.rawValue)
+            async let settingsListResult = client.listTaskModels()
             async let presetsResult = client.listModelPresets(presetType: "text")
-            let (response, models) = try await (settingsResult, presetsResult)
+            let (settingsList, models) = try await (settingsListResult, presetsResult)
+            let response = settingsList.first(where: { $0.taskType == task.rawValue })
+                ?? Self.emptySettings(for: task)
             guard generation == loadGeneration, !Task.isCancelled else { return }
             guard ["custom", "follow_admin"].contains(response.assignmentMode) else {
                 throw TaskModelInputError(message: "当前模型配置无法读取，请刷新后重试")
@@ -144,7 +182,10 @@ final class TaskModelStore {
             }
             draft = loadedDraft; initialDraft = loadedDraft; loadError = nil
         } catch is CancellationError { return }
-        catch APIError.unauthenticated { onSessionExpired() }
+        catch APIError.unauthenticated {
+            guard generation == loadGeneration else { return }
+            onSessionExpired()
+        }
         catch {
             guard generation == loadGeneration else { return }
             loadError = (error as? TaskModelInputError)?.message ?? "模型设置没加载出来，请重试"

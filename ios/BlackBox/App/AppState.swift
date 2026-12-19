@@ -54,6 +54,11 @@ final class AppState {
     let avatarImages: AvatarImageStore
     /// 全局身份状态(身份 × 伙伴 × 会话):当前身份 / 身份列表 / 按 user id 隔离持久化。
     let identity: IdentityStore
+    private(set) var displaySettings: Components.Schemas.DisplaySettings = .init(
+        chatTimestampFormat: ChatTimestampFormat.timeOnly.rawValue,
+        fontScale: "md",
+        themePreset: "warm_gold"
+    )
     private(set) var timezoneSelection: TimezoneSelection
     private(set) var isTimezoneSyncPending: Bool
 
@@ -176,6 +181,9 @@ final class AppState {
             authState = .failed(message: identity.loadError ?? "无法读取账号身份，请重试。")
             return
         }
+        if let user = identity.user {
+            applyUser(user)
+        }
         do {
             let namespace = "BlackBox-\(ServerIdentity.storageKey(for: client.baseURL))-\(userId)"
             modelContainer = try PersistenceModelContainer.makeContainer(namespace: namespace)
@@ -213,6 +221,11 @@ final class AppState {
         momentsHasNew = false
         pendingChatOpen = nil
         pendingDeepLink = nil
+        displaySettings = .init(
+            chatTimestampFormat: ChatTimestampFormat.timeOnly.rawValue,
+            fontScale: "md",
+            themePreset: "warm_gold"
+        )
         selectedTab = .conversations
     }
 
@@ -228,6 +241,22 @@ final class AppState {
         if authState == .authenticated {
             selectedTab = link.targetTab
         }
+    }
+
+    /// 同步最新服务端用户资料中的显示偏好（如 `chat_timestamp_format`）。
+    func applyUser(_ user: Components.Schemas.UserResponse) {
+        displaySettings = user.displaySettings
+    }
+
+    /// 更新聊天时间显示格式：调用 `PATCH /api/v1/auth/me` 并立即更新内存中的 `displaySettings`。
+    func updateChatTimestampFormat(_ format: ChatTimestampFormat) async throws {
+        let next = Components.Schemas.DisplaySettings(
+            chatTimestampFormat: format.rawValue,
+            fontScale: displaySettings.fontScale,
+            themePreset: displaySettings.themePreset
+        )
+        let updated = try await client.updateDisplaySettings(next)
+        applyUser(updated)
     }
 
     /// 保存并同步时区。网络失败时本地选择立即生效，并保留待同步状态。
