@@ -9,14 +9,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { MOTION_DURATION, MOTION_EASE, collapseVariants } from "@/components/motion";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -89,84 +81,83 @@ export default function LoginPage() {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
+      className="space-y-6"
     >
-      <Card className="rounded-[1.75rem] border-paper-border/35 bg-paper shadow-none">
-        <CardHeader className="space-y-3 pb-4 text-left">
+      <div className="space-y-2 text-left">
+        <h2 className="text-[1.65rem] font-semibold tracking-tight text-foreground">
+          {t("login")}
+        </h2>
+        <p className="max-w-sm text-sm leading-6 text-muted-foreground">{t("loginDesc")}</p>
+      </div>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="space-y-5">
+          <AnimatePresence>
+            {error ? (
+              <motion.div
+                variants={collapseVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
+              >
+                <AuthInlineAlert title={t("loginErrorTitle")} detail={error} />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
           <div className="space-y-2">
-            <CardTitle className="text-[1.65rem] font-semibold tracking-tight">{t("login")}</CardTitle>
-            <CardDescription className="max-w-sm leading-6">{t("loginDesc")}</CardDescription>
+            <Label htmlFor="email" className="text-sm font-medium text-foreground/90">
+              {t("email")}
+            </Label>
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder={t("emailPlaceholder")}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="h-11 rounded-[0.875rem]"
+            />
           </div>
-        </CardHeader>
-        <form onSubmit={handleSubmit}>
-          <CardContent className="space-y-5 pt-2">
-            <AnimatePresence>
-              {error ? (
-                <motion.div
-                  variants={collapseVariants}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                  transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
-                >
-                  <AuthInlineAlert title={t("loginErrorTitle")} detail={error} />
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
-            <div className="space-y-2">
-              <Label htmlFor="email" className="text-sm font-medium text-foreground/90">
-                {t("email")}
-              </Label>
+          <div className="space-y-2">
+            <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
+              {t("password")}
+            </Label>
+            <div className="relative">
               <Input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder={t("emailPlaceholder")}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 required
-                className="h-11 rounded-[0.875rem]"
+                autoComplete="current-password"
+                className="h-11 rounded-[0.875rem] pr-14"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-gold-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+                aria-label={passwordToggleLabel}
+                title={passwordToggleLabel}
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
-                {t("password")}
-              </Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  autoComplete="current-password"
-                  className="h-11 rounded-[0.875rem] pr-12"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-gold-soft hover:text-foreground"
-                  aria-label={passwordToggleLabel}
-                  title={passwordToggleLabel}
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="flex flex-col items-start gap-3 pt-4">
-            <Button
-              type="submit"
-              className={cn("h-11 w-full rounded-full text-sm font-semibold", loading && "opacity-90")}
-              disabled={loading}
-            >
-              {loading ? t("signingIn") : t("signIn")}
-            </Button>
-            <p className="text-xs leading-6 text-muted-foreground">{t("adminOnlyNotice")}</p>
-          </CardFooter>
-        </form>
-      </Card>
+          </div>
+        </div>
+        <div className="flex flex-col items-start gap-3 pt-1">
+          <Button
+            type="submit"
+            className={cn("h-11 w-full rounded-full text-sm font-semibold", loading && "opacity-90")}
+            disabled={loading}
+          >
+            {loading ? t("signingIn") : t("signIn")}
+          </Button>
+          <p className="text-xs leading-6 text-muted-foreground">{t("adminOnlyNotice")}</p>
+        </div>
+      </form>
     </motion.div>
   );
 }

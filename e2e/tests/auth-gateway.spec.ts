@@ -98,7 +98,7 @@ test("register-status → register → login → refresh → GET/PATCH /me via g
     });
     expect(replay.status()).toBe(401);
     const replayJson = (await replay.json()) as { detail: string };
-    expect(replayJson.detail).toBe("Token has been revoked");
+    expect(replayJson.detail).toBe("Refresh token replay detected");
 });
 
 test("invalid auth email shape is rejected with 422 via gateway", async ({ request }) => {
