@@ -200,7 +200,7 @@ pub struct DeleteFromResponse {
 }
 
 #[derive(Debug, Clone)]
-struct StoredMessageRow {
+pub(super) struct StoredMessageRow {
     id: Uuid,
     conversation_id: Uuid,
     parent_id: Option<Uuid>,
@@ -255,6 +255,8 @@ pub struct StoredMessageResponse {
     pub format_version: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    #[serde(default)]
+    pub bookmarked: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
@@ -501,9 +503,14 @@ async fn replace_asset_references(
     Ok(())
 }
 
-fn response_from_row(row: StoredMessageRow) -> Result<StoredMessageResponse, ApiError> {
+pub(super) fn response_from_row(row: StoredMessageRow) -> Result<StoredMessageResponse, ApiError> {
     let parts = serde_json::from_value(row.parts)
         .map_err(|err| ApiError::internal(format!("Stored message parts are invalid: {err}")))?;
+    let bookmarked = row
+        .metadata
+        .get("bookmarked")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Ok(StoredMessageResponse {
         id: row.id,
         conversation_id: row.conversation_id,
@@ -515,6 +522,7 @@ fn response_from_row(row: StoredMessageRow) -> Result<StoredMessageResponse, Api
         format_version: row.format_version,
         created_at: row.created_at,
         updated_at: row.updated_at,
+        bookmarked,
     })
 }
 
@@ -1078,8 +1086,10 @@ pub async fn create_run(
 
 /// Replaces a message's parts (and optionally metadata) in place.
 ///
-/// Used by "edit and regenerate": patch the user message, then start a run
-/// with the same user_message_id to grow a new assistant sibling branch.
+/// Works for both `user` and `assistant` messages: supports in-place text
+/// correction without triggering regeneration (when `metadata` is omitted,
+/// existing fields such as `bookmarked` are preserved), as well as
+/// "edit and regenerate" when followed by a run with the same `user_message_id`.
 #[utoipa::path(
     patch,
     path = "/api/v1/conversations/{conversation_id}/messages/{message_id}",

@@ -42,6 +42,21 @@ protocol ChatTransporting: Sendable {
     func deleteMessagesFrom(conversationId: String, messageId: String) async throws -> Int
     @discardableResult
     func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String
+    func searchConversationMessages(
+        conversationId: String,
+        q: String,
+        limit: Int32?
+    ) async throws -> Components.Schemas.ConversationMessageSearchResponse
+    @discardableResult
+    func setMessageBookmark(
+        conversationId: String,
+        messageId: String,
+        bookmarked: Bool
+    ) async throws -> Components.Schemas.StoredMessageResponse
+    func listBookmarkedMessages(
+        conversationId: String,
+        limit: Int32?
+    ) async throws -> Components.Schemas.ConversationBookmarksResponse
 }
 
 /// 生产 transport：只把 ChatStore 所需调用转发给既有 BlackBoxClient。
@@ -128,6 +143,30 @@ struct BlackBoxChatTransport: ChatTransporting {
     @discardableResult
     func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String {
         try await client.cancelRun(conversationId: conversationId, assistantMessageId: assistantMessageId)
+    }
+
+    func searchConversationMessages(
+        conversationId: String,
+        q: String,
+        limit: Int32?
+    ) async throws -> Components.Schemas.ConversationMessageSearchResponse {
+        try await client.searchConversationMessages(conversationId: conversationId, q: q, limit: limit)
+    }
+
+    @discardableResult
+    func setMessageBookmark(
+        conversationId: String,
+        messageId: String,
+        bookmarked: Bool
+    ) async throws -> Components.Schemas.StoredMessageResponse {
+        try await client.setMessageBookmark(conversationId: conversationId, messageId: messageId, bookmarked: bookmarked)
+    }
+
+    func listBookmarkedMessages(
+        conversationId: String,
+        limit: Int32?
+    ) async throws -> Components.Schemas.ConversationBookmarksResponse {
+        try await client.listBookmarkedMessages(conversationId: conversationId, limit: limit)
     }
 }
 

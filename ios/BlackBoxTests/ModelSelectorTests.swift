@@ -393,4 +393,14 @@ private actor ModelSelectorTestTransport: ConversationModelTransporting {
         updated.generationConfig = generationConfig
         return updated
     }
+
+    func updateConversationGenerationConfig(
+        id: String,
+        generationConfig: Components.Schemas.GenerationConfigRequest
+    ) async throws -> Components.Schemas.ConversationResponse {
+        if let updateFailure { throw updateFailure }
+        var updated = base
+        updated.generationConfig = generationConfig
+        return updated
+    }
 }

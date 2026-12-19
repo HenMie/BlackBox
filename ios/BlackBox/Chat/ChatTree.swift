@@ -51,6 +51,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
     var completionTokens: Int?
     var usageStatus: String?
     var recallCount: Int?
+    var bookmarked: Bool = false
 
     var isMine: Bool { role == .user }
 
@@ -74,6 +75,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         completionTokens = (usage?["completion_tokens"] as? NSNumber)?.intValue
         usageStatus = metadata?["usage_status"] as? String
         recallCount = ((metadata?["memory_recall"] as? [String: Any])?["result_count"] as? NSNumber)?.intValue
+        bookmarked = response.isBookmarked
     }
 
     init(cached: CachedMessageLike) {
@@ -99,7 +101,8 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         localImageData: Data? = nil,
         stickerIds: [String] = [],
         status: Status,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        bookmarked: Bool = false
     ) {
         id = localId
         self.parentId = parentId
@@ -112,6 +115,7 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
         self.status = status
         promptInspect = nil
+        self.bookmarked = bookmarked
     }
 
     /// 重建线格式 parts(重开分支时复制我的消息用)。
@@ -123,6 +127,21 @@ struct ChatMessage: Identifiable, Equatable, Sendable {
         }
         for mediaId in stickerIds { parts.append(.sticker(mediaId: mediaId)) }
         if !text.isEmpty { parts.append(.text(text)) }
+        return parts
+    }
+
+    /// 仅修正文本时保留图片、贴纸及助手的思考过程 part。
+    func inPlaceEditParts(newText: String) -> [Components.Schemas.MessagePart] {
+        var parts: [Components.Schemas.MessagePart] = []
+        if !isMine, let reasoning = reasoning?.trimmingCharacters(in: .whitespacesAndNewlines), !reasoning.isEmpty {
+            parts.append(.reasoning(reasoning))
+        }
+        for image in images {
+            guard let mediaId = image.mediaId, let url = URL(string: image.url) else { continue }
+            parts.append(.image(mediaId: mediaId, displayURL: url))
+        }
+        for mediaId in stickerIds { parts.append(.sticker(mediaId: mediaId)) }
+        if !newText.isEmpty { parts.append(.text(newText)) }
         return parts
     }
 }

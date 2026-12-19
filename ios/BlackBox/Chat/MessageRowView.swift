@@ -15,12 +15,15 @@ struct MessageRowView: View {
     let tokenUsageText: String?
     let modelError: String?
     var showsAvatar: Bool = true
+    var isHighlighted: Bool = false
 
     var onSwitchBranch: (Int) -> Void = { _ in }
     var onCopy: () -> Void = {}
     var onRetry: () -> Void = {}
     var onRegenerate: () -> Void = {}
     var onEdit: () -> Void = {}
+    var onEditInPlace: () -> Void = {}
+    var onToggleBookmark: () -> Void = {}
     var onDelete: () -> Void = {}
     var onDeleteFrom: () -> Void = {}
     var onReopenBranch: () -> Void = {}
@@ -51,6 +54,22 @@ struct MessageRowView: View {
             metadataLine
         }
         .padding(.horizontal, 12)
+        .padding(.vertical, isHighlighted ? 4 : 0)
+        .background {
+            if isHighlighted {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color.bbAccent.opacity(0.10))
+                    .padding(.horizontal, 4)
+            }
+        }
+        .overlay {
+            if isHighlighted {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.bbAccent.opacity(0.45), lineWidth: 1)
+                    .padding(.horizontal, 4)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: isHighlighted)
     }
 
     // MARK: - 气泡
@@ -383,11 +402,34 @@ struct MessageRowView: View {
 
     // MARK: - 元信息行
 
+    private var canBookmark: Bool {
+        switch message.status {
+        case .sending, .running, .failed:
+            return false
+        case .complete, .error, .incomplete, .cancelled, .unknown:
+            return !isStreaming
+        }
+    }
+
     @ViewBuilder
     private var metadataLine: some View {
-        if !message.isMine, recallCount != nil || tokenUsageText != nil {
+        let hasAssistantMeta = !message.isMine && (recallCount != nil || tokenUsageText != nil)
+        if hasAssistantMeta || message.bookmarked {
             HStack(spacing: 10) {
-                if let recallCount, recallCount > 0 {
+                if message.bookmarked {
+                    HStack(spacing: 3) {
+                        Image(systemName: "bookmark.fill")
+                            .font(.caption2)
+                            .foregroundStyle(Color.bbAccent)
+                            .accessibilityHidden(true)
+                        Text("已珍藏")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("已珍藏")
+                }
+                if !message.isMine, let recallCount, recallCount > 0 {
                     Button(action: onShowRecall) {
                         HStack(spacing: 3) {
                             Text("✦")
@@ -403,14 +445,14 @@ struct MessageRowView: View {
                     .accessibilityLabel("TA 想起了 \(recallCount) 条记忆")
                     .accessibilityHint("点按查看记忆")
                 }
-                if let tokenUsageText {
+                if !message.isMine, let tokenUsageText {
                     Text(tokenUsageText)
                         .font(.bbCaption)
                         .monospacedDigit()
                         .foregroundStyle(Color.bbSubtext)
                 }
             }
-            .padding(.leading, 38)
+            .padding(.leading, message.isMine ? 0 : 38)
         }
     }
 
@@ -421,6 +463,19 @@ struct MessageRowView: View {
         if !message.text.isEmpty {
             Button(action: onCopy) {
                 Label("复制", systemImage: "doc.on.doc")
+            }
+        }
+        if canBookmark {
+            Button(action: onToggleBookmark) {
+                Label(
+                    message.bookmarked ? "取消珍藏" : "珍藏",
+                    systemImage: message.bookmarked ? "bookmark.slash" : "bookmark"
+                )
+            }
+        }
+        if isCompleteNormal, !message.text.isEmpty {
+            Button(action: onEditInPlace) {
+                Label("仅修正文本", systemImage: "pencil.line")
             }
         }
         if message.isMine {

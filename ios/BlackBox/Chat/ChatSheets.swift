@@ -473,9 +473,12 @@ private struct FullscreenChromeCapsuleModifier: ViewModifier {
     }
 }
 
-/// 编辑并重新生成(F7):就地改我的消息,配备未保存防误滑与放弃确认。
+/// 编辑消息弹层(F7 编辑重发 / Gen 16 仅修正文本),配备未保存防误滑与放弃确认。
 struct EditMessageSheet: View {
     let originalText: String
+    var title: String = "编辑重发"
+    var submitTitle: String = "发送"
+    var accessibilityTitle: String = "编辑消息内容"
     var onSubmit: (String) -> Void
     var onCancel: () -> Void
 
@@ -483,8 +486,18 @@ struct EditMessageSheet: View {
     @State private var confirmingDiscard = false
     @FocusState private var isFocused: Bool
 
-    init(originalText: String, onSubmit: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+    init(
+        originalText: String,
+        title: String = "编辑重发",
+        submitTitle: String = "发送",
+        accessibilityTitle: String = "编辑消息内容",
+        onSubmit: @escaping (String) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
         self.originalText = originalText
+        self.title = title
+        self.submitTitle = submitTitle
+        self.accessibilityTitle = accessibilityTitle
         self.onSubmit = onSubmit
         self.onCancel = onCancel
         _text = State(initialValue: originalText)
@@ -512,8 +525,8 @@ struct EditMessageSheet: View {
                 .scrollContentBackground(.hidden)
                 .bbCardSurface(cornerRadius: 16)
                 .padding(16)
-                .accessibilityLabel("编辑消息内容")
-                .navigationTitle("编辑重发")
+                .accessibilityLabel(accessibilityTitle)
+                .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -526,7 +539,7 @@ struct EditMessageSheet: View {
                         Button {
                             onSubmit(text)
                         } label: {
-                            Text("发送").fontWeight(.semibold)
+                            Text(submitTitle).fontWeight(.semibold)
                         }
                         .disabled(!canSubmit)
                         .keyboardShortcut(.return, modifiers: .command)

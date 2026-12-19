@@ -252,6 +252,44 @@ final class ConversationListStore {
         }
     }
 
+    /// 归档会话：调用后端 `PATCH status = "archived"`，仅移出活跃列表并保留本地草稿与历史缓存。
+    @discardableResult
+    func archive(_ item: Item) async -> Bool {
+        do {
+            _ = try await client.updateConversationStatus(id: item.id, status: "archived")
+            streamingConversationIds.remove(item.id)
+            sourceConversations.removeAll { $0.id == item.id }
+            items.removeAll { $0.id == item.id }
+            updateCachedConversationStatus(id: item.id, status: "archived")
+            toast = BBToastMessage("已移至归档")
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch {
+            toast = BBToastMessage("没归档成功，稍后再试", isError: true)
+            return false
+        }
+    }
+
+    /// 取消归档：将会话恢复至 `"active"` 状态。
+    @discardableResult
+    func unarchive(conversationId: String) async -> Bool {
+        do {
+            _ = try await client.updateConversationStatus(id: conversationId, status: "active")
+            updateCachedConversationStatus(id: conversationId, status: "active")
+            await refreshFromNetwork()
+            toast = BBToastMessage("已恢复至对话列表")
+            return true
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return false
+        } catch {
+            toast = BBToastMessage("没恢复成功，稍后再试", isError: true)
+            return false
+        }
+    }
+
     /// 删除会话(P3 二次确认后的执行):成功后移除列表与源快照，并级联清理会话/消息/待恢复 run/草稿/分支记忆/置顶/已读。
     func delete(_ item: Item) async {
         let ownerUserId = identity.userId
@@ -330,7 +368,8 @@ final class ConversationListStore {
     private func loadFromCache() {
         guard let container else { return }
         let context = ModelContext(container)
-        let conversations = (try? context.fetch(FetchDescriptor<CachedConversation>())) ?? []
+        let conversations = ((try? context.fetch(FetchDescriptor<CachedConversation>())) ?? [])
+            .filter { $0.status != "archived" }
         let characters = (try? context.fetch(FetchDescriptor<CachedCharacter>())) ?? []
         loadDrafts()
         hasCharacters = !characters.isEmpty
@@ -411,6 +450,20 @@ final class ConversationListStore {
         }
 
         try? context.save()
+    }
+
+    private func updateCachedConversationStatus(id: String, status: String) {
+        guard let container else { return }
+        let context = ModelContext(container)
+        let conversationId = id
+        if let rows = try? context.fetch(FetchDescriptor<CachedConversation>(
+            predicate: #Predicate { $0.id == conversationId }
+        )), !rows.isEmpty {
+            for row in rows {
+                row.status = status
+            }
+            try? context.save()
+        }
     }
 
     private func updateCachedConversationTitle(id: String, title: String?) {

@@ -33,6 +33,7 @@ use super::prompts::{
     build_preview_system_context, chat_recent_messages_count, load_profile_user_context,
     render_preview_input_block_from_pg, render_preview_prep_response,
 };
+use super::structured_messages::{StoredMessageResponse, StoredMessageRow, response_from_row};
 use super::{
     error::{ApiError, ErrorBody},
     middleware::AuthUser,
@@ -79,7 +80,7 @@ pub struct ConversationUpdateRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>, required = false)]
     pub title: NullablePatchField<String>,
-    /// Omit to keep; `null` clears; a value sets it.
+    /// Omit to keep; `active` or `archived` (`null` is rejected).
     #[serde(default)]
     #[schema(value_type = Option<String>, required = false)]
     pub status: NullablePatchField<String>,
@@ -1859,6 +1860,9 @@ pub async fn update_conversation(
     }
     if let NullablePatchField::Value(status) = &body.status {
         validate_status(status)?;
+    }
+    if matches!(body.status, NullablePatchField::Null) {
+        return Err(ApiError::bad_request("status cannot be null"));
     }
     if matches!(body.user_profile_id, NullablePatchField::Null) {
         return Err(ApiError::bad_request("user_profile_id cannot be null"));
@@ -3681,6 +3685,688 @@ pub async fn import_chat_history(
     }))
 }
 
+// MARK: - Search, Bookmarks & Export (Gen 16)
+
+const SEARCH_QUERY_MAX_CHARS: usize = 200;
+const SEARCH_DEFAULT_LIMIT: i64 = 30;
+const SEARCH_MAX_LIMIT: i64 = 100;
+const BOOKMARKS_DEFAULT_LIMIT: i64 = 50;
+const BOOKMARKS_MAX_LIMIT: i64 = 200;
+
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ConversationMessageSearchQuery {
+    /// Non-empty search query (1..=200 characters after trimming).
+    pub q: String,
+    /// Maximum number of matches returned (default 30, clamped to 1..=100).
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct ConversationMessageSearchItem {
+    pub id: Uuid,
+    pub role: String,
+    pub content: String,
+    pub snippet: String,
+    pub created_at: DateTime<Utc>,
+    #[serde(default)]
+    pub bookmarked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct ConversationMessageSearchResponse {
+    pub items: Vec<ConversationMessageSearchItem>,
+    pub total_matches: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct MessageBookmarkRequest {
+    pub bookmarked: bool,
+}
+
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ConversationBookmarksQuery {
+    /// Maximum number of bookmarked messages returned (default 50, clamped to 1..=200).
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
+pub struct ConversationBookmarksResponse {
+    pub items: Vec<StoredMessageResponse>,
+}
+
+#[derive(Debug, Deserialize, Default, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ConversationExportQuery {
+    /// Export format: `markdown` (default) or `json`.
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct ConversationExportResponse {
+    pub filename: String,
+    pub format: String,
+    pub message_count: i64,
+    pub content: String,
+}
+
+#[derive(Debug, Clone)]
+struct ExportConversationMeta {
+    id: Uuid,
+    title: Option<String>,
+    character_name: String,
+    user_profile_name: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+struct ExportMessageItem {
+    id: Uuid,
+    role: String,
+    content: String,
+    created_at: DateTime<Utc>,
+    status: String,
+    bookmarked: bool,
+}
+
+fn validate_search_query(raw: &str) -> Result<String, ApiError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::unprocessable("Search query cannot be blank"));
+    }
+    if trimmed.chars().count() > SEARCH_QUERY_MAX_CHARS {
+        return Err(ApiError::unprocessable(format!(
+            "Search query must have at most {SEARCH_QUERY_MAX_CHARS} characters"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn normalize_search_limit(limit: Option<i64>) -> i64 {
+    limit
+        .unwrap_or(SEARCH_DEFAULT_LIMIT)
+        .clamp(1, SEARCH_MAX_LIMIT)
+}
+
+fn normalize_bookmarks_limit(limit: Option<i64>) -> i64 {
+    limit
+        .unwrap_or(BOOKMARKS_DEFAULT_LIMIT)
+        .clamp(1, BOOKMARKS_MAX_LIMIT)
+}
+
+fn escape_like_pattern(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+fn build_search_snippet(content: &str, query: &str) -> String {
+    let collapsed = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars: Vec<char> = collapsed.chars().collect();
+    if chars.is_empty() {
+        return String::new();
+    }
+    let query_chars: Vec<char> = query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .collect();
+    let lower_chars: Vec<String> = chars.iter().map(|c| c.to_lowercase().to_string()).collect();
+    let lower_query: Vec<String> = query_chars
+        .iter()
+        .map(|c| c.to_lowercase().to_string())
+        .collect();
+
+    let match_pos = if !lower_query.is_empty() && lower_query.len() <= lower_chars.len() {
+        (0..=(lower_chars.len() - lower_query.len())).find(|&idx| {
+            lower_query
+                .iter()
+                .enumerate()
+                .all(|(offset, q_ch)| lower_chars[idx + offset] == *q_ch)
+        })
+    } else {
+        None
+    };
+
+    const BEFORE: usize = 36;
+    const AFTER: usize = 84;
+    const FALLBACK_LEN: usize = 120;
+
+    let (start, end) = match match_pos {
+        Some(idx) => {
+            let s = idx.saturating_sub(BEFORE);
+            let e = (idx + lower_query.len() + AFTER).min(chars.len());
+            (s, e)
+        }
+        None => (0, FALLBACK_LEN.min(chars.len())),
+    };
+
+    let mut snippet = String::new();
+    if start > 0 {
+        snippet.push('…');
+    }
+    snippet.extend(&chars[start..end]);
+    if end < chars.len() {
+        snippet.push('…');
+    }
+    snippet
+}
+
+fn search_conversation_messages_sql() -> &'static str {
+    "WITH RECURSIVE effective_active_messages(id, conversation_id, parent_id, role, parts, metadata, status, created_at, path) AS ( \
+       SELECT root.id, root.conversation_id, root.parent_id, root.role, root.parts, root.metadata, root.status, root.created_at, ARRAY[root.id] \
+       FROM chat_messages root \
+       WHERE root.id = $2 AND root.conversation_id = $1 AND root.deleted_at IS NULL \
+       UNION ALL \
+       SELECT parent.id, parent.conversation_id, parent.parent_id, parent.role, parent.parts, parent.metadata, parent.status, parent.created_at, child.path || parent.id \
+       FROM chat_messages parent \
+       JOIN effective_active_messages child ON child.parent_id = parent.id \
+       WHERE parent.conversation_id = child.conversation_id AND parent.deleted_at IS NULL \
+         AND NOT (parent.id = ANY(child.path)) \
+     ), \
+     extracted AS ( \
+       SELECT id, role, metadata, created_at, \
+              COALESCE(( \
+                SELECT string_agg(part->>'text', E'\\n' ORDER BY part_index) \
+                FROM jsonb_array_elements(parts) WITH ORDINALITY AS item(part, part_index) \
+                WHERE part->>'type' = 'text' \
+              ), '') AS content \
+       FROM effective_active_messages \
+     ) \
+     SELECT id, role, content, created_at, \
+            COALESCE((metadata->>'bookmarked') = 'true', FALSE) AS bookmarked, \
+            COUNT(*) OVER()::BIGINT AS total_matches \
+     FROM extracted \
+     WHERE btrim(content) <> '' AND content ILIKE $3 ESCAPE '\\' \
+     ORDER BY created_at DESC, id DESC \
+     LIMIT $4"
+}
+
+fn bookmark_update_sql() -> &'static str {
+    "UPDATE chat_messages \
+     SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{bookmarked}', to_jsonb($3::boolean), true), \
+         updated_at = NOW() \
+     WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL \
+     RETURNING id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at"
+}
+
+fn list_bookmarks_sql() -> &'static str {
+    "WITH RECURSIVE effective_active_messages(id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at, path) AS ( \
+       SELECT root.id, root.conversation_id, root.parent_id, root.role, root.parts, root.metadata, root.status, root.format_version, root.created_at, root.updated_at, ARRAY[root.id] \
+       FROM chat_messages root \
+       WHERE root.id = $2 AND root.conversation_id = $1 AND root.deleted_at IS NULL \
+       UNION ALL \
+       SELECT parent.id, parent.conversation_id, parent.parent_id, parent.role, parent.parts, parent.metadata, parent.status, parent.format_version, parent.created_at, parent.updated_at, child.path || parent.id \
+       FROM chat_messages parent \
+       JOIN effective_active_messages child ON child.parent_id = parent.id \
+       WHERE parent.conversation_id = child.conversation_id AND parent.deleted_at IS NULL \
+         AND NOT (parent.id = ANY(child.path)) \
+     ) \
+     SELECT id, conversation_id, parent_id, role, parts, metadata, status, format_version, created_at, updated_at \
+     FROM effective_active_messages \
+     WHERE (metadata->>'bookmarked') = 'true' \
+     ORDER BY created_at DESC, id DESC \
+     LIMIT $3"
+}
+
+fn parse_export_format(raw: Option<&str>) -> Result<&'static str, ApiError> {
+    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        None | Some("") | Some("markdown") => Ok("markdown"),
+        Some("json") => Ok("json"),
+        Some(_) => Err(ApiError::unprocessable("format must be markdown or json")),
+    }
+}
+
+fn sanitize_export_filename(title: &str, conversation_id: Uuid, format: &str) -> String {
+    let ext = if format == "json" { "json" } else { "md" };
+    let mut cleaned = String::new();
+    let mut last_was_dash = false;
+    for ch in title.chars() {
+        if ch.is_control()
+            || ch.is_whitespace()
+            || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        {
+            if !last_was_dash && !cleaned.is_empty() {
+                cleaned.push('-');
+                last_was_dash = true;
+            }
+        } else {
+            cleaned.push(ch);
+            last_was_dash = ch == '-';
+        }
+    }
+    let trimmed = cleaned.trim_matches(|c: char| matches!(c, '.' | '-' | '_' | ' '));
+    let shortened: String = trimmed.chars().take(60).collect();
+    let stem = shortened.trim_matches(|c: char| matches!(c, '.' | '-' | '_' | ' '));
+    if stem.is_empty() {
+        let id_hex = conversation_id.simple().to_string();
+        let short_id = &id_hex[..8.min(id_hex.len())];
+        format!("blackbox-chat-{short_id}.{ext}")
+    } else {
+        format!("{stem}.{ext}")
+    }
+}
+
+fn extract_export_text_from_parts(parts: &Value) -> String {
+    let Some(items) = parts.as_array() else {
+        return String::new();
+    };
+    let mut segments: Vec<String> = Vec::new();
+    let mut image_count = 0usize;
+    let mut sticker_count = 0usize;
+    for part in items {
+        match part.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                if let Some(text) = part.get("text").and_then(Value::as_str) {
+                    let trimmed = text.trim_matches('\r');
+                    if !trimmed.is_empty() {
+                        segments.push(trimmed.to_string());
+                    }
+                }
+            }
+            Some("image") => image_count += 1,
+            Some("data-sticker") => sticker_count += 1,
+            _ => {}
+        }
+    }
+    for _ in 0..image_count {
+        segments.push("[图片]".to_string());
+    }
+    for _ in 0..sticker_count {
+        segments.push("[贴纸]".to_string());
+    }
+    segments.join("\n")
+}
+
+fn format_export_markdown(
+    meta: &ExportConversationMeta,
+    messages: &[ExportMessageItem],
+    exported_at: DateTime<Utc>,
+) -> String {
+    let heading = meta
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&meta.character_name);
+    let mut out = String::new();
+    out.push_str(&format!("# {heading}\n\n"));
+    out.push_str(&format!("- 伙伴：{}\n", meta.character_name));
+    if !meta.user_profile_name.trim().is_empty() {
+        out.push_str(&format!("- 身份：{}\n", meta.user_profile_name));
+    }
+    out.push_str(&format!(
+        "- 导出时间：{}\n",
+        exported_at.format("%Y-%m-%d %H:%M UTC")
+    ));
+    out.push_str(&format!("- 消息数量：{}\n", messages.len()));
+
+    if messages.is_empty() {
+        out.push_str("\n（暂无消息）\n");
+        return out;
+    }
+
+    for message in messages {
+        let role_label = match message.role.as_str() {
+            "user" => "我",
+            "assistant" => meta.character_name.as_str(),
+            "system" => "系统",
+            other => other,
+        };
+        let bookmark_suffix = if message.bookmarked {
+            " · 已珍藏"
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "\n## {role_label} · {}{bookmark_suffix}\n\n",
+            message.created_at.format("%Y-%m-%d %H:%M UTC")
+        ));
+        out.push_str(message.content.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+fn format_export_json(
+    meta: &ExportConversationMeta,
+    messages: &[ExportMessageItem],
+    exported_at: DateTime<Utc>,
+) -> Result<String, ApiError> {
+    let payload = json!({
+        "conversation": {
+            "id": meta.id,
+            "title": meta.title,
+            "character_name": meta.character_name,
+            "user_profile_name": meta.user_profile_name,
+            "created_at": meta.created_at,
+            "updated_at": meta.updated_at,
+            "exported_at": exported_at,
+            "message_count": messages.len(),
+        },
+        "messages": messages,
+    });
+    serde_json::to_string_pretty(&payload)
+        .map_err(|_| ApiError::internal("Failed to serialize exported conversation"))
+}
+
+fn export_conversation_meta_sql() -> &'static str {
+    "SELECT c.id, c.title, c.active_message_id, c.created_at, c.updated_at, \
+            ch.name AS character_name, COALESCE(up.username, '') AS user_profile_name \
+     FROM conversations c \
+     JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id \
+     LEFT JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
+     WHERE c.id = $1 AND c.user_id = $2 \
+     LIMIT 1"
+}
+
+fn export_active_messages_sql() -> &'static str {
+    "WITH RECURSIVE effective_active_messages(id, conversation_id, parent_id, role, parts, metadata, status, created_at, path) AS ( \
+       SELECT root.id, root.conversation_id, root.parent_id, root.role, root.parts, root.metadata, root.status, root.created_at, ARRAY[root.id] \
+       FROM chat_messages root \
+       WHERE root.id = $2 AND root.conversation_id = $1 AND root.deleted_at IS NULL \
+       UNION ALL \
+       SELECT parent.id, parent.conversation_id, parent.parent_id, parent.role, parent.parts, parent.metadata, parent.status, parent.created_at, child.path || parent.id \
+       FROM chat_messages parent \
+       JOIN effective_active_messages child ON child.parent_id = parent.id \
+       WHERE parent.conversation_id = child.conversation_id AND parent.deleted_at IS NULL \
+         AND NOT (parent.id = ANY(child.path)) \
+     ) \
+     SELECT id, role, parts, metadata, status, created_at \
+     FROM effective_active_messages \
+     ORDER BY created_at ASC, id ASC"
+}
+
+/// Searches active-branch text messages within a single conversation using escaped `ILIKE`.
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}/messages/search",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ConversationMessageSearchQuery
+    ),
+    responses(
+        (status = 200, description = "Matching messages ordered newest-first", body = ConversationMessageSearchResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 422, description = "Blank or oversized search query", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn search_conversation_messages(
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<ConversationMessageSearchQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ConversationMessageSearchResponse>, ApiError> {
+    let trimmed_q = validate_search_query(&query.q)?;
+    let limit = normalize_search_limit(query.limit);
+    let pool = db_pool(&state)?;
+    let active_head = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2",
+    )
+    .bind(conversation_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to verify conversation ownership"))?
+    .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+
+    let Some(head_id) = active_head else {
+        return Ok(Json(ConversationMessageSearchResponse {
+            items: Vec::new(),
+            total_matches: 0,
+        }));
+    };
+
+    let like_pattern = format!("%{}%", escape_like_pattern(&trimmed_q));
+    let rows = sqlx::query(search_conversation_messages_sql())
+        .bind(conversation_id)
+        .bind(head_id)
+        .bind(like_pattern)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to search conversation messages"))?;
+
+    let total_matches = rows
+        .first()
+        .map(|row| row.get::<i64, _>("total_matches"))
+        .unwrap_or(0);
+    let items = rows
+        .into_iter()
+        .map(|row| {
+            let content: String = row.get("content");
+            ConversationMessageSearchItem {
+                id: row.get("id"),
+                role: row.get("role"),
+                snippet: build_search_snippet(&content, &trimmed_q),
+                content,
+                created_at: row.get("created_at"),
+                bookmarked: row.get("bookmarked"),
+            }
+        })
+        .collect();
+
+    Ok(Json(ConversationMessageSearchResponse {
+        items,
+        total_matches,
+    }))
+}
+
+/// Sets or clears the keepsake bookmark flag stored in `chat_messages.metadata`.
+#[utoipa::path(
+    patch,
+    path = "/api/v1/conversations/{conversation_id}/messages/{message_id}/bookmark",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ("message_id" = Uuid, Path, description = "Message id"),
+    ),
+    request_body = MessageBookmarkRequest,
+    responses(
+        (status = 200, description = "Updated message with bookmark state", body = StoredMessageResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation or message not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn set_message_bookmark(
+    Path((conversation_id, message_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MessageBookmarkRequest>,
+) -> Result<Json<StoredMessageResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let owns_conversation = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2)",
+    )
+    .bind(conversation_id)
+    .bind(user.id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to verify conversation ownership"))?;
+    if !owns_conversation {
+        return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    let row = sqlx::query_as::<_, StoredMessageRow>(bookmark_update_sql())
+        .bind(message_id)
+        .bind(conversation_id)
+        .bind(body.bookmarked)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update message bookmark"))?
+        .ok_or_else(|| ApiError::not_found("Message not found"))?;
+
+    response_from_row(row).map(Json)
+}
+
+/// Lists bookmarked messages in a conversation ordered newest-first.
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}/bookmarks",
+    tag = "chat",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ConversationBookmarksQuery
+    ),
+    responses(
+        (status = 200, description = "Bookmarked messages ordered newest-first", body = ConversationBookmarksResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_bookmarked_messages(
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<ConversationBookmarksQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ConversationBookmarksResponse>, ApiError> {
+    let limit = normalize_bookmarks_limit(query.limit);
+    let pool = db_pool(&state)?;
+    let active_head = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT active_message_id FROM conversations WHERE id = $1 AND user_id = $2",
+    )
+    .bind(conversation_id)
+    .bind(user.id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to verify conversation ownership"))?
+    .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+
+    let Some(head_id) = active_head else {
+        return Ok(Json(ConversationBookmarksResponse { items: Vec::new() }));
+    };
+
+    let rows = sqlx::query_as::<_, StoredMessageRow>(list_bookmarks_sql())
+        .bind(conversation_id)
+        .bind(head_id)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load bookmarked messages"))?;
+
+    let items = rows
+        .into_iter()
+        .map(response_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(ConversationBookmarksResponse { items }))
+}
+
+/// Exports the active branch of a single conversation as Markdown or JSON.
+#[utoipa::path(
+    get,
+    path = "/api/v1/conversations/{conversation_id}/export",
+    tag = "conversations",
+    params(
+        ("conversation_id" = Uuid, Path, description = "Conversation id"),
+        ConversationExportQuery
+    ),
+    responses(
+        (status = 200, description = "Exported conversation payload", body = ConversationExportResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Conversation not found", body = ErrorBody),
+        (status = 422, description = "Unsupported export format", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn export_conversation(
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<ConversationExportQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ConversationExportResponse>, ApiError> {
+    let format = parse_export_format(query.format.as_deref())?;
+    let pool = db_pool(&state)?;
+    let meta_row = sqlx::query(export_conversation_meta_sql())
+        .bind(conversation_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load conversation for export"))?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+
+    let meta = ExportConversationMeta {
+        id: meta_row.get("id"),
+        title: meta_row.get("title"),
+        character_name: meta_row.get("character_name"),
+        user_profile_name: meta_row.get("user_profile_name"),
+        created_at: meta_row.get("created_at"),
+        updated_at: meta_row.get("updated_at"),
+    };
+    let active_head: Option<Uuid> = meta_row.get("active_message_id");
+
+    let messages: Vec<ExportMessageItem> = if let Some(head_id) = active_head {
+        let rows = sqlx::query(export_active_messages_sql())
+            .bind(conversation_id)
+            .bind(head_id)
+            .fetch_all(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load conversation messages for export"))?;
+        rows.into_iter()
+            .filter_map(|row| {
+                let parts: Value = row.get("parts");
+                let content = extract_export_text_from_parts(&parts);
+                let status: String = row.get("status");
+                if status == "cancelled" && content.trim().is_empty() {
+                    return None;
+                }
+                let metadata: Value = row.get("metadata");
+                let bookmarked = metadata
+                    .get("bookmarked")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                Some(ExportMessageItem {
+                    id: row.get("id"),
+                    role: row.get("role"),
+                    content,
+                    created_at: row.get("created_at"),
+                    status,
+                    bookmarked,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let exported_at = Utc::now();
+    let title_for_file = meta
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&meta.character_name);
+    let filename = sanitize_export_filename(title_for_file, meta.id, format);
+    let content = match format {
+        "json" => format_export_json(&meta, &messages, exported_at)?,
+        _ => format_export_markdown(&meta, &messages, exported_at),
+    };
+    let message_count = i64::try_from(messages.len()).unwrap_or(i64::MAX);
+
+    Ok(Json(ConversationExportResponse {
+        filename,
+        format: format.to_string(),
+        message_count,
+        content,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
@@ -5315,6 +6001,274 @@ mod tests {
             0,
             "multipart body must not be buffered before DB ownership check"
         );
+    }
+
+    // MARK: - Gen 16: Search, Bookmarks, Export & OpenAPI Contract Tests
+
+    #[test]
+    fn search_query_validation_rejects_blank_and_oversize_and_trims_valid() {
+        assert_eq!(
+            super::validate_search_query("").unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            super::validate_search_query("   \n\t  ")
+                .unwrap_err()
+                .status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let too_long = "茶".repeat(201);
+        assert_eq!(
+            super::validate_search_query(&too_long).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let exact_limit = "茶".repeat(200);
+        assert_eq!(
+            super::validate_search_query(&exact_limit).expect("200 chars allowed"),
+            exact_limit
+        );
+        assert_eq!(
+            super::validate_search_query("  京都秋游  ").expect("trimmed query valid"),
+            "京都秋游"
+        );
+    }
+
+    #[test]
+    fn search_like_escaping_escapes_backslash_percent_and_underscore() {
+        assert_eq!(super::escape_like_pattern(r"100%_a\b"), r"100\%\_a\\b");
+        assert_eq!(super::escape_like_pattern("杏茶暖纸"), "杏茶暖纸");
+        assert_eq!(super::normalize_search_limit(None), 30);
+        assert_eq!(super::normalize_search_limit(Some(0)), 1);
+        assert_eq!(super::normalize_search_limit(Some(-5)), 1);
+        assert_eq!(super::normalize_search_limit(Some(500)), 100);
+        assert_eq!(super::normalize_search_limit(Some(42)), 42);
+    }
+
+    #[test]
+    fn search_snippet_handles_utf8_cjk_and_truncates_with_ellipsis() {
+        let prefix = "春风拂面".repeat(15);
+        let suffix = "茶香盈袖".repeat(30);
+        let content = format!("{prefix}\n我们在 京都秋游 喝了杏茶\n{suffix}");
+        let snippet = super::build_search_snippet(&content, "京都秋游");
+        assert!(snippet.contains("京都秋游"));
+        assert!(snippet.starts_with('…'));
+        assert!(snippet.ends_with('…'));
+        assert!(!snippet.contains('\n'));
+    }
+
+    #[tokio::test]
+    async fn search_handler_rejects_blank_query_before_db() {
+        let err = super::search_conversation_messages(
+            Path(Uuid::new_v4()),
+            Query(super::ConversationMessageSearchQuery {
+                q: "   ".to_string(),
+                limit: None,
+            }),
+            State(AppState::test_stub()),
+            sample_user(),
+        )
+        .await
+        .expect_err("blank query should fail with 422");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn bookmark_sql_uses_jsonb_set_and_owner_scoped_filter_and_defaults_serde() {
+        let update_sql = super::bookmark_update_sql();
+        assert!(update_sql.contains("jsonb_set(COALESCE(metadata, '{}'::jsonb), '{bookmarked}', to_jsonb($3::boolean), true)"));
+        assert!(update_sql.contains("deleted_at IS NULL"));
+        assert!(update_sql.contains("conversation_id = $2"));
+
+        let list_sql = super::list_bookmarks_sql();
+        assert!(list_sql.contains("effective_active_messages"));
+        assert!(list_sql.contains("NOT (parent.id = ANY(child.path))"));
+        assert!(list_sql.contains("(metadata->>'bookmarked') = 'true'"));
+        assert!(list_sql.contains("ORDER BY created_at DESC, id DESC"));
+        assert!(list_sql.contains("LIMIT $3"));
+
+        let search_sql = super::search_conversation_messages_sql();
+        assert!(search_sql.contains("NOT (parent.id = ANY(child.path))"));
+
+        let export_messages_sql = super::export_active_messages_sql();
+        assert!(export_messages_sql.contains("NOT (parent.id = ANY(child.path))"));
+
+        let export_meta_sql = super::export_conversation_meta_sql();
+        assert!(export_meta_sql.contains(
+            "JOIN ai_characters ch ON ch.id = c.character_id AND ch.user_id = c.user_id"
+        ));
+        assert!(!export_meta_sql.contains("JOIN characters "));
+
+        let req: super::MessageBookmarkRequest =
+            serde_json::from_value(json!({"bookmarked": true})).expect("bookmark request parses");
+        assert!(req.bookmarked);
+
+        let legacy_json = json!({
+            "id": Uuid::new_v4(),
+            "conversation_id": Uuid::new_v4(),
+            "parent_id": null,
+            "role": "assistant",
+            "parts": [{"type": "text", "text": "hi"}],
+            "metadata": {},
+            "status": "complete",
+            "format_version": 1,
+            "created_at": "2026-12-19T12:00:00Z",
+            "updated_at": "2026-12-19T12:00:00Z"
+        });
+        let decoded: super::StoredMessageResponse = serde_json::from_value(legacy_json)
+            .expect("legacy message without bookmarked defaults false");
+        assert!(!decoded.bookmarked);
+
+        let bookmarked_json = json!({
+            "id": Uuid::new_v4(),
+            "conversation_id": Uuid::new_v4(),
+            "parent_id": null,
+            "role": "assistant",
+            "parts": [{"type": "text", "text": "hi"}],
+            "metadata": {"bookmarked": true},
+            "status": "complete",
+            "format_version": 1,
+            "created_at": "2026-12-19T12:00:00Z",
+            "updated_at": "2026-12-19T12:00:00Z",
+            "bookmarked": true
+        });
+        let decoded_bookmarked: super::StoredMessageResponse =
+            serde_json::from_value(bookmarked_json).expect("bookmarked message parses");
+        assert!(decoded_bookmarked.bookmarked);
+    }
+
+    #[test]
+    fn export_format_validation_filename_sanitization_and_rendering() {
+        assert_eq!(super::parse_export_format(None).unwrap(), "markdown");
+        assert_eq!(super::parse_export_format(Some("")).unwrap(), "markdown");
+        assert_eq!(
+            super::parse_export_format(Some("MARKDOWN")).unwrap(),
+            "markdown"
+        );
+        assert_eq!(super::parse_export_format(Some(" json ")).unwrap(), "json");
+        assert_eq!(
+            super::parse_export_format(Some("xml")).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let conv_id = Uuid::parse_str("12345678-0000-4000-8000-000000000001").unwrap();
+        assert_eq!(
+            super::sanitize_export_filename("京都/秋游: 计划*?", conv_id, "markdown"),
+            "京都-秋游-计划.md"
+        );
+        assert_eq!(
+            super::sanitize_export_filename("///..  ", conv_id, "json"),
+            "blackbox-chat-12345678.json"
+        );
+
+        let ts: DateTime<Utc> = "2026-12-19T10:30:00Z".parse().unwrap();
+        let meta = super::ExportConversationMeta {
+            id: conv_id,
+            title: Some("冬日茶叙".to_string()),
+            character_name: "小满".to_string(),
+            user_profile_name: "宁日".to_string(),
+            created_at: ts,
+            updated_at: ts,
+        };
+        let msgs = vec![
+            super::ExportMessageItem {
+                id: Uuid::new_v4(),
+                role: "user".to_string(),
+                content: "泡了一壶杏茶".to_string(),
+                created_at: ts,
+                status: "complete".to_string(),
+                bookmarked: false,
+            },
+            super::ExportMessageItem {
+                id: Uuid::new_v4(),
+                role: "assistant".to_string(),
+                content: "真好，暖暖的".to_string(),
+                created_at: ts,
+                status: "complete".to_string(),
+                bookmarked: true,
+            },
+        ];
+
+        let md = super::format_export_markdown(&meta, &msgs, ts);
+        assert!(md.starts_with("# 冬日茶叙\n"));
+        assert!(md.contains("- 伙伴：小满"));
+        assert!(md.contains("## 我 · 2026-12-19 10:30 UTC"));
+        assert!(md.contains("## 小满 · 2026-12-19 10:30 UTC · 已珍藏"));
+        assert!(md.contains("泡了一壶杏茶"));
+        assert!(md.contains("真好，暖暖的"));
+
+        let json_str = super::format_export_json(&meta, &msgs, ts).expect("json formats");
+        let parsed: Value = serde_json::from_str(&json_str).expect("valid export json");
+        assert_eq!(parsed["conversation"]["title"], "冬日茶叙");
+        assert_eq!(parsed["conversation"]["message_count"], 2);
+        assert_eq!(parsed["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(parsed["messages"][1]["bookmarked"], true);
+    }
+
+    #[tokio::test]
+    async fn export_handler_rejects_unknown_format_before_db() {
+        let err = super::export_conversation(
+            Path(Uuid::new_v4()),
+            Query(super::ConversationExportQuery {
+                format: Some("csv".to_string()),
+            }),
+            State(AppState::test_stub()),
+            sample_user(),
+        )
+        .await
+        .expect_err("unknown format should fail with 422");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn openapi_registers_gen16_chat_endpoints_and_bookmarked_field() {
+        use utoipa::OpenApi;
+
+        let doc = serde_json::to_value(crate::public_api::openapi::ApiDoc::openapi())
+            .expect("OpenAPI serializes");
+        assert!(
+            doc.pointer("/paths/~1api~1v1~1conversations~1{conversation_id}~1messages~1search/get")
+                .is_some()
+        );
+        assert!(doc.pointer("/paths/~1api~1v1~1conversations~1{conversation_id}~1messages~1{message_id}~1bookmark/patch").is_some());
+        assert!(
+            doc.pointer("/paths/~1api~1v1~1conversations~1{conversation_id}~1bookmarks/get")
+                .is_some()
+        );
+        assert!(
+            doc.pointer("/paths/~1api~1v1~1conversations~1{conversation_id}~1export/get")
+                .is_some()
+        );
+        assert!(
+            doc.pointer("/components/schemas/StoredMessageResponse/properties/bookmarked")
+                .is_some()
+        );
+        assert!(
+            doc.pointer("/components/schemas/ConversationMessageSearchResponse")
+                .is_some()
+        );
+        assert!(
+            doc.pointer("/components/schemas/ConversationBookmarksResponse")
+                .is_some()
+        );
+        assert!(
+            doc.pointer("/components/schemas/ConversationExportResponse")
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
+    async fn update_conversation_rejects_null_status_before_db() {
+        let body: ConversationUpdateRequest = serde_json::from_value(json!({ "status": null }))
+            .expect("null status deserializes as Null variant");
+        let err = super::update_conversation(
+            Path(Uuid::new_v4()),
+            State(AppState::test_stub()),
+            sample_user(),
+            Json(body),
+        )
+        .await
+        .expect_err("null status should be rejected with 400");
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
     }
 }
 

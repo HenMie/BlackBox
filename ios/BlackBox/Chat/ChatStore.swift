@@ -150,6 +150,8 @@ final class ChatStore {
     /// 静默分支切换的服务端同步任务（串行化，避免快速切换导致乱序写入）。
     private var branchSyncTask: Task<Void, Never>?
     private var branchSyncGeneration = 0
+    /// 按消息 ID 隔离珍藏切换请求代次，避免快速双击时旧响应覆盖或误回滚新状态。
+    private var bookmarkGenerations: [String: Int] = [:]
     /// 每次启动或取消一个 SSE 消费任务都会递增。旧任务即使晚到，也不能
     /// 覆盖同一 ChatStore 中已经开始的新 run。
     private var streamGeneration = 0
@@ -1586,6 +1588,147 @@ final class ChatStore {
     /// 导入聊天记录后强制整窗重置并重建分页游标，确保新导入的更早历史立即可翻页读取。
     func reloadAfterImport() async {
         await refreshFromNetwork(preserveLoadedOlderPages: false)
+    }
+
+    // MARK: - 搜索 / 珍藏 / 仅修正文本 (Gen 16)
+
+    func searchMessages(
+        q: String,
+        limit: Int32 = 30
+    ) async throws -> Components.Schemas.ConversationMessageSearchResponse {
+        try await transport.searchConversationMessages(
+            conversationId: conversationId,
+            q: q,
+            limit: limit
+        )
+    }
+
+    /// Bounded pagination helper: loads earlier history pages until `messageId` is reachable on `activePath`.
+    func ensureMessageLoaded(messageId: String, maxPages: Int = 20) async -> Bool {
+        if activePath.contains(where: { $0.id == messageId }) {
+            visibleCount = max(visibleCount, activePath.count)
+            return true
+        }
+        guard maxPages > 0 else { return false }
+        for _ in 0 ..< maxPages {
+            if visibleCount < activePath.count {
+                visibleCount = activePath.count
+                if activePath.contains(where: { $0.id == messageId }) {
+                    return true
+                }
+            }
+            guard historyHasMore, let previousCursor = earlierCursor else { break }
+            let previousCount = messages.count
+            await loadEarlierIfNeeded()
+            if activePath.contains(where: { $0.id == messageId }) {
+                visibleCount = max(visibleCount, activePath.count)
+                return true
+            }
+            if earlierCursor == previousCursor && messages.count == previousCount {
+                break
+            }
+        }
+        return false
+    }
+
+    /// 乐观切换珍藏状态；请求失败或登录失效时立即回滚。
+    func toggleBookmark(_ message: ChatMessage) async {
+        switch message.status {
+        case .sending, .running, .failed:
+            return
+        case .complete, .error, .incomplete, .cancelled, .unknown:
+            break
+        }
+        let previous = message.bookmarked
+        let target = !previous
+        let generation = bookmarkGenerations[message.id, default: 0] &+ 1
+        bookmarkGenerations[message.id] = generation
+        updateLocal(id: message.id) { $0.bookmarked = target }
+        do {
+            let updated = try await transport.setMessageBookmark(
+                conversationId: conversationId,
+                messageId: message.id,
+                bookmarked: target
+            )
+            guard bookmarkGenerations[message.id] == generation else { return }
+            updateLocal(id: message.id) { $0.bookmarked = updated.isBookmarked }
+            toast = BBToastMessage(updated.isBookmarked ? "已珍藏" : "已取消珍藏")
+        } catch APIError.unauthenticated {
+            guard bookmarkGenerations[message.id] == generation else { return }
+            updateLocal(id: message.id) { $0.bookmarked = previous }
+            onSessionExpired()
+        } catch {
+            guard bookmarkGenerations[message.id] == generation else { return }
+            updateLocal(id: message.id) { $0.bookmarked = previous }
+            toast = BBToastMessage("操作没成功，稍后再试", isError: true)
+        }
+    }
+
+    func loadBookmarks(limit: Int32 = 50) async throws -> [ChatMessage] {
+        let response = try await transport.listBookmarkedMessages(
+            conversationId: conversationId,
+            limit: limit
+        )
+        return response.items.map(ChatMessage.init)
+    }
+
+    @discardableResult
+    func removeBookmark(messageId: String) async -> Bool {
+        let previous = messages.first(where: { $0.id == messageId })?.bookmarked
+        let generation = bookmarkGenerations[messageId, default: 0] &+ 1
+        bookmarkGenerations[messageId] = generation
+        if previous != nil {
+            updateLocal(id: messageId) { $0.bookmarked = false }
+        }
+        do {
+            let updated = try await transport.setMessageBookmark(
+                conversationId: conversationId,
+                messageId: messageId,
+                bookmarked: false
+            )
+            guard bookmarkGenerations[messageId] == generation else { return true }
+            if previous != nil {
+                updateLocal(id: messageId) { $0.bookmarked = updated.isBookmarked }
+            }
+            toast = BBToastMessage("已取消珍藏")
+            return true
+        } catch APIError.unauthenticated {
+            guard bookmarkGenerations[messageId] == generation else { return false }
+            if let previous { updateLocal(id: messageId) { $0.bookmarked = previous } }
+            onSessionExpired()
+            return false
+        } catch {
+            guard bookmarkGenerations[messageId] == generation else { return false }
+            if let previous { updateLocal(id: messageId) { $0.bookmarked = previous } }
+            toast = BBToastMessage("操作没成功，稍后再试", isError: true)
+            return false
+        }
+    }
+
+    /// 仅修正单条消息文本（用户与助手均适用），不移动分支头、不触发重生成。
+    func editMessageInPlace(_ message: ChatMessage, newText: String) async {
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != message.text.trimmingCharacters(in: .whitespacesAndNewlines),
+              streamPhase == .idle else { return }
+        let parts = message.inPlaceEditParts(newText: trimmed)
+        guard !parts.isEmpty else { return }
+        do {
+            let updated = try await transport.editMessage(
+                conversationId: conversationId,
+                messageId: message.id,
+                parts: parts
+            )
+            updateLocal(id: message.id) {
+                $0.text = updated.textContent
+                $0.bookmarked = updated.isBookmarked
+            }
+            toast = BBToastMessage("已修正文本")
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+        } catch {
+            toast = BBToastMessage("没改成，稍后再试", isError: true)
+        }
     }
 
     private func clearActiveRunIfMatching(messageId: String) {

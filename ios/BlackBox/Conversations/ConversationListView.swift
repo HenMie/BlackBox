@@ -23,6 +23,7 @@ struct ConversationListView: View {
     @State private var storeScope: String?
 
     @State private var showCreateSheet = false
+    @State private var showArchivedView = false
     @State private var chatTarget: ChatTarget?
     @State private var pendingChatTarget: ChatTarget?
     @State private var deleteTarget: ConversationListStore.Item?
@@ -40,6 +41,18 @@ struct ConversationListView: View {
                         ToolbarItem(placement: .topBarLeading) {
                             identitySwitcherMenu
                         }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                showArchivedView = true
+                            } label: {
+                                Label("已归档对话", systemImage: "archivebox")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("更多")
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Button {
@@ -97,6 +110,11 @@ struct ConversationListView: View {
                         }
                     }
                     .presentationSizing(.form)
+                }
+                .navigationDestination(isPresented: $showArchivedView) {
+                    ArchivedConversationsView {
+                        Task { await store?.refresh() }
+                    }
                 }
                 .navigationDestination(item: $chatTarget) { target in
                     ChatView(
@@ -341,6 +359,12 @@ struct ConversationListView: View {
                             Label("删除", systemImage: "trash")
                         }
                         .tint(Color.bbDanger)
+                        Button {
+                            Task { await store.archive(item) }
+                        } label: {
+                            Label("归档", systemImage: "archivebox")
+                        }
+                        .tint(Color.bbSubtext)
                     }
                     .contextMenu {
                         Button {
@@ -348,6 +372,11 @@ struct ConversationListView: View {
                             store.togglePin(item)
                         } label: {
                             Label(item.isPinned ? "取消置顶" : "置顶", systemImage: item.isPinned ? "pin.slash" : "pin")
+                        }
+                        Button {
+                            Task { await store.archive(item) }
+                        } label: {
+                            Label("归档对话", systemImage: "archivebox")
                         }
                         Button(role: .destructive) {
                             deleteTarget = item

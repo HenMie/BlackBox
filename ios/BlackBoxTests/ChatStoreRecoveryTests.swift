@@ -1130,4 +1130,27 @@ private final class ChatTransportStub: ChatTransporting, @unchecked Sendable {
             throw error
         }
     }
+
+    func searchConversationMessages(
+        conversationId _: String,
+        q _: String,
+        limit _: Int32?
+    ) async throws -> Components.Schemas.ConversationMessageSearchResponse {
+        .init(items: [], totalMatches: 0)
+    }
+
+    func setMessageBookmark(
+        conversationId _: String,
+        messageId _: String,
+        bookmarked _: Bool
+    ) async throws -> Components.Schemas.StoredMessageResponse {
+        throw APIError.transport("bookmark not used in recovery test")
+    }
+
+    func listBookmarkedMessages(
+        conversationId _: String,
+        limit _: Int32?
+    ) async throws -> Components.Schemas.ConversationBookmarksResponse {
+        .init(items: [])
+    }
 }

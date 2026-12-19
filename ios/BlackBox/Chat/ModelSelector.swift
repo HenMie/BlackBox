@@ -11,6 +11,10 @@ protocol ConversationModelTransporting: Sendable {
         modelPresetId: String,
         generationConfig: Components.Schemas.GenerationConfigRequest
     ) async throws -> Components.Schemas.ConversationResponse
+    func updateConversationGenerationConfig(
+        id: String,
+        generationConfig: Components.Schemas.GenerationConfigRequest
+    ) async throws -> Components.Schemas.ConversationResponse
 }
 
 extension BlackBoxClient: ConversationModelTransporting {}
@@ -64,6 +68,11 @@ final class ModelSelectorStore {
 
     var isSelectionDisabled: Bool {
         phase == .loaded && presets.isEmpty
+    }
+
+    var currentPreset: Components.Schemas.ModelPresetResponse? {
+        guard let currentPresetId else { return nil }
+        return presets.first { $0.id == currentPresetId }
     }
 
     func noteConversationTitle(_ title: String?) {
@@ -126,6 +135,33 @@ final class ModelSelectorStore {
         } catch {
             selectionError = "没切换成功，稍后再试"
             return false
+        }
+    }
+
+    /// 仅更新当前会话的生成参数（不切换模型预设），成功后立即刷新 `currentGenerationConfig`。
+    func updateGenerationConfig(
+        _ config: Components.Schemas.GenerationConfigRequest
+    ) async -> String? {
+        guard switchingPresetId == nil else {
+            return "正在切换模型，请稍后再试"
+        }
+        do {
+            let updated = try await client.updateConversationGenerationConfig(
+                id: conversationId,
+                generationConfig: config
+            )
+            currentGenerationConfig = updated.generationConfig
+            currentPresetId = updated.modelPresetId
+            currentPresetName = updated.presetName
+            onToast(BBToastMessage("已更新对话参数"))
+            return nil
+        } catch APIError.unauthenticated {
+            onSessionExpired()
+            return "登录已失效，请重新登录"
+        } catch let apiError as APIError {
+            return apiError.userFacingMessage
+        } catch {
+            return "没保存成功，稍后再试"
         }
     }
 

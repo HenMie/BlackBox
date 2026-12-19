@@ -125,10 +125,26 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(structured_messages::list_messages),
         )
         .route(
+            "/api/v1/conversations/{conversation_id}/messages/search",
+            get(conversations::search_conversation_messages),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/bookmarks",
+            get(conversations::list_bookmarked_messages),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/export",
+            get(conversations::export_conversation),
+        )
+        .route(
             "/api/v1/conversations/{conversation_id}/messages/{message_id}",
             put(structured_messages::upsert_message)
                 .patch(structured_messages::edit_message)
                 .delete(structured_messages::delete_message),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/messages/{message_id}/bookmark",
+            patch(conversations::set_message_bookmark),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/branches/head",

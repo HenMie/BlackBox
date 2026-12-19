@@ -78,6 +78,16 @@ public extension Components.Schemas.StoredMessageResponse {
         parts.compactMap(\.textValue).joined(separator: "\n")
     }
 
+    /// 是否已珍藏（读取服务端返回的 `bookmarked`，缺失时回落 `metadata.bookmarked`）。
+    var isBookmarked: Bool {
+        if let bookmarked { return bookmarked }
+        if let object = metadata.value as? [String: Any],
+           let flag = object["bookmarked"] as? Bool {
+            return flag
+        }
+        return false
+    }
+
     /// 所有思考过程 part 拼接(推理模型输出;无则返回 nil)。
     var reasoningContent: String? {
         let joined = parts.compactMap(\.reasoningValue)

@@ -321,9 +321,15 @@ public struct BlackBoxClient: Sendable {
     public func listConversations(
         characterId: String? = nil,
         cursor: String? = nil,
-        limit: Int32? = nil
+        limit: Int32? = nil,
+        statusFilter: String? = nil
     ) async throws -> Components.Schemas.ConversationPageResponse {
-        let output = try await client.listConversations(.init(query: .init(characterId: characterId, cursor: cursor, limit: limit)))
+        let output = try await client.listConversations(.init(query: .init(
+            statusFilter: statusFilter,
+            characterId: characterId,
+            cursor: cursor,
+            limit: limit
+        )))
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
@@ -426,6 +432,66 @@ public struct BlackBoxClient: Sendable {
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 修改会话状态（`"active"` / `"archived"`）。
+    @discardableResult
+    public func updateConversationStatus(
+        id: String,
+        status: String
+    ) async throws -> Components.Schemas.ConversationResponse {
+        let output = try await client.updateConversation(.init(
+            path: .init(conversationId: id),
+            body: .json(.init(status: status))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 仅更新当前会话的生成参数（不切换 `model_preset_id`）。
+    @discardableResult
+    public func updateConversationGenerationConfig(
+        id: String,
+        generationConfig: Components.Schemas.GenerationConfigRequest
+    ) async throws -> Components.Schemas.ConversationResponse {
+        let output = try await client.updateConversation(.init(
+            path: .init(conversationId: id),
+            body: .json(.init(generationConfig: generationConfig))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 导出单个会话活跃分支（`markdown` 或 `json`）。
+    public func exportConversation(
+        conversationId: String,
+        format: String = "markdown"
+    ) async throws -> Components.Schemas.ConversationExportResponse {
+        let output = try await client.exportConversation(.init(
+            path: .init(conversationId: conversationId),
+            query: .init(format: format)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
@@ -1218,6 +1284,61 @@ public struct BlackBoxClient: Sendable {
         switch output {
         case .noContent(_): return
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 服务端搜索单会话活跃分支消息。
+    public func searchConversationMessages(
+        conversationId: String,
+        q: String,
+        limit: Int32? = nil
+    ) async throws -> Components.Schemas.ConversationMessageSearchResponse {
+        let output = try await client.searchConversationMessages(.init(
+            path: .init(conversationId: conversationId),
+            query: .init(q: q, limit: limit.map(Int64.init))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 珍藏 / 取消珍藏单条消息（写入 `chat_messages.metadata.bookmarked`）。
+    @discardableResult
+    public func setMessageBookmark(
+        conversationId: String,
+        messageId: String,
+        bookmarked: Bool
+    ) async throws -> Components.Schemas.StoredMessageResponse {
+        let output = try await client.setMessageBookmark(.init(
+            path: .init(conversationId: conversationId, messageId: messageId),
+            body: .json(.init(bookmarked: bookmarked))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 列出当前会话中已珍藏的消息（按创建时间倒序）。
+    public func listBookmarkedMessages(
+        conversationId: String,
+        limit: Int32? = nil
+    ) async throws -> Components.Schemas.ConversationBookmarksResponse {
+        let output = try await client.listBookmarkedMessages(.init(
+            path: .init(conversationId: conversationId),
+            query: .init(limit: limit.map(Int64.init))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)

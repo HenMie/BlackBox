@@ -330,4 +330,7 @@ private final class PaginatedHistoryTransportStub: ChatTransporting, @unchecked 
     func deleteMessage(conversationId: String, messageId: String) async throws {}
     func deleteMessagesFrom(conversationId: String, messageId: String) async throws -> Int { 0 }
     func cancelRun(conversationId: String, assistantMessageId: String) async throws -> String { "cancelled" }
+    func searchConversationMessages(conversationId: String, q: String, limit: Int32?) async throws -> Components.Schemas.ConversationMessageSearchResponse { .init(items: [], totalMatches: 0) }
+    func setMessageBookmark(conversationId: String, messageId: String, bookmarked: Bool) async throws -> Components.Schemas.StoredMessageResponse { throw APIError.transport("unused") }
+    func listBookmarkedMessages(conversationId: String, limit: Int32?) async throws -> Components.Schemas.ConversationBookmarksResponse { .init(items: []) }
 }

@@ -118,12 +118,27 @@ struct ChatView: View {
     @State private var fullscreenImage: ChatMessage.ImageRef?
     @State private var showStickerPicker = false
     @State private var editTarget: ChatMessage?
+    @State private var inPlaceEditTarget: ChatMessage?
     @State private var detailTarget: ChatMessage?
     @State private var deleteTarget: ChatMessage?
     @State private var deleteFromTarget: ChatMessage?
     @State private var showRenameSheet = false
     @State private var showImportSheet = false
+    @State private var showSearchSheet = false
+    @State private var showBookmarksSheet = false
+    @State private var showExportSheet = false
+    @State private var showTuningSheet = false
+    @State private var highlightedMessageId: String?
+    @State private var highlightClearTask: Task<Void, Never>?
+    @State private var jumpRequest: JumpRequest?
+    @State private var jumpNonce = 0
+    @State private var jumpGeneration = 0
     @State private var recallCount: Int?
+
+    private struct JumpRequest: Equatable {
+        let messageId: String
+        let nonce: Int
+    }
     @State private var pendingOpenMemories = false
     @State private var memoryListCharacter: CharacterSummary?
     @State private var detailCharacter: CharacterSummary?
@@ -177,7 +192,11 @@ struct ChatView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
         .task { await prepareAndLoad() }
-        .onDisappear { flushDraft() }
+        .onDisappear {
+            flushDraft()
+            highlightClearTask?.cancel()
+            highlightClearTask = nil
+        }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
@@ -342,6 +361,73 @@ struct ChatView: View {
                     Task { await store?.editAndRegenerate(message, newText: newText) }
                 } onCancel: {
                     editTarget = nil
+                }
+            }
+            .sheet(item: $inPlaceEditTarget) { message in
+                EditMessageSheet(
+                    originalText: message.text,
+                    title: "仅修正文本",
+                    submitTitle: "保存",
+                    accessibilityTitle: "修正消息文本"
+                ) { newText in
+                    inPlaceEditTarget = nil
+                    Task { await store?.editMessageInPlace(message, newText: newText) }
+                } onCancel: {
+                    inPlaceEditTarget = nil
+                }
+            }
+            .sheet(isPresented: $showSearchSheet) {
+                ChatSearchSheet(
+                    characterName: currentCharacterName,
+                    timeZone: appState.timezoneSelection.timeZone,
+                    searchAction: { query in
+                        guard let store else {
+                            return .init(items: [], totalMatches: 0)
+                        }
+                        return try await store.searchMessages(q: query)
+                    },
+                    onSessionExpired: { appState.noteSessionExpired() },
+                    onSelectHit: { messageId in
+                        Task { await jumpToMessage(id: messageId) }
+                    }
+                )
+            }
+            .sheet(isPresented: $showBookmarksSheet) {
+                ChatBookmarksSheet(
+                    characterName: currentCharacterName,
+                    timeZone: appState.timezoneSelection.timeZone,
+                    loadBookmarks: {
+                        guard let store else { return [] }
+                        return try await store.loadBookmarks()
+                    },
+                    onRemoveBookmark: { messageId in
+                        guard let store else { return false }
+                        return await store.removeBookmark(messageId: messageId)
+                    },
+                    onSessionExpired: { appState.noteSessionExpired() },
+                    onSelectMessage: { messageId in
+                        Task { await jumpToMessage(id: messageId) }
+                    }
+                )
+            }
+            .sheet(isPresented: $showExportSheet) {
+                ChatExportSheet(
+                    exportAction: { format in
+                        try await appState.client.exportConversation(
+                            conversationId: target.conversationId,
+                            format: format
+                        )
+                    },
+                    onSessionExpired: { appState.noteSessionExpired() }
+                )
+            }
+            .sheet(isPresented: $showTuningSheet) {
+                ChatTuningSheet(
+                    preset: modelSelector?.currentPreset,
+                    existingConfig: modelSelector?.currentGenerationConfig
+                ) { config in
+                    guard let modelSelector else { return "模型配置尚未加载完成，请稍后重试" }
+                    return await modelSelector.updateGenerationConfig(config)
                 }
             }
             .sheet(item: $detailTarget) { message in
@@ -615,6 +701,16 @@ struct ChatView: View {
                     }
                 }
             }
+            .onChange(of: jumpRequest) { _, request in
+                guard let request else { return }
+                if reduceMotion {
+                    proxy.scrollTo(request.messageId, anchor: .center)
+                } else {
+                    withAnimation(.spring(duration: 0.32)) {
+                        proxy.scrollTo(request.messageId, anchor: .center)
+                    }
+                }
+            }
             .animation(reduceMotion ? nil : .spring(duration: 0.3), value: store.displayedMessages.count)
         }
     }
@@ -638,6 +734,7 @@ struct ChatView: View {
             let isLatest = index == displayed.count - 1
             if isLatest {
                 row(for: message, store: store, showsAvatar: message.isMine || isClusterTail)
+                    .id(message.id)
                     .padding(.top, index == 0 ? 0 : (groupedWithPrev ? 3 : 12))
                     .transition(reduceMotion ? .opacity :
                         .move(edge: .bottom)
@@ -648,6 +745,7 @@ struct ChatView: View {
                         )))
             } else {
                 row(for: message, store: store, showsAvatar: message.isMine || isClusterTail)
+                    .id(message.id)
                     .padding(.top, index == 0 ? 0 : (groupedWithPrev ? 3 : 12))
             }
         }
@@ -679,6 +777,7 @@ struct ChatView: View {
             tokenUsageText: showTokenUsage ? usageText : nil,
             modelError: modelError,
             showsAvatar: showsAvatar,
+            isHighlighted: highlightedMessageId == message.id,
             onSwitchBranch: { delta in store.switchBranch(of: message, delta: delta) },
             onCopy: {
                 UIPasteboard.general.string = message.text
@@ -687,6 +786,8 @@ struct ChatView: View {
             onRetry: { message.isMine ? store.retryFailed() : store.retryReply(to: message) },
             onRegenerate: { Task { await store.regenerate(assistantMessage: message) } },
             onEdit: { editTarget = message },
+            onEditInPlace: { inPlaceEditTarget = message },
+            onToggleBookmark: { Task { await store.toggleBookmark(message) } },
             onDelete: { deleteTarget = message },
             onDeleteFrom: { deleteFromTarget = message },
             onReopenBranch: { Task { await store.reopenBranch(from: message) } },
@@ -869,11 +970,33 @@ struct ChatView: View {
                         }
                     }
                 }
+                Section("查找与珍藏") {
+                    Button {
+                        showSearchSheet = true
+                    } label: {
+                        Label("搜索聊天记录", systemImage: "magnifyingglass")
+                    }
+                    Button {
+                        showBookmarksSheet = true
+                    } label: {
+                        Label("珍藏的消息", systemImage: "bookmark")
+                    }
+                }
                 Section("对话管理") {
+                    Button {
+                        showTuningSheet = true
+                    } label: {
+                        Label("对话参数微调", systemImage: "slider.horizontal.3")
+                    }
                     Button {
                         showRenameSheet = true
                     } label: {
                         Label("重命名对话", systemImage: "pencil")
+                    }
+                    Button {
+                        showExportSheet = true
+                    } label: {
+                        Label("导出对话", systemImage: "square.and.arrow.up")
                     }
                     Button {
                         showImportSheet = true
@@ -1050,6 +1173,31 @@ struct ChatView: View {
                 row.title = title
             }
             try? context.save()
+        }
+    }
+
+    private func jumpToMessage(id: String) async {
+        guard let store else { return }
+        jumpGeneration &+= 1
+        let expectedGeneration = jumpGeneration
+        let loaded = await store.ensureMessageLoaded(messageId: id)
+        guard jumpGeneration == expectedGeneration else { return }
+        guard loaded else {
+            store.toast = BBToastMessage("未能在当前分支定位到这条消息", isError: true)
+            return
+        }
+        highlightClearTask?.cancel()
+        highlightedMessageId = id
+        jumpNonce &+= 1
+        // Allow LazyVStack to materialize newly expanded older pages before scrolling.
+        await Task.yield()
+        guard jumpGeneration == expectedGeneration else { return }
+        jumpRequest = JumpRequest(messageId: id, nonce: jumpNonce)
+        highlightClearTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
+            if jumpGeneration == expectedGeneration, highlightedMessageId == id {
+                highlightedMessageId = nil
+            }
         }
     }
 
