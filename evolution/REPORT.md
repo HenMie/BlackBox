@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-12T09:28:13+08:00`
+- **Generated**: `2026-12-20T00:05:44+08:00`
 - **Generations Logged**: `14` (`BASELINE`: 1, `KEEP`: 12, `META`: 1, `REVERT`: 0)
 - **Fitness Trajectory**: `293.13` → **`986.67`** / `1000.00` (**`+693.54`**)
 - **Mechanical Invariants**: **`40/40`** passing (`P0=0`, `P1=0`, `P2=0`)
-- **Backlog Closure**: **`13/13`** verified closed (0 remaining)
+- **Backlog Closure**: **`13/21`** verified closed (8 remaining)
 
 ## Generation Ledger
 
@@ -42,6 +42,14 @@
 | `EVO-WEB-02` | `P1` | `web-admin-ops` | **done** | 11 | `533d116e` | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
 | `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **done** | 12 | `904b189e` | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
 | `EVO-META-01` | `P1` | `meta-harness` | **done** | 13 | `bc59fd01` | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
+| `EVO-S2-01` | `P0` | `rust-reliability` | **open** | - | - | Season 2 Backend Reliability & Observability: fix P0 social_notifications t.job_id worker crasher, wire 8 extended social sampling params, record backend 5xx & iOS error-report source, and audit admin username edits |
+| `EVO-S2-02` | `P0` | `ios-core` | **open** | - | - | Season 2 iOS Chat Craft Polish: persistent per-conversation drafts with list preview, non-destructive refresh merging, ScrollViewReader + floating jump-to-bottom pill, Markdown assistant bubbles, zoomable fullscreen pan/save/share, generation_config preservation on model switch, and Chat-to-CharacterDetail nav & avatar sync |
+| `EVO-S2-03` | `P0` | `ios-core` | **open** | - | - | Season 2 Feature #1 — Server-Side Chat Search, Message Bookmarks (Keepsakes), Conversation Archiving, Single-Chat Export, In-Place Edit & Per-Chat Quick Tuning |
+| `EVO-S2-04` | `P0` | `ios-core` | **open** | - | - | Season 2 Feature #2 — Transparent Memory 2.0: Mental Models ('TA 眼中的我'), Semantic Recall/Reflect ('问问 TA 记得什么'), Source/Type Filter Ribbon, Forgotten-Memory Restore Bin, and Real Async Operation Polling |
+| `EVO-S2-05` | `P1` | `ios-ux-a11y` | **open** | - | - | Season 2 Feature #3 — Two-Way Moments (User-Authored Moments + Media Grid Rendering + Delete), Plus Diary/Calendar Experience Polish & Upcoming Anniversary Countdown |
+| `EVO-S2-06` | `P1` | `ios-ux-a11y` | **open** | - | - | Season 2 Profile, Usage Trend Chart, Media Gallery, Display Settings, Vision Model & Multi-Identity Polish |
+| `EVO-S2-07` | `P1` | `web-admin-ops` | **open** | - | - | Season 2 Web Admin Operations Upgrade: Platform Usage & Pipeline Health Overview, User Diagnostics Drawer & Force Logout, Provider Dual-Channel Status / Delete Impact / Capabilities Parity, and Deep Error/Audit Log Triage |
+| `EVO-S2-08` | `P1` | `meta-harness` | **open** | - | - | Season 2 Meta-Harness v1.2 Consolidation: promote Season 2 product & reliability invariants (40 -> 48+), live Postgres migration & test verification, and full multi-platform release gate |
 
 ## Current Invariant Matrix
 

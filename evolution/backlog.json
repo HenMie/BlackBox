@@ -281,6 +281,181 @@
       "status": "done",
       "generation_id": 13,
       "commit_sha": "bc59fd01"
+    },
+    {
+      "id": "EVO-S2-01",
+      "island": "rust-reliability",
+      "severity": "P0",
+      "title": "Season 2 Backend Reliability & Observability: fix P0 social_notifications t.job_id worker crasher, wire 8 extended social sampling params, record backend 5xx & iOS error-report source, and audit admin username edits",
+      "evidence": [
+        "rust/crates/api-shell/src/social_notifications.rs:182",
+        "rust/crates/api-shell/src/social_generation.rs:113-161",
+        "rust/crates/api-shell/src/public_api/error_reports.rs:17,163-170",
+        "rust/crates/api-shell/src/public_api/error.rs",
+        "rust/crates/api-shell/src/public_api/admin.rs:1315-1324"
+      ],
+      "hypothesis": "Fixing the nonexistent t.id join in social_notifications prevents blackbox-worker startup panics; wiring extended sampling/reasoning params into social generation ensures diary/moment models honor user profiles; recording backend 5xx and explicit client error-report sources plus admin rename audits closes core observability gaps.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml --workspace",
+        "make check-ios-contract"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-02",
+      "island": "ios-core",
+      "severity": "P0",
+      "title": "Season 2 iOS Chat Craft Polish: persistent per-conversation drafts with list preview, non-destructive refresh merging, ScrollViewReader + floating jump-to-bottom pill, Markdown assistant bubbles, zoomable fullscreen pan/save/share, generation_config preservation on model switch, and Chat-to-CharacterDetail nav & avatar sync",
+      "evidence": [
+        "ios/BlackBox/Chat/ChatView.swift:84,132-136,202-214,448-474",
+        "ios/BlackBox/Chat/ChatStore.swift:317-373",
+        "ios/BlackBox/Chat/ModelSelector.swift:107-135",
+        "ios/BlackBox/Chat/ChatSheets.swift:167-266",
+        "ios/Packages/DesignSystem/Sources/DesignSystem/Components/BBBubble.swift:24-43",
+        "ios/BlackBox/Characters/CharacterDetailView.swift:77-80,189-197"
+      ],
+      "hypothesis": "Adding SwiftData chat draft persistence, non-destructive history merge, smooth scroll-to-bottom pill, Warm Paper Markdown rendering on settled assistant bubbles, pan+save/share in FullscreenImageView, generation_config preservation on model switches, and non-looping CharacterDetail navigation with live header sync eliminates the top daily-driver chat friction.",
+      "verification": [
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-03",
+      "island": "ios-core",
+      "severity": "P0",
+      "title": "Season 2 Feature #1 — Server-Side Chat Search, Message Bookmarks (Keepsakes), Conversation Archiving, Single-Chat Export, In-Place Edit & Per-Chat Quick Tuning",
+      "evidence": [
+        "rust/crates/api-shell/src/public_api/conversations.rs",
+        "rust/crates/api-shell/src/public_api/structured_messages.rs:1100-1144",
+        "ios/Packages/Networking/Sources/Networking/BlackBoxClient.swift:312-397",
+        "ios/BlackBox/Conversations/ConversationListView.swift",
+        "ios/BlackBox/Chat/ChatView.swift"
+      ],
+      "hypothesis": "Exposing server-side conversation message search, metadata-backed message bookmarking, single-conversation Markdown/JSON export, archived-thread browsing, in-place message text correction without forced regen, and per-conversation thinking/sampling controls unlocks long-term relationship recall and power-user control cleanly within Warm Paper HIG.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml --workspace",
+        "make check-ios-contract",
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-04",
+      "island": "ios-core",
+      "severity": "P0",
+      "title": "Season 2 Feature #2 — Transparent Memory 2.0: Mental Models ('TA 眼中的我'), Semantic Recall/Reflect ('问问 TA 记得什么'), Source/Type Filter Ribbon, Forgotten-Memory Restore Bin, and Real Async Operation Polling",
+      "evidence": [
+        "rust/crates/api-shell/src/public_api/memory.rs:50-61,130-137,502-545,843-1060",
+        "rust/crates/api-shell/src/public_api/openapi.rs:81-84",
+        "ios/BlackBox/Memory/MemoryStore.swift:34,42-73,165-181,365-411",
+        "ios/BlackBox/Memory/MemoryListView.swift",
+        "ios/BlackBox/Chat/ChatSheets.swift:532-579"
+      ],
+      "hypothesis": "Exporting Rust's already-implemented Hindsight query, mental-models, operations, and facet filter endpoints to OpenAPI and surfacing them on iOS turns BlackBox's memory from an opaque flat list into a transparent, queryable, recoverable relationship mind.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml --workspace",
+        "make check-ios-contract",
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-05",
+      "island": "ios-ux-a11y",
+      "severity": "P1",
+      "title": "Season 2 Feature #3 — Two-Way Moments (User-Authored Moments + Media Grid Rendering + Delete), Plus Diary/Calendar Experience Polish & Upcoming Anniversary Countdown",
+      "evidence": [
+        "rust/crates/api-shell/src/public_api/moments.rs:60-76,693-702",
+        "rust/crates/api-shell/src/public_api/diary.rs:797",
+        "ios/BlackBox/Moments/MomentModels.swift:27-53",
+        "ios/BlackBox/Moments/MomentsFeedView.swift:208,290-372",
+        "ios/BlackBox/Diary/DiaryDetailView.swift:36-96",
+        "ios/BlackBox/Calendar/CalendarMonthView.swift:40,120-153,221-269,380-531"
+      ],
+      "hypothesis": "Enabling user-authored moments with partner AI reactions, rendering moment media grids, adding diary prev/next/search/delete/regenerate, fixing Calendar month-jump/skeleton-flash/future-date traps, adding an upcoming anniversary countdown, and unifying manual generation via durable SocialGenerationStore completes Tab 3's living social space.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml --workspace",
+        "make check-ios-contract",
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-06",
+      "island": "ios-ux-a11y",
+      "severity": "P1",
+      "title": "Season 2 Profile, Usage Trend Chart, Media Gallery, Display Settings, Vision Model & Multi-Identity Polish",
+      "evidence": [
+        "ios/BlackBox/Profile/UsageView.swift:27-49,127-165,562-635",
+        "ios/BlackBox/Conversations/ConversationListView.swift:38-48",
+        "ios/BlackBox/Characters/CharacterListView.swift:182-213",
+        "ios/BlackBox/Characters/CharacterFormView.swift:478-494",
+        "ios/BlackBox/Settings/SettingsView.swift:408-418",
+        "rust/crates/api-shell/src/public_api/media.rs:269-313"
+      ],
+      "hypothesis": "Adding a quick active-identity switcher to Conversations, quick chat action & idempotent character creation, non-flashing UsageView with SwiftUI Charts daily trend and tappable breakdown filters, wired display_settings timestamp preference, vision task model, and a Shared Media & Storage gallery closes remaining cross-tab daily-driver gaps.",
+      "verification": [
+        "make check-ios-contract",
+        "make test-ios"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-07",
+      "island": "web-admin-ops",
+      "severity": "P1",
+      "title": "Season 2 Web Admin Operations Upgrade: Platform Usage & Pipeline Health Overview, User Diagnostics Drawer & Force Logout, Provider Dual-Channel Status / Delete Impact / Capabilities Parity, and Deep Error/Audit Log Triage",
+      "evidence": [
+        "rust/crates/api-shell/src/public_api/admin.rs:209-223,332-340,801,2362,2540,3140-3356",
+        "rust/crates/api-shell/src/public_api/admin_model_providers.rs:928-954",
+        "frontend/src/app/admin/page.tsx:249-339",
+        "frontend/src/app/admin/users/page.tsx:451-683,1081-1101",
+        "frontend/src/components/admin/model-providers-workspace.tsx:380-390,873-903,1199-1243,1686-1935",
+        "frontend/src/app/admin/errors/page.tsx:219-450,708-814",
+        "frontend/src/app/admin/logs/page.tsx:219-361"
+      ],
+      "hypothesis": "Adding platform usage/pipeline observability, user detail drawer with session revocation, provider dual-channel status/delete impact/capability parity/task-default clearing, and URL-synced deep filtering + raw JSON inspection on Error/Audit logs elevates the Admin Console to production-ops grade with full i18n parity.",
+      "verification": [
+        "cargo test --manifest-path rust/Cargo.toml --workspace",
+        "cd frontend && npm run lint && npx tsc --noEmit && npm test -- --run && NEXT_TURBOPACK_EXPERIMENTAL_USE_SYSTEM_TLS_CERTS=1 npm run build"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
+    },
+    {
+      "id": "EVO-S2-08",
+      "island": "meta-harness",
+      "severity": "P1",
+      "title": "Season 2 Meta-Harness v1.2 Consolidation: promote Season 2 product & reliability invariants (40 -> 48+), live Postgres migration & test verification, and full multi-platform release gate",
+      "evidence": [
+        "scripts/evolution/invariants.py",
+        "tests/evolution/test_evolution_harness.py",
+        "evolution/lessons.md",
+        "evolution/program.md"
+      ],
+      "hypothesis": "Distilling Season 2 fixes and product contracts into permanent mechanical invariants with positive/negative unit tests and passing live-Postgres + full multi-platform Dev/Prod/Archive/IPA gates locks in all Season 2 gains without regression.",
+      "verification": [
+        "python3 scripts/evolution/invariants.py --strict",
+        "make evolve-test",
+        "python3 -m unittest discover -s tests/infra -v"
+      ],
+      "status": "open",
+      "generation_id": null,
+      "commit_sha": null
     }
   ]
 }
