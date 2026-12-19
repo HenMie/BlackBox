@@ -453,9 +453,9 @@
         "make evolve-test",
         "python3 -m unittest discover -s tests/infra -v"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 21,
+      "commit_sha": "08412297"
     }
   ]
 }

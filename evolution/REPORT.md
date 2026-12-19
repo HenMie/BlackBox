@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-20T01:44:42+08:00`
-- **Generations Logged**: `21` (`BASELINE`: 1, `KEEP`: 19, `META`: 1, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`975.80`** / `1000.00` (**`+682.67`**)
-- **Mechanical Invariants**: **`40/40`** passing (`P0=0`, `P1=0`, `P2=0`)
-- **Backlog Closure**: **`20/21`** verified closed (1 remaining)
+- **Generated**: `2026-12-20T01:59:11+08:00`
+- **Generations Logged**: `22` (`BASELINE`: 1, `KEEP`: 19, `META`: 2, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`991.93`** / `1000.00` (**`+698.80`**)
+- **Mechanical Invariants**: **`48/48`** passing (`P0=0`, `P1=0`, `P2=0`)
+- **Backlog Closure**: **`21/21`** verified closed (0 remaining)
 
 ## Generation Ledger
 
@@ -31,6 +31,7 @@
 | 18 | `EVO-S2-06` | `ios-ux-a11y` | **KEEP** | 959.68 | +8.06 | 40/40 | 895 | `e4381196` | Shipped Usage SwiftUI Charts daily trend + 7/30/90d range + task filter + paginated ledger, Media Gallery & storage overview (GET /media/summary), display_settings chat timestamps, vision task model slot, Quick Chat shortcut, idempotent POST /characters, and multi-identity top-bar switcher (XHigh Critic caught 6 blockers across 2 rounds; all fixed, 895 tests & 40/40 invariants green). |
 | 19 | `EVO-S2-07` | `web-admin-ops` | **KEEP** | 967.75 | +8.07 | 40/40 | 911 | `d4149f6a` | Upgraded Web Admin Console with 7/30d platform usage & social pipeline health summary, user detail diagnostics & audited force-logout, provider/model impact counts + explicit task-default clearing + dual-channel status badges, and URL-shareable error/audit log triage with JSON export and quick-filter presets (XHigh Critic caught 3 blockers; all fixed, 911 tests & 40/40 invariants green). |
 | 20 | `EVO-S2-03` | `ios-core` | **KEEP** | 975.80 | +8.05 | 40/40 | 925 | `8b7129d0` | Shipped server-side active-branch chat search (GET /messages/search), metadata-backed keepsake bookmarks (PATCH bookmark + GET bookmarks), single-chat Markdown/JSON export (GET /export), archived conversations view + swipe archive/restore, in-place user/assistant message text edit without forced regen, and per-chat capability-gated quick tuning sheet (XHigh Critic caught 2 critical blockers — JOIN ai_characters & active-branch bookmark CTE — both fixed, 925 tests & 40/40 invariants green). |
+| 21 | `EVO-S2-08` | `meta-harness` | **META** | 991.93 | +16.13 | 48/48 | 931 | `08412297` | Promoted 8 Season 2 structural invariants (40->48) with nesting-aware pure-Python plist & string/brace-aware Rust/Swift scanners, 28 isolated single-fault negative tests (18 evolution tests), updated evolution/lessons.md (L-013..L-018) & program.md Refinery protocol; XHigh Critic REJECT->PASS (6 blockers fixed); live Postgres migration + 14 SQL EXPLAIN + 682 DB-backed Rust tests (0 skipped) passed; 21/21 backlog closed. |
 
 ## Backlog Status
 
@@ -56,7 +57,7 @@
 | `EVO-S2-05` | `P1` | `ios-ux-a11y` | **done** | 17 | `5adb81cc` | Season 2 Feature #3 — Two-Way Moments (User-Authored Moments + Media Grid Rendering + Delete), Plus Diary/Calendar Experience Polish & Upcoming Anniversary Countdown |
 | `EVO-S2-06` | `P1` | `ios-ux-a11y` | **done** | 18 | `e4381196` | Season 2 Profile, Usage Trend Chart, Media Gallery, Display Settings, Vision Model & Multi-Identity Polish |
 | `EVO-S2-07` | `P1` | `web-admin-ops` | **done** | 19 | `d4149f6a` | Season 2 Web Admin Operations Upgrade: Platform Usage & Pipeline Health Overview, User Diagnostics Drawer & Force Logout, Provider Dual-Channel Status / Delete Impact / Capabilities Parity, and Deep Error/Audit Log Triage |
-| `EVO-S2-08` | `P1` | `meta-harness` | **open** | - | - | Season 2 Meta-Harness v1.2 Consolidation: promote Season 2 product & reliability invariants (40 -> 48+), live Postgres migration & test verification, and full multi-platform release gate |
+| `EVO-S2-08` | `P1` | `meta-harness` | **done** | 21 | `08412297` | Season 2 Meta-Harness v1.2 Consolidation: promote Season 2 product & reliability invariants (40 -> 48+), live Postgres migration & test verification, and full multi-platform release gate |
 
 ## Current Invariant Matrix
 
@@ -81,6 +82,10 @@
 | **PASS** | `P2` | `rust-reliability` | `reliability.rust_no_dead_memory_rag_dir` | Dead empty directory rust/crates/memory-rag is removed |
 | **PASS** | `P1` | `rust-security` | `security.rust_auth_bark_url_double_option_clear` | PATCH /auth/me distinguishes omitted vs explicit null bark_url via serde(default, deserialize_with) and writes bark_url = NULL |
 | **PASS** | `P1` | `rust-reliability` | `reliability.rust_provider_capability_null_removal` | Admin provider update supports explicit null base_url clear (serde + SQL) and removes Value::Null capability overrides |
+| **PASS** | `P0` | `rust-reliability` | `reliability.rust_social_notifications_job_id_join` | social_notifications::CLAIM_PENDING_DELIVERY_SQL joins social_generation_tasks on job_id = n.task_id (never nonexistent .id) |
+| **PASS** | `P1` | `rust-reliability` | `reliability.rust_social_generation_extended_params_and_gemini_budget` | social_generation forwards all 8 extended sampling/reasoning params from generation.* into options & usage_write, and Gemini preserves explicit reasoning_budget over -1 |
+| **PASS** | `P0` | `rust-reliability` | `reliability.rust_export_joins_ai_characters_and_cte_cycle_guard` | Conversation export joins ai_characters (never bare characters) and search/bookmarks/export use cycle-protected effective_active_messages CTEs |
+| **PASS** | `P1` | `rust-reliability` | `reliability.rust_social_quota_excludes_user_moments` | social_scheduler::MOMENT_DAILY_QUOTA_QUERY excludes user-authored moments (AND trigger_type <> 'user') in ai_moments subquery |
 | **PASS** | `P0` | `ios-core` | `ios.usage_view_state_retention` | UsageView retains UsageStore via @State (never recreated on parent re-render) |
 | **PASS** | `P0` | `ios-core` | `ios.chat_tree_cycle_guard` | ChatTree.activePath guards against parent reference cycles |
 | **PASS** | `P0` | `ios-core` | `ios.bark_clear_explicit_null` | BlackBoxClient.updateMe supports explicit JSON null for clearing bark_url |
@@ -91,6 +96,9 @@
 | **PASS** | `P1` | `ios-ux-a11y` | `ios.fullscreen_image_accessibility` | FullscreenImageView respects Reduce Transparency (visible close control) and Reduce Motion |
 | **PASS** | `P0` | `ios-core` | `ios.chat_store_cancel_fallback_no_self_cancel` | ChatStore clears cancelFallbackTask inside Task before reconcileCancelledRun, clears activeRun before refresh, and drains queued sends after refresh |
 | **PASS** | `P1` | `ios-core` | `ios.discover_no_self_cancelling_deeplink_task` | DiscoverView consumes pendingDeepLink via .onChange(of: ..., initial: true) instead of self-cancelling .task(id: appState.pendingDeepLink) |
+| **PASS** | `P0` | `ios-core` | `ios.chat_draft_logout_fence_and_photo_plist` | Info-{Dev,Prod}.plist declare top-level NSPhotoLibraryAddUsageDescription and ChatView fences draft persistence on authState + cacheGeneration |
+| **PASS** | `P1` | `ios-core` | `ios.social_generation_scope_canonical_server_key` | All SocialGenerationScope(.init) constructions bind `server: ServerIdentity.storageKey(for:)` instead of raw URLs |
+| **PASS** | `P1` | `ios-ux-a11y` | `ios.usage_charts_explicit_calendar_and_timezone` | UsageDailyTrendChart sets chartCalendar.timeZone = timeZone and passes it to BarMark, chartXAxis .stride, and Chart environment |
 | **PASS** | `P0` | `web-admin-ops` | `web.error_logs_rfc3339_date_filter` | Admin Error Logs date filter converts YYYY-MM-DD inputs into RFC3339 UTC bounds for Rust DateTime<Utc> |
 | **PASS** | `P1` | `web-admin-ops` | `web.model_providers_session_reset` | ModelProvidersWorkspace registers registerSessionReset to isolate secrets & drafts across admin sessions |
 | **PASS** | `P1` | `web-admin-ops` | `web.logout_all_handles_expired_access_token` | logoutAllSessions retries on 401 refresh or falls back to refresh-token revocation instead of silently succeeding |
@@ -102,3 +110,4 @@
 | **PASS** | `P2` | `infra-e2e-ci` | `infra.compose_dev_loopback_ports` | docker-compose.dev.yml binds dev infra ports exclusively to 127.0.0.1 |
 | **PASS** | `P1` | `web-admin-ops` | `web.cross_tab_locks_security_error_fallback` | Web Admin guards navigator.locks against SecurityError without swallowing task errors and fences logoutAllSessions by sessionEpoch |
 | **PASS** | `P1` | `infra-e2e-ci` | `infra.compose_prod_storage_init_for_non_root` | Non-root Dockerfile USER blackbox (web-runtime & rust-runtime) is paired with production blackbox-storage-init chown init and service dependencies |
+| **PASS** | `P1` | `web-admin-ops` | `web.admin_task_default_clear_lock_and_dialog_alert` | Admin task-default clear locks row FOR UPDATE OF defaults, guards audit on rows_affected == 1, and renders clearError inside AlertDialogContent |
