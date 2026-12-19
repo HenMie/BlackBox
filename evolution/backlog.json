@@ -432,9 +432,9 @@
         "cargo test --manifest-path rust/Cargo.toml --workspace",
         "cd frontend && npm run lint && npx tsc --noEmit && npm test -- --run && NEXT_TURBOPACK_EXPERIMENTAL_USE_SYSTEM_TLS_CERTS=1 npm run build"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 19,
+      "commit_sha": "d4149f6a"
     },
     {
       "id": "EVO-S2-08",
