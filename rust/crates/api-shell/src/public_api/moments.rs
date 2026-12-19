@@ -916,6 +916,7 @@ pub async fn generate_moment(
     )
     .await?;
     tx.commit().await?;
+    crate::social_worker::notify_task_best_effort(&state, &task).await;
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
@@ -1044,6 +1045,20 @@ pub async fn retry_moment_memory_sync(
         )
         .await?;
         tx.commit().await?;
+    }
+    if let Err(error) = crate::social_memory::reconcile_entry(
+        pool,
+        state.hindsight.as_ref(),
+        user.id,
+        id,
+        Utc::now(),
+    )
+    .await
+    {
+        eprintln!(
+            "Hindsight durable moment memory retry flush skipped for moment {id}: {}",
+            error.detail
+        );
     }
     get_moment(Path(id), State(state), user).await
 }
@@ -1338,6 +1353,7 @@ pub async fn comment_on_moment(
     let mut response = response_from_interaction(interaction);
     response.reply_task_id = Some(task.id);
     tx.commit().await?;
+    crate::social_worker::notify_task_best_effort(&state, &task).await;
     Ok((StatusCode::CREATED, Json(response)))
 }
 

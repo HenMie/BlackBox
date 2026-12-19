@@ -10,8 +10,16 @@ use crate::{
     app::AppState,
     public_api::error::ApiError,
     social_generation::{GatewaySocialTextModel, execute_task},
-    social_tasks::{self, QueuePublishError, SocialTaskKind, SocialTaskQueue},
+    social_tasks::{
+        self, QueuePublishError, SocialGenerationTask, SocialTaskKind, SocialTaskQueue,
+        SocialTaskStatus,
+    },
 };
+
+const MIN_BRPOP_TIMEOUT_SECS: f64 = 0.05;
+const MAX_BRPOP_TIMEOUT_SECS: f64 = 30.0;
+const BRPOP_CONNECTION_TIMEOUT: StdDuration = StdDuration::from_secs(5);
+const BEST_EFFORT_NOTIFY_TIMEOUT: StdDuration = StdDuration::from_millis(500);
 
 /// Publishes one id-only notification unless the same id is already waiting in
 /// the list.
@@ -59,12 +67,90 @@ impl RedisSocialTaskQueue {
             .rpop(self.name(kind), None)
             .await
             .map_err(|_| ApiError::unavailable("Failed to receive social task"))?;
-        raw.map(|value| {
-            Uuid::parse_str(&value)
-                .map_err(|_| ApiError::internal("Invalid social task notification"))
-        })
-        .transpose()
+        parse_task_notification(raw)
     }
+
+    /// Blocks on Redis `BRPOP` up to `timeout` (bounded away from zero so Redis
+    /// never interprets the timeout as infinite) to wake as soon as a publisher
+    /// announces work.
+    pub async fn receive_blocking(
+        &self,
+        kind: SocialTaskKind,
+        timeout: StdDuration,
+    ) -> Result<Option<Uuid>, ApiError> {
+        if timeout.is_zero() {
+            return self.receive(kind).await;
+        }
+        let timeout_secs = brpop_timeout_secs(timeout);
+        let conn_config = redis::AsyncConnectionConfig::new()
+            .set_connection_timeout(BRPOP_CONNECTION_TIMEOUT)
+            .set_response_timeout(StdDuration::from_secs_f64(timeout_secs + 5.0));
+        let mut connection = self
+            .client
+            .get_multiplexed_async_connection_with_config(&conn_config)
+            .await
+            .map_err(|err| {
+                eprintln!("social task queue BRPOP connection failed: {err}");
+                ApiError::unavailable("Task queue unavailable")
+            })?;
+        let raw: Option<(String, String)> = connection
+            .brpop(self.name(kind), timeout_secs)
+            .await
+            .map_err(|err| {
+            eprintln!("social task queue BRPOP read failed: {err}");
+            ApiError::unavailable("Failed to receive social task")
+        })?;
+        parse_task_notification(raw.map(|(_, value)| value))
+    }
+}
+
+fn parse_task_notification(raw: Option<String>) -> Result<Option<Uuid>, ApiError> {
+    raw.map(|value| {
+        Uuid::parse_str(&value).map_err(|_| ApiError::internal("Invalid social task notification"))
+    })
+    .transpose()
+}
+
+pub(crate) fn brpop_timeout_secs(timeout: StdDuration) -> f64 {
+    timeout
+        .as_secs_f64()
+        .clamp(MIN_BRPOP_TIMEOUT_SECS, MAX_BRPOP_TIMEOUT_SECS)
+}
+
+pub(crate) fn queue_from_state(state: &AppState) -> Option<RedisSocialTaskQueue> {
+    Some(RedisSocialTaskQueue {
+        client: state.redis_client.clone()?,
+        moments_queue: format!("{}:tasks-v1", state.moments_queue_name),
+        diary_queue: format!("{}:tasks-v1", state.diary_queue_name),
+    })
+}
+
+/// Best-effort notification to wake an idle worker without waiting for the next
+/// periodic outbox sweep.
+///
+/// Failures and timeouts are intentionally ignored because callers invoke this
+/// only after committing the durable `social_generation_outbox` row.
+pub async fn notify_queue_best_effort(
+    queue: &RedisSocialTaskQueue,
+    id: Uuid,
+    kind: SocialTaskKind,
+) {
+    let _ = tokio::time::timeout(BEST_EFFORT_NOTIFY_TIMEOUT, queue.publish(id, kind)).await;
+}
+
+/// Best-effort post-commit notification for a newly queued social task.
+///
+/// Skips Redis publication on idempotent replays of tasks that are already
+/// running or terminal, and never blocks the HTTP response beyond a short
+/// bounded timeout.
+pub async fn notify_task_best_effort(state: &AppState, task: &SocialGenerationTask) {
+    if task.status != SocialTaskStatus::Queued {
+        return;
+    }
+    let Some(queue) = queue_from_state(state) else {
+        return;
+    };
+    notify_queue_best_effort(&queue, task.id, task.kind).await;
 }
 
 #[async_trait]
@@ -184,22 +270,11 @@ pub async fn run_maintenance(
     Ok(())
 }
 
-/// Receives and executes at most one notification. Returns whether one was
-/// consumed, which is what lets the caller keep draining instead of parking on
-/// a non-empty queue.
-pub async fn consume_once(
-    config: &BackendRuntimeConfig,
-    state: &AppState,
-    kind: SocialTaskKind,
-) -> Result<bool, ApiError> {
+async fn execute_received_task(state: &AppState, id: Uuid) -> Result<(), ApiError> {
     let pool = state
         .db_pool
         .as_ref()
         .ok_or_else(|| ApiError::internal("database pool not configured"))?;
-    let queue = build_queue(config, state)?;
-    let Some(id) = queue.receive(kind).await? else {
-        return Ok(false);
-    };
     let resolver = SqlxTextRuntimeResolver::new(pool.clone());
     let client = reqwest::Client::new();
     let encryption_key = state
@@ -214,6 +289,101 @@ pub async fn consume_once(
         openai_compat_litellm_enabled: state.openai_compat_litellm_enabled,
     };
     execute_task(state, pool, &model, id, Duration::seconds(60)).await?;
+    // Best-effort targeted post-task flush so the just-completed task's memory
+    // retain and Bark notification do not wait for the next periodic sweep.
+    if let Err(error) = crate::social_memory::reconcile_for_social_task(
+        pool,
+        state.hindsight.as_ref(),
+        id,
+        Utc::now(),
+    )
+    .await
+    {
+        eprintln!(
+            "social worker post-task memory flush skipped for task {id}: {}",
+            error.detail
+        );
+    }
+    let has_pending_bark: bool = match sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM bark_notification_deliveries \
+         WHERE task_id = $1 AND status = 'pending')",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    {
+        Ok(exists) => exists,
+        Err(error) => {
+            eprintln!("social worker post-task Bark lookup failed for task {id}: {error}");
+            false
+        }
+    };
+    if has_pending_bark {
+        match crate::notify::bark_http_client_builder()
+            .timeout(StdDuration::from_secs(5))
+            .build()
+        {
+            Ok(notification_client) => {
+                if let Err(error) = crate::social_notifications::run_once(
+                    pool,
+                    &crate::social_notifications::HttpBarkDelivery {
+                        client: &notification_client,
+                    },
+                    Utc::now(),
+                )
+                .await
+                {
+                    eprintln!(
+                        "social worker post-task Bark flush skipped for task {id}: {}",
+                        error.detail
+                    );
+                }
+            }
+            Err(error) => {
+                eprintln!("social worker post-task Bark client unavailable for task {id}: {error}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Receives and executes at most one notification. Returns whether one was
+/// consumed, which is what lets the caller keep draining instead of parking on
+/// a non-empty queue.
+pub async fn consume_once(
+    config: &BackendRuntimeConfig,
+    state: &AppState,
+    kind: SocialTaskKind,
+) -> Result<bool, ApiError> {
+    let _ = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let queue = build_queue(config, state)?;
+    let Some(id) = queue.receive(kind).await? else {
+        return Ok(false);
+    };
+    execute_received_task(state, id).await?;
+    Ok(true)
+}
+
+/// Waits on Redis `BRPOP` for up to `wait` and executes the received task
+/// immediately if a notification arrives before the timeout expires.
+pub async fn wait_and_consume_once(
+    config: &BackendRuntimeConfig,
+    state: &AppState,
+    kind: SocialTaskKind,
+    wait: StdDuration,
+) -> Result<bool, ApiError> {
+    let _ = state
+        .db_pool
+        .as_ref()
+        .ok_or_else(|| ApiError::internal("database pool not configured"))?;
+    let queue = build_queue(config, state)?;
+    let Some(id) = queue.receive_blocking(kind, wait).await? else {
+        return Ok(false);
+    };
+    execute_received_task(state, id).await?;
     Ok(true)
 }
 

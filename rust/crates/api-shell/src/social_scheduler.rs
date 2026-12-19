@@ -10,7 +10,7 @@ use crate::{
     backend_runtime::build_moments_diary_cron_scheduler_runtime_plan_from_env,
     public_api::error::ApiError,
     social_auto_rules::{DiaryAutoRule, MomentAutoRule, MomentSchedule},
-    social_tasks::{SocialTaskKind, SubmitSocialTask, submit_task},
+    social_tasks::{SocialTaskKind, SocialTaskStatus, SubmitSocialTask, submit_task},
 };
 
 #[derive(Debug, Serialize)]
@@ -22,6 +22,8 @@ pub struct ScheduleResult {
     pub task_id: Option<Uuid>,
     pub error_code: Option<&'static str>,
     pub error_message: Option<String>,
+    #[serde(skip)]
+    pub notify_queued: bool,
 }
 
 struct Occurrence {
@@ -85,6 +87,7 @@ async fn schedule_character(
         task_id: None,
         error_code: None,
         error_message: None,
+        notify_queued: false,
     };
     let Some(row) = row else { return Ok(result) };
     let enabled: bool = row.get(if kind == SocialTaskKind::Diary {
@@ -235,6 +238,7 @@ async fn schedule_character(
         );
         let task = submit_task(&mut tx, &request, &format!("schedule:{key_hash}"), now).await?;
         result.task_id = Some(task.id);
+        result.notify_queued = task.status == SocialTaskStatus::Queued;
     }
     sqlx::query("INSERT INTO social_schedule_occurrences(user_id,character_id,kind,occurrence_key,local_date,rule,random_value,decision,job_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
         .bind(user_id).bind(character_id).bind(kind.as_str()).bind(&occurrence.key).bind(local.date()).bind(rule)
@@ -249,6 +253,14 @@ pub async fn run(config: &BackendRuntimeConfig) -> Result<(), BackendRuntimeErro
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect(&config.database_url)
         .await?;
+    let queue = (!config.redis_url.trim().is_empty())
+        .then(|| redis::Client::open(config.redis_url.trim()))
+        .transpose()?
+        .map(|client| crate::social_worker::RedisSocialTaskQueue {
+            client,
+            moments_queue: format!("{}:tasks-v1", config.moments_queue_name),
+            diary_queue: format!("{}:tasks-v1", config.diary_queue_name),
+        });
     let mut iteration = 0usize;
     loop {
         let results = tick(&pool, Utc::now(), &rand::random::<f64>)
@@ -257,6 +269,12 @@ pub async fn run(config: &BackendRuntimeConfig) -> Result<(), BackendRuntimeErro
                 BackendRuntimeError::Worker(format!("Social scheduler failed: {}", error.detail))
             })?;
         for result in results {
+            if result.decision == "created"
+                && result.notify_queued
+                && let (Some(queue), Some(task_id)) = (&queue, result.task_id)
+            {
+                crate::social_worker::notify_queue_best_effort(queue, task_id, result.kind).await;
+            }
             println!("{}", serde_json::to_string(&result)?);
         }
         iteration += 1;

@@ -653,6 +653,20 @@ async fn refresh_diary_sync_statuses(
     user_id: Uuid,
     character_id: Uuid,
 ) -> Result<(), ApiError> {
+    if let Err(error) = crate::social_memory::reconcile_diary_for_character(
+        pool,
+        state.hindsight.as_ref(),
+        user_id,
+        character_id,
+        Utc::now(),
+    )
+    .await
+    {
+        eprintln!(
+            "Hindsight durable diary memory reconciliation skipped: {}",
+            error.detail
+        );
+    }
     let rows = sqlx::query(
         "SELECT id, memory_operation_id FROM ai_diary_entries
          WHERE user_id = $1 AND character_id = $2
@@ -1044,6 +1058,7 @@ pub async fn generate_diary(
     )
     .await?;
     tx.commit().await?;
+    crate::social_worker::notify_task_best_effort(&state, &task).await;
     Ok((StatusCode::ACCEPTED, Json(task)))
 }
 
@@ -1070,6 +1085,20 @@ pub async fn retry_diary_memory_sync(
     let pool = db_pool(&state)?;
     let entry = get_user_diary_entry(pool, user.id, entry_id).await?;
     if crate::social_memory::retry(pool, user.id, entry_id, Utc::now()).await? {
+        if let Err(error) = crate::social_memory::reconcile_entry(
+            pool,
+            state.hindsight.as_ref(),
+            user.id,
+            entry_id,
+            Utc::now(),
+        )
+        .await
+        {
+            eprintln!(
+                "Hindsight durable diary memory retry flush skipped for entry {entry_id}: {}",
+                error.detail
+            );
+        }
         return Ok(Json(response_from_entry(
             get_user_diary_entry(pool, user.id, entry_id).await?,
         )));

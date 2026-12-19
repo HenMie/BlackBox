@@ -535,8 +535,7 @@ fn manual_memory_retain_body(
                 "profile_name": profile_name
             },
             "tags": [profile_tag.clone(), "source:manual"],
-            "observation_scopes": [[profile_tag]],
-            "update_mode": "append"
+            "observation_scopes": [[profile_tag]]
         }]
     })
 }
@@ -1571,7 +1570,11 @@ mod tests {
             item["observation_scopes"],
             json!([[format!("profile:{profile_id}")]])
         );
-        assert_eq!(item["update_mode"], "append");
+        // Hindsight 0.9.1 rejects `update_mode="append"` without a `document_id`
+        // (`ValueError: update_mode='append' requires a document_id`); manual
+        // memories intentionally omit `document_id` so deleting a conversation
+        // never deletes them, so they must omit `update_mode` as well.
+        assert!(item.get("update_mode").is_none());
         // 手动记忆不绑定任何会话:没有 document_id,也没有 conversation:* tag。
         assert!(item.get("document_id").is_none());
         assert!(

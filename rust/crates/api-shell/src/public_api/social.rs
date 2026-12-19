@@ -170,7 +170,7 @@ pub async fn retry_social_task(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<SocialGenerationTask>, ApiError> {
-    social_tasks::retry_task(pool(&state)?, user.id, id, Utc::now())
-        .await
-        .map(Json)
+    let task = social_tasks::retry_task(pool(&state)?, user.id, id, Utc::now()).await?;
+    crate::social_worker::notify_task_best_effort(&state, &task).await;
+    Ok(Json(task))
 }

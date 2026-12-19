@@ -143,6 +143,63 @@ fn work_announced_by_maintenance_is_consumed_immediately() {
     assert_eq!(worker.maintenance_runs, 2);
 }
 
+#[test]
+fn brpop_timeout_is_always_strictly_positive_and_bounded() {
+    assert_eq!(brpop_timeout_secs(StdDuration::from_millis(1)), 0.05);
+    assert_eq!(brpop_timeout_secs(StdDuration::from_millis(500)), 0.5);
+    assert_eq!(brpop_timeout_secs(StdDuration::from_secs(120)), 30.0);
+}
+
+#[test]
+fn queue_from_state_routes_diary_and_moments_separately() {
+    let mut state = AppState::test_stub();
+    assert!(queue_from_state(&state).is_none());
+
+    state.redis_client = Some(redis::Client::open("redis://127.0.0.1:6379/0").unwrap());
+    state.moments_queue_name = "custom-moments".into();
+    state.diary_queue_name = "custom-diary".into();
+
+    let queue = queue_from_state(&state).expect("queue should build when redis is configured");
+    assert_eq!(queue.name(SocialTaskKind::Diary), "custom-diary:tasks-v1");
+    assert_eq!(
+        queue.name(SocialTaskKind::Moment),
+        "custom-moments:tasks-v1"
+    );
+    assert_eq!(
+        queue.name(SocialTaskKind::MomentReply),
+        "custom-moments:tasks-v1"
+    );
+}
+
+#[tokio::test]
+async fn notify_task_best_effort_skips_when_unconfigured_or_not_queued() {
+    let state = AppState::test_stub();
+    let now = Utc::now();
+    let queued = SocialGenerationTask {
+        id: Uuid::new_v4(),
+        character_id: Uuid::new_v4(),
+        kind: SocialTaskKind::Diary,
+        status: SocialTaskStatus::Queued,
+        attempt: 0,
+        target_date: None,
+        source_interaction_id: None,
+        result_id: None,
+        error_code: None,
+        error_message: None,
+        retryable: false,
+        created_at: now,
+        updated_at: now,
+    };
+    notify_task_best_effort(&state, &queued).await;
+
+    let mut configured = AppState::test_stub();
+    configured.redis_client = Some(redis::Client::open("redis://127.0.0.1:1/0").unwrap());
+    let mut completed = queued;
+    completed.status = SocialTaskStatus::Completed;
+    // Must short-circuit without touching Redis when status != Queued.
+    notify_task_best_effort(&configured, &completed).await;
+}
+
 /// Real-Redis coverage for `RedisSocialTaskQueue::publish`.
 ///
 /// The queue's contract is only observable against a real server: `LPOS`/`LPUSH`
@@ -273,5 +330,52 @@ mod publish_dedup {
         );
         cleanup(&queue, &moments_key).await;
         cleanup(&queue, &diary_key).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated Redis; set BLACKBOX_SOCIAL_TEST_REDIS_URL"]
+    async fn receive_blocking_wakes_immediately_on_publish() {
+        let (queue, key) = isolated_queue(SocialTaskKind::Diary).await;
+        let publisher = RedisSocialTaskQueue {
+            client: queue.client.clone(),
+            moments_queue: queue.moments_queue.clone(),
+            diary_queue: queue.diary_queue.clone(),
+        };
+        let task = Uuid::new_v4();
+
+        let started = Instant::now();
+        let waiter = tokio::spawn(async move {
+            queue
+                .receive_blocking(SocialTaskKind::Diary, StdDuration::from_secs(10))
+                .await
+        });
+
+        tokio::time::sleep(StdDuration::from_millis(120)).await;
+        notify_queue_best_effort(&publisher, task, SocialTaskKind::Diary).await;
+
+        let received = waiter.await.unwrap().unwrap();
+        assert_eq!(received, Some(task));
+        assert!(
+            started.elapsed() < StdDuration::from_secs(2),
+            "BRPOP must wake promptly after publish instead of waiting the full timeout"
+        );
+        cleanup(&publisher, &key).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated Redis; set BLACKBOX_SOCIAL_TEST_REDIS_URL"]
+    async fn receive_blocking_returns_none_when_timeout_elapses() {
+        let (queue, key) = isolated_queue(SocialTaskKind::Moment).await;
+        let started = Instant::now();
+        let received = queue
+            .receive_blocking(SocialTaskKind::Moment, StdDuration::from_millis(120))
+            .await
+            .unwrap();
+        assert_eq!(received, None);
+        assert!(
+            started.elapsed() < StdDuration::from_secs(2),
+            "BRPOP must return cleanly after bounded timeout on an empty queue"
+        );
+        cleanup(&queue, &key).await;
     }
 }

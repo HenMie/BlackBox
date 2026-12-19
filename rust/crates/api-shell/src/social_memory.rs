@@ -108,11 +108,14 @@ struct MemoryClaim {
     request: Value,
 }
 
-async fn claim(pool: &PgPool, now: DateTime<Utc>) -> Result<Option<MemoryClaim>, ApiError> {
-    let token = Uuid::new_v4();
-    let row=sqlx::query("UPDATE social_memory_jobs SET claim_token=$2,lease_expires_at=$3,updated_at=$1 WHERE id=(SELECT id FROM social_memory_jobs WHERE status IN ('pending','processing') AND available_at <= $1 AND (lease_expires_at IS NULL OR lease_expires_at <= $1) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *")
-        .bind(now).bind(token).bind(now+Duration::seconds(60)).fetch_optional(pool).await?;
-    Ok(row.map(|row| MemoryClaim {
+const MAX_RECONCILE_PER_READ: usize = 4;
+const READ_RECONCILE_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
+const WORKER_POST_TASK_FLUSH_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+const ACTIVE_RETAIN_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(50);
+const ACTIVE_RETAIN_MAX_WAIT_STEPS: usize = 10;
+
+fn memory_claim_from_row(row: sqlx::postgres::PgRow, token: Uuid) -> MemoryClaim {
+    MemoryClaim {
         id: row.get("id"),
         user_id: row.get("user_id"),
         character_id: row.get("character_id"),
@@ -123,24 +126,136 @@ async fn claim(pool: &PgPool, now: DateTime<Utc>) -> Result<Option<MemoryClaim>,
         operation_id: row.get("operation_id"),
         bank_name: row.get("bank_name"),
         request: row.get("request"),
-    }))
+    }
 }
 
-async fn execute(
-    port: &dyn HindsightPort,
+async fn claim(pool: &PgPool, now: DateTime<Utc>) -> Result<Option<MemoryClaim>, ApiError> {
+    let token = Uuid::new_v4();
+    let row=sqlx::query("UPDATE social_memory_jobs SET claim_token=$2,lease_expires_at=$3,updated_at=$1 WHERE id=(SELECT id FROM social_memory_jobs WHERE status IN ('pending','processing') AND available_at <= $1 AND (lease_expires_at IS NULL OR lease_expires_at <= $1) ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *")
+        .bind(now).bind(token).bind(now+Duration::seconds(60)).fetch_optional(pool).await?;
+    Ok(row.map(|row| memory_claim_from_row(row, token)))
+}
+
+async fn claim_diary_for_character(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    seen: &[Uuid],
+    now: DateTime<Utc>,
+) -> Result<Option<MemoryClaim>, ApiError> {
+    let token = Uuid::new_v4();
+    let row = sqlx::query(
+        "UPDATE social_memory_jobs SET claim_token=$2,lease_expires_at=$3,updated_at=$1 \
+         WHERE id=(SELECT id FROM social_memory_jobs \
+         WHERE user_id=$4 AND character_id=$5 AND diary_entry_id IS NOT NULL \
+           AND ((status = 'pending' AND available_at <= $1) \
+                OR (status = 'processing' AND (error_message IS NULL OR available_at <= $1))) \
+           AND (lease_expires_at IS NULL OR lease_expires_at <= $1) \
+           AND NOT (id = ANY($6)) \
+         ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *",
+    )
+    .bind(now)
+    .bind(token)
+    .bind(now + Duration::seconds(60))
+    .bind(user_id)
+    .bind(character_id)
+    .bind(seen)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|row| memory_claim_from_row(row, token)))
+}
+
+async fn claim_by_id(
+    pool: &PgPool,
+    user_id: Uuid,
+    id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Option<MemoryClaim>, ApiError> {
+    let token = Uuid::new_v4();
+    let row = sqlx::query(
+        "UPDATE social_memory_jobs SET claim_token=$2,lease_expires_at=$3,updated_at=$1 \
+         WHERE id=$4 AND user_id=$5 \
+           AND status IN ('pending','processing') \
+           AND available_at <= $1 \
+           AND (lease_expires_at IS NULL OR lease_expires_at <= $1) \
+         RETURNING *",
+    )
+    .bind(now)
+    .bind(token)
+    .bind(now + Duration::seconds(60))
+    .bind(id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|row| memory_claim_from_row(row, token)))
+}
+
+async fn has_active_pending_diary_retain(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<bool, ApiError> {
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM social_memory_jobs \
+         WHERE user_id=$1 AND character_id=$2 AND diary_entry_id IS NOT NULL \
+           AND status='pending' AND lease_expires_at > $3)",
+    )
+    .bind(user_id)
+    .bind(character_id)
+    .bind(now)
+    .fetch_one(pool)
+    .await?;
+    Ok(active)
+}
+
+async fn release_claim_for_retry(
+    pool: &PgPool,
     claim: &MemoryClaim,
-) -> Result<&'static str, HindsightError> {
+    now: DateTime<Utc>,
+    processing_error: Option<&str>,
+) -> Result<(), ApiError> {
+    let error = (claim.status == "processing")
+        .then_some(processing_error)
+        .flatten();
+    sqlx::query(
+        "UPDATE social_memory_jobs SET claim_token=NULL,lease_expires_at=NULL,\
+         available_at=$3,updated_at=$4,error_message=COALESCE($5,error_message) \
+         WHERE id=$1 AND claim_token=$2",
+    )
+    .bind(claim.id)
+    .bind(claim.token)
+    .bind(now + Duration::seconds(5))
+    .bind(now)
+    .bind(error)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+enum ExecuteOutcome {
+    Status(&'static str),
+    HindsightError(HindsightError),
+    ClaimExpired,
+    DatabaseError(ApiError),
+}
+
+async fn execute(pool: &PgPool, port: &dyn HindsightPort, claim: &MemoryClaim) -> ExecuteOutcome {
     let bank = memory_bank_id(claim.user_id, claim.character_id);
     if claim.phase == "retain" {
-        port.bank_request(
-            Method::PUT,
-            &bank,
-            &[],
-            &[],
-            Some(json!({"name":claim.bank_name})),
-        )
-        .await?;
-        let response = port
+        if let Err(error) = port
+            .bank_request(
+                Method::PUT,
+                &bank,
+                &[],
+                &[],
+                Some(json!({"name":claim.bank_name})),
+            )
+            .await
+        {
+            return ExecuteOutcome::HindsightError(error);
+        }
+        let response = match port
             .bank_request(
                 Method::POST,
                 &bank,
@@ -148,7 +263,11 @@ async fn execute(
                 &[],
                 Some(claim.request.clone()),
             )
-            .await?;
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => return ExecuteOutcome::HindsightError(error),
+        };
         let operation = response
             .get("operation_id")
             .and_then(Value::as_str)
@@ -157,13 +276,13 @@ async fn execute(
             || response.get("success").and_then(Value::as_bool) != Some(true)
             || response.get("async").and_then(Value::as_bool) != Some(true)
         {
-            return Err(HindsightError::InvalidResponse(
+            return ExecuteOutcome::HindsightError(HindsightError::InvalidResponse(
                 "Retain acknowledgement does not match the requested operation".into(),
             ));
         }
-        return Ok("processing");
+        return ExecuteOutcome::Status("processing");
     }
-    let response = port
+    let response = match port
         .bank_request(
             Method::GET,
             &bank,
@@ -171,12 +290,32 @@ async fn execute(
             &[],
             None,
         )
-        .await?;
+        .await
+    {
+        Ok(response) => response,
+        Err(error) => return ExecuteOutcome::HindsightError(error),
+    };
     match response.get("status").and_then(Value::as_str) {
-        Some("completed") => Ok("completed"),
-        Some("pending" | "processing") => Ok("processing"),
+        Some("completed") => ExecuteOutcome::Status("completed"),
+        Some("pending" | "processing") => ExecuteOutcome::Status("processing"),
         Some("failed" | "cancelled") if claim.phase == "retry" => {
-            let response = port
+            // Only mark `retry_sent` right before issuing the non-idempotent
+            // POST retry, never before the read-only status GET above.
+            let started = match sqlx::query(
+                "UPDATE social_memory_jobs SET phase='retry_sent' WHERE id=$1 AND claim_token=$2",
+            )
+            .bind(claim.id)
+            .bind(claim.token)
+            .execute(pool)
+            .await
+            {
+                Ok(result) => result,
+                Err(error) => return ExecuteOutcome::DatabaseError(error.into()),
+            };
+            if started.rows_affected() != 1 {
+                return ExecuteOutcome::ClaimExpired;
+            }
+            let response = match port
                 .bank_request(
                     Method::POST,
                     &bank,
@@ -184,7 +323,11 @@ async fn execute(
                     &[],
                     None,
                 )
-                .await?;
+                .await
+            {
+                Ok(response) => response,
+                Err(error) => return ExecuteOutcome::HindsightError(error),
+            };
             if response.get("success").and_then(Value::as_bool) != Some(true)
                 || response
                     .get("operation_id")
@@ -192,68 +335,102 @@ async fn execute(
                     .and_then(|id| Uuid::parse_str(id).ok())
                     != Some(claim.operation_id)
             {
-                return Err(HindsightError::InvalidResponse(
+                return ExecuteOutcome::HindsightError(HindsightError::InvalidResponse(
                     "Memory retry acknowledgement is invalid".into(),
                 ));
             }
-            Ok("processing")
+            ExecuteOutcome::Status("processing")
         }
-        Some("failed" | "cancelled") => Ok("failed"),
-        _ => Err(HindsightError::InvalidResponse(
+        Some("failed" | "cancelled") => ExecuteOutcome::Status("failed"),
+        _ => ExecuteOutcome::HindsightError(HindsightError::InvalidResponse(
             "Unrecognized memory operation status".into(),
         )),
     }
 }
 
-pub async fn run_once(
+struct RunClaimOptions {
+    fail_pending_on_error: bool,
+    timeout: Option<std::time::Duration>,
+}
+
+async fn run_claim(
     pool: &PgPool,
     port: &dyn HindsightPort,
+    claim: MemoryClaim,
     now: DateTime<Utc>,
-) -> Result<(), ApiError> {
-    let Some(claim) = claim(pool, now).await? else {
-        return Ok(());
-    };
+    options: RunClaimOptions,
+) -> Result<bool, ApiError> {
     let enabled: bool =
         sqlx::query_scalar("SELECT memory_enabled FROM ai_characters WHERE id=$1 AND user_id=$2")
             .bind(claim.character_id)
             .bind(claim.user_id)
             .fetch_one(pool)
             .await?;
-    if claim.phase == "retry" {
-        let started = sqlx::query(
-            "UPDATE social_memory_jobs SET phase='retry_sent' WHERE id=$1 AND claim_token=$2",
-        )
-        .bind(claim.id)
-        .bind(claim.token)
-        .execute(pool)
-        .await?;
-        if started.rows_affected() != 1 {
-            return Err(ApiError::conflict("Memory sync claim expired"));
-        }
-    }
     let outcome = async {
         if !enabled && claim.status == "pending" {
-            Ok("disabled")
+            ExecuteOutcome::Status("disabled")
         } else {
-            execute(port, &claim).await
+            execute(pool, port, &claim).await
         }
     };
     tokio::pin!(outcome);
-    let mut renewal = tokio::time::interval(std::time::Duration::from_secs(20));
+    let renew_interval = std::time::Duration::from_secs(20);
+    let mut renewal =
+        tokio::time::interval_at(tokio::time::Instant::now() + renew_interval, renew_interval);
+    let deadline_sleep = options.timeout.map(tokio::time::sleep);
+    tokio::pin!(deadline_sleep);
     let outcome = loop {
         tokio::select! {
-            outcome=&mut outcome=>break outcome,
-            _=renewal.tick()=>{
-                let renewed=sqlx::query("UPDATE social_memory_jobs SET lease_expires_at=$3 WHERE id=$1 AND claim_token=$2")
-                    .bind(claim.id).bind(claim.token).bind(Utc::now()+Duration::seconds(60)).execute(pool).await?;
-                if renewed.rows_affected()!=1 {return Err(ApiError::conflict("Memory sync claim expired"))}
+            outcome = &mut outcome => break Some(outcome),
+            _ = async {
+                if let Some(sleep) = deadline_sleep.as_mut().as_pin_mut() {
+                    sleep.await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => break None,
+            _ = renewal.tick() => {
+                let renewed = sqlx::query(
+                    "UPDATE social_memory_jobs SET lease_expires_at=$3 WHERE id=$1 AND claim_token=$2",
+                )
+                .bind(claim.id)
+                .bind(claim.token)
+                .bind(Utc::now() + Duration::seconds(60))
+                .execute(pool)
+                .await?;
+                if renewed.rows_affected() != 1 {
+                    return Err(ApiError::conflict("Memory sync claim expired"));
+                }
             }
         }
     };
-    let next_phase = if outcome.is_ok() {
+    let Some(outcome) = outcome else {
+        release_claim_for_retry(
+            pool,
+            &claim,
+            now,
+            Some("Timed out checking Hindsight memory operation"),
+        )
+        .await?;
+        return Ok(false);
+    };
+    let outcome = match outcome {
+        ExecuteOutcome::Status(status) => Ok(status),
+        ExecuteOutcome::HindsightError(error) => Err(error),
+        ExecuteOutcome::ClaimExpired => {
+            return Err(ApiError::conflict("Memory sync claim expired"));
+        }
+        ExecuteOutcome::DatabaseError(error) => return Err(error),
+    };
+    if outcome.is_err() && !options.fail_pending_on_error && claim.status == "pending" {
+        // Keep read-path GET / opportunistic post-task flushes from permanently
+        // marking a durable pending job failed on a transient Hindsight outage.
+        release_claim_for_retry(pool, &claim, now, None).await?;
+        return Ok(false);
+    }
+    let hindsight_succeeded = outcome.is_ok();
+    let next_phase = if hindsight_succeeded {
         "poll"
-    } else if claim.phase == "retry" {
-        "retry_sent"
     } else {
         claim.phase.as_str()
     };
@@ -290,7 +467,157 @@ pub async fn run_once(
     )
     .await?;
     tx.commit().await?;
+    Ok(hindsight_succeeded)
+}
+
+pub async fn run_once(
+    pool: &PgPool,
+    port: &dyn HindsightPort,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let Some(claim) = claim(pool, now).await? else {
+        return Ok(());
+    };
+    let _ = run_claim(
+        pool,
+        port,
+        claim,
+        now,
+        RunClaimOptions {
+            fail_pending_on_error: true,
+            timeout: None,
+        },
+    )
+    .await?;
     Ok(())
+}
+
+/// Targeted read-path reconciliation for durable diary `social_memory_jobs`
+/// owned by a single character. Bounded by a tight overall deadline so a slow
+/// or unavailable Hindsight never stalls `GET /diary`, and never flips pending
+/// jobs to `failed` on transient GET errors.
+pub async fn reconcile_diary_for_character(
+    pool: &PgPool,
+    port: &dyn HindsightPort,
+    user_id: Uuid,
+    character_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let deadline = tokio::time::Instant::now() + READ_RECONCILE_BUDGET;
+    let mut seen = Vec::new();
+    for _ in 0..MAX_RECONCILE_PER_READ {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let Some(claim) =
+            claim_diary_for_character(pool, user_id, character_id, &seen, now).await?
+        else {
+            break;
+        };
+        seen.push(claim.id);
+        match run_claim(
+            pool,
+            port,
+            claim,
+            now,
+            RunClaimOptions {
+                fail_pending_on_error: false,
+                timeout: Some(remaining),
+            },
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(error) if error.status == axum::http::StatusCode::CONFLICT => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    // If the background worker just claimed a pending retain and is mid-HTTP
+    // call to Hindsight (~tens of ms), wait briefly within the same budget so
+    // read-after-write sees the persisted `memory_operation_id` cleanly.
+    for _ in 0..ACTIVE_RETAIN_MAX_WAIT_STEPS {
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        if !has_active_pending_diary_retain(pool, user_id, character_id, now).await? {
+            break;
+        }
+        tokio::time::sleep(ACTIVE_RETAIN_WAIT_STEP).await;
+    }
+    Ok(())
+}
+
+/// Targeted bounded reconciliation for a single diary or moment memory job
+/// (used by explicit memory-sync retries).
+pub async fn reconcile_entry(
+    pool: &PgPool,
+    port: &dyn HindsightPort,
+    user_id: Uuid,
+    entry_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let Some(claim) = claim_by_id(pool, user_id, entry_id, now).await? else {
+        return Ok(());
+    };
+    match run_claim(
+        pool,
+        port,
+        claim,
+        now,
+        RunClaimOptions {
+            fail_pending_on_error: false,
+            timeout: Some(READ_RECONCILE_BUDGET),
+        },
+    )
+    .await
+    {
+        Ok(_) => Ok(()),
+        Err(error) if error.status == axum::http::StatusCode::CONFLICT => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Targeted post-task flush called by the social worker right after completing
+/// a generation task so that task's own memory job submits immediately without
+/// blocking behind unrelated backlog or stalling the worker indefinitely.
+pub async fn reconcile_for_social_task(
+    pool: &PgPool,
+    port: &dyn HindsightPort,
+    task_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let target: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT j.id, j.user_id FROM social_memory_jobs j \
+         JOIN social_generation_tasks t ON t.result_id = j.id AND t.user_id = j.user_id \
+         WHERE t.job_id = $1 LIMIT 1",
+    )
+    .bind(task_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((entry_id, user_id)) = target else {
+        return Ok(());
+    };
+    let Some(claim) = claim_by_id(pool, user_id, entry_id, now).await? else {
+        return Ok(());
+    };
+    match run_claim(
+        pool,
+        port,
+        claim,
+        now,
+        RunClaimOptions {
+            fail_pending_on_error: false,
+            timeout: Some(WORKER_POST_TASK_FLUSH_BUDGET),
+        },
+    )
+    .await
+    {
+        Ok(_) => Ok(()),
+        Err(error) if error.status == axum::http::StatusCode::CONFLICT => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Return false only for content created before durable memory jobs existed.

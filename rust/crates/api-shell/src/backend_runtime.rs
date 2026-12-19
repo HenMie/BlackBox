@@ -5943,7 +5943,26 @@ async fn run_moments_diary_domain_worker(
             return Ok(());
         }
         if !consumed {
-            tokio::time::sleep(cadence.idle_wait(Instant::now())).await;
+            let wait = cadence.idle_wait(Instant::now());
+            if !wait.is_zero()
+                && let Err(error) =
+                    crate::social_worker::wait_and_consume_once(config, &state, social_kind, wait)
+                        .await
+            {
+                if error.status == axum::http::StatusCode::SERVICE_UNAVAILABLE {
+                    eprintln!(
+                        "social worker ({}) idle BRPOP unavailable, falling back to brief sleep: {}",
+                        social_kind.as_str(),
+                        error.detail
+                    );
+                    tokio::time::sleep(wait.min(Duration::from_secs(1))).await;
+                } else {
+                    return Err(BackendRuntimeError::Worker(format!(
+                        "Social task execution failed: {}",
+                        error.detail
+                    )));
+                }
+            }
         }
     }
 }
