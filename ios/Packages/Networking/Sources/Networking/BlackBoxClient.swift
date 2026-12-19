@@ -1255,22 +1255,257 @@ public struct BlackBoxClient: Sendable {
         }
     }
 
-    /// 记忆列表（支持可选服务端搜索 `q`）。上游可能夹带已作废(state = invalidated)的条目,调用方自行过滤。
+    /// 记忆列表（支持可选服务端搜索 `q` 与类型/来源/状态筛选）。
+    /// 上游可能夹带已作废(state = invalidated)的条目,调用方按需过滤。
     public func listMemories(
         characterId: String,
         limit: Int32? = nil,
         offset: Int32? = nil,
-        q: String? = nil
+        q: String? = nil,
+        types: [String]? = nil,
+        tags: [String]? = nil,
+        tagsMatch: String? = nil,
+        status: String? = nil
     ) async throws -> Components.Schemas.MemoryListResponse {
+        let joinedTypes = types?.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let joinedTags = tags?.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let output = try await client.listMemories(.init(
             path: .init(characterId: characterId),
-            query: .init(q: q, limit: limit, offset: offset)
+            query: .init(
+                q: q,
+                types: (joinedTypes?.isEmpty == false) ? joinedTypes?.joined(separator: ",") : nil,
+                tags: (joinedTags?.isEmpty == false) ? joinedTags?.joined(separator: ",") : nil,
+                tagsMatch: tagsMatch,
+                status: status,
+                limit: limit,
+                offset: offset
+            )
         ))
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 恢复已作废的记忆(PATCH `state: valid`)。
+    public func restoreMemory(characterId: String, memoryId: String) async throws {
+        let output = try await client.updateMemory(.init(
+            path: .init(characterId: characterId, resourceId: memoryId),
+            body: .json(.init(state: "valid"))
+        ))
+        switch output {
+        case .ok(_): return
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 语义回忆/综合回忆(`mode`: `"reflect"` 或 `"recall"`)。
+    public func queryMemory(
+        characterId: String,
+        query: String,
+        mode: String = "reflect",
+        profileId: String? = nil,
+        maxTokens: Int32? = nil
+    ) async throws -> Components.Schemas.MemoryQueryResponse {
+        let output = try await client.queryMemory(.init(
+            path: .init(characterId: characterId),
+            body: .json(.init(
+                maxTokens: maxTokens,
+                mode: mode,
+                profileId: profileId,
+                query: query
+            ))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 获取关系画像(Mental Models)列表。
+    public func listMentalModels(
+        characterId: String,
+        detail: String? = nil,
+        limit: Int32? = nil,
+        offset: Int32? = nil
+    ) async throws -> Components.Schemas.MentalModelListResponse {
+        let output = try await client.listMentalModels(.init(
+            path: .init(characterId: characterId),
+            query: .init(detail: detail, limit: limit, offset: offset)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 新建关系画像(Mental Model)。
+    public func createMentalModel(
+        characterId: String,
+        name: String,
+        sourceQuery: String,
+        tags: [String]? = nil,
+        maxTokens: Int32? = nil
+    ) async throws -> Components.Schemas.MentalModelItem {
+        let output = try await client.createMentalModel(.init(
+            path: .init(characterId: characterId),
+            body: .json(.init(
+                maxTokens: maxTokens,
+                name: name,
+                sourceQuery: sourceQuery,
+                tags: tags
+            ))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 编辑关系画像(Mental Model);未传字段保持原值。
+    public func updateMentalModel(
+        characterId: String,
+        mentalModelId: String,
+        name: String? = nil,
+        sourceQuery: String? = nil,
+        tags: [String]? = nil,
+        maxTokens: Int32? = nil
+    ) async throws -> Components.Schemas.MentalModelItem {
+        let output = try await client.updateMentalModel(.init(
+            path: .init(characterId: characterId, resourceId: mentalModelId),
+            body: .json(.init(
+                maxTokens: maxTokens,
+                name: name,
+                sourceQuery: sourceQuery,
+                tags: tags
+            ))
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除关系画像(Mental Model)。
+    public func deleteMentalModel(characterId: String, mentalModelId: String) async throws {
+        let output = try await client.deleteMentalModel(.init(
+            path: .init(characterId: characterId, resourceId: mentalModelId)
+        ))
+        switch output {
+        case .ok(_): return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 触发刷新指定关系画像(Mental Model)。
+    @discardableResult
+    public func refreshMentalModel(
+        characterId: String,
+        mentalModelId: String
+    ) async throws -> Components.Schemas.MentalModelRefreshResponse {
+        let output = try await client.refreshMentalModel(.init(
+            path: .init(characterId: characterId, resourceId: mentalModelId)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 获取异步记忆操作列表。
+    public func listMemoryOperations(
+        characterId: String,
+        status: String? = nil,
+        type: String? = nil,
+        limit: Int32? = nil,
+        offset: Int32? = nil
+    ) async throws -> Components.Schemas.MemoryOperationListResponse {
+        let output = try await client.listOperations(.init(
+            path: .init(characterId: characterId),
+            query: .init(status: status, _type: type, limit: limit, offset: offset)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 查询单条异步记忆操作状态。
+    public func getMemoryOperation(
+        characterId: String,
+        operationId: String
+    ) async throws -> Components.Schemas.MemoryOperationItem {
+        let output = try await client.getOperation(.init(
+            path: .init(characterId: characterId, resourceId: operationId)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 重试失败的异步记忆操作。
+    @discardableResult
+    public func retryMemoryOperation(
+        characterId: String,
+        operationId: String
+    ) async throws -> Components.Schemas.MemoryOperationItem {
+        let output = try await client.retryOperation(.init(
+            path: .init(characterId: characterId, resourceId: operationId)
+        ))
+        switch output {
+        case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .serviceUnavailable(response): throw Self.mapError(try response.body.json, statusCode: 503)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }

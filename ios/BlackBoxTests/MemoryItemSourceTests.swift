@@ -27,9 +27,16 @@ final class MemoryItemSourceTests: XCTestCase {
     }
 
     func testUnknownKindIsNil() {
-        // 未来新增 kind(如 diary)不crash、不误标,等 UI 支持后再显示。
-        XCTAssertNil(MemoryItem.parseSource(from: ["source:diary"]))
+        XCTAssertNil(MemoryItem.parseSource(from: ["source:future_kind"]))
         XCTAssertNil(MemoryItem.parseSource(from: ["source:"]))
+    }
+
+    func testAllBackendSourceTagsParseCleanly() {
+        XCTAssertEqual(MemoryItem.parseSource(from: ["source:diary"]), .diary)
+        XCTAssertEqual(MemoryItem.parseSource(from: ["source:moment"]), .moment)
+        XCTAssertEqual(MemoryItem.parseSource(from: ["source:calendar"]), .calendar)
+        XCTAssertEqual(MemoryItem.parseSource(from: ["source:manual"]), .manual)
+        XCTAssertEqual(MemoryItem.parseSource(from: ["source:chat"]), .chat)
     }
 
     func testFirstSourceTagWins() {
@@ -94,7 +101,16 @@ final class MemoryListStorePaginationTests: XCTestCase {
             )
         }
 
-        func listMemories(characterId: String, limit: Int32?, offset: Int32?, q: String?) async throws -> Components.Schemas.MemoryListResponse {
+        func listMemories(
+            characterId: String,
+            limit: Int32?,
+            offset: Int32?,
+            q: String?,
+            types: [String]?,
+            tags: [String]?,
+            tagsMatch: String?,
+            status: String?
+        ) async throws -> Components.Schemas.MemoryListResponse {
             recordedRequests.append((limit: limit, offset: offset, q: q))
             if (offset ?? 0) > 0, !paginationGates.isEmpty {
                 let gate = paginationGates.removeFirst()
@@ -123,8 +139,73 @@ final class MemoryListStorePaginationTests: XCTestCase {
 
         func invalidateMemory(characterId: String, memoryId: String) async throws {}
 
+        func restoreMemory(characterId: String, memoryId: String) async throws {}
+
         func createManualMemory(characterId: String, content: String, userProfileId: String) async throws -> String {
             "op-1"
+        }
+
+        func queryMemory(
+            characterId: String,
+            query: String,
+            mode: String,
+            profileId: String?,
+            maxTokens: Int32?
+        ) async throws -> Components.Schemas.MemoryQueryResponse {
+            .init()
+        }
+
+        func listMentalModels(
+            characterId: String,
+            detail: String?,
+            limit: Int32?,
+            offset: Int32?
+        ) async throws -> Components.Schemas.MentalModelListResponse {
+            .init(items: [])
+        }
+
+        func createMentalModel(
+            characterId: String,
+            name: String,
+            sourceQuery: String,
+            tags: [String]?,
+            maxTokens: Int32?
+        ) async throws -> Components.Schemas.MentalModelItem {
+            .init(id: "mm-1", name: name, sourceQuery: sourceQuery)
+        }
+
+        func updateMentalModel(
+            characterId: String,
+            mentalModelId: String,
+            name: String?,
+            sourceQuery: String?,
+            tags: [String]?,
+            maxTokens: Int32?
+        ) async throws -> Components.Schemas.MentalModelItem {
+            .init(id: mentalModelId, name: name, sourceQuery: sourceQuery)
+        }
+
+        func deleteMentalModel(characterId: String, mentalModelId: String) async throws {}
+
+        func refreshMentalModel(
+            characterId: String,
+            mentalModelId: String
+        ) async throws -> Components.Schemas.MentalModelRefreshResponse {
+            .init(operationId: "op-mm", status: "pending")
+        }
+
+        func getMemoryOperation(
+            characterId: String,
+            operationId: String
+        ) async throws -> Components.Schemas.MemoryOperationItem {
+            .init(id: operationId, status: "completed")
+        }
+
+        func retryMemoryOperation(
+            characterId: String,
+            operationId: String
+        ) async throws -> Components.Schemas.MemoryOperationItem {
+            .init(id: operationId, status: "pending")
         }
     }
 

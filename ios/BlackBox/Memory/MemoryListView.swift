@@ -2,7 +2,8 @@ import SwiftUI
 import Networking
 import DesignSystem
 
-/// P7 记忆列表页（F5 信任闭环：记忆永远可见、可删、可搜）。
+/// P7 记忆列表页（F5 信任闭环 + Transparent Memory 2.0）：
+/// 关系画像入口、问问 TA（语义回忆）、来源/类型轻筛选、准确计数、异步整理状态与已遗忘记忆恢复箱。
 struct MemoryListView: View {
     let character: CharacterSummary
     /// 就地重新开启记忆后的回调（供上层伙伴主页同步状态）。
@@ -12,9 +13,12 @@ struct MemoryListView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var store: MemoryListStore?
+    @State private var askStore: MemoryAskStore?
     @State private var deleteTarget: MemoryItem?
     @State private var editTarget: MemoryItem?
     @State private var showManualMemorySheet = false
+    @State private var showAskSheet = false
+    @State private var showForgottenSheet = false
     @State private var isEnablingMemory = false
     @State private var searchText = ""
     @State private var deleteHaptic = 0
@@ -35,6 +39,21 @@ struct MemoryListView: View {
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 if let store, !store.isMemoryDisabled {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            if askStore == nil {
+                                askStore = MemoryAskStore(
+                                    client: appState.client,
+                                    characterId: character.id,
+                                    onSessionExpired: { appState.noteSessionExpired() }
+                                )
+                            }
+                            showAskSheet = true
+                        } label: {
+                            Label("问问 TA", systemImage: "text.magnifyingglass")
+                        }
+                        .accessibilityLabel("问问 TA 记得什么")
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             showManualMemorySheet = true
@@ -58,6 +77,16 @@ struct MemoryListView: View {
                     return accepted ? .accepted : .failed("没记下来，请检查网络后再试")
                 })
             }
+            .sheet(isPresented: $showAskSheet) {
+                if let askStore {
+                    MemoryAskSheet(characterName: character.name, store: askStore)
+                }
+            }
+            .sheet(isPresented: $showForgottenSheet) {
+                if let store {
+                    ForgottenMemoriesSheet(store: store)
+                }
+            }
             .sheet(item: $editTarget) { item in
                 EditMemorySheet(originalText: item.text) { updatedText in
                     guard let store else {
@@ -67,6 +96,9 @@ struct MemoryListView: View {
                 }
             }
             .task { await prepareAndLoad() }
+            .onDisappear {
+                store?.cancelPendingTasks()
+            }
             .task(id: searchText) {
                 guard let store, store.phase == .loaded, !store.isMemoryDisabled else { return }
                 let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -76,11 +108,11 @@ struct MemoryListView: View {
                 }
                 await store.search(trimmed)
             }
-            .alert("删除这条记忆？", isPresented: Binding(
+            .alert("遗忘这条记忆？", isPresented: Binding(
                 get: { deleteTarget != nil },
                 set: { if !$0 { deleteTarget = nil } }
             )) {
-                Button("删除", role: .destructive) {
+                Button("遗忘", role: .destructive) {
                     if let deleteTarget {
                         deleteHaptic += 1
                         Task { await store?.delete(deleteTarget) }
@@ -89,7 +121,7 @@ struct MemoryListView: View {
                 }
                 Button("取消", role: .cancel) { deleteTarget = nil }
             } message: {
-                Text("删除后 TA 将不再记得这件事。")
+                Text("移入「已遗忘的记忆」后 TA 将不再回忆这件事，你随时可以恢复。")
             }
             .bbToast(Binding(
                 get: { store?.toast },
@@ -123,16 +155,89 @@ struct MemoryListView: View {
                 ) {
                     Task { await enableMemory() }
                 }
-            } else if let store, !store.items.isEmpty || !store.activeQuery.isEmpty || store.isSearching || store.searchError != nil {
-                memoryList(store)
-            } else {
-                BBEmptyState(
-                    title: "TA 还没有记住什么",
-                    message: "多聊聊，或主动告诉 TA 重要的小事",
-                    actionTitle: "告诉 TA 一件事"
-                ) { showManualMemorySheet = true }
+            } else if let store {
+                if !store.items.isEmpty
+                    || !store.activeQuery.isEmpty
+                    || store.activeFacet != .all
+                    || store.isSearching
+                    || store.searchError != nil
+                    || store.pendingOperation != nil
+                    || store.lastDeletedItem != nil
+                {
+                    memoryList(store)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 20) {
+                            mentalModelsEntryCard
+                            BBEmptyState(
+                                title: "TA 还没有记住什么",
+                                message: "多聊聊，或主动告诉 TA 重要的小事",
+                                actionTitle: "告诉 TA 一件事"
+                            ) { showManualMemorySheet = true }
+                            forgottenEntryButton
+                        }
+                        .padding(16)
+                        .bbReadableWidth(760)
+                    }
+                    .refreshable {
+                        await store.load()
+                    }
+                }
             }
         }
+    }
+
+    private var mentalModelsEntryCard: some View {
+        NavigationLink {
+            MentalModelsView(character: character)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.text.rectangle")
+                    .font(.title3.weight(.light))
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(width: 32, height: 32)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("TA 眼中的我")
+                        .font(.bbListTitle)
+                        .foregroundStyle(Color.bbInk)
+                    Text("关系画像 · 持续更新对你的理解")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbSubtext)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .frame(minHeight: 44)
+            .containerShape(.rect(cornerRadius: 16, style: .continuous))
+            .bbCardSurface(cornerRadius: 16)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var forgottenEntryButton: some View {
+        Button {
+            showForgottenSheet = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.footnote)
+                Text("查看已遗忘的记忆")
+                    .font(.bbCaption)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.bbSubtext)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
     }
 
     private var skeleton: some View {
@@ -160,19 +265,39 @@ struct MemoryListView: View {
     private func memoryList(_ store: MemoryListStore) -> some View {
         let isSearchMode = !store.activeQuery.isEmpty
         return List {
+            mentalModelsEntryCard
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 6, trailing: 16))
+
+            if let pending = store.pendingOperation {
+                pendingOperationBanner(pending, store: store)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            }
+
+            if let lastDeleted = store.lastDeletedItem {
+                undoDeleteBanner(lastDeleted, store: store)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            }
+
+            facetFilterRibbon(store)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+
             HStack(spacing: 6) {
                 Text("✦")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbAccent)
                     .accessibilityHidden(true)
-                Text(
-                    isSearchMode
-                        ? "找到 \(max(store.searchResultCount, store.items.count)) 条相关记忆"
-                        : "共同记忆 \(max(store.totalCount, store.items.count)) 条"
-                )
-                .font(.bbCaption)
-                .monospacedDigit()
-                .foregroundStyle(Color.bbSubtext)
+                Text(countLabel(store: store, isSearchMode: isSearchMode))
+                    .font(.bbCaption)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.bbSubtext)
                 if store.isSearching {
                     ProgressView()
                         .controlSize(.mini)
@@ -182,7 +307,7 @@ struct MemoryListView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
 
-            if appState.identity.showsIdentityUI, !isSearchMode {
+            if appState.identity.showsIdentityUI, !isSearchMode, store.activeFacet == .all {
                 Text("TA 记得与你所有身份的共同经历")
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
@@ -194,7 +319,7 @@ struct MemoryListView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     BBInlineError(searchError)
                     Button("重试") {
-                        Task { await store.search(searchText, force: true) }
+                        Task { await store.retryLastFailedCriteria() }
                     }
                     .font(.bbCaption.weight(.medium))
                     .foregroundStyle(Color.bbAccent)
@@ -203,15 +328,19 @@ struct MemoryListView: View {
                 }
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-            } else if store.items.isEmpty, isSearchMode, !store.isSearching {
-                Text("没找到包含「\(store.activeQuery)」的记忆")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbSubtext)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 24)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+            } else if store.items.isEmpty, !store.isSearching {
+                Text(
+                    isSearchMode
+                        ? "没找到包含「\(store.activeQuery)」的记忆"
+                        : "当前筛选下还没有记忆"
+                )
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbSubtext)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
 
             ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
@@ -227,7 +356,7 @@ struct MemoryListView: View {
                     .swipeActions(edge: .trailing) {
                         if !item.isObservation {
                             Button(role: .destructive) { deleteTarget = item } label: {
-                                Label("删除", systemImage: "trash")
+                                Label("遗忘", systemImage: "trash")
                             }
                             .tint(Color.bbDanger)
                             Button { editTarget = item } label: {
@@ -242,7 +371,7 @@ struct MemoryListView: View {
                                 Label("修改记忆", systemImage: "pencil")
                             }
                             Button(role: .destructive) { deleteTarget = item } label: {
-                                Label("删除", systemImage: "trash")
+                                Label("遗忘", systemImage: "trash")
                             }
                         }
                     }
@@ -259,6 +388,10 @@ struct MemoryListView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             }
+
+            forgottenEntryButton
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -271,6 +404,153 @@ struct MemoryListView: View {
                 await store.search(store.activeQuery, force: true)
             }
         }
+    }
+
+    private func facetFilterRibbon(_ store: MemoryListStore) -> some View {
+        let currentProfileId = appState.identity.current?.id
+        let facets = MemoryFacet.visibleFacets(
+            showsIdentityUI: appState.identity.showsIdentityUI,
+            currentProfileId: currentProfileId
+        )
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(facets) { facet in
+                    let isSelected = store.activeFacet == facet
+                    Button {
+                        let profileId = facet == .currentIdentity ? currentProfileId : nil
+                        Task { await store.selectFacet(facet, currentProfileId: profileId) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if store.pendingFacet == facet {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            }
+                            Text(facet.label)
+                        }
+                        .font(.bbCaption.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? Color.bbAccent : Color.bbSubtext)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .frame(minHeight: 44)
+                        .background(
+                            isSelected ? Color.bbAccent.opacity(0.12) : Color.bbCard,
+                            in: Capsule()
+                        )
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(isSelected ? Color.bbAccent.opacity(0.45) : Color.bbSeparator, lineWidth: isSelected ? 1 : 0.5)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder
+    private func pendingOperationBanner(_ op: PendingMemoryOperation, store: MemoryListStore) -> some View {
+        switch op.status {
+        case .processing:
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text("TA 正在整理刚刚记住的事…")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbInk)
+                Spacer()
+                Button("取消") {
+                    store.dismissPendingOperation()
+                }
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbSubtext)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 8)
+            .bbCardSurface(cornerRadius: 12)
+        case .timedOut:
+            HStack(spacing: 10) {
+                Image(systemName: "clock")
+                    .foregroundStyle(Color.bbSubtext)
+                Text("已提交，TA 正在整理这段记忆")
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbInk)
+                Spacer()
+                Button("知道了") {
+                    store.dismissPendingOperation()
+                }
+                .font(.bbCaption.weight(.medium))
+                .foregroundStyle(Color.bbAccent)
+                .frame(minHeight: 44)
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .bbCardSurface(cornerRadius: 12)
+        case let .failed(message):
+            VStack(alignment: .leading, spacing: 6) {
+                BBInlineError(message)
+                HStack(spacing: 16) {
+                    Button("重试") {
+                        Task { await store.retryPendingOperation() }
+                    }
+                    .font(.bbCaption.weight(.medium))
+                    .foregroundStyle(Color.bbAccent)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    Button("关闭") {
+                        store.dismissPendingOperation()
+                    }
+                    .font(.bbCaption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func undoDeleteBanner(_ item: MemoryItem, store: MemoryListStore) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.uturn.backward.circle")
+                .foregroundStyle(Color.bbSubtext)
+            Text("已移入已遗忘的记忆")
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbInk)
+            Spacer()
+            Button("撤销") {
+                Task { _ = await store.restore(item) }
+            }
+            .font(.bbCaption.weight(.semibold))
+            .foregroundStyle(Color.bbAccent)
+            .frame(minHeight: 44)
+            .buttonStyle(.plain)
+            Button {
+                store.dismissUndoBanner()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭撤销提示")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .bbCardSurface(cornerRadius: 12)
+    }
+
+    private func countLabel(store: MemoryListStore, isSearchMode: Bool) -> String {
+        if isSearchMode {
+            return "找到 \(store.visibleCount) 条相关记忆"
+        }
+        if store.activeFacet == .all {
+            return "共同记忆 \(store.visibleCount) 条"
+        }
+        return "\(store.activeFacet.label) \(store.visibleCount) 条"
     }
 
     @ViewBuilder
@@ -317,8 +597,8 @@ struct MemoryListView: View {
                         Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
                     }
             }
-            if item.source == .manual {
-                Text("你直接告诉 TA 的")
+            if let sourceLabel = item.source?.label {
+                Text(sourceLabel)
                     .font(.caption2)
                     .foregroundStyle(Color.bbSubtext)
             }
@@ -362,6 +642,105 @@ struct MemoryListView: View {
         } catch {
             store?.toast = BBToastMessage("没开启成功，请稍后再试", isError: true)
         }
+    }
+}
+
+/// 已遗忘的记忆恢复箱弹层（`status: "invalidated"` → 一键恢复）。
+struct ForgottenMemoriesSheet: View {
+    let store: MemoryListStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var restoringIDs: Set<String> = []
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if store.isLoadingForgotten && store.forgottenItems.isEmpty {
+                    ProgressView("正在加载…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let error = store.forgottenError, store.forgottenItems.isEmpty {
+                    VStack(spacing: 12) {
+                        BBInlineError(error)
+                        Button("重试") {
+                            Task { await store.loadForgottenMemories() }
+                        }
+                        .font(.bbCaption.weight(.medium))
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(minHeight: 44)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(16)
+                } else if store.forgottenItems.isEmpty {
+                    BBEmptyState(
+                        symbol: "clock.arrow.circlepath",
+                        title: "没有已遗忘的记忆",
+                        message: "你主动遗忘的记忆会暂存在这里，随时可以恢复"
+                    )
+                } else {
+                    List {
+                        ForEach(store.forgottenItems) { item in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(item.text)
+                                    .bbMessageTextStyle()
+                                    .foregroundStyle(Color.bbInk)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                HStack {
+                                    if let formedAt = item.formedAt {
+                                        Text(formedAt, format: .dateTime.year().month().day())
+                                            .font(.bbCaption)
+                                            .monospacedDigit()
+                                            .foregroundStyle(Color.bbSubtext)
+                                    }
+                                    Spacer()
+                                    Button {
+                                        guard !restoringIDs.contains(item.id) else { return }
+                                        restoringIDs.insert(item.id)
+                                        Task {
+                                            _ = await store.restore(item)
+                                            restoringIDs.remove(item.id)
+                                        }
+                                    } label: {
+                                        if restoringIDs.contains(item.id) {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                        } else {
+                                            Text("恢复记忆")
+                                                .font(.bbCaption.weight(.semibold))
+                                                .foregroundStyle(Color.bbAccent)
+                                        }
+                                    }
+                                    .frame(minHeight: 44)
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 6)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparatorTint(Color.bbSeparator)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .refreshable {
+                        await store.loadForgottenMemories()
+                    }
+                }
+            }
+            .navigationTitle("已遗忘的记忆")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) {
+                        dismiss()
+                    }
+                    .accessibilityLabel("关闭")
+                }
+            }
+            .task {
+                await store.loadForgottenMemories()
+            }
+        }
+        .tint(Color.bbAccent)
+        .presentationSizing(.form)
+        .presentationDetents([.medium, .large])
     }
 }
 

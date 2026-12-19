@@ -79,9 +79,18 @@ use super::{
         media::upload_file,
         media::serve_media_file,
         memory::overview,
+        memory::query_memory,
         memory::list_memories,
         memory::create_manual_memory,
         memory::update_memory,
+        memory::list_mental_models,
+        memory::create_mental_model,
+        memory::update_mental_model,
+        memory::delete_mental_model,
+        memory::refresh_mental_model,
+        memory::list_operations,
+        memory::get_operation,
+        memory::retry_operation,
         error_reports::create_error_report,
         prompts::get_settings_model,
         prompts::update_settings_model,
@@ -206,5 +215,68 @@ mod tests {
         );
         assert!(ok_schema.get("oneOf").is_none());
         assert!(responses.get("204").is_some());
+    }
+
+    #[test]
+    fn memory_2_0_openapi_contract_exposes_paths_filters_and_schemas() {
+        let document = serde_json::to_value(ApiDoc::openapi()).expect("OpenAPI should serialize");
+        let paths = document
+            .get("paths")
+            .and_then(Value::as_object)
+            .expect("paths object");
+        for path in [
+            "/api/v1/memory/{character_id}/query",
+            "/api/v1/memory/{character_id}/mental-models",
+            "/api/v1/memory/{character_id}/mental-models/{resource_id}",
+            "/api/v1/memory/{character_id}/mental-models/{resource_id}/refresh",
+            "/api/v1/memory/{character_id}/operations",
+            "/api/v1/memory/{character_id}/operations/{resource_id}",
+            "/api/v1/memory/{character_id}/operations/{resource_id}/retry",
+        ] {
+            assert!(paths.contains_key(path), "missing OpenAPI path {path}");
+        }
+
+        let list_params = document
+            .pointer("/paths/~1api~1v1~1memory~1{character_id}~1memories/get/parameters")
+            .and_then(Value::as_array)
+            .expect("list_memories parameters");
+        for param_name in [
+            "q",
+            "types",
+            "tags",
+            "tags_match",
+            "status",
+            "limit",
+            "offset",
+        ] {
+            assert!(
+                list_params
+                    .iter()
+                    .any(|p| p.get("name").and_then(Value::as_str) == Some(param_name)),
+                "missing list_memories query param {param_name}"
+            );
+        }
+
+        let schemas = document
+            .pointer("/components/schemas")
+            .and_then(Value::as_object)
+            .expect("schemas object");
+        for schema_name in [
+            "QueryMemoryRequest",
+            "MemoryQueryResponse",
+            "MemoryQueryResultItem",
+            "MentalModelItem",
+            "MentalModelListResponse",
+            "MentalModelCreateRequest",
+            "MentalModelUpdateRequest",
+            "MentalModelRefreshResponse",
+            "MemoryOperationItem",
+            "MemoryOperationListResponse",
+        ] {
+            assert!(
+                schemas.contains_key(schema_name),
+                "missing OpenAPI schema {schema_name}"
+            );
+        }
     }
 }

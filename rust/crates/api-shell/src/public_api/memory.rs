@@ -36,14 +36,18 @@ pub struct ResourcePath {
     resource_id: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub struct QueryMemoryRequest {
-    mode: String,
-    query: String,
+    /// 查询模式:`"recall"`(原话检索)或 `"reflect"`(综合回忆)。
+    pub mode: String,
+    /// 自然语言问题或检索词;trim 后非空。
+    pub query: String,
+    /// 可选:限定某个用户身份 id(必须是当前用户的 profile)。
     #[serde(default)]
-    profile_id: Option<Uuid>,
+    pub profile_id: Option<Uuid>,
+    /// 可选:上游最大返回 token 上限(服务端钳制在 1..=16384)。
     #[serde(default)]
-    max_tokens: Option<u32>,
+    pub max_tokens: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -138,7 +142,162 @@ pub struct MemoryUpdateRequest {
 
 /// 手动记忆内容上限(字符数)。
 const MANUAL_MEMORY_MAX_CONTENT_CHARS: usize = 4000;
+const MENTAL_MODEL_MAX_NAME_CHARS: usize = 120;
+const MENTAL_MODEL_MAX_QUERY_CHARS: usize = 2000;
 const MAX_HINDSIGHT_RESOURCE_ID_LEN: usize = 256;
+const MAX_QUERY_TOKENS: u32 = 16_384;
+
+/// `POST /memory/{character_id}/query` 返回的单条召回记忆(宽容建模)。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MemoryQueryResultItem {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub fact_type: Option<String>,
+    #[serde(default, rename = "type")]
+    pub item_type: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub mentioned_at: Option<String>,
+    #[serde(default)]
+    pub occurred_start: Option<String>,
+    #[serde(default)]
+    pub occurred_end: Option<String>,
+}
+
+/// `POST /memory/{character_id}/query` 响应(兼容 `reflect` 与 `recall` 两种形态)。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MemoryQueryResponse {
+    /// `reflect` 模式返回的综合回忆正文。
+    #[serde(default)]
+    pub text: Option<String>,
+    /// `recall` 模式返回的支撑记忆列表。
+    #[serde(default)]
+    pub results: Vec<MemoryQueryResultItem>,
+    /// `reflect` 模式可选附带的来源依据(宽容 JSON)。
+    #[serde(default)]
+    pub based_on: Option<Value>,
+}
+
+/// 单条关系画像 / Mental Model(Hindsight 透传,宽容建模)。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MentalModelItem {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub source_query: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub last_refreshed_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+/// `GET /memory/{character_id}/mental-models` 响应信封。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MentalModelListResponse {
+    #[serde(default)]
+    pub items: Vec<MentalModelItem>,
+}
+
+/// `POST /memory/{character_id}/mental-models` 请求体。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MentalModelCreateRequest {
+    /// 可选自定义 id;如提供必须满足资源 id 安全校验。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// 印象主题名称;trim 后非空,上限 120 字符。
+    pub name: String,
+    /// 生成此印象时使用的检索/综合问题;trim 后非空,上限 2000 字符。
+    pub source_query: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<Value>,
+}
+
+/// `PATCH /memory/{character_id}/mental-models/{resource_id}` 请求体。
+#[derive(Debug, Default, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MentalModelUpdateRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<Value>,
+}
+
+/// `POST /memory/{character_id}/mental-models/{resource_id}/refresh` 响应(宽容建模)。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MentalModelRefreshResponse {
+    #[serde(default)]
+    pub operation_id: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+}
+
+/// 单条异步记忆操作状态(Hindsight operations 透传,宽容建模)。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MemoryOperationItem {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub operation_id: Option<String>,
+    #[serde(default)]
+    pub operation_type: Option<String>,
+    #[serde(default, rename = "type")]
+    pub raw_type: Option<String>,
+    /// 常见值:`pending` / `processing` / `running` / `completed` / `failed` / `cancelled`。
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub error_message: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    #[serde(default)]
+    pub retry_count: Option<u64>,
+}
+
+/// `GET /memory/{character_id}/operations` 响应信封。
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MemoryOperationListResponse {
+    #[serde(default)]
+    pub items: Vec<MemoryOperationItem>,
+    #[serde(default)]
+    pub total: Option<u64>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
 
 /// `POST /memory/{character_id}/memories` 请求体(「告诉 TA 要记住的事」)。
 /// 手动写入的记忆不绑定任何会话:不带 `document_id` / `conversation_id`,
@@ -191,6 +350,11 @@ fn sanitize_hindsight_response(value: &mut Value) {
     match value {
         Value::Object(object) => {
             object.remove("bank_id");
+            for key in ["items", "results"] {
+                if object.get(key).is_some_and(Value::is_null) {
+                    object.insert(key.to_string(), Value::Array(Vec::new()));
+                }
+            }
             for value in object.values_mut() {
                 sanitize_hindsight_response(value);
             }
@@ -275,6 +439,74 @@ fn normalize_manual_memory_content(content: &str) -> Result<String, ApiError> {
         )));
     }
     Ok(trimmed.to_string())
+}
+
+fn normalize_bounded_field(
+    field_name: &str,
+    value: &str,
+    max_chars: usize,
+) -> Result<String, ApiError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::unprocessable(format!(
+            "{field_name} cannot be empty"
+        )));
+    }
+    if trimmed.chars().count() > max_chars {
+        return Err(ApiError::unprocessable(format!(
+            "{field_name} cannot exceed {max_chars} characters"
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn resolve_query_endpoint(mode: &str) -> Result<&'static [&'static str], ApiError> {
+    match mode {
+        "recall" => Ok(&["memories", "recall"]),
+        "reflect" => Ok(&["reflect"]),
+        _ => Err(ApiError::unprocessable("mode must be recall or reflect")),
+    }
+}
+
+fn normalize_mental_model_create(
+    mut request: MentalModelCreateRequest,
+) -> Result<MentalModelCreateRequest, ApiError> {
+    if let Some(id) = request.id.as_deref() {
+        validate_hindsight_resource_id(id)?;
+    }
+    request.name = normalize_bounded_field("name", &request.name, MENTAL_MODEL_MAX_NAME_CHARS)?;
+    request.source_query = normalize_bounded_field(
+        "source_query",
+        &request.source_query,
+        MENTAL_MODEL_MAX_QUERY_CHARS,
+    )?;
+    if let Some(max_tokens) = request.max_tokens {
+        request.max_tokens = Some(max_tokens.clamp(1, MAX_QUERY_TOKENS));
+    }
+    Ok(request)
+}
+
+fn normalize_mental_model_update(
+    mut request: MentalModelUpdateRequest,
+) -> Result<MentalModelUpdateRequest, ApiError> {
+    if let Some(name) = request.name.as_deref() {
+        request.name = Some(normalize_bounded_field(
+            "name",
+            name,
+            MENTAL_MODEL_MAX_NAME_CHARS,
+        )?);
+    }
+    if let Some(source_query) = request.source_query.as_deref() {
+        request.source_query = Some(normalize_bounded_field(
+            "source_query",
+            source_query,
+            MENTAL_MODEL_MAX_QUERY_CHARS,
+        )?);
+    }
+    if let Some(max_tokens) = request.max_tokens {
+        request.max_tokens = Some(max_tokens.clamp(1, MAX_QUERY_TOKENS));
+    }
+    Ok(request)
 }
 
 /// 手动记忆的 Hindsight retain 请求体,形状对齐聊天回合写入
@@ -499,6 +731,22 @@ pub async fn overview(
     })))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/memory/{character_id}/query",
+    tag = "memory",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    request_body = QueryMemoryRequest,
+    responses(
+        (status = 200, description = "Semantic memory recall or synthesized reflection", body = MemoryQueryResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or user profile not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "Blank query or unsupported mode", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn query_memory(
     Path(CharacterPath { character_id }): Path<CharacterPath>,
     State(state): State<AppState>,
@@ -509,20 +757,16 @@ pub async fn query_memory(
     if query.is_empty() {
         return Err(ApiError::unprocessable("query cannot be empty"));
     }
+    let endpoint = resolve_query_endpoint(&request.mode)?;
     if let Some(profile_id) = request.profile_id {
         verify_profile(&state, user.id, profile_id).await?;
     }
-    let endpoint = match request.mode.as_str() {
-        "recall" => vec!["memories", "recall"],
-        "reflect" => vec!["reflect"],
-        _ => return Err(ApiError::unprocessable("mode must be recall or reflect")),
-    };
     let mut body = Map::new();
     body.insert("query".to_string(), Value::String(query.to_string()));
     if let Some(max_tokens) = request.max_tokens {
         body.insert(
             "max_tokens".to_string(),
-            Value::Number(max_tokens.clamp(1, 16_384).into()),
+            Value::Number(max_tokens.clamp(1, MAX_QUERY_TOKENS).into()),
         );
     }
     if let Some(profile_id) = request.profile_id {
@@ -537,7 +781,7 @@ pub async fn query_memory(
         user.id,
         character_id,
         ReqwestMethod::POST,
-        &endpoint,
+        endpoint,
         vec![],
         Some(Value::Object(body)),
     )
@@ -551,6 +795,10 @@ pub async fn query_memory(
     params(
         ("character_id" = Uuid, Path, description = "Character id"),
         ("q" = Option<String>, Query, description = "Optional server-side text search query"),
+        ("types" = Option<String>, Query, description = "Optional comma-separated fact types (world, experience, observation)"),
+        ("tags" = Option<String>, Query, description = "Optional comma-separated tags (e.g. source:manual, profile:<uuid>)"),
+        ("tags_match" = Option<String>, Query, description = "Optional tag matching mode forwarded upstream (e.g. any, all_strict)"),
+        ("status" = Option<String>, Query, description = "Optional memory status filter forwarded upstream (e.g. valid, invalidated)"),
         ("limit" = Option<u32>, Query, description = "Page size (clamped to 1-100 upstream)"),
         ("offset" = Option<u32>, Query, description = "Page offset"),
     ),
@@ -840,6 +1088,25 @@ pub async fn reprocess_document(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/memory/{character_id}/mental-models",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("detail" = Option<String>, Query, description = "Optional detail level forwarded upstream"),
+        ("limit" = Option<u32>, Query, description = "Page size (clamped to 1-100 upstream)"),
+        ("offset" = Option<u32>, Query, description = "Page offset"),
+    ),
+    responses(
+        (status = 200, description = "List of relationship mental models", body = MentalModelListResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_mental_models(
     Path(CharacterPath { character_id }): Path<CharacterPath>,
     Query(query): Query<ListQuery>,
@@ -860,12 +1127,31 @@ pub async fn list_mental_models(
     .await
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/memory/{character_id}/mental-models",
+    tag = "memory",
+    params(("character_id" = Uuid, Path, description = "Character id")),
+    request_body = MentalModelCreateRequest,
+    responses(
+        (status = 200, description = "Mental model created upstream", body = MentalModelItem),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character or id already exists", body = ErrorBody),
+        (status = 422, description = "Invalid name, source_query, or resource id", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_mental_model(
     Path(CharacterPath { character_id }): Path<CharacterPath>,
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<Value>,
+    Json(request): Json<MentalModelCreateRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    let normalized = normalize_mental_model_create(request)?;
+    let body = serde_json::to_value(normalized)
+        .map_err(|_| ApiError::internal("Failed to serialize mental model request"))?;
     proxy(
         &state,
         user.id,
@@ -896,13 +1182,35 @@ pub async fn get_mental_model(
     .await
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/v1/memory/{character_id}/mental-models/{resource_id}",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("resource_id" = String, Path, description = "Mental model id"),
+    ),
+    request_body = MentalModelUpdateRequest,
+    responses(
+        (status = 200, description = "Mental model updated upstream", body = MentalModelItem),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or mental model not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "Invalid resource_id, name, or source_query", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_mental_model(
     Path(path): Path<ResourcePath>,
     State(state): State<AppState>,
     user: AuthUser,
-    Json(body): Json<Value>,
+    Json(request): Json<MentalModelUpdateRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let resource_id = validate_hindsight_resource_id(&path.resource_id)?;
+    let normalized = normalize_mental_model_update(request)?;
+    let body = serde_json::to_value(normalized)
+        .map_err(|_| ApiError::internal("Failed to serialize mental model update"))?;
     proxy(
         &state,
         user.id,
@@ -915,6 +1223,24 @@ pub async fn update_mental_model(
     .await
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/memory/{character_id}/mental-models/{resource_id}",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("resource_id" = String, Path, description = "Mental model id"),
+    ),
+    responses(
+        (status = 200, description = "Mental model deleted upstream", body = Value),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or mental model not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "Invalid resource_id", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_mental_model(
     Path(path): Path<ResourcePath>,
     State(state): State<AppState>,
@@ -952,6 +1278,24 @@ async fn mental_model_action(
     .await
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/memory/{character_id}/mental-models/{resource_id}/refresh",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("resource_id" = String, Path, description = "Mental model id"),
+    ),
+    responses(
+        (status = 200, description = "Mental model refresh requested upstream", body = MentalModelRefreshResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or mental model not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "Invalid resource_id", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn refresh_mental_model(
     Path(path): Path<ResourcePath>,
     State(state): State<AppState>,
@@ -986,6 +1330,26 @@ pub async fn mental_model_history(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/memory/{character_id}/operations",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("status" = Option<String>, Query, description = "Optional operation status filter"),
+        ("type" = Option<String>, Query, description = "Optional operation type filter"),
+        ("limit" = Option<u32>, Query, description = "Page size (clamped to 1-100 upstream)"),
+        ("offset" = Option<u32>, Query, description = "Page offset"),
+    ),
+    responses(
+        (status = 200, description = "Asynchronous memory operations", body = MemoryOperationListResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_operations(
     Path(CharacterPath { character_id }): Path<CharacterPath>,
     Query(query): Query<ListQuery>,
@@ -1006,6 +1370,24 @@ pub async fn list_operations(
     .await
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/memory/{character_id}/operations/{resource_id}",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("resource_id" = String, Path, description = "Operation id"),
+    ),
+    responses(
+        (status = 200, description = "Memory operation status", body = MemoryOperationItem),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or operation not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "Invalid resource_id", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_operation(
     Path(path): Path<ResourcePath>,
     State(state): State<AppState>,
@@ -1024,6 +1406,24 @@ pub async fn get_operation(
     .await
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/memory/{character_id}/operations/{resource_id}/retry",
+    tag = "memory",
+    params(
+        ("character_id" = Uuid, Path, description = "Character id"),
+        ("resource_id" = String, Path, description = "Operation id"),
+    ),
+    responses(
+        (status = 200, description = "Retry requested for memory operation", body = MemoryOperationItem),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character or operation not found", body = ErrorBody),
+        (status = 409, description = "Memory is disabled for this character", body = ErrorBody),
+        (status = 422, description = "Invalid resource_id", body = ErrorBody),
+        (status = 503, description = "Hindsight memory service unavailable", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn retry_operation(
     Path(path): Path<ResourcePath>,
     State(state): State<AppState>,
@@ -1075,11 +1475,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CharacterPath, ManualMemoryRequest, ResourcePath, cancel_operation,
-        clear_memory_observations, create_manual_memory, delete_document, get_document, get_memory,
+        CharacterPath, ManualMemoryRequest, MentalModelCreateRequest, MentalModelUpdateRequest,
+        QueryMemoryRequest, ResourcePath, cancel_operation, clear_memory_observations,
+        create_manual_memory, delete_document, delete_mental_model, get_document, get_memory,
         get_mental_model, get_operation, manual_memory_retain_body, memory_history,
-        normalize_manual_memory_content, refresh_mental_model, sanitize_hindsight_response,
-        update_memory, validate_hindsight_resource_id,
+        normalize_manual_memory_content, normalize_mental_model_create,
+        normalize_mental_model_update, query_memory, refresh_mental_model, resolve_query_endpoint,
+        retry_operation, sanitize_hindsight_response, update_memory, update_mental_model,
+        validate_hindsight_resource_id,
     };
     use crate::{
         app::AppState,
@@ -1095,6 +1498,14 @@ mod tests {
         });
         sanitize_hindsight_response(&mut value);
         assert_eq!(value, json!({"items": [{"content": "hello"}]}));
+
+        let mut null_envelopes = json!({
+            "bank_id": "secret",
+            "items": null,
+            "results": null
+        });
+        sanitize_hindsight_response(&mut null_envelopes);
+        assert_eq!(null_envelopes, json!({"items": [], "results": []}));
     }
 
     fn sample_user() -> AuthUser {
@@ -1387,6 +1798,20 @@ mod tests {
             get_operation(bad_path(), State(state.clone()), sample_user())
                 .await
                 .expect_err("get_operation should reject .."),
+            retry_operation(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("retry_operation should reject .."),
+            update_mental_model(
+                bad_path(),
+                State(state.clone()),
+                sample_user(),
+                Json(MentalModelUpdateRequest::default()),
+            )
+            .await
+            .expect_err("update_mental_model should reject .."),
+            delete_mental_model(bad_path(), State(state.clone()), sample_user())
+                .await
+                .expect_err("delete_mental_model should reject .."),
             cancel_operation(bad_path(), State(state.clone()), sample_user())
                 .await
                 .expect_err("cancel_operation should reject .."),
@@ -1398,5 +1823,131 @@ mod tests {
             requests.lock().expect("requests lock").is_empty(),
             "invalid resource_id must fail before touching Hindsight"
         );
+    }
+
+    #[test]
+    fn query_memory_endpoint_allows_only_recall_and_reflect() {
+        assert_eq!(
+            resolve_query_endpoint("recall").expect("recall valid"),
+            &["memories", "recall"]
+        );
+        assert_eq!(
+            resolve_query_endpoint("reflect").expect("reflect valid"),
+            &["reflect"]
+        );
+        for invalid in ["", "search", "RECALL", "delete"] {
+            let err = resolve_query_endpoint(invalid).expect_err("invalid mode must fail");
+            assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+
+    #[tokio::test]
+    async fn query_memory_rejects_blank_query_and_invalid_mode_before_hindsight() {
+        let (stub, requests) = ScriptedHindsight::recording();
+        let mut state = AppState::test_stub();
+        state.hindsight = Arc::new(stub);
+        let character_id = Uuid::new_v4();
+
+        let blank_err = query_memory(
+            Path(CharacterPath { character_id }),
+            State(state.clone()),
+            sample_user(),
+            Json(QueryMemoryRequest {
+                mode: "reflect".to_string(),
+                query: "   \n ".to_string(),
+                profile_id: None,
+                max_tokens: None,
+            }),
+        )
+        .await
+        .expect_err("blank query rejected");
+        assert_eq!(blank_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let mode_err = query_memory(
+            Path(CharacterPath { character_id }),
+            State(state),
+            sample_user(),
+            Json(QueryMemoryRequest {
+                mode: "unknown".to_string(),
+                query: "她最近在忙什么".to_string(),
+                profile_id: None,
+                max_tokens: None,
+            }),
+        )
+        .await
+        .expect_err("invalid mode rejected");
+        assert_eq!(mode_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(requests.lock().expect("requests lock").is_empty());
+    }
+
+    #[test]
+    fn mental_model_create_and_update_validate_and_clamp_inputs() {
+        let blank_name = normalize_mental_model_create(MentalModelCreateRequest {
+            id: None,
+            name: "   ".to_string(),
+            source_query: "我对 TA 来说是怎样的人".to_string(),
+            tags: None,
+            max_tokens: None,
+            trigger: None,
+        })
+        .expect_err("blank name rejected");
+        assert_eq!(blank_name.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let blank_query = normalize_mental_model_create(MentalModelCreateRequest {
+            id: None,
+            name: "关系画像".to_string(),
+            source_query: "  ".to_string(),
+            tags: None,
+            max_tokens: None,
+            trigger: None,
+        })
+        .expect_err("blank source_query rejected");
+        assert_eq!(blank_query.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let bad_id = normalize_mental_model_create(MentalModelCreateRequest {
+            id: Some("../secret".to_string()),
+            name: "关系画像".to_string(),
+            source_query: "我对 TA 来说是怎样的人".to_string(),
+            tags: None,
+            max_tokens: None,
+            trigger: None,
+        })
+        .expect_err("unsafe id rejected");
+        assert_eq!(bad_id.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let oversized_name = normalize_mental_model_create(MentalModelCreateRequest {
+            id: None,
+            name: "a".repeat(121),
+            source_query: "问题".to_string(),
+            tags: None,
+            max_tokens: None,
+            trigger: None,
+        })
+        .expect_err("oversized name rejected");
+        assert_eq!(oversized_name.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let created = normalize_mental_model_create(MentalModelCreateRequest {
+            id: Some("custom-model-1".to_string()),
+            name: "  我对 TA 来说是怎样的人  ".to_string(),
+            source_query: "  最近我们关系如何  ".to_string(),
+            tags: Some(vec!["custom".to_string()]),
+            max_tokens: Some(99_999),
+            trigger: None,
+        })
+        .expect("valid create accepted");
+        assert_eq!(created.name, "我对 TA 来说是怎样的人");
+        assert_eq!(created.source_query, "最近我们关系如何");
+        assert_eq!(created.max_tokens, Some(16_384));
+
+        let updated = normalize_mental_model_update(MentalModelUpdateRequest {
+            name: Some("  新标题  ".to_string()),
+            source_query: None,
+            tags: None,
+            max_tokens: Some(0),
+            trigger: None,
+        })
+        .expect("valid update accepted");
+        let serialized = serde_json::to_value(updated).expect("update serializes");
+        assert_eq!(serialized, json!({ "name": "新标题", "max_tokens": 1 }));
     }
 }
