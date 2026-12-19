@@ -176,6 +176,7 @@ describe("Admin observability pages", () => {
     expect(screen.getAllByText("admin-1").length).toBeGreaterThanOrEqual(1);
 
     await user.click(actionSelect);
+    expect(await screen.findByRole("option", { name: "user.update" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "system_settings.update" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "model_provider.decrypt" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "查看模型方案密钥" })).toBeInTheDocument();
@@ -491,5 +492,66 @@ describe("Admin observability pages", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(startInput).not.toHaveAttribute("aria-describedby");
     expect(endInput).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("supports ios and web error log sources in filter options and localized rows", async () => {
+    const user = userEvent.setup();
+    useAdminErrorLogsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "err-ios",
+            level: "info",
+            source: "ios",
+            message: "iOS 意见反馈",
+            stack_trace: null,
+            request_id: "req-ios",
+            path: "ios://feedback",
+            method: null,
+            status_code: null,
+            user_id: "user-1",
+            ip_address: "127.0.0.1",
+            user_agent: "BlackBox-iOS",
+            context: { kind: "user-feedback" },
+            created_at: "2026-03-18T01:02:03Z",
+          },
+          {
+            id: "err-web",
+            level: "error",
+            source: "web",
+            message: "React render crash",
+            stack_trace: null,
+            request_id: "req-web",
+            path: "/admin/errors",
+            method: null,
+            status_code: null,
+            user_id: "user-1",
+            ip_address: "127.0.0.1",
+            user_agent: "Vitest",
+            context: null,
+            created_at: "2026-03-18T01:02:04Z",
+          },
+        ],
+        total: 2,
+        page: 1,
+        per_page: 20,
+      },
+      loading: false,
+      error: null,
+      refetch: refetchErrorLogsMock,
+    });
+
+    render(<AdminErrorLogsPage />);
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("admin.errorTable.sourceIos")).toBeInTheDocument();
+    expect(within(table).getByText("admin.errorTable.sourceWeb")).toBeInTheDocument();
+
+    const sourceSelect = screen.getByRole("combobox", { name: "admin.errorTable.allSources" });
+    await user.click(sourceSelect);
+    expect(await screen.findByRole("option", { name: "admin.errorTable.sourceBackend" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "admin.errorTable.sourceIos" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "admin.errorTable.sourceWeb" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "admin.errorTable.sourceFrontend" })).toBeInTheDocument();
   });
 });

@@ -17,6 +17,13 @@ pub struct ErrorBody {
     pub field_errors: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct ServerErrorMetadata {
+    pub code: &'static str,
+    pub detail: String,
+    pub request_id: String,
+}
+
 #[derive(Debug)]
 pub struct ApiError {
     pub status: StatusCode,
@@ -97,6 +104,7 @@ impl IntoResponse for ApiError {
             _ if retryable => "service_unavailable",
             _ => "request_error",
         });
+        let server_error_detail = self.status.is_server_error().then(|| self.detail.clone());
         let body = Json(ErrorBody {
             code,
             message: self.detail.clone(),
@@ -110,6 +118,13 @@ impl IntoResponse for ApiError {
             response
                 .headers_mut()
                 .insert(HeaderName::from_static("x-request-id"), value);
+        }
+        if let Some(detail) = server_error_detail {
+            response.extensions_mut().insert(ServerErrorMetadata {
+                code,
+                detail,
+                request_id,
+            });
         }
         response
     }

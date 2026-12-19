@@ -781,6 +781,11 @@ pub(crate) fn text_generation_request(
         Some(false) => "disabled",
         None => options.thinking_mode,
     };
+    if thinking_mode == "disabled" && options.reasoning_budget.is_some_and(|budget| budget > 0) {
+        return Err(TextRuntimeError::InvalidThinkingMode(
+            "reasoning_budget cannot be positive when thinking is disabled".to_string(),
+        ));
+    }
     let options = TextRuntimeGenerationOptions {
         thinking_mode,
         ..options
@@ -833,8 +838,7 @@ pub(crate) fn text_generation_request(
                 }
                 if let Some(reasoning_budget) = options.reasoning_budget {
                     thinking_config["thinkingBudget"] = serde_json::json!(reasoning_budget);
-                }
-                if options.thinking_mode == "enabled" {
+                } else if options.thinking_mode == "enabled" {
                     thinking_config["thinkingBudget"] = serde_json::json!(-1);
                 } else if options.thinking_mode == "disabled" {
                     thinking_config["thinkingBudget"] = serde_json::json!(0);
@@ -1299,6 +1303,118 @@ mod tests {
             payload["generationConfig"]["thinkingConfig"]["thinkingBudget"],
             1024
         );
+    }
+
+    #[test]
+    fn gemini_payload_preserves_explicit_reasoning_budget_when_thinking_is_enabled() {
+        let resolved = resolve_text_runtime_request(
+            sample_request("gemini", "gemini-2.5-flash", "main_chat", None),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            false,
+        )
+        .unwrap();
+        let request = text_generation_request(
+            &reqwest::Client::new(),
+            &resolved,
+            "Reply",
+            &[],
+            TextRuntimeGenerationOptions {
+                max_tokens: 64,
+                temperature: None,
+                top_p: None,
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                top_k: Some(40),
+                reasoning_effort: None,
+                reasoning_budget: Some(1024),
+                reasoning_enabled: Some(true),
+                response_format: None,
+                parallel_tool_calls: None,
+                interleaved_field: None,
+                thinking_mode: "auto",
+            },
+            TextResponseMode::Complete,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let payload: serde_json::Value =
+            serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(
+            payload["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+            1024
+        );
+
+        let dynamic_request = text_generation_request(
+            &reqwest::Client::new(),
+            &resolved,
+            "Reply",
+            &[],
+            TextRuntimeGenerationOptions {
+                max_tokens: 64,
+                temperature: None,
+                top_p: None,
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                top_k: None,
+                reasoning_effort: None,
+                reasoning_budget: None,
+                reasoning_enabled: Some(true),
+                response_format: None,
+                parallel_tool_calls: None,
+                interleaved_field: None,
+                thinking_mode: "auto",
+            },
+            TextResponseMode::Complete,
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+        let dynamic_payload: serde_json::Value =
+            serde_json::from_slice(dynamic_request.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(
+            dynamic_payload["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+            -1
+        );
+    }
+
+    #[test]
+    fn text_generation_request_rejects_positive_reasoning_budget_when_thinking_disabled() {
+        let resolved = resolve_text_runtime_request(
+            sample_request("gemini", "gemini-2.5-flash", "main_chat", None),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            false,
+        )
+        .unwrap();
+        for (reasoning_enabled, thinking_mode) in [(Some(false), "auto"), (None, "disabled")] {
+            let err = text_generation_request(
+                &reqwest::Client::new(),
+                &resolved,
+                "Reply",
+                &[],
+                TextRuntimeGenerationOptions {
+                    max_tokens: 64,
+                    temperature: None,
+                    top_p: None,
+                    presence_penalty: None,
+                    frequency_penalty: None,
+                    seed: None,
+                    top_k: None,
+                    reasoning_effort: None,
+                    reasoning_budget: Some(1024),
+                    reasoning_enabled,
+                    response_format: None,
+                    parallel_tool_calls: None,
+                    interleaved_field: None,
+                    thinking_mode,
+                },
+                TextResponseMode::Complete,
+            )
+            .unwrap_err();
+            assert!(matches!(err, TextRuntimeError::InvalidThinkingMode(_)));
+        }
     }
 
     #[test]

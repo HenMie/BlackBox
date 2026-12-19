@@ -1385,6 +1385,21 @@ fn validate_generation_config(config: &GenerationConfigRequest) -> Result<(), Ap
             "thinking_mode must be auto, enabled, or disabled",
         ));
     }
+    if matches!(
+        (config.reasoning_enabled, config.thinking_mode.as_str()),
+        (Some(true), "disabled") | (Some(false), "enabled")
+    ) {
+        return Err(ApiError::bad_request(
+            "reasoning_enabled conflicts with thinking_mode",
+        ));
+    }
+    if (config.thinking_mode == "disabled" || config.reasoning_enabled == Some(false))
+        && config.reasoning_budget.is_some_and(|budget| budget > 0)
+    {
+        return Err(ApiError::bad_request(
+            "reasoning_budget cannot be positive when thinking is disabled",
+        ));
+    }
     Ok(())
 }
 

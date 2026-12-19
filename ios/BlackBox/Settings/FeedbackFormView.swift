@@ -140,7 +140,8 @@ struct FeedbackFormView: View {
                     "build": AppVersion.build,
                     "os": "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
                     "device": UIDevice.current.model,
-                ]
+                ],
+                source: "ios"
             )
             text = ""
             submitFeedbackCount += 1

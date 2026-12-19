@@ -64,7 +64,7 @@ const LEVEL_COLORS: Record<string, string> = {
 };
 
 const LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
-const SOURCES = ["backend", "frontend"] as const;
+const SOURCES = ["backend", "ios", "web", "frontend"] as const;
 
 const LEVEL_LABEL_KEYS: Record<string, string> = {
   debug: "levelDebug",
@@ -76,6 +76,8 @@ const LEVEL_LABEL_KEYS: Record<string, string> = {
 
 const SOURCE_LABEL_KEYS: Record<string, string> = {
   backend: "sourceBackend",
+  ios: "sourceIos",
+  web: "sourceWeb",
   frontend: "sourceFrontend",
 };
 

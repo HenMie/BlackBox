@@ -18,6 +18,7 @@ let lastReportedError = { message: "", timestamp: 0 };
 
 async function reportError(payload: {
   level?: string;
+  source?: "web" | "frontend" | "ios";
   message: string;
   stack_trace?: string;
   path?: string;
@@ -347,6 +348,7 @@ async function ensureOkResponse(
   if (res.status >= 500 && !path.includes(ERROR_REPORT_PATH)) {
     void reportError({
       level: "error",
+      source: "web",
       message: `API ${res.status}: ${message}`,
       path: path,
       context: { method: fetchOptions.method || "GET" },

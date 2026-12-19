@@ -1209,7 +1209,7 @@ fn validate_admin_user_create(body: &AdminUserCreateRequest) -> Result<(), ApiEr
 
 fn validate_admin_user_update(body: &AdminUserUpdateRequest) -> Result<(), ApiError> {
     if let Some(username) = body.username.as_deref() {
-        validate_len(username, "username", 1, Some(100))?;
+        validate_len(username.trim(), "username", 1, Some(100))?;
     }
     if let Some(role) = body.role.as_deref() {
         validate_len(role, "role", 1, Some(20))?;
@@ -1310,18 +1310,31 @@ fn admin_user_update_changes(
 
     let next_username = body
         .username
-        .clone()
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_owned)
         .unwrap_or_else(|| current.username.clone());
-    let username_changed = next_username != current.username;
-    let has_audit_changes = !changes.is_empty();
-    let changed = has_audit_changes || username_changed;
+    if next_username != current.username {
+        push_change(
+            &mut changes,
+            "username",
+            current.username.clone(),
+            next_username.clone(),
+        );
+    }
+    let changed = !changes.is_empty();
     let action = if changes.contains_key("role") {
         Some("user.role_change")
     } else if changes.contains_key("status") {
         Some("user.status_change")
+    } else if changes.contains_key("username") {
+        Some("user.update")
     } else {
         None
     };
+    if changed {
+        changes.insert("email".to_string(), Value::String(current.email.clone()));
+    }
 
     Ok(AdminUserUpdateChanges {
         next_username,
@@ -3922,6 +3935,7 @@ mod tests {
         assert_eq!(
             audit_changes,
             json!({
+                "email": "user@example.com",
                 "role": {
                     "from": "user",
                     "to": "admin",
@@ -3942,6 +3956,7 @@ mod tests {
         assert_eq!(
             changes.audit_changes,
             json!({
+                "email": "user@example.com",
                 "status": {
                     "from": "active",
                     "to": "disabled",
@@ -3952,14 +3967,73 @@ mod tests {
         let username_body = AdminUserUpdateRequest {
             role: None,
             status: None,
-            username: Some("Renamed".to_string()),
+            username: Some("  Renamed  ".to_string()),
         };
         let changes = admin_user_update_changes(&current, &username_body, sample_admin().0.id)
-            .expect("username-only change should pass without audit action");
+            .expect("username-only change should trim, pass, and emit user.update audit action");
         assert_eq!(changes.next_username, "Renamed");
+        assert_eq!(
+            changes.audit_changes,
+            json!({
+                "email": "user@example.com",
+                "username": {
+                    "from": "User",
+                    "to": "Renamed",
+                }
+            })
+        );
+        assert_eq!(changes.audit_action, Some("user.update"));
+        assert!(changes.changed);
+
+        let combined_role_username = AdminUserUpdateRequest {
+            role: Some("admin".to_string()),
+            status: None,
+            username: Some("PromotedUser".to_string()),
+        };
+        let changes =
+            admin_user_update_changes(&current, &combined_role_username, sample_admin().0.id)
+                .expect("combined role+username change should pass");
+        assert_eq!(changes.audit_action, Some("user.role_change"));
+        assert!(changes.changed);
+        assert_eq!(
+            changes.audit_changes,
+            json!({
+                "email": "user@example.com",
+                "role": { "from": "user", "to": "admin" },
+                "username": { "from": "User", "to": "PromotedUser" },
+            })
+        );
+
+        let combined_status_username = AdminUserUpdateRequest {
+            role: None,
+            status: Some("disabled".to_string()),
+            username: Some("DisabledUser".to_string()),
+        };
+        let changes =
+            admin_user_update_changes(&current, &combined_status_username, sample_admin().0.id)
+                .expect("combined status+username change should pass");
+        assert_eq!(changes.audit_action, Some("user.status_change"));
+        assert!(changes.changed);
+        assert_eq!(
+            changes.audit_changes,
+            json!({
+                "email": "user@example.com",
+                "status": { "from": "active", "to": "disabled" },
+                "username": { "from": "User", "to": "DisabledUser" },
+            })
+        );
+
+        let same_username_body = AdminUserUpdateRequest {
+            role: None,
+            status: None,
+            username: Some(format!("  {}  ", current.username)),
+        };
+        let changes = admin_user_update_changes(&current, &same_username_body, sample_admin().0.id)
+            .expect("padded unchanged username should be a no-op");
+        assert_eq!(changes.next_username, current.username);
         assert_eq!(changes.audit_changes, json!({}));
         assert_eq!(changes.audit_action, None);
-        assert!(changes.changed);
+        assert!(!changes.changed);
 
         let no_change_body = AdminUserUpdateRequest::default();
         let changes = admin_user_update_changes(&current, &no_change_body, sample_admin().0.id)
@@ -4069,6 +4143,22 @@ mod tests {
         .expect_err("empty username should match current min_length=1");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "username must be at least 1 character(s)");
+
+        let err = validate_admin_user_update(&AdminUserUpdateRequest {
+            role: None,
+            status: None,
+            username: Some("   \t\n  ".to_string()),
+        })
+        .expect_err("whitespace-only username must be rejected with 422");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "username must be at least 1 character(s)");
+
+        validate_admin_user_update(&AdminUserUpdateRequest {
+            role: None,
+            status: None,
+            username: Some("  bob  ".to_string()),
+        })
+        .expect("padded non-empty username should pass validation");
 
         let err = validate_admin_user_update(&AdminUserUpdateRequest {
             role: Some("x".repeat(21)),

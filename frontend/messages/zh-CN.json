@@ -168,6 +168,7 @@
       "compactList": "移动端操作日志列表",
       "actions": {
         "user_create": "创建用户",
+        "user_update": "更新用户",
         "user_role_change": "角色变更",
         "user_status_change": "状态变更",
         "user_password_reset": "重置用户密码",
@@ -198,6 +199,7 @@
         "fields": {
           "role": "角色",
           "status": "状态",
+          "username": "用户名",
           "name": "名称",
           "provider": "服务商",
           "adapter": "适配器",
@@ -343,6 +345,8 @@
       "viewDetail": "查看错误详情：{message}",
       "last24h": "近 24 小时错误",
       "sourceBackend": "后端",
+      "sourceIos": "iOS 客户端",
+      "sourceWeb": "Web 控制台",
       "sourceFrontend": "前端 / 客户端",
       "levelDebug": "调试",
       "levelInfo": "信息",

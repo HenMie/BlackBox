@@ -25,6 +25,7 @@ export type AuditDisplayOptions = {
     targetGeneric: string;
     role: string;
     status: string;
+    username?: string;
     name: string;
     provider: string;
     adapter?: string;
@@ -252,18 +253,36 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
 
   const joiner = options.joiner ?? " | ";
 
-  if (log.action === "user.role_change") {
-    const roleChange = parseChange(detail, "role");
-    return roleChange
-      ? (formatChange(options.labels.role, roleChange, options, displayRole) ?? options.labels.unknown)
-      : options.labels.unknown;
-  }
+  if (
+    log.action === "user.role_change" ||
+    log.action === "user.status_change" ||
+    log.action === "user.update"
+  ) {
+    const changes: string[] = [];
 
-  if (log.action === "user.status_change") {
+    const roleChange = parseChange(detail, "role");
+    if (roleChange) {
+      const text = formatChange(options.labels.role, roleChange, options, displayRole);
+      if (text) changes.push(text);
+    }
+
     const statusChange = parseChange(detail, "status");
-    return statusChange
-      ? (formatChange(options.labels.status, statusChange, options, displayStatus) ?? options.labels.unknown)
-      : options.labels.unknown;
+    if (statusChange) {
+      const text = formatChange(options.labels.status, statusChange, options, displayStatus);
+      if (text) changes.push(text);
+    }
+
+    const usernameChange = parseChange(detail, "username");
+    if (usernameChange) {
+      const text = formatChange(
+        options.labels.username ?? options.labels.name,
+        usernameChange,
+        options,
+      );
+      if (text) changes.push(text);
+    }
+
+    return changes.length > 0 ? changes.join(joiner) : options.labels.unknown;
   }
 
   if (log.action === "user.password_reset") {

@@ -28,6 +28,7 @@ import { registerSessionReset } from "@/lib/session-reset";
 
 const ACTION_TYPES = [
   "user.create",
+  "user.update",
   "user.role_change",
   "user.status_change",
   "user.password_reset",
@@ -55,6 +56,7 @@ const PRESET_TYPE_LABEL_KEYS = {
 
 const ACTION_COLORS: Record<string, string> = {
   "user.create": "border-primary/20 bg-gold-soft/45 text-foreground",
+  "user.update": "border-paper-border/70 bg-paper text-foreground",
   "user.role_change": "border-paper-border/70 bg-paper text-foreground",
   "user.status_change": "border-paper-border/70 bg-paper text-foreground",
   "user.password_reset":
@@ -173,6 +175,7 @@ export default function AdminLogsPage() {
         targetGeneric: tLog("friendly.targetGeneric"),
         role: tLog("friendly.fields.role"),
         status: tLog("friendly.fields.status"),
+        username: tLog("friendly.fields.username"),
         name: tLog("friendly.fields.name"),
         provider: tLog("friendly.fields.provider"),
         adapter: tLog("friendly.fields.adapter"),

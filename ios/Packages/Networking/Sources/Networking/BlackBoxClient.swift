@@ -1851,7 +1851,8 @@ public struct BlackBoxClient: Sendable {
     public func createErrorReport(
         message: String,
         path: String? = nil,
-        context: [String: String]? = nil
+        context: [String: String]? = nil,
+        source: String = "ios"
     ) async throws {
         var contextContainer: OpenAPIRuntime.OpenAPIValueContainer?
         if let context {
@@ -1862,7 +1863,8 @@ public struct BlackBoxClient: Sendable {
             context: contextContainer,
             level: .info,
             message: message,
-            path: path
+            path: path,
+            source: source
         ))))
         switch output {
         case .created(_): return

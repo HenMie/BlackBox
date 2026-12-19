@@ -164,6 +164,19 @@ pub(crate) fn deep_link_for_delivery(
     }
 }
 
+pub(crate) const CLAIM_PENDING_DELIVERY_SQL: &str =
+    "SELECT n.id,n.character_id,n.result_id,n.kind,n.title,n.body,
+                t.target_date,i.moment_id AS reply_moment_id,
+                u.bark_url,u.bark_enabled,u.status AS user_status
+         FROM bark_notification_deliveries n
+         JOIN users u ON u.id=n.user_id
+         LEFT JOIN social_generation_tasks t ON t.job_id=n.task_id
+         LEFT JOIN ai_moment_interactions i ON n.kind='moment_reply' AND i.id=n.result_id
+         WHERE n.status='pending'
+         ORDER BY n.created_at,n.id
+         FOR UPDATE OF n SKIP LOCKED
+         LIMIT 1";
+
 pub async fn run_once(
     pool: &PgPool,
     port: &dyn BarkDeliveryPort,
@@ -173,21 +186,9 @@ pub async fn run_once(
         .bind(now).execute(pool).await?;
     let token = Uuid::new_v4();
     let mut tx = pool.begin().await?;
-    let row = sqlx::query(
-        "SELECT n.id,n.character_id,n.result_id,n.kind,n.title,n.body,
-                t.target_date,i.moment_id AS reply_moment_id,
-                u.bark_url,u.bark_enabled,u.status AS user_status
-         FROM bark_notification_deliveries n
-         JOIN users u ON u.id=n.user_id
-         LEFT JOIN social_generation_tasks t ON t.id=n.task_id
-         LEFT JOIN ai_moment_interactions i ON n.kind='moment_reply' AND i.id=n.result_id
-         WHERE n.status='pending'
-         ORDER BY n.created_at,n.id
-         FOR UPDATE OF n SKIP LOCKED
-         LIMIT 1",
-    )
-    .fetch_optional(tx.as_mut())
-    .await?;
+    let row = sqlx::query(CLAIM_PENDING_DELIVERY_SQL)
+        .fetch_optional(tx.as_mut())
+        .await?;
     let Some(row) = row else {
         tx.commit().await?;
         return Ok(());
@@ -302,7 +303,26 @@ mod tests {
     use chrono::NaiveDate;
     use uuid::Uuid;
 
-    use super::deep_link_for_delivery;
+    use super::{CLAIM_PENDING_DELIVERY_SQL, deep_link_for_delivery};
+
+    #[test]
+    fn claim_pending_delivery_query_joins_social_generation_tasks_on_job_id() {
+        assert!(
+            CLAIM_PENDING_DELIVERY_SQL
+                .contains("LEFT JOIN social_generation_tasks t ON t.job_id=n.task_id"),
+            "social_generation_tasks primary key is job_id, not id"
+        );
+        assert!(
+            !CLAIM_PENDING_DELIVERY_SQL.contains("t.id"),
+            "query must never reference nonexistent social_generation_tasks.id"
+        );
+        assert!(CLAIM_PENDING_DELIVERY_SQL.contains("t.target_date"));
+        assert!(CLAIM_PENDING_DELIVERY_SQL.contains("i.moment_id AS reply_moment_id"));
+        assert!(CLAIM_PENDING_DELIVERY_SQL.contains(
+            "LEFT JOIN ai_moment_interactions i ON n.kind='moment_reply' AND i.id=n.result_id"
+        ));
+        assert!(CLAIM_PENDING_DELIVERY_SQL.contains("FOR UPDATE OF n SKIP LOCKED"));
+    }
 
     #[test]
     fn deep_link_for_delivery_maps_each_social_kind() {
@@ -311,40 +331,69 @@ mod tests {
         let moment_id = Uuid::parse_str("bbbbbbbb-cccc-dddd-eeee-ffffffffffff").unwrap();
         let date = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
 
+        let diary_link = deep_link_for_delivery("diary", character_id, result_id, Some(date), None);
         assert_eq!(
-            deep_link_for_delivery("diary", character_id, result_id, Some(date), None).as_deref(),
+            diary_link.as_deref(),
             Some("blackbox://diary/11111111-2222-3333-4444-555555555555/2026-12-07")
         );
+        let diary_payload = crate::notify::bark_push_payload(
+            "device-key",
+            "小夏 写好了 2026-12-07 的日记",
+            "今天去了海边。",
+            diary_link.as_deref(),
+        );
+        assert_eq!(
+            diary_payload["url"],
+            "blackbox://diary/11111111-2222-3333-4444-555555555555/2026-12-07"
+        );
+        assert_eq!(diary_payload["device_key"], "device-key");
+
         assert_eq!(
             deep_link_for_delivery("diary", character_id, result_id, None, None).as_deref(),
             Some("blackbox://diary/11111111-2222-3333-4444-555555555555")
         );
+        let moment_link = deep_link_for_delivery("moment", character_id, result_id, None, None);
         assert_eq!(
-            deep_link_for_delivery("moment", character_id, result_id, None, None).as_deref(),
+            moment_link.as_deref(),
             Some(
                 "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555&moment_id=66666666-7777-8888-9999-aaaaaaaaaaaa"
             )
         );
+        let reply_link = deep_link_for_delivery(
+            "moment_reply",
+            character_id,
+            result_id,
+            None,
+            Some(moment_id),
+        );
         assert_eq!(
-            deep_link_for_delivery(
-                "moment_reply",
-                character_id,
-                result_id,
-                None,
-                Some(moment_id)
-            )
-            .as_deref(),
+            reply_link.as_deref(),
             Some(
                 "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555&moment_id=bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
             )
+        );
+        let reply_payload = crate::notify::bark_push_payload(
+            "device-key",
+            "小夏 回复了你的评论",
+            "谢谢！",
+            reply_link.as_deref(),
+        );
+        assert_eq!(
+            reply_payload["url"],
+            "blackbox://moments?character_id=11111111-2222-3333-4444-555555555555&moment_id=bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
         );
         assert_eq!(
             deep_link_for_delivery("moment_reply", character_id, result_id, None, None).as_deref(),
             Some("blackbox://moments?character_id=11111111-2222-3333-4444-555555555555")
         );
-        assert_eq!(
-            deep_link_for_delivery("unknown", character_id, result_id, None, None),
-            None
+        let unknown_link = deep_link_for_delivery("unknown", character_id, result_id, None, None);
+        assert_eq!(unknown_link, None);
+        let unknown_payload = crate::notify::bark_push_payload(
+            "device-key",
+            "title",
+            "body",
+            unknown_link.as_deref(),
         );
+        assert!(unknown_payload.get("url").is_none());
     }
 }

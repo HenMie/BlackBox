@@ -429,6 +429,55 @@ final class ClientParityTests: XCTestCase {
         )
         XCTAssertEqual(mappedBusiness401.userFacingMessage, "当前密码不正确")
     }
+
+    func testCreateErrorReportSendsIOSSourceByDefault() async throws {
+        let baseURL = try XCTUnwrap(URL(string: "https://example.invalid"))
+        let tokens = TokenStore(storage: InMemoryRefreshTokenStorage())
+        try await tokens.setTokens(.init(accessToken: "valid-access", refreshToken: "valid-refresh"))
+        let session = AuthSession(tokenStore: tokens) { _ in
+            XCTFail("201 createErrorReport must not trigger refresh")
+            throw APIError.unauthenticated
+        }
+
+        final class CapturedBody: @unchecked Sendable {
+            private let lock = NSLock()
+            var data: Data?
+            func set(_ data: Data?) { lock.withLock { self.data = data } }
+            func get() -> Data? { lock.withLock { data } }
+        }
+        let captured = CapturedBody()
+
+        let transport = CapturingTransport { _, body, operationID in
+            XCTAssertEqual(operationID, "create_error_report")
+            captured.set(body)
+            var headers = HTTPFields()
+            headers.append(HTTPField(name: .contentType, value: "application/json"))
+            return (HTTPResponse(status: .created, headerFields: headers), HTTPBody(Data(#"{"status":"reported"}"#.utf8)))
+        }
+
+        let client = BlackBoxClient(
+            baseURL: baseURL,
+            session: session,
+            client: Client(
+                serverURL: baseURL,
+                configuration: .init(dateTranscoder: LenientISO8601DateTranscoder()),
+                transport: transport,
+                middlewares: [AuthMiddleware(session: session)]
+            )
+        )
+
+        try await client.createErrorReport(
+            message: "feedback message",
+            path: "ios://feedback",
+            context: ["kind": "user-feedback"]
+        )
+
+        let bodyData = try XCTUnwrap(captured.get())
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+        XCTAssertEqual(decoded["source"] as? String, "ios")
+        XCTAssertEqual(decoded["message"] as? String, "feedback message")
+        XCTAssertEqual(decoded["path"] as? String, "ios://feedback")
+    }
 }
 
 private struct CapturingTransport: ClientTransport {

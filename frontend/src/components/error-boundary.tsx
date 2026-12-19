@@ -34,6 +34,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
       },
       body: JSON.stringify({
         level: "error",
+        source: "web",
         message: `React render crash: ${error.message}`,
         stack_trace: [
           error.stack || "",

@@ -76,8 +76,14 @@ pub fn build_production_router(state: AppState) -> Router {
         ])
         .allow_credentials(true);
 
+    let public_api =
+        crate::public_api::build_public_api_router().layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::public_api::error_reports::capture_backend_server_errors,
+        ));
+
     Router::new()
-        .merge(crate::public_api::build_public_api_router())
+        .merge(public_api)
         .route("/health", get(|| async move { Json(health_payload()) }))
         .route("/healthz", get(|| async move { Json(health_payload()) }))
         .with_state(state)

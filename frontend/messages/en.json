@@ -168,6 +168,7 @@
       "compactList": "Compact audit log list",
       "actions": {
         "user_create": "User Created",
+        "user_update": "User Updated",
         "user_role_change": "Role Changed",
         "user_status_change": "Status Changed",
         "user_password_reset": "Password Reset",
@@ -198,6 +199,7 @@
         "fields": {
           "role": "Role",
           "status": "Status",
+          "username": "Username",
           "name": "Name",
           "provider": "Provider",
           "adapter": "Adapter",
@@ -343,6 +345,8 @@
       "viewDetail": "View error detail: {message}",
       "last24h": "Errors (24h)",
       "sourceBackend": "Backend",
+      "sourceIos": "iOS App",
+      "sourceWeb": "Web Console",
       "sourceFrontend": "Frontend / Client",
       "levelDebug": "Debug",
       "levelInfo": "Info",

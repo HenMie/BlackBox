@@ -68,6 +68,55 @@ fn task_type(kind: SocialTaskKind) -> &'static str {
     }
 }
 
+pub(crate) fn social_generation_options(
+    generation: &ResolvedTaskGenerationConfig,
+) -> TextRuntimeGenerationOptions<'_> {
+    TextRuntimeGenerationOptions {
+        max_tokens: generation.max_tokens,
+        temperature: generation.temperature,
+        top_p: generation.top_p,
+        presence_penalty: generation.presence_penalty,
+        frequency_penalty: generation.frequency_penalty,
+        seed: generation.seed,
+        top_k: generation.top_k,
+        reasoning_budget: generation.reasoning_budget,
+        reasoning_enabled: generation.reasoning_enabled,
+        response_format: generation.response_format.as_ref(),
+        parallel_tool_calls: generation.parallel_tool_calls,
+        interleaved_field: None,
+        reasoning_effort: generation.reasoning_effort.as_deref(),
+        thinking_mode: &generation.thinking_mode,
+    }
+}
+
+pub(crate) fn social_usage_request(
+    user_id: Uuid,
+    kind: SocialTaskKind,
+    prompt: &str,
+    generation: ResolvedTaskGenerationConfig,
+) -> BackendTextGenerateRequest {
+    BackendTextGenerateRequest {
+        user_id,
+        conversation_id: None,
+        model_preset_id: Some(generation.model_preset_id),
+        task_type: task_type(kind).into(),
+        prompt: prompt.into(),
+        max_tokens: generation.max_tokens,
+        temperature: generation.temperature,
+        top_p: generation.top_p,
+        top_k: generation.top_k,
+        presence_penalty: generation.presence_penalty,
+        frequency_penalty: generation.frequency_penalty,
+        seed: generation.seed,
+        reasoning_budget: generation.reasoning_budget,
+        reasoning_enabled: generation.reasoning_enabled,
+        response_format: generation.response_format,
+        parallel_tool_calls: generation.parallel_tool_calls,
+        reasoning_effort: generation.reasoning_effort,
+        thinking_mode: generation.thinking_mode,
+    }
+}
+
 #[async_trait]
 impl SocialTextModel for GatewaySocialTextModel<'_> {
     async fn prepare(
@@ -106,22 +155,7 @@ impl SocialTextModel for GatewaySocialTextModel<'_> {
             model.resolved,
             prompt,
             &[],
-            TextRuntimeGenerationOptions {
-                max_tokens: generation.max_tokens,
-                temperature: generation.temperature,
-                top_p: generation.top_p,
-                presence_penalty: None,
-                frequency_penalty: None,
-                seed: None,
-                top_k: None,
-                reasoning_budget: None,
-                reasoning_enabled: None,
-                response_format: None,
-                parallel_tool_calls: None,
-                interleaved_field: None,
-                reasoning_effort: generation.reasoning_effort.as_deref(),
-                thinking_mode: &generation.thinking_mode,
-            },
+            social_generation_options(&generation),
         )
         .await
         .map_err(|_| ApiError::unavailable("Provider request did not return a confirmed result"))?;
@@ -142,26 +176,7 @@ impl SocialTextModel for GatewaySocialTextModel<'_> {
                 "Provider did not complete a nonempty response",
             ));
         }
-        let request = BackendTextGenerateRequest {
-            user_id: claim.user_id,
-            conversation_id: None,
-            model_preset_id: Some(generation.model_preset_id),
-            task_type: task_type(claim.task.kind).into(),
-            prompt: prompt.into(),
-            max_tokens: generation.max_tokens,
-            temperature: generation.temperature,
-            top_p: generation.top_p,
-            top_k: None,
-            presence_penalty: None,
-            frequency_penalty: None,
-            seed: None,
-            reasoning_budget: None,
-            reasoning_enabled: None,
-            response_format: None,
-            parallel_tool_calls: None,
-            reasoning_effort: generation.reasoning_effort,
-            thinking_mode: generation.thinking_mode,
-        };
+        let request = social_usage_request(claim.user_id, claim.task.kind, prompt, generation);
         let usage_model = BackendTextStreamModel {
             model_preset_id: stream.resolved.pricing.model_preset_id,
             provider: stream.resolved.provider,
@@ -514,4 +529,363 @@ async fn execute_claim(
         return Err(ApiError::internal("Task commit did not complete"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+    use axum::{
+        Json, Router,
+        extract::State,
+        http::{HeaderValue, header},
+        response::IntoResponse,
+        routing::post,
+    };
+    use blackbox_provider_gateway::{
+        AdapterKind, Pricing, ResolvedTextRuntime, TextRuntimePricing, TextRuntimeRequest,
+        TextRuntimeResolver, TextRuntimeServiceError,
+    };
+    use chrono::Utc;
+    use serde_json::{Value, json};
+    use sqlx::postgres::PgPoolOptions;
+    use tokio::sync::Mutex;
+    use uuid::Uuid;
+
+    use super::{
+        GatewaySocialTextModel, PreparedSocialModel, SocialTextModel, social_generation_options,
+        social_usage_request,
+    };
+    use crate::{
+        public_api::model_config::ResolvedTaskGenerationConfig,
+        social_tasks::{SocialGenerationTask, SocialTaskKind, SocialTaskStatus, TaskClaim},
+    };
+
+    struct UnusedResolver;
+
+    #[async_trait]
+    impl TextRuntimeResolver for UnusedResolver {
+        async fn resolve_for_preset(
+            &self,
+            _user_id: Uuid,
+            _task_type: &str,
+            _preset_id: Uuid,
+        ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
+            unreachable!("prepare is not invoked in generate tests")
+        }
+
+        async fn resolve_for_user_task(
+            &self,
+            _user_id: Uuid,
+            _task_type: &str,
+        ) -> Result<TextRuntimeRequest, TextRuntimeServiceError> {
+            unreachable!("prepare is not invoked in generate tests")
+        }
+    }
+
+    fn sample_claim(kind: SocialTaskKind) -> TaskClaim {
+        let now = Utc::now();
+        TaskClaim {
+            task: SocialGenerationTask {
+                id: Uuid::new_v4(),
+                kind,
+                character_id: Uuid::new_v4(),
+                status: SocialTaskStatus::Running,
+                target_date: None,
+                source_interaction_id: None,
+                result_id: None,
+                attempt: 1,
+                error_code: None,
+                error_message: None,
+                retryable: false,
+                created_at: now,
+                updated_at: now,
+            },
+            user_id: Uuid::new_v4(),
+            token: Uuid::new_v4(),
+            input: json!({}),
+        }
+    }
+
+    fn sample_pricing(model_preset_id: Uuid) -> TextRuntimePricing {
+        TextRuntimePricing {
+            model_preset_id,
+            pricing: Pricing {
+                input_price_per_million: 1.0,
+                cache_write_input_price_per_million: 0.0,
+                cache_read_input_price_per_million: 0.0,
+                output_price_per_million: 2.0,
+            },
+        }
+    }
+
+    fn lazy_dummy_pool() -> sqlx::PgPool {
+        PgPoolOptions::new()
+            .connect_lazy("postgres://blackbox:test@127.0.0.1:5432/blackbox")
+            .expect("lazy pool should construct")
+    }
+
+    #[test]
+    fn social_generation_options_and_usage_request_forward_all_extended_params() {
+        let preset_id = Uuid::new_v4();
+        let user_id = Uuid::new_v4();
+        let generation = ResolvedTaskGenerationConfig {
+            model_preset_id: preset_id,
+            temperature: Some(0.65),
+            top_p: Some(0.92),
+            top_k: Some(32),
+            presence_penalty: Some(0.4),
+            frequency_penalty: Some(-0.2),
+            seed: Some(987_654),
+            max_tokens: 1_024,
+            reasoning_effort: Some("medium".to_string()),
+            reasoning_budget: Some(2_048),
+            reasoning_enabled: Some(true),
+            response_format: Some(json!({"type": "json_object"})),
+            parallel_tool_calls: Some(false),
+            thinking_mode: "auto".to_string(),
+        };
+
+        let options = social_generation_options(&generation);
+        assert_eq!(options.max_tokens, 1_024);
+        assert_eq!(options.temperature, Some(0.65));
+        assert_eq!(options.top_p, Some(0.92));
+        assert_eq!(options.top_k, Some(32));
+        assert_eq!(options.presence_penalty, Some(0.4));
+        assert_eq!(options.frequency_penalty, Some(-0.2));
+        assert_eq!(options.seed, Some(987_654));
+        assert_eq!(options.reasoning_effort, Some("medium"));
+        assert_eq!(options.reasoning_budget, Some(2_048));
+        assert_eq!(options.reasoning_enabled, Some(true));
+        assert_eq!(
+            options.response_format,
+            Some(&json!({"type": "json_object"}))
+        );
+        assert_eq!(options.parallel_tool_calls, Some(false));
+        assert_eq!(options.thinking_mode, "auto");
+
+        let usage_request =
+            social_usage_request(user_id, SocialTaskKind::Diary, "write diary", generation);
+        assert_eq!(usage_request.user_id, user_id);
+        assert_eq!(usage_request.task_type, "diary");
+        assert_eq!(usage_request.top_k, Some(32));
+        assert_eq!(usage_request.presence_penalty, Some(0.4));
+        assert_eq!(usage_request.frequency_penalty, Some(-0.2));
+        assert_eq!(usage_request.seed, Some(987_654));
+        assert_eq!(usage_request.reasoning_budget, Some(2_048));
+        assert_eq!(usage_request.reasoning_enabled, Some(true));
+        assert_eq!(
+            usage_request.response_format,
+            Some(json!({"type": "json_object"}))
+        );
+        assert_eq!(usage_request.parallel_tool_calls, Some(false));
+    }
+
+    #[tokio::test]
+    async fn gateway_social_text_model_forwards_openai_extended_params_to_provider_request() {
+        let captured = Arc::new(Mutex::new(None::<Value>));
+        let app = Router::new()
+            .route(
+                "/v1/chat/completions",
+                post(
+                    |State(captured): State<Arc<Mutex<Option<Value>>>>, Json(body): Json<Value>| async move {
+                        *captured.lock().await = Some(body);
+                        let sse = concat!(
+                            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"海边的晚风很轻。\"},\"finish_reason\":null}]}\n\n",
+                            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":8,\"total_tokens\":20}}\n\n",
+                            "data: [DONE]\n\n"
+                        );
+                        (
+                            [(
+                                header::CONTENT_TYPE,
+                                HeaderValue::from_static("text/event-stream"),
+                            )],
+                            sse,
+                        )
+                            .into_response()
+                    },
+                ),
+            )
+            .with_state(captured.clone());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client build");
+        let pool = lazy_dummy_pool();
+        let resolver = UnusedResolver;
+        let model = GatewaySocialTextModel {
+            pool: &pool,
+            resolver: &resolver,
+            client: &client,
+            encryption_key: "",
+            openai_compat_litellm_enabled: false,
+        };
+        let preset_id = Uuid::new_v4();
+        let prepared = PreparedSocialModel {
+            resolved: ResolvedTextRuntime {
+                adapter_kind: AdapterKind::OpenAiCompat,
+                provider: "openai-compat".to_string(),
+                model: "o3-mini".to_string(),
+                base_url: Some(format!("http://{addr}/v1")),
+                api_key: "test-key".to_string(),
+                pricing: sample_pricing(preset_id),
+            },
+            generation: ResolvedTaskGenerationConfig {
+                model_preset_id: preset_id,
+                temperature: Some(0.7),
+                top_p: Some(0.85),
+                top_k: None,
+                presence_penalty: Some(0.35),
+                frequency_penalty: Some(-0.25),
+                seed: Some(777),
+                max_tokens: 512,
+                reasoning_effort: None,
+                reasoning_budget: None,
+                reasoning_enabled: Some(true),
+                response_format: Some(json!({"type": "json_object"})),
+                parallel_tool_calls: Some(false),
+                thinking_mode: "auto".to_string(),
+            },
+        };
+        let claim = sample_claim(SocialTaskKind::Diary);
+
+        let generated = model
+            .generate(&claim, prepared, "写一篇日记")
+            .await
+            .expect("gateway social generation should succeed");
+
+        server.abort();
+
+        assert_eq!(generated.content, "海边的晚风很轻。");
+        let payload = captured
+            .lock()
+            .await
+            .clone()
+            .expect("provider endpoint should receive request payload");
+        assert_eq!(payload["presence_penalty"], json!(0.35));
+        assert_eq!(payload["frequency_penalty"], json!(-0.25));
+        assert_eq!(payload["seed"], json!(777));
+        assert_eq!(payload["response_format"], json!({"type": "json_object"}));
+        assert_eq!(payload["parallel_tool_calls"], json!(false));
+        assert_eq!(payload["reasoning_effort"], json!("medium"));
+
+        let usage = generated.usage.expect("usage should be recorded");
+        assert_eq!(usage.effective_config["presence_penalty"], json!(0.35));
+        assert_eq!(usage.effective_config["frequency_penalty"], json!(-0.25));
+        assert_eq!(usage.effective_config["seed"], json!(777));
+        assert_eq!(usage.effective_config["reasoning_enabled"], json!(true));
+        assert_eq!(
+            usage.effective_config["response_format"],
+            json!({"type": "json_object"})
+        );
+        assert_eq!(usage.effective_config["parallel_tool_calls"], json!(false));
+    }
+
+    #[tokio::test]
+    async fn gateway_social_text_model_forwards_gemini_top_k_and_reasoning_budget() {
+        let captured = Arc::new(Mutex::new(None::<Value>));
+        let app = Router::new()
+            .route(
+                "/v1beta/models/{model_action}",
+                post(
+                    |State(captured): State<Arc<Mutex<Option<Value>>>>, Json(body): Json<Value>| async move {
+                        *captured.lock().await = Some(body);
+                        let sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"傍晚路过花店。\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":10,\"candidatesTokenCount\":6,\"totalTokenCount\":16}}\n\n";
+                        (
+                            [(
+                                header::CONTENT_TYPE,
+                                HeaderValue::from_static("text/event-stream"),
+                            )],
+                            sse,
+                        )
+                            .into_response()
+                    },
+                ),
+            )
+            .with_state(captured.clone());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client build");
+        let pool = lazy_dummy_pool();
+        let resolver = UnusedResolver;
+        let model = GatewaySocialTextModel {
+            pool: &pool,
+            resolver: &resolver,
+            client: &client,
+            encryption_key: "",
+            openai_compat_litellm_enabled: false,
+        };
+        let preset_id = Uuid::new_v4();
+        let prepared = PreparedSocialModel {
+            resolved: ResolvedTextRuntime {
+                adapter_kind: AdapterKind::Gemini,
+                provider: "gemini".to_string(),
+                model: "gemini-2.5-pro".to_string(),
+                base_url: Some(format!("http://{addr}/v1beta/models")),
+                api_key: "test-key".to_string(),
+                pricing: sample_pricing(preset_id),
+            },
+            generation: ResolvedTaskGenerationConfig {
+                model_preset_id: preset_id,
+                temperature: Some(0.6),
+                top_p: Some(0.9),
+                top_k: Some(40),
+                presence_penalty: None,
+                frequency_penalty: None,
+                seed: None,
+                max_tokens: 512,
+                reasoning_effort: None,
+                reasoning_budget: Some(1_024),
+                reasoning_enabled: Some(true),
+                response_format: None,
+                parallel_tool_calls: None,
+                thinking_mode: "auto".to_string(),
+            },
+        };
+        let claim = sample_claim(SocialTaskKind::Moment);
+
+        let generated = model
+            .generate(&claim, prepared, "发一条动态")
+            .await
+            .expect("gemini social generation should succeed");
+
+        server.abort();
+
+        assert_eq!(generated.content, "傍晚路过花店。");
+        let payload = captured
+            .lock()
+            .await
+            .clone()
+            .expect("gemini endpoint should receive request payload");
+        assert_eq!(payload["generationConfig"]["topK"], json!(40));
+        assert_eq!(
+            payload["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+            json!(1_024)
+        );
+
+        let usage = generated.usage.expect("usage should be recorded");
+        assert_eq!(usage.effective_config["top_k"], json!(40));
+        assert_eq!(usage.effective_config["reasoning_budget"], json!(1_024));
+        assert_eq!(usage.effective_config["reasoning_enabled"], json!(true));
+    }
 }
