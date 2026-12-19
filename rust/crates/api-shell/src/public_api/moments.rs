@@ -71,6 +71,8 @@ pub struct MomentResponse {
     pub character_id: Uuid,
     pub content: String,
     pub trigger_type: String,
+    /// Author of the moment: "user" when trigger_type == "user", otherwise "character".
+    pub author_type: String,
     pub published_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub media: Vec<MomentMediaResponse>,
@@ -116,6 +118,19 @@ pub struct MomentGenerateRequest {
     pub character_id: Uuid,
     #[serde(default = "default_moment_trigger_type")]
     pub trigger_type: String,
+}
+
+const MAX_USER_MOMENT_MEDIA: usize = 9;
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UserMomentCreateRequest {
+    pub character_id: Uuid,
+    pub content: String,
+    #[serde(default)]
+    pub media_asset_ids: Option<Vec<Uuid>>,
+    #[serde(default)]
+    pub user_profile_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -355,6 +370,62 @@ pub(crate) fn insert_moment_query() -> &'static str {
     "INSERT INTO ai_moments (id, user_id, character_id, content, trigger_type) \
      VALUES ($1, $2, $3, $4, $5) \
      RETURNING id, user_id, character_id, content, trigger_type, published_at, created_at, memory_sync_status, memory_operation_id, memory_sync_error"
+}
+
+fn author_type_for_trigger(trigger_type: &str) -> String {
+    if trigger_type == "user" {
+        "user".to_string()
+    } else {
+        "character".to_string()
+    }
+}
+
+fn normalize_and_validate_user_moment(
+    content: &str,
+    media_asset_ids: Option<&[Uuid]>,
+) -> Result<(String, Vec<Uuid>), ApiError> {
+    let trimmed = content.trim();
+    validate_comment_content(trimmed)?;
+    let mut unique_ids = Vec::new();
+    if let Some(ids) = media_asset_ids {
+        if ids.len() > MAX_USER_MOMENT_MEDIA {
+            return Err(ApiError::unprocessable(
+                "media_asset_ids must contain at most 9 items",
+            ));
+        }
+        for id in ids {
+            if !unique_ids.contains(id) {
+                unique_ids.push(*id);
+            }
+        }
+    }
+    Ok((trimmed.to_string(), unique_ids))
+}
+
+fn owned_character_query() -> &'static str {
+    "SELECT id FROM ai_characters WHERE id = $1 AND user_id = $2 LIMIT 1"
+}
+
+fn owned_media_assets_query() -> &'static str {
+    "SELECT id FROM media_assets WHERE user_id = $1 AND id = ANY($2)"
+}
+
+fn insert_moment_media_query() -> &'static str {
+    "INSERT INTO ai_moment_media (id, moment_id, media_asset_id, display_order) \
+     VALUES ($1, $2, $3, $4) \
+     RETURNING id, moment_id, media_asset_id, display_order"
+}
+
+fn delete_owned_moment_query() -> &'static str {
+    "DELETE FROM ai_moments WHERE id = $1 AND user_id = $2 RETURNING id"
+}
+
+fn delete_owned_interaction_query() -> &'static str {
+    "DELETE FROM ai_moment_interactions i \
+     USING ai_moments m \
+     WHERE i.id = $1 AND i.moment_id = $2 AND m.id = i.moment_id \
+       AND i.user_id = $3 AND m.user_id = $3 \
+     RETURNING i.id"
 }
 
 fn validate_comment_content(content: &str) -> Result<(), ApiError> {
@@ -606,24 +677,200 @@ fn enrich_moment_rows(
 
     moments
         .into_iter()
-        .map(|moment| MomentResponse {
-            id: moment.id,
-            user_id: moment.user_id,
-            character_id: moment.character_id,
-            content: moment.content,
-            trigger_type: moment.trigger_type,
-            published_at: moment.published_at,
-            created_at: moment.created_at,
-            media: media_map.remove(&moment.id).unwrap_or_default(),
-            interactions: interaction_map.remove(&moment.id).unwrap_or_default(),
-            like_count: *like_counts.get(&moment.id).unwrap_or(&0),
-            comment_count: *comment_counts.get(&moment.id).unwrap_or(&0),
-            user_liked: user_likes.contains(&moment.id),
-            memory_sync_status: moment.memory_sync_status,
-            memory_operation_id: moment.memory_operation_id,
-            memory_sync_error: moment.memory_sync_error,
+        .map(|moment| {
+            let author_type = author_type_for_trigger(&moment.trigger_type);
+            MomentResponse {
+                id: moment.id,
+                user_id: moment.user_id,
+                character_id: moment.character_id,
+                content: moment.content,
+                trigger_type: moment.trigger_type,
+                author_type,
+                published_at: moment.published_at,
+                created_at: moment.created_at,
+                media: media_map.remove(&moment.id).unwrap_or_default(),
+                interactions: interaction_map.remove(&moment.id).unwrap_or_default(),
+                like_count: *like_counts.get(&moment.id).unwrap_or(&0),
+                comment_count: *comment_counts.get(&moment.id).unwrap_or(&0),
+                user_liked: user_likes.contains(&moment.id),
+                memory_sync_status: moment.memory_sync_status,
+                memory_operation_id: moment.memory_operation_id,
+                memory_sync_error: moment.memory_sync_error,
+            }
         })
         .collect()
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/moments",
+    tag = "moments",
+    request_body = UserMomentCreateRequest,
+    responses(
+        (status = 201, description = "User-authored moment created", body = MomentResponse),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Character, user profile, or media asset not found", body = ErrorBody),
+        (status = 422, description = "Invalid content or media count", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn create_user_moment(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<UserMomentCreateRequest>,
+) -> Result<(StatusCode, Json<MomentResponse>), ApiError> {
+    let (content, media_ids) =
+        normalize_and_validate_user_moment(&body.content, body.media_asset_ids.as_deref())?;
+    let pool = db_pool(&state)?;
+    let character_exists = sqlx::query(owned_character_query())
+        .bind(body.character_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to validate character"))?
+        .is_some();
+    if !character_exists {
+        return Err(ApiError::not_found("Character not found"));
+    }
+    if let Some(profile_id) = body.user_profile_id {
+        let _ = get_owned_profile_username(pool, profile_id, user.id).await?;
+    }
+    if !media_ids.is_empty() {
+        let found_ids: Vec<Uuid> = sqlx::query_scalar(owned_media_assets_query())
+            .bind(user.id)
+            .bind(&media_ids)
+            .fetch_all(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to validate media assets"))?;
+        if found_ids.len() != media_ids.len() {
+            return Err(ApiError::not_found("Media asset not found"));
+        }
+    }
+
+    let moment_id = Uuid::new_v4();
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start moment creation"))?;
+    let moment_row = sqlx::query(insert_moment_query())
+        .bind(moment_id)
+        .bind(user.id)
+        .bind(body.character_id)
+        .bind(&content)
+        .bind("user")
+        .fetch_one(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to create moment"))?;
+    let mut media_rows = Vec::with_capacity(media_ids.len());
+    for (index, asset_id) in media_ids.iter().enumerate() {
+        let media_row = sqlx::query(insert_moment_media_query())
+            .bind(Uuid::new_v4())
+            .bind(moment_id)
+            .bind(*asset_id)
+            .bind(index as i32)
+            .fetch_one(tx.as_mut())
+            .await
+            .map_err(|_| ApiError::internal("Failed to attach moment media"))?;
+        media_rows.push(media_row_from_pg(media_row));
+    }
+    crate::social_memory::enqueue(
+        &mut tx,
+        user.id,
+        body.character_id,
+        SocialTaskKind::Moment,
+        moment_id,
+        Utc::now(),
+    )
+    .await?;
+    // Re-read the moment inside tx to reflect the updated memory_sync_status.
+    let updated_row = sqlx::query(
+        "SELECT id, user_id, character_id, content, trigger_type, published_at, created_at, \
+                memory_sync_status, memory_operation_id, memory_sync_error \
+         FROM ai_moments WHERE id = $1 AND user_id = $2",
+    )
+    .bind(moment_id)
+    .bind(user.id)
+    .fetch_one(tx.as_mut())
+    .await
+    .map_err(|_| ApiError::internal("Failed to load created moment"))?;
+    let _ = moment_row;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to commit moment creation"))?;
+
+    let response = enrich_moment_rows(
+        vec![moment_row_from_pg(updated_row)],
+        media_rows,
+        Vec::new(),
+        user.id,
+    )
+    .pop()
+    .ok_or_else(|| ApiError::internal("Failed to build created moment response"))?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/moments/{moment_id}",
+    tag = "moments",
+    params(("moment_id" = Uuid, Path, description = "Moment id")),
+    responses(
+        (status = 204, description = "Moment deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Moment not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn delete_moment(
+    Path(moment_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let deleted = sqlx::query(delete_owned_moment_query())
+        .bind(moment_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete moment"))?;
+    if deleted.is_none() {
+        return Err(ApiError::not_found("Moment not found"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/moments/{moment_id}/interactions/{interaction_id}",
+    tag = "moments",
+    params(
+        ("moment_id" = Uuid, Path, description = "Moment id"),
+        ("interaction_id" = Uuid, Path, description = "Interaction id"),
+    ),
+    responses(
+        (status = 204, description = "Interaction deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Moment or interaction not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn delete_moment_interaction(
+    Path((moment_id, interaction_id)): Path<(Uuid, Uuid)>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let deleted = sqlx::query(delete_owned_interaction_query())
+        .bind(interaction_id)
+        .bind(moment_id)
+        .bind(user.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete moment interaction"))?;
+    if deleted.is_none() {
+        return Err(ApiError::not_found("Moment interaction not found"));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -1836,5 +2083,116 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[test]
+    fn moments_author_type_maps_user_trigger_without_schema_migration() {
+        let mut user_moment = sample_moment("00000000-0000-0000-0000-000000001020");
+        user_moment.trigger_type = "user".to_string();
+        let char_moment = sample_moment("00000000-0000-0000-0000-000000001021");
+        let enriched = enrich_moment_rows(
+            vec![user_moment, char_moment],
+            Vec::new(),
+            Vec::new(),
+            sample_user().id,
+        );
+        assert_eq!(enriched[0].author_type, "user");
+        assert_eq!(enriched[1].author_type, "character");
+        assert_eq!(super::author_type_for_trigger("manual"), "character");
+        assert_eq!(super::author_type_for_trigger("user"), "user");
+    }
+
+    #[test]
+    fn user_moment_validation_trims_deduplicates_and_caps_media() {
+        let id1 = Uuid::new_v4();
+        let id2 = Uuid::new_v4();
+        let (text, ids) =
+            super::normalize_and_validate_user_moment("  你好呀  ", Some(&[id1, id2, id1]))
+                .expect("valid user moment should pass");
+        assert_eq!(text, "你好呀");
+        assert_eq!(ids, vec![id1, id2]);
+
+        let empty = super::normalize_and_validate_user_moment("   \n\t  ", None)
+            .expect_err("whitespace-only moment should fail");
+        assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let too_many: Vec<Uuid> = (0..10).map(|_| Uuid::new_v4()).collect();
+        let capped = super::normalize_and_validate_user_moment("photo dump", Some(&too_many))
+            .expect_err("more than 9 media assets should fail");
+        assert_eq!(capped.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            capped.detail,
+            "media_asset_ids must contain at most 9 items"
+        );
+    }
+
+    #[test]
+    fn user_moment_and_delete_queries_are_tenant_scoped() {
+        let media_check = super::owned_media_assets_query();
+        assert!(media_check.contains("FROM media_assets WHERE user_id = $1 AND id = ANY($2)"));
+
+        let delete_moment_sql = super::delete_owned_moment_query();
+        assert!(
+            delete_moment_sql.contains("DELETE FROM ai_moments WHERE id = $1 AND user_id = $2")
+        );
+
+        let delete_interaction_sql = super::delete_owned_interaction_query();
+        assert!(delete_interaction_sql.contains("DELETE FROM ai_moment_interactions i"));
+        assert!(delete_interaction_sql.contains("i.user_id = $3 AND m.user_id = $3"));
+        assert!(delete_interaction_sql.contains("i.moment_id = $2"));
+    }
+
+    #[tokio::test]
+    async fn create_user_moment_validates_before_db_pool() {
+        let err = super::create_user_moment(
+            State(AppState::test_stub()),
+            sample_user(),
+            Json(super::UserMomentCreateRequest {
+                character_id: Uuid::new_v4(),
+                content: "   ".to_string(),
+                media_asset_ids: None,
+                user_profile_id: None,
+            }),
+        )
+        .await
+        .expect_err("blank content should fail before db pool");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let err = super::create_user_moment(
+            State(AppState::test_stub()),
+            sample_user(),
+            Json(super::UserMomentCreateRequest {
+                character_id: Uuid::new_v4(),
+                content: "Hello".to_string(),
+                media_asset_ids: Some((0..10).map(|_| Uuid::new_v4()).collect()),
+                user_profile_id: None,
+            }),
+        )
+        .await
+        .expect_err("10 media assets should fail before db pool");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn delete_moment_and_interaction_reach_db_pool_boundary() {
+        let moment_err = super::delete_moment(
+            Path(Uuid::new_v4()),
+            State(AppState::test_stub()),
+            sample_user(),
+        )
+        .await
+        .expect_err("delete_moment should reach db pool");
+        assert_eq!(moment_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(moment_err.detail, "database pool not configured");
+
+        let interaction_err = super::delete_moment_interaction(
+            Path((Uuid::new_v4(), Uuid::new_v4())),
+            State(AppState::test_stub()),
+            sample_user(),
+        )
+        .await
+        .expect_err("delete_moment_interaction should reach db pool");
+        assert_eq!(interaction_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(interaction_err.detail, "database pool not configured");
     }
 }

@@ -466,6 +466,69 @@ final class DiaryMemorySyncTests: XCTestCase {
         XCTAssertNotNil(detail.retryErrorMessage)
         XCTAssertEqual(store.entries.first?.memorySyncStatus, "failed")
     }
+
+    func testSearchQueryForwardsQParameterAndOmitsWhenBlank() async throws {
+        let capture = DiaryRequestCapture()
+        StubURLProtocol.handler = { @Sendable request in
+            capture.record(request)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type":"application/json"])!, Data("{\"entries\":[],\"total\":0}".utf8))
+        }
+        let store = DiaryStore(
+            client: makeClient(),
+            characterId: characterId,
+            diaryEnabled: true,
+            timeZone: TimeZone(identifier: "UTC")!,
+            now: { ISO8601DateFormatter().date(from: "2026-12-19T12:00:00Z")! },
+            onSessionExpired: {}
+        )
+        await store.load()
+        XCTAssertNil(capture.q)
+
+        await store.setSearchQuery("  海边  ")
+        XCTAssertEqual(store.searchQuery, "海边")
+        XCTAssertEqual(capture.q, "海边")
+
+        await store.setSearchQuery("   ")
+        XCTAssertEqual(store.searchQuery, "")
+        XCTAssertNil(capture.q)
+    }
+
+    func testMonthPositionAndWriteDateRangeGuardFutureDates() async throws {
+        let fixedNow = ISO8601DateFormatter().date(from: "2026-12-19T12:00:00Z")!
+        stubListFailed(retryStatus: 409, retryBody: "{}")
+        let store = DiaryStore(
+            client: makeClient(),
+            characterId: characterId,
+            diaryEnabled: true,
+            timeZone: TimeZone(identifier: "UTC")!,
+            now: { fixedNow },
+            onSessionExpired: {}
+        )
+        XCTAssertEqual(store.monthPosition, .current)
+        XCTAssertTrue(store.isViewingCurrentMonth)
+
+        await store.moveMonth(-1)
+        XCTAssertEqual(store.monthPosition, .past)
+        XCTAssertFalse(store.isViewingCurrentMonth)
+        XCTAssertEqual(
+            CalendarStore.dateString(for: store.defaultWriteDate(), timeZone: TimeZone(identifier: "UTC")!),
+            "2026-11-30"
+        )
+        XCTAssertLessThanOrEqual(store.writeDateRange().upperBound, fixedNow)
+
+        await store.moveMonth(2)
+        XCTAssertEqual(store.monthPosition, .future)
+    }
+
+    func testRemoveEntryDeletesLocally() async throws {
+        stubListFailed(retryStatus: 409, retryBody: "{}")
+        let store = makeStore(client: makeClient())
+        await store.load()
+        XCTAssertEqual(store.entries.count, 1)
+        store.removeEntry(id: entryId)
+        XCTAssertTrue(store.entries.isEmpty)
+    }
 }
 
 private actor DiaryMonthGate {
@@ -573,13 +636,21 @@ nonisolated private final class DiaryRequestCapture: @unchecked Sendable {
     private let lock = NSLock()
     private var value: String?
     private var fromValue: String?
+    private var qValue: String?
     private var recordedPaths: [String] = []
     func record(_ request: URLRequest) {
         lock.lock()
         defer { lock.unlock() }
-        value = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "to" }?.value
-        fromValue = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "from" }?.value
+        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+        value = items?.first { $0.name == "to" }?.value
+        fromValue = items?.first { $0.name == "from" }?.value
+        qValue = items?.first { $0.name == "q" }?.value
         recordedPaths.append(request.url!.path)
+    }
+    var q: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return qValue
     }
     var paths: [String] {
         lock.lock()

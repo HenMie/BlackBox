@@ -581,6 +581,7 @@ public struct BlackBoxClient: Sendable {
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -608,17 +609,53 @@ public struct BlackBoxClient: Sendable {
 
     // MARK: - Diary
 
-    /// 日记区间列表，from/to 为 YYYY-MM-DD 闭区间。
+    /// 日记区间列表，from/to 为 YYYY-MM-DD 闭区间；可选 q 为大小写不敏感关键词筛选。
     public func listDiaryEntries(
         characterId: String,
         from: String,
-        to: String
+        to: String,
+        q: String? = nil
     ) async throws -> Components.Schemas.DiaryListResponse {
-        let output = try await client.listDiaryEntries(.init(query: .init(characterId: characterId, from: from, to: to)))
+        let trimmedQuery = q?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let queryParam = (trimmedQuery?.isEmpty == false) ? trimmedQuery : nil
+        let output = try await client.listDiaryEntries(.init(query: .init(characterId: characterId, from: from, to: to, q: queryParam)))
         switch output {
         case let .ok(ok): return try ok.body.json
         case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除指定日记条目（204 No Content）。
+    public func deleteDiaryEntry(entryId: String) async throws {
+        let output = try await client.deleteDiaryEntry(.init(path: .init(entryId: entryId)))
+        switch output {
+        case .noContent: return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 强制重新生成指定日期的日记（force = true，替换旧条目）。
+    @discardableResult
+    public func regenerateDiary(
+        characterId: String,
+        date: String,
+        idempotencyKey: String = IdempotencyKey.make()
+    ) async throws -> Components.Schemas.SocialGenerationTask {
+        let output = try await client.generateDiary(.init(
+            headers: .init(idempotencyKey: idempotencyKey),
+            body: .json(.init(characterId: characterId, force: true, targetDate: date))
+        ))
+        switch output {
+        case let .accepted(response): return try response.body.json
+        case let .badRequest(response): throw Self.mapError(try response.body.json, statusCode: 400)
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .conflict(response): throw Self.mapError(try response.body.json, statusCode: 409)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
         }
     }
@@ -1817,6 +1854,55 @@ public struct BlackBoxClient: Sendable {
         let output = try await client.listInteractions(.init(path: .init(momentId: momentId)))
         switch output {
         case let .ok(ok): return try ok.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 用户主动发一条双向动态（支持最多 9 张已上传图片）。
+    @discardableResult
+    public func createUserMoment(
+        characterId: String,
+        content: String,
+        mediaAssetIds: [String]? = nil,
+        userProfileId: String? = nil
+    ) async throws -> Components.Schemas.MomentResponse {
+        let output = try await client.createUserMoment(.init(
+            body: .json(.init(
+                characterId: characterId,
+                content: content,
+                mediaAssetIds: mediaAssetIds,
+                userProfileId: userProfileId
+            ))
+        ))
+        switch output {
+        case let .created(created): return try created.body.json
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .unprocessableContent(response): throw Self.mapError(try response.body.json, statusCode: 422)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除指定动态（204 No Content，级联删除媒体与互动）。
+    public func deleteMoment(momentId: String) async throws {
+        let output = try await client.deleteMoment(.init(path: .init(momentId: momentId)))
+        switch output {
+        case .noContent: return
+        case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
+        case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
+        case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)
+        }
+    }
+
+    /// 删除指定动态互动/评论（204 No Content）。
+    public func deleteMomentInteraction(momentId: String, interactionId: String) async throws {
+        let output = try await client.deleteMomentInteraction(.init(
+            path: .init(momentId: momentId, interactionId: interactionId)
+        ))
+        switch output {
+        case .noContent: return
         case let .unauthorized(response): throw Self.mapError(try response.body.json, statusCode: 401)
         case let .notFound(response): throw Self.mapError(try response.body.json, statusCode: 404)
         case let .undocumented(statusCode, payload): throw try await Self.mapUndocumented(statusCode: statusCode, payload: payload)

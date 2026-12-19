@@ -46,6 +46,8 @@ pub struct DiaryListQuery {
     pub from_date: NaiveDate,
     #[serde(rename = "to")]
     pub to_date: NaiveDate,
+    #[serde(default)]
+    pub q: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -65,6 +67,9 @@ pub struct DiaryRecentQuery {
 pub struct DiaryGenerateRequest {
     pub character_id: Uuid,
     pub target_date: NaiveDate,
+    /// When true, replaces an existing entry for this date instead of reusing it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<bool>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -131,6 +136,69 @@ fn validate_diary_list_range(from_date: NaiveDate, to_date: NaiveDate) -> Result
         return Err(ApiError::bad_request("'from' must be <= 'to'"));
     }
     Ok(())
+}
+
+fn validate_diary_target_date_with_buffer(
+    target_date: NaiveDate,
+    utc_today: NaiveDate,
+) -> Result<(), ApiError> {
+    let max_allowed = utc_today
+        .succ_opt()
+        .ok_or_else(|| ApiError::unprocessable("Invalid target_date"))?;
+    if target_date > max_allowed {
+        return Err(ApiError::unprocessable(
+            "Cannot generate diary for a future date",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_diary_target_date_strict(
+    target_date: NaiveDate,
+    user_today: NaiveDate,
+) -> Result<(), ApiError> {
+    if target_date > user_today {
+        return Err(ApiError::unprocessable(
+            "Cannot generate diary for a future date",
+        ));
+    }
+    Ok(())
+}
+
+fn escape_like_pattern(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let mut out = String::with_capacity(trimmed.len() + 2);
+    out.push('%');
+    for ch in trimmed.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push('%');
+    out
+}
+
+fn normalize_diary_search_pattern(q: Option<&str>) -> Option<String> {
+    q.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(escape_like_pattern)
+}
+
+fn diary_business_key(
+    character_id: Uuid,
+    target_date: NaiveDate,
+    force: bool,
+    idempotency_key: &str,
+) -> String {
+    if force {
+        format!("{character_id}:{target_date}:force:{idempotency_key}")
+    } else {
+        format!("{character_id}:{target_date}")
+    }
 }
 
 fn validate_diary_month(year: i32, month: u32) -> Result<(), ApiError> {
@@ -210,6 +278,43 @@ fn diary_entries_range_query() -> &'static str {
      FROM ai_diary_entries \
      WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
      ORDER BY entry_date DESC"
+}
+
+fn diary_entries_search_query() -> &'static str {
+    "SELECT id, user_id, character_id, entry_date, content, scope, created_at, \
+            memory_sync_status, memory_operation_id, memory_sync_error \
+     FROM ai_diary_entries \
+     WHERE user_id = $1 AND character_id = $2 AND entry_date >= $3 AND entry_date <= $4 \
+       AND content ILIKE $5 ESCAPE '\\' \
+     ORDER BY entry_date DESC"
+}
+
+fn delete_owned_diary_query() -> &'static str {
+    "DELETE FROM ai_diary_entries WHERE id = $1 AND user_id = $2 RETURNING character_id, entry_date"
+}
+
+fn delete_finished_diary_tasks_query() -> &'static str {
+    "DELETE FROM async_jobs j \
+     USING social_generation_tasks t \
+     WHERE t.job_id = j.id \
+       AND j.user_id = $1 \
+       AND t.character_id = $2 \
+       AND t.kind = 'diary' \
+       AND t.target_date = $3 \
+       AND j.status NOT IN ('queued', 'running')"
+}
+
+pub(crate) fn upsert_diary_entry_query() -> &'static str {
+    "INSERT INTO ai_diary_entries \
+     (id, user_id, character_id, entry_date, content, scope, memory_sync_status, memory_operation_id, memory_sync_error) \
+     VALUES ($1, $2, $3, $4, $5, 'diary', 'pending', NULL, NULL) \
+     ON CONFLICT (user_id, character_id, entry_date) DO UPDATE \
+     SET content = EXCLUDED.content, \
+         memory_sync_status = 'pending', \
+         memory_operation_id = NULL, \
+         memory_sync_error = NULL \
+     RETURNING id, user_id, character_id, entry_date, content, scope, created_at, \
+               memory_sync_status, memory_operation_id, memory_sync_error"
 }
 
 fn diary_dates_query() -> &'static str {
@@ -665,6 +770,7 @@ pub async fn get_diary_by_date(
         ("character_id" = Uuid, Query, description = "Character id"),
         ("from" = NaiveDate, Query, description = "Range start date (YYYY-MM-DD, inclusive)"),
         ("to" = NaiveDate, Query, description = "Range end date (YYYY-MM-DD, inclusive)"),
+        ("q" = Option<String>, Query, description = "Optional case-insensitive keyword filter"),
     ),
     responses(
         (status = 200, description = "Diary entries in the date range, newest first", body = DiaryListResponse),
@@ -681,14 +787,25 @@ pub async fn list_diary_entries(
     validate_diary_list_range(query.from_date, query.to_date)?;
     let pool = db_pool(&state)?;
     refresh_diary_sync_statuses(&state, pool, user.id, query.character_id).await?;
-    let rows = sqlx::query(diary_entries_range_query())
-        .bind(user.id)
-        .bind(query.character_id)
-        .bind(query.from_date)
-        .bind(query.to_date)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| ApiError::internal("Failed to list diary entries"))?;
+    let rows = if let Some(pattern) = normalize_diary_search_pattern(query.q.as_deref()) {
+        sqlx::query(diary_entries_search_query())
+            .bind(user.id)
+            .bind(query.character_id)
+            .bind(query.from_date)
+            .bind(query.to_date)
+            .bind(pattern)
+            .fetch_all(pool)
+            .await
+    } else {
+        sqlx::query(diary_entries_range_query())
+            .bind(user.id)
+            .bind(query.character_id)
+            .bind(query.from_date)
+            .bind(query.to_date)
+            .fetch_all(pool)
+            .await
+    }
+    .map_err(|_| ApiError::internal("Failed to list diary entries"))?;
     let entries: Vec<DiaryEntryResponse> = rows
         .into_iter()
         .map(row_to_diary_entry)
@@ -780,6 +897,64 @@ pub async fn list_diary_dates(
 }
 
 #[utoipa::path(
+    delete,
+    path = "/api/v1/diary/{entry_id}",
+    tag = "diary",
+    params(
+        ("entry_id" = Uuid, Path, description = "Diary entry id"),
+    ),
+    responses(
+        (status = 204, description = "Diary entry deleted"),
+        (status = 401, description = "Missing or invalid access token", body = ErrorBody),
+        (status = 404, description = "Diary entry not found", body = ErrorBody),
+    ),
+    security(("bearer_auth" = []))
+)]
+pub async fn delete_diary_entry(
+    Path(entry_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start diary deletion"))?;
+    let deleted = sqlx::query(delete_owned_diary_query())
+        .bind(entry_id)
+        .bind(user.id)
+        .fetch_optional(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete diary entry"))?
+        .ok_or_else(|| ApiError::not_found("Diary entry not found"))?;
+    let character_id: Uuid = deleted.get("character_id");
+    let entry_date: NaiveDate = deleted.get("entry_date");
+    sqlx::query(delete_finished_diary_tasks_query())
+        .bind(user.id)
+        .bind(character_id)
+        .bind(entry_date)
+        .execute(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to clean up diary generation history"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to commit diary deletion"))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn resolve_user_today(pool: &PgPool, timezone: &str) -> NaiveDate {
+    let local = sqlx::query_scalar::<_, String>(
+        "SELECT to_char(CURRENT_TIMESTAMP AT TIME ZONE $1, 'YYYY-MM-DD')",
+    )
+    .bind(timezone)
+    .fetch_one(pool)
+    .await
+    .ok()
+    .and_then(|value| NaiveDate::parse_from_str(&value, "%Y-%m-%d").ok());
+    local.unwrap_or_else(|| Utc::now().date_naive())
+}
+
+#[utoipa::path(
     post,
     path = "/api/v1/diary/generate",
     tag = "diary",
@@ -790,7 +965,8 @@ pub async fn list_diary_dates(
         (status = 400, description = "Missing or invalid idempotency key", body = ErrorBody),
         (status = 401, description = "Missing or invalid access token", body = ErrorBody),
         (status = 404, description = "Character not found", body = ErrorBody),
-        (status = 409, description = "Idempotency key parameter conflict", body = ErrorBody),
+        (status = 409, description = "Idempotency key parameter conflict or generation already in progress", body = ErrorBody),
+        (status = 422, description = "Cannot generate diary for a future date", body = ErrorBody),
     ),
     security(("bearer_auth" = []))
 )]
@@ -801,15 +977,63 @@ pub async fn generate_diary(
     Json(body): Json<DiaryGenerateRequest>,
 ) -> Result<(StatusCode, Json<SocialGenerationTask>), ApiError> {
     let key = idempotency::required_key(&headers)?;
+    validate_diary_target_date_with_buffer(body.target_date, Utc::now().date_naive())?;
     let pool = db_pool(&state)?;
+    let user_today = resolve_user_today(pool, &user.timezone).await;
+    validate_diary_target_date_strict(body.target_date, user_today)?;
+    let force = body.force.unwrap_or(false);
     let mut tx = pool.begin().await?;
+    if force {
+        // Acquire the same advisory lock as submit_task so the in-progress check
+        // and idempotency check are serialized against concurrent submissions.
+        crate::social_tasks::lock_social_submit(&mut tx, user.id, SocialTaskKind::Diary).await?;
+        let already_submitted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM social_generation_requests \
+             WHERE user_id = $1 AND kind = 'diary' AND idempotency_key = $2)",
+        )
+        .bind(user.id)
+        .bind(&key)
+        .fetch_one(tx.as_mut())
+        .await
+        .map_err(|_| ApiError::internal("Failed to check diary request idempotency"))?;
+        if !already_submitted {
+            let owned: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2)",
+            )
+            .bind(body.character_id)
+            .bind(user.id)
+            .fetch_one(tx.as_mut())
+            .await
+            .map_err(|_| ApiError::internal("Failed to validate character"))?;
+            if !owned {
+                return Err(ApiError::not_found("Character not found"));
+            }
+            let in_progress: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM async_jobs j \
+                 JOIN social_generation_tasks t ON t.job_id = j.id \
+                 WHERE j.user_id = $1 AND t.character_id = $2 AND t.kind = 'diary' \
+                   AND t.target_date = $3 AND j.status IN ('queued', 'running'))",
+            )
+            .bind(user.id)
+            .bind(body.character_id)
+            .bind(body.target_date)
+            .fetch_one(tx.as_mut())
+            .await
+            .map_err(|_| ApiError::internal("Failed to check active diary generation"))?;
+            if in_progress {
+                return Err(ApiError::conflict(
+                    "A diary generation task is already in progress for this date",
+                ));
+            }
+        }
+    }
     let task = submit_task(
         &mut tx,
         &SubmitSocialTask {
             user_id: user.id,
             character_id: body.character_id,
             kind: SocialTaskKind::Diary,
-            business_key: format!("{}:{}", body.character_id, body.target_date),
+            business_key: diary_business_key(body.character_id, body.target_date, force, &key),
             target_date: Some(body.target_date),
             source_interaction_id: None,
             input: serde_json::to_value(&body)
@@ -1068,6 +1292,7 @@ mod tests {
                 character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000913")
                     .expect("uuid should parse"),
                 target_date: NaiveDate::from_ymd_opt(2026, 2, 9).expect("valid date"),
+                force: None,
             }),
         )
         .await
@@ -1123,6 +1348,7 @@ mod tests {
                     .expect("uuid should parse"),
                 from_date: NaiveDate::from_ymd_opt(2026, 2, 1).expect("valid date"),
                 to_date: NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date"),
+                q: None,
             }),
             State(AppState::test_stub()),
             sample_user(),
@@ -1615,5 +1841,110 @@ mod tests {
         assert_eq!(err.detail, "Memory sync has nothing to retry");
         assert!(requests.lock().expect("requests lock").is_empty());
         cleanup_memory_test_user(&pool, user_id).await;
+    }
+
+    #[test]
+    fn diary_search_escapes_sql_wildcards_and_ignores_blank_queries() {
+        assert_eq!(super::normalize_diary_search_pattern(None), None);
+        assert_eq!(super::normalize_diary_search_pattern(Some("   \t ")), None);
+        assert_eq!(
+            super::normalize_diary_search_pattern(Some(" 50%_off\\now ")),
+            Some(r"%50\%\_off\\now%".to_string())
+        );
+        let sql = super::diary_entries_search_query();
+        assert!(sql.contains("content ILIKE $5 ESCAPE '\\'"));
+        assert!(sql.contains("WHERE user_id = $1 AND character_id = $2"));
+    }
+
+    #[test]
+    fn diary_delete_queries_are_owner_scoped() {
+        let delete_sql = super::delete_owned_diary_query();
+        assert!(delete_sql.contains("DELETE FROM ai_diary_entries WHERE id = $1 AND user_id = $2"));
+
+        let cleanup_sql = super::delete_finished_diary_tasks_query();
+        assert!(cleanup_sql.contains("DELETE FROM async_jobs j"));
+        assert!(cleanup_sql.contains("j.user_id = $1"));
+        assert!(cleanup_sql.contains("t.character_id = $2"));
+        assert!(cleanup_sql.contains("j.status NOT IN ('queued', 'running')"));
+    }
+
+    #[test]
+    fn diary_future_date_guard_uses_utc_buffer_pre_db_and_strict_user_local_post_db() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 19).expect("valid date");
+        let tomorrow = today.succ_opt().unwrap();
+        let two_days_ahead = today + chrono::Duration::days(2);
+
+        // Pre-DB UTC check allows +1 day for UTC+14 timezone offset only.
+        super::validate_diary_target_date_with_buffer(today, today).expect("today allowed");
+        super::validate_diary_target_date_with_buffer(tomorrow, today)
+            .expect("+1 day timezone buffer allowed pre-DB");
+        let buf_err = super::validate_diary_target_date_with_buffer(two_days_ahead, today)
+            .expect_err("future date beyond buffer rejected");
+        assert_eq!(buf_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // Post-DB user-local check rejects tomorrow strictly.
+        super::validate_diary_target_date_strict(today, today).expect("user today allowed");
+        let strict_err = super::validate_diary_target_date_strict(tomorrow, today)
+            .expect_err("tomorrow in user timezone rejected");
+        assert_eq!(strict_err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(strict_err.detail, "Cannot generate diary for a future date");
+    }
+
+    #[test]
+    fn diary_upsert_query_atomically_replaces_existing_entry_without_pre_delete() {
+        let sql = super::upsert_diary_entry_query();
+        assert!(sql.contains("INSERT INTO ai_diary_entries"));
+        assert!(sql.contains("ON CONFLICT (user_id, character_id, entry_date) DO UPDATE"));
+        assert!(sql.contains("SET content = EXCLUDED.content"));
+        assert!(sql.contains("memory_sync_status = 'pending'"));
+        assert!(sql.contains("RETURNING id, user_id, character_id, entry_date"));
+    }
+
+    #[test]
+    fn diary_force_business_key_is_distinct_from_standard_key() {
+        let character_id = Uuid::new_v4();
+        let date = NaiveDate::from_ymd_opt(2026, 12, 1).expect("valid date");
+        assert_eq!(
+            super::diary_business_key(character_id, date, false, "k1"),
+            format!("{character_id}:2026-12-01")
+        );
+        assert_eq!(
+            super::diary_business_key(character_id, date, true, "k1"),
+            format!("{character_id}:2026-12-01:force:k1")
+        );
+    }
+
+    #[tokio::test]
+    async fn generate_diary_rejects_future_date_before_db_pool() {
+        let future = Utc::now().date_naive() + chrono::Duration::days(3);
+        let err = generate_diary(
+            State(AppState::test_stub()),
+            sample_user(),
+            axum::http::HeaderMap::from_iter([(
+                axum::http::HeaderName::from_static("idempotency-key"),
+                axum::http::HeaderValue::from_static("diary-future-test"),
+            )]),
+            Json(DiaryGenerateRequest {
+                character_id: Uuid::new_v4(),
+                target_date: future,
+                force: Some(false),
+            }),
+        )
+        .await
+        .expect_err("future date must fail with 422 before db pool");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn delete_diary_entry_reaches_db_pool_boundary() {
+        let err = super::delete_diary_entry(
+            Path(Uuid::new_v4()),
+            State(AppState::test_stub()),
+            sample_user(),
+        )
+        .await
+        .expect_err("delete_diary_entry should reach db pool");
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 }

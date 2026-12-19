@@ -50,6 +50,8 @@ struct MomentCardView: View {
     /// 伙伴资料(混合流经 store 名册解析;nil 防御降级"伙伴")。
     let character: CharacterSummary?
     let showsIdentityUI: Bool
+    var userDisplayName: String = "我"
+    var userAvatarUrl: String? = nil
     var isLiking = false
     let onLike: () async -> Void
     var draftStore: MomentCommentDraftStore?
@@ -63,13 +65,19 @@ struct MomentCardView: View {
     var onRetryMemory: () async -> Void = {}
     var onRefreshMemory: () -> Void = {}
     var onOpenCharacter: (() -> Void)? = nil
+    var onDeleteMoment: (() async -> Void)? = nil
+    var onDeleteComment: ((String) async -> Void)? = nil
+    var onTapMedia: ((ChatMessage.ImageRef) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AvatarImageStore.self) private var avatarImages
     @State private var showComposer = false
     @State private var showAllComments = false
     @State private var contentExpanded = false
     @State private var contentWidth: CGFloat = 0
     @State private var likeFeedbackCount = 0
+    @State private var showDeleteMomentConfirm = false
+    @State private var deletingCommentId: String?
     @FocusState private var draftFocused: Bool
 
     private var hasPendingDraftOrError: Bool {
@@ -121,6 +129,9 @@ struct MomentCardView: View {
                 .buttonStyle(.plain)
                 .accessibilityValue(contentExpanded ? "已展开" : "已收起")
             }
+            if !card.media.isEmpty {
+                mediaGrid
+            }
             Text(MomentTimeText.string(for: card.publishedAt))
                 .font(.bbCaption)
                 .monospacedDigit()
@@ -142,6 +153,28 @@ struct MomentCardView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: shouldShowComposer)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showAllComments)
         .sensoryFeedback(.impact(flexibility: .soft), trigger: likeFeedbackCount)
+        .alert("删除这条动态？", isPresented: $showDeleteMomentConfirm) {
+            Button("删除", role: .destructive) {
+                if let onDeleteMoment {
+                    Task { await onDeleteMoment() }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("删除后，这张动态和它的评论都会一并移除")
+        }
+        .alert("删除这条评论？", isPresented: Binding(
+            get: { deletingCommentId != nil },
+            set: { if !$0 { deletingCommentId = nil } }
+        )) {
+            Button("删除", role: .destructive) {
+                if let commentId = deletingCommentId, let onDeleteComment {
+                    deletingCommentId = nil
+                    Task { await onDeleteComment(commentId) }
+                }
+            }
+            Button("取消", role: .cancel) { deletingCommentId = nil }
+        }
     }
 
     // MARK: - 头部
@@ -157,18 +190,63 @@ struct MomentCardView: View {
 
     @ViewBuilder
     private var header: some View {
-        if let onOpenCharacter {
-            Button(action: onOpenCharacter) {
-                headerContent
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("查看伙伴主页")
-        } else {
-            headerContent
+        HStack(alignment: .center, spacing: 8) {
+            if card.authorType == .user {
+                userHeaderContent
+                    .accessibilityElement(children: .combine)
+            } else if let onOpenCharacter {
+                Button(action: onOpenCharacter) {
+                    headerContent
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
+                .accessibilityHint("查看伙伴主页")
+            } else {
+                headerContent
+                    .accessibilityElement(children: .combine)
+            }
+            Spacer(minLength: 0)
+            if card.authorType == .user, onDeleteMoment != nil {
+                Menu {
+                    Button(role: .destructive) {
+                        showDeleteMomentConfirm = true
+                    } label: {
+                        Label("删除动态", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body)
+                        .foregroundStyle(Color.bbSubtext)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("更多动态操作")
+            }
+        }
+    }
+
+    private var userHeaderContent: some View {
+        HStack(alignment: .center, spacing: 10) {
+            CharacterAvatarView(
+                name: userDisplayName,
+                avatarUrl: userAvatarUrl,
+                size: 40
+            )
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(userDisplayName)
+                    .font(.bbListTitle)
+                    .foregroundStyle(Color.bbInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("分享给 \(character?.name ?? "伙伴")")
+                    .font(.caption2)
+                    .foregroundStyle(Color.bbSubtext)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.bbSeparator.opacity(0.45), in: Capsule())
+            }
         }
     }
 
@@ -184,8 +262,83 @@ struct MomentCardView: View {
                 .font(.bbListTitle)
                 .foregroundStyle(Color.bbInk)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer()
         }
+    }
+
+    // MARK: - 附图网格
+
+    @ViewBuilder
+    private var mediaGrid: some View {
+        if card.media.count == 1, let single = card.media.first {
+            momentImageTile(single, isSingle: true)
+                .frame(maxWidth: 260, alignment: .leading)
+        } else {
+            let columnCount = (card.media.count == 2 || card.media.count == 4) ? 2 : 3
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: columnCount)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(card.media) { item in
+                    momentImageTile(item, isSingle: false)
+                }
+            }
+        }
+    }
+
+    private func momentImageTile(_ item: MomentMediaItem, isSingle: Bool) -> some View {
+        let loaded = avatarImages.image(forMediaId: item.mediaAssetId)
+        let failed = avatarImages.failure(forMediaId: item.mediaAssetId) != nil
+        let ref = ChatMessage.ImageRef(url: "/api/v1/media/\(item.mediaAssetId)", mediaId: item.mediaAssetId)
+        return Button {
+            if failed {
+                avatarImages.retry(mediaId: item.mediaAssetId)
+            } else {
+                onTapMedia?(ref)
+            }
+        } label: {
+            Group {
+                if let loaded {
+                    if isSingle {
+                        Image(uiImage: loaded)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 260, maxHeight: 280)
+                    } else {
+                        Image(uiImage: loaded)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(minWidth: 0, maxWidth: .infinity)
+                            .aspectRatio(1, contentMode: .fill)
+                    }
+                } else if failed {
+                    VStack(spacing: 4) {
+                        Image(systemName: "photo.badge.exclamationmark")
+                            .foregroundStyle(Color.bbSubtext)
+                        Text("点击重试")
+                            .font(.caption2)
+                            .foregroundStyle(Color.bbSubtext)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: isSingle ? 160 : 88)
+                    .aspectRatio(isSingle ? 4 / 3 : 1, contentMode: .fit)
+                    .background(Color.bbSeparator.opacity(0.28))
+                } else {
+                    ZStack {
+                        Color.bbSeparator.opacity(0.25)
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: isSingle ? 160 : 88)
+                    .aspectRatio(isSingle ? 4 / 3 : 1, contentMode: .fit)
+                }
+            }
+            .clipShape(ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true))
+            .overlay {
+                ConcentricRectangle(corners: .concentric(minimum: 8), isUniform: true)
+                    .stroke(Color.bbSeparator, lineWidth: 0.5)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(failed ? "照片加载失败，点按重试" : "查看动态照片")
     }
 
     // MARK: - 互动行
@@ -194,6 +347,9 @@ struct MomentCardView: View {
     /// 进行中、已关闭、失败、待确认及重试路径保持显式可见。
     private var shouldShowMemoryStatus: Bool {
         if memoryError != nil || card.memorySyncError != nil { return true }
+        if card.authorType == .user {
+            return card.memorySyncStatus == "failed"
+        }
         return card.memorySyncStatus != "completed"
     }
 
@@ -371,6 +527,15 @@ struct MomentCardView: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .contextMenu {
+            if !comment.isFromCharacter, onDeleteComment != nil {
+                Button(role: .destructive) {
+                    deletingCommentId = comment.id
+                } label: {
+                    Label("删除评论", systemImage: "trash")
+                }
+            }
+        }
     }
 
     private func replyStatus(_ id: String) -> some View {

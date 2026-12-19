@@ -11,6 +11,13 @@ protocol MomentsTransporting: Sendable {
     func retrySocialTask(id: String) async throws -> Components.Schemas.SocialGenerationTask
     func moment(id: String) async throws -> Components.Schemas.MomentResponse
     func retryMomentMemorySync(momentId: String) async throws -> Components.Schemas.MomentResponse
+    func deleteMoment(momentId: String) async throws
+    func deleteMomentInteraction(momentId: String, interactionId: String) async throws
+}
+
+extension MomentsTransporting {
+    func deleteMoment(momentId: String) async throws {}
+    func deleteMomentInteraction(momentId: String, interactionId: String) async throws {}
 }
 
 extension BlackBoxClient: MomentsTransporting {}
@@ -24,6 +31,8 @@ final class MomentsFeedStore {
 
     private let client: any MomentsTransporting
     let characterFilter: String?
+    /// 混合流下的可选伙伴筛选芯片（nil = 全部伙伴）。
+    private(set) var activeCharacterFilter: String?
     private let loadsCharacterRoster: Bool
     private let pageSize: Int64
     private let onSessionExpired: () -> Void
@@ -61,6 +70,7 @@ final class MomentsFeedStore {
     ) {
         self.client = client
         self.characterFilter = characterFilter
+        self.activeCharacterFilter = characterFilter
         self.loadsCharacterRoster = loadsCharacterRoster ?? (characterFilter == nil)
         self.pageSize = pageSize
         self.waitForReplyPoll = waitForReplyPoll
@@ -68,6 +78,104 @@ final class MomentsFeedStore {
     }
 
     var hasMore: Bool { nextCursor != nil }
+
+    func selectPartnerFilter(_ partnerId: String?) async {
+        guard characterFilter == nil, activeCharacterFilter != partnerId else { return }
+        activeCharacterFilter = partnerId
+        nextCursor = nil
+        await load()
+    }
+
+    func prependCreatedMoment(_ response: Components.Schemas.MomentResponse) {
+        let card = MomentCard(response)
+        if let filter = activeCharacterFilter, filter.lowercased() != card.characterId.lowercased() {
+            return
+        }
+        items.removeAll { $0.id.lowercased() == card.id.lowercased() }
+        items.insert(card, at: 0)
+        phase = .loaded
+    }
+
+    func ensureHighlightedMomentLoaded(id rawId: String) async {
+        let target = rawId.lowercased()
+        guard !items.contains(where: { $0.id.lowercased() == target }) else { return }
+        let generation = feedGeneration
+        do {
+            let response = try await client.moment(id: rawId)
+            guard generation == feedGeneration else { return }
+            guard !items.contains(where: { $0.id.lowercased() == response.id.lowercased() }) else { return }
+            items.insert(MomentCard(response), at: 0)
+        } catch is CancellationError {
+            return
+        } catch APIError.unauthenticated {
+            guard generation == feedGeneration else { return }
+            onSessionExpired()
+        } catch {
+            // Keep feed visible if the deep-linked moment no longer exists.
+        }
+    }
+
+    @discardableResult
+    func deleteMoment(id: String) async -> Bool {
+        guard items.contains(where: { $0.id == id }) else { return false }
+        let generation = feedGeneration
+        do {
+            try await client.deleteMoment(momentId: id)
+            guard generation == feedGeneration else { return true }
+            items.removeAll { $0.id == id }
+            return true
+        } catch is CancellationError {
+            return false
+        } catch APIError.unauthenticated {
+            guard generation == feedGeneration else { return false }
+            onSessionExpired()
+            return false
+        } catch {
+            guard generation == feedGeneration else { return false }
+            reportError("动态没删掉，稍后再试")
+            return false
+        }
+    }
+
+    @discardableResult
+    func deleteComment(momentId: String, commentId: String) async -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == momentId }),
+              items[index].comments.contains(where: { $0.id == commentId }) else {
+            return false
+        }
+        let generation = feedGeneration
+        do {
+            try await client.deleteMomentInteraction(momentId: momentId, interactionId: commentId)
+            guard generation == feedGeneration else { return true }
+            interactionRevision[momentId, default: 0] += 1
+            replyObservations[momentId, default: 0] += 1
+            if let currentIndex = items.firstIndex(where: { $0.id == momentId }) {
+                let removedReplyTasks = items[currentIndex].comments
+                    .filter { $0.id == commentId }
+                    .compactMap(\.replyTaskId)
+                for taskId in removedReplyTasks {
+                    replyTasks.removeValue(forKey: taskId)
+                    replyErrors.removeValue(forKey: taskId)
+                }
+                let before = items[currentIndex].comments.count
+                items[currentIndex].comments.removeAll { $0.id == commentId }
+                if items[currentIndex].comments.count < before {
+                    items[currentIndex].commentCount = max(0, items[currentIndex].commentCount - 1)
+                }
+            }
+            return true
+        } catch is CancellationError {
+            return false
+        } catch APIError.unauthenticated {
+            guard generation == feedGeneration else { return false }
+            onSessionExpired()
+            return false
+        } catch {
+            guard generation == feedGeneration else { return false }
+            reportError("评论没删掉，稍后再试")
+            return false
+        }
+    }
 
     func updateCharacter(_ summary: CharacterSummary) {
         characters[summary.id] = summary
@@ -95,7 +203,7 @@ final class MomentsFeedStore {
                 guard generation == feedGeneration else { return }
                 characters = Dictionary(uniqueKeysWithValues: roster.map(CharacterSummary.init).map { ($0.id, $0) })
             }
-            let page = try await client.momentsFeed(characterId: characterFilter, cursor: nil, limit: pageSize)
+            let page = try await client.momentsFeed(characterId: activeCharacterFilter, cursor: nil, limit: pageSize)
             guard generation == feedGeneration else { return }
             let current = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
             items = page.moments.map { response in
@@ -138,7 +246,7 @@ final class MomentsFeedStore {
             }
         }
         do {
-            let page = try await client.momentsFeed(characterId: characterFilter, cursor: nextCursor, limit: pageSize)
+            let page = try await client.momentsFeed(characterId: activeCharacterFilter, cursor: nextCursor, limit: pageSize)
             guard generation == feedGeneration else { return }
             let known = Set(items.map(\.id))
             items.append(contentsOf: page.moments.map(MomentCard.init).filter { !known.contains($0.id) })

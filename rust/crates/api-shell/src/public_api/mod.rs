@@ -45,7 +45,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             post(social::retry_notification),
         )
         .route("/api/v1/social/schedules", get(social::get_schedule_state))
-        .route("/api/v1/moments/{moment_id}", get(moments::get_moment))
+        .route(
+            "/api/v1/moments/{moment_id}",
+            get(moments::get_moment).delete(moments::delete_moment),
+        )
         .route(
             "/api/v1/social/tasks/{task_id}",
             get(social::get_social_task),
@@ -294,6 +297,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/diary", get(diary::get_diary_by_date))
         .route("/api/v1/diary/generate", post(diary::generate_diary))
         .route(
+            "/api/v1/diary/{entry_id}",
+            delete(diary::delete_diary_entry),
+        )
+        .route(
             "/api/v1/diary/{entry_id}/memory-sync",
             post(diary::retry_diary_memory_sync),
         )
@@ -303,6 +310,7 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(diary::list_recent_diary_entries),
         )
         .route("/api/v1/diary/dates", get(diary::list_diary_dates))
+        .route("/api/v1/moments", post(moments::create_user_moment))
         .route("/api/v1/moments/generate", post(moments::generate_moment))
         .route(
             "/api/v1/moments/{moment_id}/memory-sync",
@@ -320,6 +328,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/moments/{moment_id}/interactions",
             get(moments::list_interactions),
+        )
+        .route(
+            "/api/v1/moments/{moment_id}/interactions/{interaction_id}",
+            delete(moments::delete_moment_interaction),
         )
         .route(
             "/api/v1/admin/system-settings",

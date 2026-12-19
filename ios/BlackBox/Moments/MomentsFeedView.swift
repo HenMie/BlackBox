@@ -32,10 +32,14 @@ struct MomentsFeedView: View {
     @State private var appeared = false
     @State private var characterDetailTarget: CharacterSummary?
     @State private var showGeneratePicker = false
+    @State private var showComposeSheet = false
+    @State private var fullscreenImage: ChatMessage.ImageRef?
     @State private var isGeneratingMoment = false
     @State private var generationTask: Task<Void, Never>?
     @State private var toast: BBToastMessage?
     @State private var scrolledToMomentId: String?
+    @State private var didAttemptHighlightFetch = false
+    @State private var failedGenerationTask: Components.Schemas.SocialGenerationTask?
 
     private var availableCharacters: [CharacterSummary] {
         guard let store else { return [] }
@@ -70,13 +74,24 @@ struct MomentsFeedView: View {
             .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        triggerGenerateMoment()
+                    Menu {
+                        Button {
+                            showComposeSheet = true
+                        } label: {
+                            Label("发一条动态", systemImage: "square.and.pencil")
+                        }
+                        .disabled(availableCharacters.isEmpty && character == nil)
+
+                        Button {
+                            triggerGenerateMoment()
+                        } label: {
+                            Label("让 TA 发一条", systemImage: "sparkles")
+                        }
+                        .disabled(!canTriggerGeneration)
                     } label: {
-                        Image(systemName: "square.and.pencil")
+                        Image(systemName: "plus")
                     }
-                    .disabled(!canTriggerGeneration)
-                    .accessibilityLabel("让 TA 发一条")
+                    .accessibilityLabel("发动态或让 TA 发")
                 }
             }
             .task(id: scenePhase) {
@@ -91,11 +106,30 @@ struct MomentsFeedView: View {
             }
             .onDisappear {
                 store?.cancelPendingRefreshes()
+                // Cancel local polling; durable SwiftDataSocialGenerationIntents resumes on re-appear.
                 generationTask?.cancel()
                 generationTask = nil
                 isGeneratingMoment = false
             }
             .bbToast($toast)
+            .fullScreenCover(item: Binding(
+                get: { fullscreenImage.map { MomentFullscreenTarget(ref: $0) } },
+                set: { if $0 == nil { fullscreenImage = nil } }
+            )) { target in
+                FullscreenImageView(image: target.ref) {
+                    fullscreenImage = nil
+                }
+            }
+            .sheet(isPresented: $showComposeSheet) {
+                let roster = character.map { [$0] } ?? availableCharacters
+                ComposeUserMomentSheet(
+                    characters: roster,
+                    initialCharacterId: characterFilter ?? store?.activeCharacterFilter
+                ) { created in
+                    store?.prependCreatedMoment(created)
+                    toast = BBToastMessage("动态已发布")
+                }
+            }
             .navigationDestination(item: $characterDetailTarget) { target in
                 CharacterDetailView(
                     character: target,
@@ -138,9 +172,19 @@ struct MomentsFeedView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
+                        if shouldShowPartnerFilterBar {
+                            partnerFilterBar(store: store)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 12)
+                        }
                         if isGeneratingMoment {
                             generatingPill
                                 .padding(.top, 16)
+                        }
+                        if let failed = failedGenerationTask {
+                            failedGenerationBanner(failed)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 12)
                         }
                         emptyState
                     }
@@ -203,13 +247,70 @@ struct MomentsFeedView: View {
         .accessibilityLabel("TA 正在写动态")
     }
 
+    private var shouldShowPartnerFilterBar: Bool {
+        characterFilter == nil && availableCharacters.count > 1
+    }
+
+    private func partnerFilterBar(store: MomentsFeedStore?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                partnerFilterChip(title: "全部", isSelected: store?.activeCharacterFilter == nil) {
+                    Task { await store?.selectPartnerFilter(nil) }
+                }
+                ForEach(availableCharacters) { partner in
+                    partnerFilterChip(
+                        title: partner.name,
+                        isSelected: store?.activeCharacterFilter == partner.id
+                    ) {
+                        Task { await store?.selectPartnerFilter(partner.id) }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    private func partnerFilterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.bbCaption)
+                .fontWeight(isSelected ? .semibold : .regular)
+                .foregroundStyle(isSelected ? Color.bbOnAccent : Color.bbInk)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .background(
+                    isSelected ? Color.bbAccent : Color.bbCard,
+                    in: Capsule()
+                )
+                .overlay {
+                    if !isSelected {
+                        Capsule().strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private struct MomentFullscreenTarget: Identifiable {
+        let ref: ChatMessage.ImageRef
+        var id: String { ref.mediaId ?? ref.url }
+    }
+
     private func feedList(_ store: MomentsFeedStore) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    if shouldShowPartnerFilterBar {
+                        partnerFilterBar(store: store)
+                    }
                     if isGeneratingMoment {
                         generatingPill
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    }
+                    if let failed = failedGenerationTask {
+                        failedGenerationBanner(failed)
                     }
                     ForEach(Array(store.items.enumerated()), id: \.element.id) { index, card in
                         let cardCharacter = character(for: card)
@@ -218,6 +319,8 @@ struct MomentsFeedView: View {
                             card: card,
                             character: cardCharacter,
                             showsIdentityUI: appState.identity.showsIdentityUI,
+                            userDisplayName: appState.identity.current?.username ?? "我",
+                            userAvatarUrl: appState.identity.current?.avatarUrl,
                             isLiking: store.likingIds.contains(card.id),
                             onLike: { await store.toggleLike(card) },
                             draftStore: commentScope(for: card).flatMap { drafts[$0.key] },
@@ -232,7 +335,22 @@ struct MomentsFeedView: View {
                             onRefreshMemory: { store.refreshMemoryStatus() },
                             onOpenCharacter: characterFilter == nil
                                 ? cardCharacter.map { target in { characterDetailTarget = target } }
-                                : nil
+                                : nil,
+                            onDeleteMoment: card.authorType == .user
+                                ? {
+                                    if await store.deleteMoment(id: card.id) {
+                                        toast = BBToastMessage("动态已删除")
+                                    }
+                                }
+                                : nil,
+                            onDeleteComment: { commentId in
+                                if await store.deleteComment(momentId: card.id, commentId: commentId) {
+                                    toast = BBToastMessage("评论已删除")
+                                }
+                            },
+                            onTapMedia: { ref in
+                                fullscreenImage = ref
+                            }
                         )
                         .overlay {
                             if isHighlighted {
@@ -277,6 +395,7 @@ struct MomentsFeedView: View {
                 .frame(maxWidth: .infinity)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isGeneratingMoment)
             }
+            .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 appeared = true
                 scrollToHighlightedMomentIfNeeded(using: proxy)
@@ -288,18 +407,35 @@ struct MomentsFeedView: View {
     }
 
     private func scrollToHighlightedMomentIfNeeded(using proxy: ScrollViewProxy) {
-        guard let rawTarget = highlightedMomentId?.lowercased(),
-              scrolledToMomentId != rawTarget,
-              let items = store?.items,
-              items.contains(where: { $0.id.lowercased() == rawTarget }) else {
+        guard let rawTarget = highlightedMomentId,
+              scrolledToMomentId != rawTarget.lowercased(),
+              let store else {
             return
         }
-        scrolledToMomentId = rawTarget
-        if reduceMotion {
-            proxy.scrollTo(rawTarget, anchor: .top)
-        } else {
-            withAnimation(.easeOut(duration: 0.25)) {
-                proxy.scrollTo(rawTarget, anchor: .top)
+        let targetKey = rawTarget.lowercased()
+        if store.items.contains(where: { $0.id.lowercased() == targetKey }) {
+            scrolledToMomentId = targetKey
+            if reduceMotion {
+                proxy.scrollTo(targetKey, anchor: .top)
+            } else {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    proxy.scrollTo(targetKey, anchor: .top)
+                }
+            }
+        } else if !didAttemptHighlightFetch {
+            didAttemptHighlightFetch = true
+            Task {
+                await store.ensureHighlightedMomentLoaded(id: rawTarget)
+                if store.items.contains(where: { $0.id.lowercased() == targetKey }) {
+                    scrolledToMomentId = targetKey
+                    if reduceMotion {
+                        proxy.scrollTo(targetKey, anchor: .top)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo(targetKey, anchor: .top)
+                        }
+                    }
+                }
             }
         }
     }
@@ -321,8 +457,41 @@ struct MomentsFeedView: View {
         }
     }
 
-    private func startMomentGeneration(characterId: String) {
-        guard !isGeneratingMoment else { return }
+    private func failedGenerationBanner(_ task: Components.Schemas.SocialGenerationTask) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(Color.bbDanger)
+                .accessibilityHidden(true)
+            Text(SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode))
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbDanger)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if task.retryable {
+                Button("重试") {
+                    Task { await retryFailedMomentTask(task) }
+                }
+                .font(.bbCaption.weight(.semibold))
+                .foregroundStyle(Color.bbAccent)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            Button {
+                failedGenerationTask = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("关闭提示")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.bbDanger.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func retryFailedMomentTask(_ task: Components.Schemas.SocialGenerationTask) async {
+        failedGenerationTask = nil
         isGeneratingMoment = true
         generationTask?.cancel()
         generationTask = Task {
@@ -331,34 +500,38 @@ struct MomentsFeedView: View {
                 generationTask = nil
             }
             do {
-                var task = try await appState.client.generateMoment(
+                let retried = try await appState.client.retrySocialTask(id: task.id)
+                persistMomentIntent(characterId: retried.characterId, task: retried)
+                await pollMomentTask(retried)
+            } catch is CancellationError {
+                return
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+            } catch {
+                failedGenerationTask = task
+                toast = BBToastMessage("重试没成功，稍后再试", isError: true)
+            }
+        }
+    }
+
+    private func startMomentGeneration(characterId: String) {
+        guard !isGeneratingMoment else { return }
+        isGeneratingMoment = true
+        failedGenerationTask = nil
+        generationTask?.cancel()
+        generationTask = Task {
+            defer {
+                isGeneratingMoment = false
+                generationTask = nil
+            }
+            do {
+                let task = try await appState.client.generateMoment(
                     characterId: characterId,
                     triggerType: "manual",
                     idempotencyKey: IdempotencyKey.make()
                 )
-                while !Task.isCancelled, task.status == .queued || task.status == .running {
-                    try await Task.sleep(for: .seconds(2))
-                    guard !Task.isCancelled else { return }
-                    task = try await appState.client.socialTask(id: task.id)
-                }
-                guard !Task.isCancelled else { return }
-                switch task.status {
-                case .completed:
-                    await store?.load()
-                    if characterFilter == nil, store?.phase == .loaded, store?.errorMessage == nil {
-                        appState.markMomentsSeen()
-                    }
-                    toast = BBToastMessage("TA 发了一条新动态")
-                case .failed:
-                    let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
-                    toast = BBToastMessage(message, isError: true)
-                case .skipped:
-                    toast = BBToastMessage("TA 这次暂时没有想发的内容")
-                case .uncertain:
-                    toast = BBToastMessage("发布状态暂未确认，下拉刷新看看")
-                case .queued, .running:
-                    break
-                }
+                persistMomentIntent(characterId: characterId, task: task)
+                await pollMomentTask(task)
             } catch is CancellationError {
                 return
             } catch APIError.unauthenticated {
@@ -367,6 +540,98 @@ struct MomentsFeedView: View {
                 toast = BBToastMessage(error.userFacingMessage, isError: true)
             } catch {
                 toast = BBToastMessage("这次没发出来，稍后再试", isError: true)
+            }
+        }
+    }
+
+    private func pollMomentTask(_ initial: Components.Schemas.SocialGenerationTask) async {
+        var task = initial
+        do {
+            while !Task.isCancelled, task.status == .queued || task.status == .running {
+                try await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                task = try await appState.client.socialTask(id: task.id)
+                persistMomentIntent(characterId: task.characterId, task: task)
+            }
+            guard !Task.isCancelled else { return }
+            switch task.status {
+            case .completed:
+                failedGenerationTask = nil
+                await store?.load()
+                if characterFilter == nil, store?.phase == .loaded, store?.errorMessage == nil {
+                    appState.markMomentsSeen()
+                }
+                toast = BBToastMessage("TA 发了一条新动态")
+            case .failed:
+                failedGenerationTask = task
+                let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
+                toast = BBToastMessage(message, isError: true)
+            case .skipped:
+                toast = BBToastMessage("TA 这次暂时没有想发的内容")
+            case .uncertain:
+                toast = BBToastMessage("发布状态暂未确认，下拉刷新看看")
+            case .queued, .running:
+                break
+            }
+        } catch is CancellationError {
+            return
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            toast = BBToastMessage("发布状态暂时没刷出来，下拉刷新看看", isError: true)
+        }
+    }
+
+    private func persistMomentIntent(characterId: String, task: Components.Schemas.SocialGenerationTask) {
+        guard let container = appState.modelContainer, let userId = appState.identity.userId else { return }
+        let scope = SocialGenerationScope(
+            server: ServerIdentity.storageKey(for: appState.client.baseURL),
+            userId: userId,
+            characterId: characterId,
+            kind: .moment
+        )
+        let persistence = SwiftDataSocialGenerationIntents(container: container)
+        let existing = (try? persistence.load(scope: scope))?.first(where: { $0.task?.id == task.id })
+        var intent = existing ?? SocialGenerationIntent(
+            id: task.id,
+            scope: scope,
+            targetDate: nil,
+            createdAt: task.createdAt,
+            task: task
+        )
+        intent.task = task
+        try? persistence.save(intent)
+    }
+
+    private func restoreActiveMomentTaskIfNeeded() async {
+        guard !isGeneratingMoment,
+              let container = appState.modelContainer,
+              let userId = appState.identity.userId else { return }
+        let persistence = SwiftDataSocialGenerationIntents(container: container)
+        let targetCharacterIds: [String] = characterFilter.map { [$0] } ?? availableCharacters.map(\.id)
+        for charId in targetCharacterIds {
+            let scope = SocialGenerationScope(
+                server: ServerIdentity.storageKey(for: appState.client.baseURL),
+                userId: userId,
+                characterId: charId,
+                kind: .moment
+            )
+            guard let intents = try? persistence.load(scope: scope) else { continue }
+            if let active = intents
+                .compactMap(\.task)
+                .filter({ $0.status == .queued || $0.status == .running })
+                .sorted(by: { $0.createdAt > $1.createdAt })
+                .first {
+                isGeneratingMoment = true
+                generationTask?.cancel()
+                generationTask = Task {
+                    defer {
+                        isGeneratingMoment = false
+                        generationTask = nil
+                    }
+                    await pollMomentTask(active)
+                }
+                return
             }
         }
     }
@@ -420,6 +685,7 @@ struct MomentsFeedView: View {
             )
         }
         await store?.load()
+        await restoreActiveMomentTaskIfNeeded()
         // 进入 feed 即视为已读(Tab 红点清除)。
         if characterFilter == nil, store?.phase == .loaded, store?.errorMessage == nil {
             appState.markMomentsSeen()

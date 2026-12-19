@@ -204,6 +204,18 @@ struct InputSnapshot {
     timezone: String,
 }
 
+fn should_bypass_existing_diary(request: &diary::DiaryGenerateRequest) -> bool {
+    request.force.unwrap_or(false)
+}
+
+fn diary_write_query(force: bool) -> &'static str {
+    if force {
+        diary::upsert_diary_entry_query()
+    } else {
+        diary::insert_diary_entry_query()
+    }
+}
+
 enum PreparedContent {
     Existing(Uuid),
     Skipped,
@@ -228,10 +240,18 @@ async fn prepare_content(
             let request: diary::DiaryGenerateRequest =
                 serde_json::from_value(snapshot.request.clone())
                     .map_err(|_| ApiError::internal("Invalid diary task input"))?;
-            let existing:Option<Uuid>=sqlx::query_scalar("SELECT id FROM ai_diary_entries WHERE user_id=$1 AND character_id=$2 AND entry_date=$3")
-                .bind(claim.user_id).bind(request.character_id).bind(request.target_date).fetch_optional(pool).await?;
-            if let Some(id) = existing {
-                return Ok(PreparedContent::Existing(id));
+            if !should_bypass_existing_diary(&request) {
+                let existing: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM ai_diary_entries WHERE user_id=$1 AND character_id=$2 AND entry_date=$3",
+                )
+                .bind(claim.user_id)
+                .bind(request.character_id)
+                .bind(request.target_date)
+                .fetch_optional(pool)
+                .await?;
+                if let Some(id) = existing {
+                    return Ok(PreparedContent::Existing(id));
+                }
             }
             let messages=sqlx::query(&format!("{} SELECT messages.created_at, messages.role, messages.parts, profiles.username
                 FROM effective_active_messages active JOIN chat_messages messages ON messages.id=active.id
@@ -448,7 +468,10 @@ async fn execute_claim(
     let mut tx = pool.begin().await?;
     let result_id = match claim.task.kind {
         SocialTaskKind::Diary => {
-            let result = sqlx::query(diary::insert_diary_entry_query())
+            let body: diary::DiaryGenerateRequest = serde_json::from_value(request)
+                .map_err(|_| ApiError::internal("Invalid diary task input"))?;
+            let force = should_bypass_existing_diary(&body);
+            let result = sqlx::query(diary_write_query(force))
                 .bind(Uuid::new_v4())
                 .bind(claim.user_id)
                 .bind(claim.task.character_id)
@@ -456,7 +479,19 @@ async fn execute_claim(
                 .bind(&generated.content)
                 .fetch_one(tx.as_mut())
                 .await?;
-            result.get("id")
+            let entry_id: Uuid = result.get("id");
+            if force {
+                // Remove any prior memory sync job bound to this diary_entry_id so
+                // social_memory::enqueue schedules a fresh sync for the replaced text.
+                sqlx::query(
+                    "DELETE FROM social_memory_jobs WHERE diary_entry_id = $1 AND user_id = $2",
+                )
+                .bind(entry_id)
+                .bind(claim.user_id)
+                .execute(tx.as_mut())
+                .await?;
+            }
+            entry_id
         }
         SocialTaskKind::Moment => {
             let body: moments::MomentGenerateRequest = serde_json::from_value(request)
@@ -547,11 +582,14 @@ mod tests {
         AdapterKind, Pricing, ResolvedTextRuntime, TextRuntimePricing, TextRuntimeRequest,
         TextRuntimeResolver, TextRuntimeServiceError,
     };
-    use chrono::Utc;
+    use chrono::{NaiveDate, Utc};
     use serde_json::{Value, json};
     use sqlx::postgres::PgPoolOptions;
     use tokio::sync::Mutex;
     use uuid::Uuid;
+
+    use super::{diary_write_query, should_bypass_existing_diary};
+    use crate::public_api::diary::DiaryGenerateRequest;
 
     use super::{
         GatewaySocialTextModel, PreparedSocialModel, SocialTextModel, social_generation_options,
@@ -887,5 +925,27 @@ mod tests {
         assert_eq!(usage.effective_config["top_k"], json!(40));
         assert_eq!(usage.effective_config["reasoning_budget"], json!(1_024));
         assert_eq!(usage.effective_config["reasoning_enabled"], json!(true));
+    }
+
+    fn sample_request(force: Option<bool>) -> DiaryGenerateRequest {
+        DiaryGenerateRequest {
+            character_id: Uuid::nil(),
+            target_date: NaiveDate::from_ymd_opt(2026, 12, 1).expect("valid date"),
+            force,
+        }
+    }
+
+    #[test]
+    fn forced_diary_regeneration_bypasses_existing_and_uses_atomic_upsert() {
+        assert!(!should_bypass_existing_diary(&sample_request(None)));
+        assert!(!should_bypass_existing_diary(&sample_request(Some(false))));
+        assert!(should_bypass_existing_diary(&sample_request(Some(true))));
+
+        let normal_sql = diary_write_query(false);
+        assert!(!normal_sql.contains("ON CONFLICT"));
+
+        let forced_sql = diary_write_query(true);
+        assert!(forced_sql.contains("ON CONFLICT (user_id, character_id, entry_date) DO UPDATE"));
+        assert!(forced_sql.contains("SET content = EXCLUDED.content"));
     }
 }

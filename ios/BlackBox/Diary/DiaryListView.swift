@@ -22,6 +22,8 @@ struct DiaryListView: View {
     @State private var writeDiaryDate = Date.now
     @State private var writingDiaryDate: String?
     @State private var writingTask: Task<Void, Never>?
+    @State private var failedDiaryTask: Components.Schemas.SocialGenerationTask?
+    @State private var searchText = ""
     @State private var toast: BBToastMessage?
     /// 页面错落入场标记（首次出现时置真，减弱动效下瞬时到位）。
     @State private var appeared = false
@@ -48,12 +50,31 @@ struct DiaryListView: View {
                     .padding(.horizontal, 16)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
+            if let failed = failedDiaryTask {
+                failedDiaryBanner(failed)
+                    .padding(.top, 10)
+                    .padding(.horizontal, 16)
+            }
             content
         }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: writingDiaryDate)
             .bbPaperBackdrop()
             .navigationTitle("\(character.name)的日记")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, prompt: "搜索日记")
+            .onSubmit(of: .search) {
+                Task { await store?.setSearchQuery(searchText) }
+            }
+            .task(id: searchText) {
+                guard let store else { return }
+                let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed != store.searchQuery else { return }
+                if !trimmed.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                }
+                await store.setSearchQuery(searchText)
+            }
             // 二级页：push 进来时隐藏底部 Tab 栏（返回时 SwiftUI 自动恢复）。
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
@@ -81,7 +102,12 @@ struct DiaryListView: View {
                 NavigationStack {
                     ScrollView {
                         VStack(spacing: 16) {
-                            DatePicker("日记日期", selection: $writeDiaryDate, displayedComponents: .date)
+                            DatePicker(
+                                "日记日期",
+                                selection: $writeDiaryDate,
+                                in: ...Date.now,
+                                displayedComponents: .date
+                            )
                                 .datePickerStyle(.graphical)
                                 .environment(\.calendar, zhCalendar)
                                 .environment(\.timeZone, appState.timezoneSelection.timeZone)
@@ -172,6 +198,7 @@ struct DiaryListView: View {
             .task(id: appState.timezoneSelection) { await prepareAndLoad() }
             .refreshable { await store?.load() }
             .onDisappear {
+                // Cancel local polling; durable SwiftDataSocialGenerationIntents resumes on re-appear.
                 writingTask?.cancel()
                 writingTask = nil
                 writingDiaryDate = nil
@@ -184,8 +211,16 @@ struct DiaryListView: View {
                     characterName: character.name,
                     memoryEnabled: character.memoryEnabled,
                     client: appState.client,
+                    orderedEntries: store?.entries ?? [entry],
                     onSessionExpired: { appState.noteSessionExpired() },
-                    onUpdate: { store?.noteUpdated($0) }
+                    onUpdate: { store?.noteUpdated($0) },
+                    onDelete: { deletedId in
+                        store?.removeEntry(id: deletedId)
+                        toast = BBToastMessage("日记已删除")
+                    },
+                    onRegenerate: { target in
+                        startWritingDiary(dateString: target.date, force: true)
+                    }
                 )
             }
     }
@@ -231,24 +266,59 @@ struct DiaryListView: View {
         case .loaded:
             if let store, !store.entries.isEmpty {
                 entryList(store)
+            } else if let store, !store.searchQuery.isEmpty {
+                ScrollView {
+                    BBEmptyState(
+                        symbol: "magnifyingglass",
+                        title: "没有找到相关日记",
+                        message: "换个关键词试试，或清除搜索查看本月全部日记",
+                        actionTitle: "清除搜索"
+                    ) {
+                        searchText = ""
+                        Task { await store.setSearchQuery("") }
+                    }
+                    .containerRelativeFrame(.vertical)
+                }
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        BBEmptyState(
-                            symbol: "book.closed",
-                            title: "这个月还没有日记",
-                            message: "让 TA 写下今天的心情吧"
-                        )
-                        BBPrimaryButton("让 TA 写今天", isLoading: writingDiaryDate != nil) {
-                            let today = CalendarStore.dateString(
-                                for: .now,
-                                timeZone: appState.timezoneSelection.timeZone
+                        switch store?.monthPosition ?? .current {
+                        case .current:
+                            BBEmptyState(
+                                symbol: "book.closed",
+                                title: "这个月还没有日记",
+                                message: "让 TA 写下今天的心情吧"
                             )
-                            startWritingDiary(dateString: today)
+                            BBPrimaryButton("让 TA 写今天", isLoading: writingDiaryDate != nil) {
+                                let today = CalendarStore.dateString(
+                                    for: .now,
+                                    timeZone: appState.timezoneSelection.timeZone
+                                )
+                                startWritingDiary(dateString: today)
+                            }
+                            .padding(.horizontal, 32)
+                            .bbReadableWidth(520)
+                            .padding(.bottom, 72)
+                        case .past:
+                            BBEmptyState(
+                                symbol: "book.closed",
+                                title: "这个月还没有日记",
+                                message: "选一天让 TA 补写这月的回忆吧"
+                            )
+                            BBPrimaryButton("让 TA 补写这月日记", isLoading: writingDiaryDate != nil) {
+                                writeDiaryDate = store?.defaultWriteDate() ?? .now
+                                showWriteDiarySheet = true
+                            }
+                            .padding(.horizontal, 32)
+                            .bbReadableWidth(520)
+                            .padding(.bottom, 72)
+                        case .future:
+                            BBEmptyState(
+                                symbol: "calendar",
+                                title: "这一月还没有到来",
+                                message: "等时间到了再让 TA 写吧"
+                            )
                         }
-                        .padding(.horizontal, 32)
-                        .bbReadableWidth(520)
-                        .padding(.bottom, 72)
                     }
                     .containerRelativeFrame(.vertical)
                 }
@@ -280,16 +350,18 @@ struct DiaryListView: View {
             .accessibilityLabel("选择日记月份")
             .accessibilityValue(CalendarGrid.title(year: store.year, month: store.month))
             Spacer(minLength: 0)
-            Button {
-                Task { await store.jumpToCurrentMonth() }
-            } label: {
-                Text("本月")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbAccent)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+            if !store.isViewingCurrentMonth {
+                Button {
+                    Task { await store.jumpToCurrentMonth() }
+                } label: {
+                    Text("本月")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("回到本月")
             }
-            .accessibilityLabel("回到本月")
             Button {
                 Task { await store.moveMonth(1) }
             } label: {
@@ -408,11 +480,48 @@ struct DiaryListView: View {
             return
         }
         await store?.load(timeZone: appState.timezoneSelection.timeZone)
+        await restoreActiveDiaryTaskIfNeeded()
     }
 
-    private func startWritingDiary(dateString: String) {
-        guard writingDiaryDate == nil else { return }
-        writingDiaryDate = dateString
+    private func failedDiaryBanner(_ task: Components.Schemas.SocialGenerationTask) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(Color.bbDanger)
+                .accessibilityHidden(true)
+            Text(SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode))
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbDanger)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if task.retryable {
+                Button("重试") {
+                    Task { await retryFailedDiaryTask(task) }
+                }
+                .font(.bbCaption.weight(.semibold))
+                .foregroundStyle(Color.bbAccent)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            Button {
+                failedDiaryTask = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("关闭提示")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.bbDanger.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func retryFailedDiaryTask(_ task: Components.Schemas.SocialGenerationTask) async {
+        failedDiaryTask = nil
+        writingDiaryDate = task.targetDate ?? CalendarStore.dateString(
+            for: .now,
+            timeZone: appState.timezoneSelection.timeZone
+        )
         writingTask?.cancel()
         writingTask = Task {
             defer {
@@ -420,53 +529,65 @@ struct DiaryListView: View {
                 writingTask = nil
             }
             do {
-                do {
-                    let existing = try await appState.client.diaryEntry(characterId: character.id, date: dateString)
-                    guard !Task.isCancelled else { return }
-                    await reloadMonth(for: dateString)
-                    guard !Task.isCancelled else { return }
-                    detailTarget = DiaryEntrySummary(existing)
-                    return
-                } catch APIError.http(let status, _, _, _) where status == 404 {
-                    // 当天尚未写日记，继续发起写作任务。
+                let retried = try await appState.client.retrySocialTask(id: task.id)
+                persistDiaryIntent(task: retried, dateString: task.targetDate)
+                await pollDiaryTask(retried, dateString: writingDiaryDate ?? "")
+            } catch is CancellationError {
+                return
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+            } catch {
+                failedDiaryTask = task
+                toast = BBToastMessage("重试没成功，稍后再试", isError: true)
+            }
+        }
+    }
+
+    private func startWritingDiary(dateString: String, force: Bool = false) {
+        let today = CalendarStore.dateString(for: .now, timeZone: appState.timezoneSelection.timeZone)
+        guard !CalendarGrid.isFutureDate(dateString, today: today) else {
+            toast = BBToastMessage("不能为未来日期写日记", isError: true)
+            return
+        }
+        guard writingDiaryDate == nil else { return }
+        writingDiaryDate = dateString
+        failedDiaryTask = nil
+        writingTask?.cancel()
+        writingTask = Task {
+            defer {
+                writingDiaryDate = nil
+                writingTask = nil
+            }
+            do {
+                if !force {
+                    do {
+                        let existing = try await appState.client.diaryEntry(characterId: character.id, date: dateString)
+                        guard !Task.isCancelled else { return }
+                        await reloadMonth(for: dateString)
+                        guard !Task.isCancelled else { return }
+                        detailTarget = DiaryEntrySummary(existing)
+                        return
+                    } catch APIError.http(let status, _, _, _) where status == 404 {
+                        // 当天尚未写日记，继续发起写作任务。
+                    }
                 }
 
-                var task = try await appState.client.generateDiary(
-                    characterId: character.id,
-                    date: dateString,
-                    idempotencyKey: IdempotencyKey.make()
-                )
-                while !Task.isCancelled, task.status == .queued || task.status == .running {
-                    try await Task.sleep(for: .seconds(2))
-                    guard !Task.isCancelled else { return }
-                    task = try await appState.client.socialTask(id: task.id)
+                let task: Components.Schemas.SocialGenerationTask
+                if force {
+                    task = try await appState.client.regenerateDiary(
+                        characterId: character.id,
+                        date: dateString,
+                        idempotencyKey: IdempotencyKey.make()
+                    )
+                } else {
+                    task = try await appState.client.generateDiary(
+                        characterId: character.id,
+                        date: dateString,
+                        idempotencyKey: IdempotencyKey.make()
+                    )
                 }
-                guard !Task.isCancelled else { return }
-                switch task.status {
-                case .completed:
-                    await reloadMonth(for: dateString)
-                    guard !Task.isCancelled else { return }
-                    toast = BBToastMessage("日记写好了")
-                    if detailTarget == nil {
-                        if let loaded = store?.entries.first(where: { $0.date == dateString }) {
-                            detailTarget = loaded
-                        } else if let fetched = try? await appState.client.diaryEntry(
-                            characterId: character.id,
-                            date: dateString
-                        ) {
-                            detailTarget = DiaryEntrySummary(fetched)
-                        }
-                    }
-                case .failed:
-                    let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
-                    toast = BBToastMessage(message, isError: true)
-                case .skipped:
-                    toast = BBToastMessage("TA 这一天暂时没有写日记")
-                case .uncertain:
-                    toast = BBToastMessage("写作状态暂未确认，下拉刷新看看")
-                case .queued, .running:
-                    break
-                }
+                persistDiaryIntent(task: task, dateString: dateString)
+                await pollDiaryTask(task, dateString: dateString)
             } catch is CancellationError {
                 return
             } catch APIError.unauthenticated {
@@ -475,6 +596,103 @@ struct DiaryListView: View {
                 toast = BBToastMessage(error.userFacingMessage, isError: true)
             } catch {
                 toast = BBToastMessage("这次没写出来，稍后再试", isError: true)
+            }
+        }
+    }
+
+    private func pollDiaryTask(_ initial: Components.Schemas.SocialGenerationTask, dateString: String) async {
+        var task = initial
+        do {
+            while !Task.isCancelled, task.status == .queued || task.status == .running {
+                try await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                task = try await appState.client.socialTask(id: task.id)
+                persistDiaryIntent(task: task, dateString: dateString)
+            }
+            guard !Task.isCancelled else { return }
+            switch task.status {
+            case .completed:
+                failedDiaryTask = nil
+                await reloadMonth(for: dateString)
+                guard !Task.isCancelled else { return }
+                toast = BBToastMessage("日记写好了")
+                if detailTarget == nil {
+                    if let loaded = store?.entries.first(where: { $0.date == dateString }) {
+                        detailTarget = loaded
+                    } else if let fetched = try? await appState.client.diaryEntry(
+                        characterId: character.id,
+                        date: dateString
+                    ) {
+                        detailTarget = DiaryEntrySummary(fetched)
+                    }
+                }
+            case .failed:
+                failedDiaryTask = task
+                let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
+                toast = BBToastMessage(message, isError: true)
+            case .skipped:
+                toast = BBToastMessage("TA 这一天暂时没有写日记")
+            case .uncertain:
+                toast = BBToastMessage("写作状态暂未确认，下拉刷新看看")
+            case .queued, .running:
+                break
+            }
+        } catch is CancellationError {
+            return
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            toast = BBToastMessage("写作状态暂时没刷出来，下拉刷新看看", isError: true)
+        }
+    }
+
+    private func persistDiaryIntent(task: Components.Schemas.SocialGenerationTask, dateString: String?) {
+        guard let container = appState.modelContainer, let userId = appState.identity.userId else { return }
+        let scope = SocialGenerationScope(
+            server: ServerIdentity.storageKey(for: appState.client.baseURL),
+            userId: userId,
+            characterId: character.id,
+            kind: .diary
+        )
+        let persistence = SwiftDataSocialGenerationIntents(container: container)
+        let existing = (try? persistence.load(scope: scope))?.first(where: { $0.task?.id == task.id })
+        var intent = existing ?? SocialGenerationIntent(
+            id: task.id,
+            scope: scope,
+            targetDate: dateString ?? task.targetDate,
+            createdAt: task.createdAt,
+            task: task
+        )
+        intent.task = task
+        try? persistence.save(intent)
+    }
+
+    private func restoreActiveDiaryTaskIfNeeded() async {
+        guard writingDiaryDate == nil,
+              let container = appState.modelContainer,
+              let userId = appState.identity.userId else { return }
+        let scope = SocialGenerationScope(
+            server: ServerIdentity.storageKey(for: appState.client.baseURL),
+            userId: userId,
+            characterId: character.id,
+            kind: .diary
+        )
+        let persistence = SwiftDataSocialGenerationIntents(container: container)
+        guard let intents = try? persistence.load(scope: scope) else { return }
+        if let active = intents
+            .compactMap(\.task)
+            .filter({ $0.status == .queued || $0.status == .running })
+            .sorted(by: { $0.createdAt > $1.createdAt })
+            .first,
+           let targetDate = active.targetDate {
+            writingDiaryDate = targetDate
+            writingTask?.cancel()
+            writingTask = Task {
+                defer {
+                    writingDiaryDate = nil
+                    writingTask = nil
+                }
+                await pollDiaryTask(active, dateString: targetDate)
             }
         }
     }

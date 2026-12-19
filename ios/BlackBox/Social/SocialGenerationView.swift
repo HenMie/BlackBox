@@ -12,13 +12,13 @@ struct SocialGenerationView: View {
 
     var body: some View {
         if let userId = appState.identity.userId, let container = appState.modelContainer {
-            let scope = SocialGenerationScope(server: appState.client.baseURL.absoluteString, userId: userId,
+            let scope = SocialGenerationScope(server: ServerIdentity.storageKey(for: appState.client.baseURL), userId: userId,
                                               characterId: characterId, kind: kind)
             SocialGenerationContent(scope: scope, client: appState.client,
                 persistence: SwiftDataSocialGenerationIntents(container: container),
                 onSessionExpired: {
                     guard appState.identity.userId == scope.userId,
-                          appState.client.baseURL.absoluteString == scope.server else { return }
+                          ServerIdentity.storageKey(for: appState.client.baseURL) == scope.server else { return }
                     appState.noteSessionExpired()
                 }, onCompleted: onCompleted, onOpenDiary: onOpenDiary, onOpenMoment: onOpenMoment)
                 .id(scope.key)
@@ -55,7 +55,8 @@ private struct SocialGenerationContent: View {
     }
 
     private var isCurrentScope: Bool {
-        appState.identity.userId == store.scope.userId && appState.client.baseURL.absoluteString == store.scope.server
+        appState.identity.userId == store.scope.userId
+            && ServerIdentity.storageKey(for: appState.client.baseURL) == store.scope.server
     }
 
     private var isSubmitDisabled: Bool {

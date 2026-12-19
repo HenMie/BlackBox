@@ -33,9 +33,13 @@ final class MomentLogicTests: XCTestCase {
     private func momentResponse(
         interactions: [Components.Schemas.MomentInteractionResponse],
         likeCount: Int64 = 0,
-        userLiked: Bool = false
+        userLiked: Bool = false,
+        triggerType: String = "manual",
+        authorType: String = "character",
+        media: [Components.Schemas.MomentMediaResponse] = []
     ) -> Components.Schemas.MomentResponse {
         .init(
+            authorType: authorType,
             characterId: "c1",
             commentCount: Int64(interactions.filter { $0.interactionType == "comment" }.count),
             content: "正文",
@@ -43,13 +47,33 @@ final class MomentLogicTests: XCTestCase {
             id: "m1",
             interactions: interactions,
             likeCount: likeCount,
-            media: [],
+            media: media,
             memorySyncStatus: "unconfirmed",
             publishedAt: .now,
-            triggerType: "manual",
+            triggerType: triggerType,
             userId: "u1",
             userLiked: userLiked
         )
+    }
+
+    func testCardMapsAuthorTypeAndSortsMediaByDisplayOrder() {
+        let userMoment = MomentCard(momentResponse(
+            interactions: [],
+            triggerType: "user",
+            authorType: "user",
+            media: [
+                .init(displayOrder: 2, id: "mm2", mediaAssetId: "a2"),
+                .init(displayOrder: 0, id: "mm0", mediaAssetId: "a0"),
+                .init(displayOrder: 1, id: "mm1", mediaAssetId: "a1"),
+            ]
+        ))
+        XCTAssertEqual(userMoment.authorType, .user)
+        XCTAssertEqual(userMoment.media.map(\.mediaAssetId), ["a0", "a1", "a2"])
+        XCTAssertEqual(MomentMediaValidation.maxCount, 9)
+
+        let charMoment = MomentCard(momentResponse(interactions: [], triggerType: "manual", authorType: "character"))
+        XCTAssertEqual(charMoment.authorType, .character)
+        XCTAssertTrue(charMoment.media.isEmpty)
     }
 
     func testCardFiltersLikeInteractionsAndKeepsComments() {

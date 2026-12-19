@@ -3,12 +3,25 @@ import Networking
 
 protocol DiaryTransporting: Sendable {
     func listDiaryEntries(characterId: String, from: String, to: String) async throws -> Components.Schemas.DiaryListResponse
+    func listDiaryEntries(characterId: String, from: String, to: String, q: String?) async throws -> Components.Schemas.DiaryListResponse
     func recentDiaryEntries(characterId: String) async throws -> [Components.Schemas.DiaryPreviewResponse]
     func diaryEntry(characterId: String, date: String) async throws -> Components.Schemas.DiaryEntryResponse
     func retryDiaryMemorySync(entryId: String) async throws -> Components.Schemas.DiaryEntryResponse
+    func deleteDiaryEntry(entryId: String) async throws
 }
 
-extension BlackBoxClient: DiaryTransporting {}
+extension DiaryTransporting {
+    func listDiaryEntries(characterId: String, from: String, to: String, q: String?) async throws -> Components.Schemas.DiaryListResponse {
+        try await listDiaryEntries(characterId: characterId, from: from, to: to)
+    }
+    func deleteDiaryEntry(entryId: String) async throws {}
+}
+
+extension BlackBoxClient: DiaryTransporting {
+    func listDiaryEntries(characterId: String, from: String, to: String) async throws -> Components.Schemas.DiaryListResponse {
+        try await listDiaryEntries(characterId: characterId, from: from, to: to, q: nil)
+    }
+}
 
 /// 日记正文与服务端同步状态，来自列表或按日期读取接口。
 struct DiaryEntrySummary: Identifiable, Equatable, Hashable {
@@ -295,7 +308,58 @@ final class DiaryStore {
     private(set) var entries: [DiaryEntrySummary] = []
     private(set) var year: Int
     private(set) var month: Int
+    private(set) var searchQuery: String = ""
     private(set) var errorMessage: String?
+
+    var monthPosition: MonthPosition {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let today = now()
+        let curYear = calendar.component(.year, from: today)
+        let curMonth = calendar.component(.month, from: today)
+        if year == curYear && month == curMonth { return .current }
+        if year < curYear || (year == curYear && month < curMonth) { return .past }
+        return .future
+    }
+
+    var isViewingCurrentMonth: Bool { monthPosition == .current }
+
+    enum MonthPosition: Equatable {
+        case past
+        case current
+        case future
+    }
+
+    /// 供「让 TA 补写这月日记」预填的默认日期（不超过今天）。
+    func defaultWriteDate() -> Date {
+        let today = now()
+        if monthPosition == .current || monthPosition == .future {
+            return today
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+              let range = calendar.range(of: .day, in: .month, for: first),
+              let last = calendar.date(from: DateComponents(year: year, month: month, day: range.count)) else {
+            return today
+        }
+        return min(last, today)
+    }
+
+    /// 补写日期选择器允许的最大日期（永远不超过今天）。
+    func writeDateRange() -> ClosedRange<Date> {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let today = now()
+        let fallbackStart = calendar.date(from: DateComponents(year: 1970, month: 1, day: 1)) ?? Date.distantPast
+        if monthPosition == .past,
+           let first = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+           let range = calendar.range(of: .day, in: .month, for: first),
+           let last = calendar.date(from: DateComponents(year: year, month: month, day: range.count)) {
+            return first ... min(last, today)
+        }
+        return fallbackStart ... today
+    }
 
     init(
         client: any DiaryTransporting,
@@ -343,11 +407,13 @@ final class DiaryStore {
               let days = calendar.range(of: .day, in: .month, for: firstDay) else {
             preconditionFailure("Invalid diary month: \(year)-\(month)")
         }
+        let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             let list = try await client.listDiaryEntries(
                 characterId: characterId,
                 from: CalendarGrid.dateString(year: year, month: month, day: 1),
-                to: CalendarGrid.dateString(year: year, month: month, day: days.count)
+                to: CalendarGrid.dateString(year: year, month: month, day: days.count),
+                q: trimmedQuery.isEmpty ? nil : trimmedQuery
             )
             guard generation == loadGeneration else { return }
             entries = list.entries.map(DiaryEntrySummary.init)
@@ -361,6 +427,13 @@ final class DiaryStore {
             errorMessage = "日记刷新失败，请重试"
             phase = entries.isEmpty ? .failed : .loaded
         }
+    }
+
+    func setSearchQuery(_ query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != searchQuery else { return }
+        searchQuery = trimmed
+        await load()
     }
 
     func moveMonth(_ delta: Int) async {
@@ -391,6 +464,11 @@ final class DiaryStore {
         guard entries.contains(where: { $0.id == entry.id }) else { return }
         loadGeneration &+= 1
         entries = entries.map { $0.id == entry.id ? entry : $0 }
+    }
+
+    func removeEntry(id: String) {
+        loadGeneration &+= 1
+        entries.removeAll { $0.id == id }
     }
 
 }

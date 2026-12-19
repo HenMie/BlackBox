@@ -205,6 +205,18 @@ async fn get_task_in_transaction(
     task_from_row(row)
 }
 
+pub async fn lock_social_submit(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    kind: SocialTaskKind,
+) -> Result<(), ApiError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("social-submit:{user_id}:{}", kind.as_str()))
+        .execute(tx.as_mut())
+        .await?;
+    Ok(())
+}
+
 /// Accepts an existing transaction so a comment and its reply task can commit
 /// together. The request map never expires while its task still exists.
 pub async fn submit_task(
@@ -220,14 +232,7 @@ pub async fn submit_task(
     let hash = request_hash(request)?;
     // Serialize requests for this account and kind before resolving two unique
     // identities (request key and business key), avoiding cross-key deadlocks.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(format!(
-            "social-submit:{}:{}",
-            request.user_id,
-            request.kind.as_str()
-        ))
-        .execute(tx.as_mut())
-        .await?;
+    lock_social_submit(tx, request.user_id, request.kind).await?;
     let previous = sqlx::query("SELECT request_hash, job_id FROM social_generation_requests WHERE user_id = $1 AND kind = $2 AND idempotency_key = $3")
         .bind(request.user_id).bind(request.kind.as_str()).bind(key)
         .fetch_optional(tx.as_mut()).await?;

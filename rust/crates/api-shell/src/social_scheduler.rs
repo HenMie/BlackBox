@@ -173,8 +173,13 @@ async fn schedule_character(
         decision: "created",
     };
     if let Some(rule) = moment_rule {
-        let occupied: i64=sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM ai_moments WHERE user_id=$1 AND character_id=$2 AND published_at >= ($3::date::timestamp AT TIME ZONE $4) AND published_at < (($3::date+1)::timestamp AT TIME ZONE $4)) + (SELECT COUNT(*) FROM social_generation_tasks t JOIN async_jobs j ON j.id=t.job_id WHERE t.user_id=$1 AND t.character_id=$2 AND t.kind='moment' AND j.status IN ('queued','running','uncertain'))")
-            .bind(user_id).bind(character_id).bind(local.date()).bind(&timezone).fetch_one(tx.as_mut()).await?;
+        let occupied: i64 = sqlx::query_scalar(MOMENT_DAILY_QUOTA_QUERY)
+            .bind(user_id)
+            .bind(character_id)
+            .bind(local.date())
+            .bind(&timezone)
+            .fetch_one(tx.as_mut())
+            .await?;
         if occupied >= rule.daily_max_posts {
             occurrence.decision = "quota_reached";
         } else {
@@ -262,5 +267,20 @@ pub async fn run(config: &BackendRuntimeConfig) -> Result<(), BackendRuntimeErro
             return Ok(());
         }
         tokio::time::sleep(std::time::Duration::from_millis(plan.interval_ms)).await;
+    }
+}
+
+pub(crate) const MOMENT_DAILY_QUOTA_QUERY: &str = "SELECT (SELECT COUNT(*) FROM ai_moments WHERE user_id=$1 AND character_id=$2 AND trigger_type <> 'user' AND published_at >= ($3::date::timestamp AT TIME ZONE $4) AND published_at < (($3::date+1)::timestamp AT TIME ZONE $4)) + (SELECT COUNT(*) FROM social_generation_tasks t JOIN async_jobs j ON j.id=t.job_id WHERE t.user_id=$1 AND t.character_id=$2 AND t.kind='moment' AND j.status IN ('queued','running','uncertain'))";
+
+#[cfg(test)]
+mod tests {
+    use super::MOMENT_DAILY_QUOTA_QUERY;
+
+    #[test]
+    fn moment_daily_quota_excludes_user_authored_moments() {
+        assert!(MOMENT_DAILY_QUOTA_QUERY.contains("FROM ai_moments"));
+        assert!(MOMENT_DAILY_QUOTA_QUERY.contains("trigger_type <> 'user'"));
+        assert!(MOMENT_DAILY_QUOTA_QUERY.contains("user_id=$1 AND character_id=$2"));
+        assert!(MOMENT_DAILY_QUOTA_QUERY.contains("j.status IN ('queued','running','uncertain')"));
     }
 }

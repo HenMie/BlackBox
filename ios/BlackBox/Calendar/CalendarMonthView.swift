@@ -23,6 +23,10 @@ struct CalendarMonthView: View {
     @State private var loadingDiary = false
     @State private var generatingDiaryDate: String?
     @State private var diaryGenerationTask: Task<Void, Never>?
+    @State private var failedDiaryTask: Components.Schemas.SocialGenerationTask?
+    @State private var showMonthPicker = false
+    @State private var pickerYear = Calendar(identifier: .gregorian).component(.year, from: .now)
+    @State private var pickerMonth = Calendar(identifier: .gregorian).component(.month, from: .now)
     /// 页面错落入场标记（首次出现时置真，减弱动效下瞬时到位）。
     @State private var appeared = false
 
@@ -58,22 +62,102 @@ struct CalendarMonthView: View {
                 if selectedDate == nil, let store, store.phase == .loaded {
                     selectedDate = store.todayString
                 }
+                await restoreActiveDiaryTaskIfNeeded()
             }
             .sensoryFeedback(.selection, trigger: selectedDate)
             .onChange(of: appState.timezoneSelection) { _, selection in
-                Task { await store?.updateTimeZone(selection.timeZone) }
+                Task {
+                    await store?.updateTimeZone(selection.timeZone)
+                    if let store {
+                        selectedDate = CalendarGrid.defaultSelectedDate(
+                            year: store.year,
+                            month: store.month,
+                            today: store.todayString
+                        )
+                    }
+                }
             }
             .onDisappear {
+                // Cancel local polling; durable SwiftDataSocialGenerationIntents resumes on re-appear.
                 diaryGenerationTask?.cancel()
                 diaryGenerationTask = nil
                 generatingDiaryDate = nil
             }
             .bbToast($toast)
+            .sheet(isPresented: $showMonthPicker) {
+                NavigationStack {
+                    let currentYear = Calendar(identifier: .gregorian).component(.year, from: .now)
+                    let minYear = min(2020, min(pickerYear, currentYear) - 2)
+                    let maxYear = max(currentYear + 2, pickerYear + 1)
+                    let wheelRow = HStack(spacing: 0) {
+                        Picker("年份", selection: $pickerYear) {
+                            ForEach(minYear ... maxYear, id: \.self) { year in
+                                Text("\(year)年")
+                                    .monospacedDigit()
+                                    .tag(year)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .accessibilityLabel("年份")
+                        Picker("月份", selection: $pickerMonth) {
+                            ForEach(1 ... 12, id: \.self) { month in
+                                Text("\(month)月")
+                                    .monospacedDigit()
+                                    .tag(month)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .accessibilityLabel("月份")
+                    }
+                    .padding(.horizontal, 16)
+
+                    ViewThatFits(in: .vertical) {
+                        wheelRow
+                        ScrollView {
+                            wheelRow
+                        }
+                    }
+                    .navigationTitle("选择日历月份")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(role: .close) { showMonthPicker = false }
+                                .accessibilityLabel("取消")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("查看") {
+                                showMonthPicker = false
+                                if let store {
+                                    let targetYear = pickerYear
+                                    let targetMonth = pickerMonth
+                                    selectedDate = CalendarGrid.defaultSelectedDate(
+                                        year: targetYear,
+                                        month: targetMonth,
+                                        today: store.todayString
+                                    )
+                                    Task {
+                                        await store.selectMonth(year: targetYear, month: targetMonth)
+                                    }
+                                }
+                            }
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.bbAccent)
+                        }
+                    }
+                }
+                .tint(Color.bbAccent)
+                .presentationDetents([.medium, .large])
+                .presentationSizing(.form)
+            }
             .navigationDestination(item: $diaryTarget) { entry in
                 DiaryDetailView(
                     entry: entry, characterId: character.id, characterName: character.name,
                     memoryEnabled: character.memoryEnabled, client: appState.client,
-                    onSessionExpired: { appState.noteSessionExpired() }
+                    onSessionExpired: { appState.noteSessionExpired() },
+                    onDelete: { _ in
+                        store?.removeDiaryDate(entry.date)
+                        toast = BBToastMessage("日记已删除")
+                    }
                 )
             }
             .sheet(item: $editingTarget) { item in
@@ -138,7 +222,39 @@ struct CalendarMonthView: View {
         case .loaded:
             ScrollView {
                 VStack(spacing: 16) {
+                    if let error = store?.errorMessage {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(Color.bbDanger)
+                                .accessibilityHidden(true)
+                            Text(error)
+                                .font(.bbCaption)
+                                .foregroundStyle(Color.bbDanger)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Button("重试") {
+                                Task { await store?.reload() }
+                            }
+                            .font(.bbCaption.weight(.semibold))
+                            .foregroundStyle(Color.bbAccent)
+                            .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.bbDanger.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                    }
+                    if let failed = failedDiaryTask {
+                        failedDiaryBanner(failed)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                    }
                     monthGrid(skeleton: false)
+                    if let store, !store.upcomingAnniversaries.isEmpty {
+                        upcomingAnniversariesCard(store.upcomingAnniversaries)
+                            .padding(.horizontal, 16)
+                    }
                     if let store, let selectedDate, isDate(selectedDate, in: store) {
                         selectedDayCard(date: selectedDate, store: store)
                             .padding(.horizontal, 16)
@@ -218,10 +334,113 @@ struct CalendarMonthView: View {
         .accessibilityLabel("图例：心形代表纪念日，星形代表节日，圆点代表有日记")
     }
 
+    private var isViewingCurrentMonth: Bool {
+        guard let store else { return true }
+        let prefix = String(format: "%04d-%02d-", store.year, store.month)
+        return store.todayString.hasPrefix(prefix)
+    }
+
+    private func upcomingAnniversariesCard(_ items: [UpcomingAnniversary]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("即将到来", systemImage: "heart.circle")
+                .font(.bbCaption.weight(.semibold))
+                .foregroundStyle(Color.bbSubtext)
+            VStack(spacing: 0) {
+                ForEach(Array(items.prefix(3).enumerated()), id: \.element.id) { index, upcoming in
+                    Button {
+                        editingTarget = upcoming.item
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "heart.fill")
+                                .font(.footnote)
+                                .foregroundStyle(Color.bbDanger)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(upcoming.title)
+                                    .font(.bbMessage)
+                                    .foregroundStyle(Color.bbInk)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(CalendarGrid.shortDisplayDate(upcoming.date, timeZone: store?.timeZone ?? appState.timezoneSelection.timeZone))
+                                    .font(.bbCaption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.bbSubtext)
+                            }
+                            Spacer(minLength: 8)
+                            Text(upcoming.countdownText)
+                                .font(.bbCaption.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(upcoming.daysUntil == 0 ? Color.bbDanger : Color.bbAccent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    (upcoming.daysUntil == 0 ? Color.bbDanger : Color.bbAccent).opacity(0.1),
+                                    in: Capsule()
+                                )
+                        }
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(upcoming.title)，\(upcoming.countdownText)，\(CalendarGrid.displayDate(upcoming.date))")
+                    if index < min(items.count, 3) - 1 {
+                        Divider().overlay(Color.bbSeparator)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bbCardSurface(cornerRadius: 16)
+    }
+
+    private func failedDiaryBanner(_ task: Components.Schemas.SocialGenerationTask) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(Color.bbDanger)
+                .accessibilityHidden(true)
+            Text(SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode))
+                .font(.bbCaption)
+                .foregroundStyle(Color.bbDanger)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if task.retryable {
+                Button("重试") {
+                    Task { await retryFailedDiaryTask(task) }
+                }
+                .font(.bbCaption.weight(.semibold))
+                .foregroundStyle(Color.bbAccent)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            Button {
+                failedDiaryTask = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("关闭提示")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.bbDanger.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
     private var monthHeader: some View {
         HStack(spacing: 4) {
             Button {
-                Task { await store?.moveMonth(-1) }
+                Task {
+                    guard let store else { return }
+                    let next = CalendarGrid.adjacent(year: store.year, month: store.month, delta: -1)
+                    selectedDate = CalendarGrid.defaultSelectedDate(
+                        year: next.year,
+                        month: next.month,
+                        today: store.todayString
+                    )
+                    await store.moveMonth(-1)
+                }
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.body)
@@ -232,30 +451,65 @@ struct CalendarMonthView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("上个月")
             Spacer(minLength: 0)
-            Text(CalendarGrid.title(year: store?.year ?? 2026, month: store?.month ?? 1))
-                .font(.bbListTitle)
-                .monospacedDigit()
-                .foregroundStyle(Color.bbInk)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
             Button {
-                Task {
-                    await store?.jumpToToday()
-                    if let today = store?.todayString {
-                        selectedDate = today
-                    }
+                if let store {
+                    pickerYear = store.year
+                    pickerMonth = store.month
+                    showMonthPicker = true
                 }
             } label: {
-                Text("今天")
-                    .font(.bbCaption)
-                    .foregroundStyle(Color.bbAccent)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                HStack(spacing: 6) {
+                    Text(CalendarGrid.title(year: store?.year ?? 2026, month: store?.month ?? 1))
+                        .font(.bbListTitle)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.bbInk)
+                    if store?.isRefreshing == true {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityHidden(true)
+                    } else {
+                        Image(systemName: "chevron.down")
+                            .font(.caption)
+                            .foregroundStyle(Color.bbSubtext)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("回到本月")
+            .accessibilityLabel("选择日历月份")
+            .accessibilityValue(CalendarGrid.title(year: store?.year ?? 2026, month: store?.month ?? 1))
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if !isViewingCurrentMonth {
+                Button {
+                    Task {
+                        guard let store else { return }
+                        selectedDate = store.todayString
+                        await store.jumpToToday()
+                    }
+                } label: {
+                    Text("今天")
+                        .font(.bbCaption)
+                        .foregroundStyle(Color.bbAccent)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("回到本月")
+            }
             Button {
-                Task { await store?.moveMonth(1) }
+                Task {
+                    guard let store else { return }
+                    let next = CalendarGrid.adjacent(year: store.year, month: store.month, delta: 1)
+                    selectedDate = CalendarGrid.defaultSelectedDate(
+                        year: next.year,
+                        month: next.month,
+                        today: store.todayString
+                    )
+                    await store.moveMonth(1)
+                }
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.body)
@@ -382,6 +636,7 @@ struct CalendarMonthView: View {
         let anniversaries = items.filter { if case .anniversary = $0.kind { return true }; return false }
         let festivals = items.filter { if case .festival = $0.kind { return true }; return false }
         let hasDiary = store.hasDiary(on: date)
+        let isFuture = CalendarGrid.isFutureDate(date, today: store.todayString)
         let isEmptyDay = anniversaries.isEmpty && festivals.isEmpty && !hasDiary
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -396,31 +651,12 @@ struct CalendarMonthView: View {
                     .font(.bbCaption)
                     .foregroundStyle(Color.bbSubtext)
                 VStack(alignment: .leading, spacing: 0) {
-                    Divider().overlay(Color.bbSeparator)
-                    writeDiaryRow(for: date)
-                    Divider().overlay(Color.bbSeparator)
-                    Button {
-                        creatingOnDate = date
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "heart")
-                                .font(.footnote)
-                                .foregroundStyle(Color.bbSubtext)
-                                .accessibilityHidden(true)
-                            Text("记下这个日子")
-                                .font(.bbMessage)
-                                .foregroundStyle(Color.bbAccent)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(Color.bbSubtext)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    if !isFuture {
+                        Divider().overlay(Color.bbSeparator)
+                        writeDiaryRow(for: date)
                     }
-                    .buttonStyle(.plain)
+                    Divider().overlay(Color.bbSeparator)
+                    recordAnniversaryRow(for: date)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -519,15 +755,42 @@ struct CalendarMonthView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(loadingDiary)
-                    } else {
+                    } else if !isFuture {
                         writeDiaryRow(for: date)
                     }
+                    Divider().overlay(Color.bbSeparator)
+                    recordAnniversaryRow(for: date)
                 }
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .bbCardSurface(cornerRadius: 16)
+    }
+
+    private func recordAnniversaryRow(for date: String) -> some View {
+        Button {
+            creatingOnDate = date
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "heart")
+                    .font(.footnote)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+                Text("记下这个日子")
+                    .font(.bbMessage)
+                    .foregroundStyle(Color.bbAccent)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.bbSubtext)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func writeDiaryRow(for date: String) -> some View {
@@ -566,9 +829,46 @@ struct CalendarMonthView: View {
         .disabled(isBusy)
     }
 
+    private func retryFailedDiaryTask(_ task: Components.Schemas.SocialGenerationTask) async {
+        failedDiaryTask = nil
+        let targetDate = task.targetDate ?? store?.todayString ?? CalendarStore.dateString(
+            for: .now,
+            timeZone: appState.timezoneSelection.timeZone
+        )
+        generatingDiaryDate = targetDate
+        diaryGenerationTask?.cancel()
+        diaryGenerationTask = Task {
+            defer {
+                generatingDiaryDate = nil
+                diaryGenerationTask = nil
+            }
+            do {
+                let retried = try await appState.client.retrySocialTask(id: task.id)
+                persistDiaryIntent(task: retried, dateString: targetDate)
+                await pollDiaryTask(retried)
+            } catch is CancellationError {
+                return
+            } catch APIError.unauthenticated {
+                appState.noteSessionExpired()
+            } catch {
+                failedDiaryTask = task
+                toast = BBToastMessage("重试没成功，稍后再试", isError: true)
+            }
+        }
+    }
+
     private func startWritingDiary(on date: String) {
+        let today = store?.todayString ?? CalendarStore.dateString(
+            for: .now,
+            timeZone: appState.timezoneSelection.timeZone
+        )
+        guard !CalendarGrid.isFutureDate(date, today: today) else {
+            toast = BBToastMessage("不能为未来日期写日记", isError: true)
+            return
+        }
         guard generatingDiaryDate == nil else { return }
         generatingDiaryDate = date
+        failedDiaryTask = nil
         diaryGenerationTask?.cancel()
         diaryGenerationTask = Task {
             defer {
@@ -587,32 +887,13 @@ struct CalendarMonthView: View {
                     // 当天尚未写日记，继续发起写作任务。
                 }
 
-                var task = try await appState.client.generateDiary(
+                let task = try await appState.client.generateDiary(
                     characterId: character.id,
                     date: date,
                     idempotencyKey: IdempotencyKey.make()
                 )
-                while !Task.isCancelled, task.status == .queued || task.status == .running {
-                    try await Task.sleep(for: .seconds(2))
-                    guard !Task.isCancelled else { return }
-                    task = try await appState.client.socialTask(id: task.id)
-                }
-                guard !Task.isCancelled else { return }
-                switch task.status {
-                case .completed:
-                    await store?.reload()
-                    guard !Task.isCancelled else { return }
-                    toast = BBToastMessage("日记写好了")
-                case .failed:
-                    let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
-                    toast = BBToastMessage(message, isError: true)
-                case .skipped:
-                    toast = BBToastMessage("TA 这一天暂时没有写日记")
-                case .uncertain:
-                    toast = BBToastMessage("写作状态暂未确认，下拉刷新看看")
-                case .queued, .running:
-                    break
-                }
+                persistDiaryIntent(task: task, dateString: date)
+                await pollDiaryTask(task)
             } catch is CancellationError {
                 return
             } catch APIError.unauthenticated {
@@ -621,6 +902,93 @@ struct CalendarMonthView: View {
                 toast = BBToastMessage(error.userFacingMessage, isError: true)
             } catch {
                 toast = BBToastMessage("这次没写出来，稍后再试", isError: true)
+            }
+        }
+    }
+
+    private func pollDiaryTask(_ initial: Components.Schemas.SocialGenerationTask) async {
+        var task = initial
+        do {
+            while !Task.isCancelled, task.status == .queued || task.status == .running {
+                try await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                task = try await appState.client.socialTask(id: task.id)
+                persistDiaryIntent(task: task, dateString: task.targetDate)
+            }
+            guard !Task.isCancelled else { return }
+            switch task.status {
+            case .completed:
+                failedDiaryTask = nil
+                await store?.reload()
+                guard !Task.isCancelled else { return }
+                toast = BBToastMessage("日记写好了")
+            case .failed:
+                failedDiaryTask = task
+                let message = SocialTaskCopy.errorMessage(message: task.errorMessage, code: task.errorCode)
+                toast = BBToastMessage(message, isError: true)
+            case .skipped:
+                toast = BBToastMessage("TA 这一天暂时没有写日记")
+            case .uncertain:
+                toast = BBToastMessage("写作状态暂未确认，下拉刷新看看")
+            case .queued, .running:
+                break
+            }
+        } catch is CancellationError {
+            return
+        } catch APIError.unauthenticated {
+            appState.noteSessionExpired()
+        } catch {
+            toast = BBToastMessage("写作状态暂时没刷出来，下拉刷新看看", isError: true)
+        }
+    }
+
+    private func persistDiaryIntent(task: Components.Schemas.SocialGenerationTask, dateString: String?) {
+        guard let container = appState.modelContainer, let userId = appState.identity.userId else { return }
+        let scope = SocialGenerationScope(
+            server: ServerIdentity.storageKey(for: appState.client.baseURL),
+            userId: userId,
+            characterId: character.id,
+            kind: .diary
+        )
+        let persistence = SwiftDataSocialGenerationIntents(container: container)
+        let existing = (try? persistence.load(scope: scope))?.first(where: { $0.task?.id == task.id })
+        var intent = existing ?? SocialGenerationIntent(
+            id: task.id,
+            scope: scope,
+            targetDate: dateString ?? task.targetDate,
+            createdAt: task.createdAt,
+            task: task
+        )
+        intent.task = task
+        try? persistence.save(intent)
+    }
+
+    private func restoreActiveDiaryTaskIfNeeded() async {
+        guard generatingDiaryDate == nil,
+              let container = appState.modelContainer,
+              let userId = appState.identity.userId else { return }
+        let scope = SocialGenerationScope(
+            server: ServerIdentity.storageKey(for: appState.client.baseURL),
+            userId: userId,
+            characterId: character.id,
+            kind: .diary
+        )
+        let persistence = SwiftDataSocialGenerationIntents(container: container)
+        guard let intents = try? persistence.load(scope: scope) else { return }
+        if let active = intents
+            .compactMap(\.task)
+            .filter({ $0.status == .queued || $0.status == .running })
+            .sorted(by: { $0.createdAt > $1.createdAt })
+            .first,
+           let targetDate = active.targetDate {
+            generatingDiaryDate = targetDate
+            diaryGenerationTask?.cancel()
+            diaryGenerationTask = Task {
+                defer {
+                    generatingDiaryDate = nil
+                    diaryGenerationTask = nil
+                }
+                await pollDiaryTask(active)
             }
         }
     }

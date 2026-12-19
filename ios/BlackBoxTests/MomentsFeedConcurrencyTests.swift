@@ -351,10 +351,89 @@ final class MomentsFeedConcurrencyTests: XCTestCase {
         XCTAssertEqual(rosterCalls, 1)
     }
 
+    func testSelectPartnerFilterReloadsWithSelectedCharacter() async throws {
+        let client = MomentTransport(feeds: [try feed(["m1"]), try feed(["m2"]), try feed(["m1"])])
+        let store = MomentsFeedStore(client: client, characterFilter: nil, loadsCharacterRoster: false, onSessionExpired: {})
+        await store.load()
+        await store.selectPartnerFilter("char-b")
+        XCTAssertEqual(store.activeCharacterFilter, "char-b")
+        await store.selectPartnerFilter(nil)
+        XCTAssertNil(store.activeCharacterFilter)
+        let requestedIds = await client.requestedCharacterIds
+        XCTAssertEqual(requestedIds, [nil, "char-b", nil])
+    }
+
+    func testEnsureHighlightedMomentLoadedPrependsMissingOlderMoment() async throws {
+        var older = try feed(["older-moment"]).moments[0]
+        older.authorType = "user"
+        let client = MomentTransport(
+            feeds: [try feed(["page-1"])],
+            memoryResponses: [.success(older)]
+        )
+        let store = MomentsFeedStore(client: client, characterFilter: nil, loadsCharacterRoster: false, onSessionExpired: {})
+        await store.load()
+        XCTAssertEqual(store.items.map(\.id), ["page-1"])
+
+        await store.ensureHighlightedMomentLoaded(id: "older-moment")
+        XCTAssertEqual(store.items.map(\.id), ["older-moment", "page-1"])
+        XCTAssertEqual(store.items.first?.authorType, .user)
+    }
+
+    func testDeleteMomentAndCommentUpdateStateCleanly() async throws {
+        var page = try feed(["m1"])
+        page.moments[0].interactions = [
+            try interaction("c1", moment: "m1", task: "reply-c1"),
+            try interaction("c2", moment: "m1")
+        ]
+        page.moments[0].commentCount = 2
+        let client = MomentTransport(
+            feeds: [page],
+            taskResponses: [try replyTask("failed")]
+        )
+        let store = MomentsFeedStore(client: client, characterFilter: "character", waitForReplyPoll: {}, onSessionExpired: {})
+        await store.load()
+        await store.observeReplies(momentId: "m1")
+        XCTAssertNotNil(store.replyTasks["reply-c1"])
+
+        let commentDeleted = await store.deleteComment(momentId: "m1", commentId: "c1")
+        XCTAssertTrue(commentDeleted)
+        XCTAssertEqual(store.items.first?.comments.map(\.id), ["c2"])
+        XCTAssertEqual(store.items.first?.commentCount, 1)
+        XCTAssertNil(store.replyTasks["reply-c1"])
+        XCTAssertNil(store.replyErrors["reply-c1"])
+
+        let momentDeleted = await store.deleteMoment(id: "m1")
+        XCTAssertTrue(momentDeleted)
+        XCTAssertTrue(store.items.isEmpty)
+
+        let deletedMoments = await client.deletedMomentIds
+        let deletedInteractions = await client.deletedInteractionIds
+        XCTAssertEqual(deletedMoments, ["m1"])
+        XCTAssertEqual(deletedInteractions, ["m1:c1"])
+    }
+
+    func testPrependCreatedMomentRespectsActivePartnerFilter() async throws {
+        let client = MomentTransport(feeds: [try feed(["m1"]), try feed(["m2"])])
+        let store = MomentsFeedStore(client: client, characterFilter: nil, loadsCharacterRoster: false, onSessionExpired: {})
+        await store.load()
+        await store.selectPartnerFilter("char-a")
+
+        var otherPartner = try feed(["m-other"]).moments[0]
+        otherPartner.characterId = "char-b"
+        store.prependCreatedMoment(otherPartner)
+        XCTAssertEqual(store.items.map(\.id), ["m2"])
+
+        var samePartner = try feed(["m-mine"]).moments[0]
+        samePartner.characterId = "char-a"
+        samePartner.authorType = "user"
+        store.prependCreatedMoment(samePartner)
+        XCTAssertEqual(store.items.map(\.id), ["m-mine", "m2"])
+    }
+
     private func feed(_ ids: [String], cursor: String? = nil) throws -> Components.Schemas.MomentFeedResponse {
         let moments = ids.map { id in
             ["id":id,"character_id":"character","user_id":"user","content":"正文","published_at":"2026-09-06T00:00:00Z",
-             "created_at":"2026-09-06T00:00:00Z","trigger_type":"manual","like_count":0,"comment_count":0,"user_liked":false,"interactions":[],"media":[],"memory_sync_status":"unconfirmed"] as [String:Any]
+             "created_at":"2026-09-06T00:00:00Z","trigger_type":"manual","author_type":"character","like_count":0,"comment_count":0,"user_liked":false,"interactions":[],"media":[],"memory_sync_status":"unconfirmed"] as [String:Any]
         }
         var object: [String:Any] = ["moments":moments]
         if let cursor { object["next_cursor"] = cursor }
@@ -420,6 +499,8 @@ private actor MomentTransport: MomentsTransporting {
     private(set) var memoryRetryIds: [String] = []
     private(set) var requestedCharacterIds: [String?] = []
     private(set) var characterListCalls = 0
+    private(set) var deletedMomentIds: [String] = []
+    private(set) var deletedInteractionIds: [String] = []
 
     init(feeds: [Components.Schemas.MomentFeedResponse], likeGate: MomentGate<Bool>? = nil,
          commentGate: MomentGate<Components.Schemas.MomentInteractionResponse>? = nil,
@@ -489,5 +570,11 @@ private actor MomentTransport: MomentsTransporting {
         interactionReadCount += 1
         if let finalInteractions { return finalInteractions }
         return await interactionGate!.call()
+    }
+    func deleteMoment(momentId: String) async throws {
+        deletedMomentIds.append(momentId)
+    }
+    func deleteMomentInteraction(momentId: String, interactionId: String) async throws {
+        deletedInteractionIds.append("\(momentId):\(interactionId)")
     }
 }
