@@ -48,6 +48,8 @@ final class AppState {
     let client: BlackBoxClient
     /// 账号身份确认后打开对应服务器/账号的缓存；登录前不读取无归属的旧缓存。
     private(set) var modelContainer: ModelContainer?
+    /// 每次显式登出或本地缓存全量清理时递增，用于阻止异步草稿防抖写入把已清除的数据写回。
+    private(set) var cacheGeneration: Int = 0
     /// 鉴权头像加载与内存缓存(媒体端点需 token)。
     let avatarImages: AvatarImageStore
     /// 全局身份状态(身份 × 伙伴 × 会话):当前身份 / 身份列表 / 按 user id 隔离持久化。
@@ -188,6 +190,20 @@ final class AppState {
         await checkMomentsUnread()
         guard generation == lifecycleGeneration, !Task.isCancelled else { return }
         await syncTimezoneIfNeeded()
+    }
+
+    /// 返回当前服务器与账号作用域下的聊天草稿存储（未登录或缓存未就绪时为 nil）。
+    func chatDraftStore() -> ChatDraftStore? {
+        guard let modelContainer, let userId = identity.userId else { return nil }
+        return ChatDraftStore(
+            container: modelContainer,
+            serverKey: ServerIdentity.storageKey(for: client.baseURL),
+            ownerUserId: userId
+        )
+    }
+
+    private func clearChatDrafts() {
+        chatDraftStore()?.removeAllForOwner()
     }
 
     private func clearVisibleAccount() {
@@ -332,6 +348,8 @@ final class AppState {
             signOutError = "已退出当前界面，但本机登录凭据清除失败，请稍后重试或重新登录。"
         }
         guard generation == lifecycleGeneration else { return }
+        cacheGeneration &+= 1
+        clearChatDrafts()
         clearVisibleAccount()
         sessionRevocationCode = nil
         authState = .unauthenticated(sessionExpired: false)
@@ -339,6 +357,7 @@ final class AppState {
 
     /// 备份恢复或本机归档覆盖导入完成后，清空当前账号的全部本地 SwiftData 缓存并重载身份与未读状态。
     func purgeLocalCacheAndReloadAfterDataReplace() async {
+        cacheGeneration &+= 1
         if let container = modelContainer {
             let context = ModelContext(container)
             try? context.delete(model: CachedConversation.self)
@@ -348,6 +367,7 @@ final class AppState {
             try? context.delete(model: PendingRun.self)
             try? context.delete(model: CachedMomentCommentDraft.self)
             try? context.delete(model: CachedSocialGenerationIntent.self)
+            try? context.delete(model: CachedChatDraft.self)
             try? context.save()
         }
         avatarImages.reset()
@@ -363,6 +383,8 @@ final class AppState {
         accountTask?.cancel()
         try await client.logout()
         guard generation == lifecycleGeneration else { return }
+        cacheGeneration &+= 1
+        clearChatDrafts()
         clearVisibleAccount()
         sessionRevocationCode = nil
         signOutError = nil
@@ -378,6 +400,8 @@ final class AppState {
         accountTask?.cancel()
         try await client.logoutAll()
         guard generation == lifecycleGeneration else { return }
+        cacheGeneration &+= 1
+        clearChatDrafts()
         clearVisibleAccount()
         sessionRevocationCode = nil
         signOutError = nil

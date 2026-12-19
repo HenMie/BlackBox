@@ -66,11 +66,13 @@ struct ConversationListView: View {
                 }
                 .onChange(of: chatTarget) { old, new in
                     if old != nil && new == nil {
+                        store?.reloadDrafts()
                         Task { await store?.refresh() }
                     }
                 }
                 .onChange(of: appState.selectedTab) { _, tab in
                     if tab == .conversations, store != nil {
+                        store?.reloadDrafts()
                         Task { await store?.refresh() }
                     }
                 }
@@ -102,6 +104,9 @@ struct ConversationListView: View {
                         },
                         onTitleChanged: { title in
                             store?.updateTitle(conversationId: target.conversationId, title: title)
+                        },
+                        onCharacterEdited: { updated in
+                            store?.updateCharacter(id: updated.id, name: updated.name, avatarUrl: updated.avatarUrl)
                         },
                         onCharacterDeleted: {
                             chatTarget = nil

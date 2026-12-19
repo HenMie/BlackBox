@@ -34,6 +34,8 @@ final class ConversationListStore {
         let unreadCount: Int
         /// 流式中标记(呼吸圆点),由聊天页经 `setStreaming` 写入。
         let isStreaming: Bool
+        /// 未发送的本地草稿摘要（单行裁剪）；非空时列表优先显示 `[草稿] <snippet>`。
+        var draftPreview: String? = nil
 
         var isPinned: Bool { pinnedAt != nil }
 
@@ -91,7 +93,8 @@ final class ConversationListStore {
                 messageCount: messageCount,
                 pinnedAt: pinnedAt,
                 unreadCount: unreadCount,
-                isStreaming: isStreaming
+                isStreaming: isStreaming,
+                draftPreview: draftPreview
             )
         }
     }
@@ -103,6 +106,7 @@ final class ConversationListStore {
     private let pins: ConversationPinStore
     private let readMarks: ConversationReadMarkStore
     private let defaults: UserDefaults
+    private let serverKey: String
     private var loadGeneration = 0
 
     private(set) var phase: Phase = .loading
@@ -116,6 +120,7 @@ final class ConversationListStore {
     /// 最近一次拼装源(网络 / 缓存快照):身份切换后本地重过滤,不必等网络。
     private var sourceConversations: [ConversationSnapshot] = []
     private var sourceCharacters: [CharacterSnapshot] = []
+    private var draftsByConversationId: [String: String] = [:]
 
     /// 流式中的会话 id 集合(由聊天页 SSE 状态写入,驱动列表呼吸圆点)。
     var streamingConversationIds: Set<String> = []
@@ -127,6 +132,7 @@ final class ConversationListStore {
         pins: ConversationPinStore,
         readMarks: ConversationReadMarkStore,
         defaults: UserDefaults = .standard,
+        serverKey: String? = nil,
         onSessionExpired: @escaping () -> Void
     ) {
         self.client = client
@@ -135,6 +141,7 @@ final class ConversationListStore {
         self.pins = pins
         self.readMarks = readMarks
         self.defaults = defaults
+        self.serverKey = serverKey ?? ServerIdentity.storageKey(for: client.baseURL)
         self.onSessionExpired = onSessionExpired
     }
 
@@ -214,7 +221,38 @@ final class ConversationListStore {
         updateCachedConversationTitle(id: conversationId, title: title)
     }
 
-    /// 删除会话(P3 二次确认后的执行):成功后移除列表与源快照，并级联清理会话/消息/待恢复 run/分支记忆/置顶/已读。
+    /// 重新读取本地草稿并即时刷新列表行的 `[草稿]` 预览。
+    func reloadDrafts() {
+        loadDrafts()
+        reassembleFromCache()
+    }
+
+    /// 聊天页内编辑伙伴资料后即时更新源快照、当前列表与本地缓存。
+    func updateCharacter(id: String, name: String, avatarUrl: String?) {
+        let updated = CharacterSnapshot(id: id, name: name, avatarUrl: avatarUrl)
+        if let index = sourceCharacters.firstIndex(where: { $0.id == id }) {
+            sourceCharacters[index] = updated
+        } else {
+            sourceCharacters.append(updated)
+        }
+        if !sourceConversations.isEmpty {
+            assemble(conversations: sourceConversations, characters: sourceCharacters)
+        }
+        guard let container else { return }
+        let context = ModelContext(container)
+        let characterId = id
+        if let cached = try? context.fetch(FetchDescriptor<CachedCharacter>(
+            predicate: #Predicate { $0.id == characterId }
+        )), !cached.isEmpty {
+            for row in cached {
+                row.name = name
+                row.avatarUrl = avatarUrl
+            }
+            try? context.save()
+        }
+    }
+
+    /// 删除会话(P3 二次确认后的执行):成功后移除列表与源快照，并级联清理会话/消息/待恢复 run/草稿/分支记忆/置顶/已读。
     func delete(_ item: Item) async {
         let ownerUserId = identity.userId
         do {
@@ -222,6 +260,7 @@ final class ConversationListStore {
             pins.remove(item.id)
             readMarks.remove(item.id)
             streamingConversationIds.remove(item.id)
+            draftsByConversationId.removeValue(forKey: item.id)
             sourceConversations.removeAll { $0.id == item.id }
             items.removeAll { $0.id == item.id }
             deleteLocalConversationArtifacts(id: item.id, ownerUserId: ownerUserId)
@@ -244,6 +283,7 @@ final class ConversationListStore {
             let (conversations, characters) = try await (conversationsTask, charactersTask)
             guard generation == loadGeneration, !Task.isCancelled else { return }
             writeCache(conversations: conversations, characters: characters)
+            loadDrafts()
             hasCharacters = !characters.isEmpty
             assemble(conversations: conversations.map(ConversationSnapshot.init), characters: characters.map(CharacterSnapshot.init))
             phase = .loaded
@@ -277,18 +317,29 @@ final class ConversationListStore {
 
     // MARK: - Cache
 
+    private func loadDrafts() {
+        guard let container, let ownerUserId = identity.userId else {
+            draftsByConversationId = [:]
+            return
+        }
+        let store = ChatDraftStore(container: container, serverKey: serverKey, ownerUserId: ownerUserId)
+        let rawDrafts = store.loadAll()
+        draftsByConversationId = rawDrafts.compactMapValues { ChatDraftStore.previewSnippet(for: $0) }
+    }
+
     private func loadFromCache() {
         guard let container else { return }
         let context = ModelContext(container)
         let conversations = (try? context.fetch(FetchDescriptor<CachedConversation>())) ?? []
         let characters = (try? context.fetch(FetchDescriptor<CachedCharacter>())) ?? []
+        loadDrafts()
         hasCharacters = !characters.isEmpty
         assemble(conversations: conversations.map(ConversationSnapshot.init), characters: characters.map(CharacterSnapshot.init))
         if !conversations.isEmpty { phase = .loaded }
     }
 
     private func reassembleFromCache() {
-        // 置顶 / 已读变化只需重排,源数据以当前 items 为准重算排序。
+        // 置顶 / 已读 / 草稿变化只需重排,源数据以当前 items 为准重算排序。
         items = Self.sorted(items.map { item in
             Item(
                 id: item.id,
@@ -303,7 +354,8 @@ final class ConversationListStore {
                 messageCount: item.messageCount,
                 pinnedAt: pins.pinnedAt[item.id],
                 unreadCount: readMarks.unreadCount(conversationId: item.id, messageCount: item.messageCount),
-                isStreaming: streamingConversationIds.contains(item.id)
+                isStreaming: streamingConversationIds.contains(item.id),
+                draftPreview: draftsByConversationId[item.id]
             )
         })
     }
@@ -399,6 +451,8 @@ final class ConversationListStore {
             if let pendingRuns = try? context.fetch(pendingDescriptor) {
                 pendingRuns.forEach(context.delete)
             }
+            ChatDraftStore(container: container, serverKey: serverKey, ownerUserId: ownerUserId)
+                .remove(conversationId: conversationId)
         }
 
         try? context.save()
@@ -478,6 +532,12 @@ final class ConversationListStore {
         let name: String
         let avatarUrl: String?
 
+        init(id: String, name: String, avatarUrl: String?) {
+            self.id = id
+            self.name = name
+            self.avatarUrl = avatarUrl
+        }
+
         init(_ response: Components.Schemas.CharacterResponse) {
             id = response.id
             name = response.name
@@ -510,7 +570,8 @@ final class ConversationListStore {
                 messageCount: conversation.messageCount,
                 pinnedAt: pins.pinnedAt[conversation.id],
                 unreadCount: readMarks.unreadCount(conversationId: conversation.id, messageCount: conversation.messageCount),
-                isStreaming: streamingConversationIds.contains(conversation.id)
+                isStreaming: streamingConversationIds.contains(conversation.id),
+                draftPreview: draftsByConversationId[conversation.id]
             )
         })
     }

@@ -314,11 +314,88 @@ final class ChatStore {
         }
     }
 
-    /// 网络对账:只拉最新一页(desc),整窗替换已加载历史。
-    /// 更早的已翻页历史被丢弃(滚动锚点钉在底部,最新页覆盖视野内全部内容);
-    /// 删除单条走 removeLocal + 本次刷新,旧窗里的陈旧消息随替换清掉。
+    struct RefreshedWindowMergeResult {
+        let messages: [ChatMessage]
+        let preservedOlderCount: Int
+        let serverMessageStatusById: [String: String]
+    }
+
+    /// 将最新一页网络历史与本地已翻页的更早消息进行非破坏性合并：
+    /// - 仅当 `preserveLoadedOlderPages == true` 且新旧窗口存在重叠消息 ID 时，才保留严格早于窗口边界的已加载历史
+    /// - 若新旧窗口无重叠（例如离线期间新增超过一页消息），整窗重置为最新页并重建游标，防止中间消息永久空洞
+    /// - 窗口范围内的编辑/状态变更以服务端为准，窗口内已删除消息被移除
+    /// - 空会话或服务端已返回完整历史（`hasMore == false`）时直接整表对账
+    static func mergeRefreshedWindow(
+        existingMessages: [ChatMessage],
+        freshPage: [Components.Schemas.StoredMessageResponse],
+        hasMoreBeforePage: Bool,
+        didSyncFromNetwork: Bool,
+        preserveLoadedOlderPages: Bool = true,
+        trackedRunMessages: [ChatMessage],
+        previousServerStatuses: [String: String]
+    ) -> RefreshedWindowMergeResult {
+        let freshAscending = freshPage
+            .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+            .map(ChatMessage.init)
+        let freshStatusById = Dictionary(
+            freshPage.map { ($0.id, $0.status) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        let freshIds = Set(freshPage.map(\.id))
+        let hasWindowOverlap = existingMessages.contains { freshIds.contains($0.id) }
+        let preservedOlder: [ChatMessage]
+        if preserveLoadedOlderPages,
+           hasMoreBeforePage,
+           didSyncFromNetwork,
+           !existingMessages.isEmpty,
+           hasWindowOverlap,
+           let oldestFresh = freshPage.min(by: { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }) {
+            let boundary = (oldestFresh.createdAt, oldestFresh.id)
+            preservedOlder = existingMessages.filter {
+                ($0.createdAt, $0.id) < boundary && !freshIds.contains($0.id)
+            }
+        } else {
+            preservedOlder = []
+        }
+
+        var merged = preservedOlder + freshAscending
+        // Running history can lag the journal. Keep text paired with our
+        // saved event cursor until replay or a terminal history row catches up.
+        for local in trackedRunMessages {
+            let serverStatus = freshStatusById[local.id]
+            if serverStatus == nil || serverStatus == "running" {
+                merged.removeAll { $0.id == local.id }
+                merged.append(local)
+            }
+        }
+        merged.sort { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+
+        var mergedStatuses: [String: String] = [:]
+        for old in preservedOlder {
+            if let status = previousServerStatuses[old.id] {
+                mergedStatuses[old.id] = status
+            }
+        }
+        for (id, status) in freshStatusById {
+            mergedStatuses[id] = status
+        }
+
+        return RefreshedWindowMergeResult(
+            messages: merged,
+            preservedOlderCount: preservedOlder.count,
+            serverMessageStatusById: mergedStatuses
+        )
+    }
+
+    /// 网络对账:只拉最新一页(desc)，若已加载更早分页且窗口重叠则非破坏性合并（保留更早页、
+    /// 更新窗口内变更、剔除窗口内已删除消息）；首屏/空会话/无重叠/完整单页/导入重置时整窗对账。
     @discardableResult
-    private func refreshFromNetwork(preservingRun: ActiveRun? = nil) async -> Bool {
+    private func refreshFromNetwork(
+        preservingRun: ActiveRun? = nil,
+        preserveLoadedOlderPages: Bool = true
+    ) async -> Bool {
         historyGeneration &+= 1
         isLoadingEarlier = false
         let generation = historyGeneration
@@ -332,41 +409,47 @@ final class ChatStore {
             )
             guard currentOwnerUserId == owner, historyGeneration == generation else { return false }
             let fresh = page.messages
+            let previousMessages = messages
+            let previousStatuses = serverMessageStatusById
             // 已读总数追踪:截断状态下按"这次新出现在尾部的消息数"累加
             // (重试复用同一 id,不会被重复计数)。
-            if didSyncFromNetwork, page.hasMore, let currentServerMessageCount = serverMessageCount {
-                let known = Set(messages.map(\.id))
-                serverMessageCount = currentServerMessageCount + fresh.filter { !known.contains($0.id) }.count
+            let newlySeenCount: Int
+            if didSyncFromNetwork, page.hasMore {
+                let known = Set(previousMessages.map(\.id))
+                newlySeenCount = fresh.filter { !known.contains($0.id) }.count
+            } else {
+                newlySeenCount = 0
             }
             let trackedRun = activeRun ?? preservingRun
             let localRunMessages = trackedRun.map { run in
-                messages.filter { $0.id == run.userMessageId || $0.id == run.assistantMessageId }
+                previousMessages.filter { $0.id == run.userMessageId || $0.id == run.assistantMessageId }
             } ?? []
-            messages = fresh
-                .filter { !($0.status == "cancelled" && $0.textContent.isEmpty) }
-                .reversed()
-                .map(ChatMessage.init)
-            // Running history can lag the journal. Keep text paired with our
-            // saved event cursor until replay or a terminal history row catches up.
-            for local in localRunMessages {
-                let serverStatus = fresh.first(where: { $0.id == local.id })?.status
-                if serverStatus == nil || serverStatus == "running" {
-                    appendLocal(local)
-                }
-            }
-            serverMessageStatusById = Dictionary(
-                fresh.map { ($0.id, $0.status) },
-                uniquingKeysWith: { first, _ in first }
+            let merged = Self.mergeRefreshedWindow(
+                existingMessages: previousMessages,
+                freshPage: fresh,
+                hasMoreBeforePage: page.hasMore,
+                didSyncFromNetwork: didSyncFromNetwork,
+                preserveLoadedOlderPages: preserveLoadedOlderPages,
+                trackedRunMessages: localRunMessages,
+                previousServerStatuses: previousStatuses
             )
+            messages = merged.messages
+            serverMessageStatusById = merged.serverMessageStatusById
             // 分支头以服务端为准(可能为 null = 空会话);乐观期不会走到这里
             // (刷新仅发生在空闲/收尾,见 loadEarlierIfNeeded 注释)。
             headId = trackedRun.flatMap { run in
                 messages.contains(where: { $0.id == run.assistantMessageId }) ? run.assistantMessageId : run.userMessageId
             } ?? page.headId
-            earlierCursor = page.nextCursor
-            historyHasMore = page.hasMore
+            if merged.preservedOlderCount == 0 {
+                earlierCursor = page.nextCursor
+                historyHasMore = page.hasMore
+            }
             didSyncFromNetwork = true
-            if !page.hasMore { serverMessageCount = messages.count }
+            if !historyHasMore {
+                serverMessageCount = messages.count
+            } else if let currentServerMessageCount = serverMessageCount, newlySeenCount > 0 {
+                serverMessageCount = currentServerMessageCount + newlySeenCount
+            }
             writeCache(page.messages)
             phase = .loaded
             isShowingStaleCache = false
@@ -1500,9 +1583,9 @@ final class ChatStore {
         }
     }
 
-    /// 导入聊天记录后立即与服务端同步最新消息树。
+    /// 导入聊天记录后强制整窗重置并重建分页游标，确保新导入的更早历史立即可翻页读取。
     func reloadAfterImport() async {
-        await refreshFromNetwork()
+        await refreshFromNetwork(preserveLoadedOlderPages: false)
     }
 
     private func clearActiveRunIfMatching(messageId: String) {

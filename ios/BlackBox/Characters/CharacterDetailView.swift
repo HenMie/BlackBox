@@ -11,6 +11,8 @@ struct CharacterDetailView: View {
     var onEdited: (CharacterSummary) -> Void = { _ in }
     /// 伙伴被删除（编辑页内二次确认后）：上层负责把本页弹出导航栈。
     var onDeleted: () -> Void = {}
+    /// 当从聊天页推入时传入，点按「和 TA 聊天」直接返回原聊天页，避免无限叠推。
+    var onOpenChat: (() -> Void)? = nil
     /// 聊天页头像 zoom 转场的命名空间与源 ID（从伙伴列表进入时为 nil，无转场）。
     var zoomNamespace: Namespace.ID? = nil
     var zoomSourceID: String = "partnerAvatar"
@@ -42,11 +44,13 @@ struct CharacterDetailView: View {
         onSessionExpired: @escaping () -> Void,
         onEdited: @escaping (CharacterSummary) -> Void = { _ in },
         onDeleted: @escaping () -> Void = {},
+        onOpenChat: (() -> Void)? = nil,
         zoomNamespace: Namespace.ID? = nil,
         zoomSourceID: String = "partnerAvatar"
     ) {
         self.onEdited = onEdited
         self.onDeleted = onDeleted
+        self.onOpenChat = onOpenChat
         self.zoomNamespace = zoomNamespace
         self.zoomSourceID = zoomSourceID
         _store = State(initialValue: CharacterDetailStore(
@@ -691,6 +695,10 @@ struct CharacterDetailView: View {
     }
 
     private func openChat() async {
+        if let onOpenChat {
+            onOpenChat()
+            return
+        }
         if let target = await store.openChat(profileId: appState.identity.current?.id) {
             chatTarget = target
         } else {

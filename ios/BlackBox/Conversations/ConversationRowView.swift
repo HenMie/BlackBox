@@ -57,11 +57,17 @@ struct ConversationRowView: View {
                         .foregroundStyle(Color.bbSubtext)
                         .lineLimit(2)
                 }
-                Text(previewText)
-                    .font(.bbCaption)
-                    // 未读的会话摘要提到正文色:列表轻重一眼可辨;已读退回灰褐。
-                    .foregroundStyle(item.unreadCount > 0 ? Color.bbInk : Color.bbSubtext)
-                    .lineLimit(2)
+                if let draftPreview = item.draftPreview {
+                    Text(draftAttributedText(draftPreview))
+                        .lineLimit(2)
+                        .accessibilityLabel("草稿：\(draftPreview)")
+                } else {
+                    Text(previewText)
+                        .font(.bbCaption)
+                        // 未读的会话摘要提到正文色:列表轻重一眼可辨;已读退回灰褐。
+                        .foregroundStyle(item.unreadCount > 0 ? Color.bbInk : Color.bbSubtext)
+                        .lineLimit(2)
+                }
             }
 
             Spacer(minLength: 8)
@@ -76,6 +82,17 @@ struct ConversationRowView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+
+    private func draftAttributedText(_ snippet: String) -> AttributedString {
+        var prefix = AttributedString("[草稿] ")
+        prefix.font = .bbCaption.weight(.medium)
+        prefix.foregroundColor = Color.bbAccent
+        var body = AttributedString(snippet)
+        body.font = .bbCaption
+        body.foregroundColor = Color.bbSubtext
+        prefix.append(body)
+        return prefix
     }
 
     private var previewText: String {

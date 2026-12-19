@@ -1,4 +1,5 @@
 import SwiftUI
+import Photos
 import UniformTypeIdentifiers
 import Networking
 import DesignSystem
@@ -108,18 +109,54 @@ struct FullscreenImagePresentation: Equatable, Sendable {
 
     static func resolve(
         dragOffset: CGFloat,
+        scale: CGFloat = 1,
         reduceTransparency: Bool,
         reduceMotion: Bool
     ) -> Self {
-        Self(
-            backdropOpacity: reduceTransparency ? 1.0 : max(0.4, 1 - Double(abs(dragOffset)) / 360),
+        let effectiveOffset = scale > 1.05 ? 0 : dragOffset
+        return Self(
+            backdropOpacity: reduceTransparency ? 1.0 : max(0.4, 1 - Double(abs(effectiveOffset)) / 360),
             usesOpaqueHighContrastChrome: reduceTransparency,
             usesSpringAnimation: !reduceMotion
         )
     }
 }
 
-/// 图片全屏查看(P4 接收侧):支持双指缩放、下滑关闭、原生 Liquid Glass 关闭按钮及失败重试；
+/// 全屏图片缩放后的拖拽边界钳制（纯函数，便于单测）。
+struct FullscreenImagePanMath: Equatable, Sendable {
+    static func clampedOffset(
+        _ proposed: CGSize,
+        containerSize: CGSize,
+        imageSize: CGSize,
+        scale: CGFloat
+    ) -> CGSize {
+        guard scale > 1.05,
+              containerSize.width > 0, containerSize.height > 0,
+              imageSize.width > 0, imageSize.height > 0 else {
+            return .zero
+        }
+        let imageAspect = imageSize.width / imageSize.height
+        let containerAspect = containerSize.width / containerSize.height
+        let fittedWidth: CGFloat
+        let fittedHeight: CGFloat
+        if imageAspect > containerAspect {
+            fittedWidth = containerSize.width
+            fittedHeight = containerSize.width / imageAspect
+        } else {
+            fittedHeight = containerSize.height
+            fittedWidth = containerSize.height * imageAspect
+        }
+        let maxX = max(0, (fittedWidth * scale - containerSize.width) / 2)
+        let maxY = max(0, (fittedHeight * scale - containerSize.height) / 2)
+        return CGSize(
+            width: min(max(proposed.width, -maxX), maxX),
+            height: min(max(proposed.height, -maxY), maxY)
+        )
+    }
+}
+
+/// 图片全屏查看(P4 接收侧):支持双指缩放、放大拖拽漫游、下滑关闭、
+/// 原生 Liquid Glass 控件（分享/保存/关闭）及失败重试；
 /// 适配「降低透明度」高对比度实色控件与「减弱动态效果」。
 struct FullscreenImageView: View {
     let image: ChatMessage.ImageRef
@@ -131,6 +168,11 @@ struct FullscreenImageView: View {
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var dragOffset: CGFloat = 0
+    @State private var panOffset: CGSize = .zero
+    @State private var lastPanOffset: CGSize = .zero
+    @State private var isMagnifying = false
+    @State private var isSavingPhoto = false
+    @State private var saveToast: BBToastMessage?
 
     private var resolvedMediaId: String? {
         FullscreenImageLoadState.normalizedMediaId(image.mediaId)
@@ -140,6 +182,7 @@ struct FullscreenImageView: View {
     var body: some View {
         let presentation = FullscreenImagePresentation.resolve(
             dragOffset: dragOffset,
+            scale: scale,
             reduceTransparency: reduceTransparency,
             reduceMotion: reduceMotion
         )
@@ -154,7 +197,7 @@ struct FullscreenImageView: View {
             hasFailure: hasFailure
         )
 
-        ZStack(alignment: .topTrailing) {
+        ZStack {
             Color.black
                 .opacity(presentation.backdropOpacity)
                 .ignoresSafeArea()
@@ -166,53 +209,119 @@ struct FullscreenImageView: View {
             switch loadState {
             case .loaded:
                 if let uiImage {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(scale)
-                        .offset(y: dragOffset)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) {
-                            let targetScale: CGFloat = scale > 1.2 ? 1 : 2
-                            if presentation.usesSpringAnimation {
-                                withAnimation(.spring(duration: 0.25)) {
+                    GeometryReader { geometry in
+                        let containerSize = geometry.size
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFit()
+                            .scaleEffect(scale)
+                            .offset(
+                                x: panOffset.width,
+                                y: scale > 1.05 ? panOffset.height : dragOffset
+                            )
+                            .frame(width: containerSize.width, height: containerSize.height)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) {
+                                let targetScale: CGFloat = scale > 1.2 ? 1 : 2
+                                if presentation.usesSpringAnimation {
+                                    withAnimation(.spring(duration: 0.25)) {
+                                        scale = targetScale
+                                        lastScale = targetScale
+                                        dragOffset = 0
+                                        panOffset = .zero
+                                        lastPanOffset = .zero
+                                    }
+                                } else {
                                     scale = targetScale
                                     lastScale = targetScale
+                                    dragOffset = 0
+                                    panOffset = .zero
+                                    lastPanOffset = .zero
                                 }
-                            } else {
-                                scale = targetScale
-                                lastScale = targetScale
                             }
-                        }
-                        .onTapGesture {
-                            if scale <= 1.05 { onDismiss() }
-                        }
-                        .gesture(
-                            MagnifyGesture()
-                                .onChanged { value in
-                                    scale = min(max(lastScale * value.magnification, 1), 3.5)
-                                }
-                                .onEnded { _ in
-                                    lastScale = scale
-                                }
-                        )
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance: 20)
-                                .onChanged { value in
-                                    guard scale <= 1.05, abs(value.translation.height) > abs(value.translation.width) else { return }
-                                    dragOffset = value.translation.height
-                                }
-                                .onEnded { value in
-                                    if scale <= 1.05, abs(value.translation.height) > 100 {
-                                        onDismiss()
-                                    } else if presentation.usesSpringAnimation {
-                                        withAnimation(.spring(duration: 0.25)) { dragOffset = 0 }
-                                    } else {
+                            .onTapGesture {
+                                if scale <= 1.05 { onDismiss() }
+                            }
+                            .gesture(
+                                MagnifyGesture()
+                                    .onChanged { value in
+                                        isMagnifying = true
                                         dragOffset = 0
+                                        let nextScale = min(max(lastScale * value.magnification, 1), 3.5)
+                                        scale = nextScale
+                                        panOffset = FullscreenImagePanMath.clampedOffset(
+                                            lastPanOffset,
+                                            containerSize: containerSize,
+                                            imageSize: uiImage.size,
+                                            scale: nextScale
+                                        )
                                     }
-                                }
-                        )
+                                    .onEnded { _ in
+                                        isMagnifying = false
+                                        lastScale = scale
+                                        dragOffset = 0
+                                        if scale <= 1.05 {
+                                            let reset = {
+                                                scale = 1
+                                                lastScale = 1
+                                                panOffset = .zero
+                                                lastPanOffset = .zero
+                                            }
+                                            if presentation.usesSpringAnimation {
+                                                withAnimation(.spring(duration: 0.25), reset)
+                                            } else {
+                                                reset()
+                                            }
+                                        } else {
+                                            let clamped = FullscreenImagePanMath.clampedOffset(
+                                                panOffset,
+                                                containerSize: containerSize,
+                                                imageSize: uiImage.size,
+                                                scale: scale
+                                            )
+                                            panOffset = clamped
+                                            lastPanOffset = clamped
+                                        }
+                                    }
+                            )
+                            .simultaneousGesture(
+                                DragGesture(minimumDistance: 12)
+                                    .onChanged { value in
+                                        guard !isMagnifying else { return }
+                                        if scale > 1.05 {
+                                            dragOffset = 0
+                                            let proposed = CGSize(
+                                                width: lastPanOffset.width + value.translation.width,
+                                                height: lastPanOffset.height + value.translation.height
+                                            )
+                                            panOffset = FullscreenImagePanMath.clampedOffset(
+                                                proposed,
+                                                containerSize: containerSize,
+                                                imageSize: uiImage.size,
+                                                scale: scale
+                                            )
+                                        } else if abs(value.translation.height) > abs(value.translation.width) {
+                                            dragOffset = value.translation.height
+                                        }
+                                    }
+                                    .onEnded { value in
+                                        guard !isMagnifying else {
+                                            dragOffset = 0
+                                            return
+                                        }
+                                        if scale > 1.05 {
+                                            dragOffset = 0
+                                            lastPanOffset = panOffset
+                                        } else if abs(value.translation.height) > 100 {
+                                            onDismiss()
+                                        } else if presentation.usesSpringAnimation {
+                                            withAnimation(.spring(duration: 0.25)) { dragOffset = 0 }
+                                        } else {
+                                            dragOffset = 0
+                                        }
+                                    }
+                            )
+                    }
                 }
             case .loading:
                 ProgressView()
@@ -253,16 +362,92 @@ struct FullscreenImageView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .modifier(FullscreenChromeCapsuleModifier(opaque: presentation.usesOpaqueHighContrastChrome))
+            VStack {
+                HStack {
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .modifier(FullscreenChromeCapsuleModifier(opaque: presentation.usesOpaqueHighContrastChrome))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                }
+                .padding(16)
+
+                Spacer()
+
+                if case .loaded = loadState, let uiImage {
+                    HStack(spacing: 12) {
+                        ShareLink(
+                            item: Image(uiImage: uiImage),
+                            preview: SharePreview("图片", image: Image(uiImage: uiImage))
+                        ) {
+                            Label("分享", systemImage: "square.and.arrow.up")
+                                .font(.bbCaption.weight(.medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Capsule())
+                                .modifier(FullscreenChromeCapsuleModifier(opaque: presentation.usesOpaqueHighContrastChrome))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("分享图片")
+
+                        Button {
+                            Task { await saveToPhotoLibrary(uiImage) }
+                        } label: {
+                            Group {
+                                if isSavingPhoto {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .tint(.white)
+                                } else {
+                                    Label("保存相册", systemImage: "square.and.arrow.down")
+                                        .font(.bbCaption.weight(.medium))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Capsule())
+                            .modifier(FullscreenChromeCapsuleModifier(opaque: presentation.usesOpaqueHighContrastChrome))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSavingPhoto)
+                        .accessibilityLabel("保存到相册")
+                    }
+                    .padding(.bottom, 24)
+                }
             }
-            .buttonStyle(.plain)
-            .padding(16)
-            .accessibilityLabel("关闭")
+        }
+        .bbToast($saveToast)
+    }
+
+    private func saveToPhotoLibrary(_ uiImage: UIImage) async {
+        guard !isSavingPhoto else { return }
+        // 若宿主 Info.plist 尚未配置 NSPhotoLibraryAddUsageDescription，直接提示用户改用分享保存，避免系统 TCC 强杀。
+        guard let usageDescription = Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") as? String,
+              !usageDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            saveToast = BBToastMessage("当前版本未开启相册写入权限，可用「分享」保存", isError: true)
+            return
+        }
+        isSavingPhoto = true
+        defer { isSavingPhoto = false }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            saveToast = BBToastMessage("没有相册写入权限，请在系统设置中开启", isError: true)
+            return
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: uiImage)
+            }
+            saveToast = BBToastMessage("已保存到相册")
+        } catch {
+            saveToast = BBToastMessage("保存失败，请稍后再试", isError: true)
         }
     }
 }

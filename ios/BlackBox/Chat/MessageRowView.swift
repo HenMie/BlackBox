@@ -1,4 +1,5 @@
 import SwiftUI
+import MarkdownUI
 import Networking
 import DesignSystem
 
@@ -126,7 +127,11 @@ struct MessageRowView: View {
                 reasoningDisclosure(reasoning)
             }
             if !message.text.isEmpty {
-                BBBubble(message.text, style: message.isMine ? .outgoing : .incoming)
+                if !message.isMine, !isStreaming, Self.containsMarkdownSyntax(message.text) {
+                    ChatMarkdownBubble(text: message.text)
+                } else {
+                    BBBubble(message.text, style: message.isMine ? .outgoing : .incoming)
+                }
             } else if isStreaming {
                 HStack {
                     BreathingDot()
@@ -183,6 +188,30 @@ struct MessageRowView: View {
         guard let value = message.reasoning?.trimmingCharacters(in: .whitespacesAndNewlines),
               !value.isEmpty else { return nil }
         return value
+    }
+
+    /// 轻量检测是否包含常见 Markdown 语法；纯文本单句直走 `BBBubble`，避免多余 AST 解析开销。
+    static func containsMarkdownSyntax(_ text: String) -> Bool {
+        if text.contains("`") || text.contains("*") || text.contains("_")
+            || text.contains("~~") || text.contains("](") || text.contains("http://")
+            || text.contains("https://") {
+            return true
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+            if trimmed.hasPrefix("#") || trimmed.hasPrefix(">")
+                || trimmed.hasPrefix("- ") || trimmed.hasPrefix("+ ")
+                || trimmed.hasPrefix("|") {
+                return true
+            }
+            if let dotIndex = trimmed.firstIndex(of: "."),
+               dotIndex != trimmed.startIndex,
+               trimmed[..<dotIndex].allSatisfy(\.isNumber),
+               trimmed[dotIndex...].hasPrefix(". ") {
+                return true
+            }
+        }
+        return false
     }
 
     private func reasoningDisclosure(_ reasoning: String) -> some View {
@@ -423,6 +452,110 @@ struct MessageRowView: View {
                 Label("删除此条及之后", systemImage: "trash.slash")
             }
         }
+    }
+}
+
+/// 暖纸风格 Markdown 助理气泡（保持 DesignSystem 零三方依赖）。
+private struct ChatMarkdownBubble: View {
+    let text: String
+
+    var body: some View {
+        Markdown(text)
+            .markdownTextStyle(\.text) {
+                FontSize(17)
+                ForegroundColor(Color.bbInk)
+            }
+            .markdownTextStyle(\.strong) {
+                FontWeight(.semibold)
+            }
+            .markdownTextStyle(\.emphasis) {
+                FontStyle(.italic)
+            }
+            .markdownTextStyle(\.link) {
+                ForegroundColor(Color.bbAccent)
+                UnderlineStyle(.single)
+            }
+            .markdownTextStyle(\.code) {
+                FontFamilyVariant(.monospaced)
+                FontSize(.em(0.88))
+                ForegroundColor(Color.bbInk)
+                BackgroundColor(Color.bbSeparator.opacity(0.45))
+            }
+            .markdownBlockStyle(\.codeBlock) { configuration in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    configuration.label
+                        .relativeLineSpacing(.em(0.25))
+                        .markdownTextStyle {
+                            FontFamilyVariant(.monospaced)
+                            FontSize(.em(0.86))
+                            ForegroundColor(Color.bbInk)
+                        }
+                        .padding(10)
+                }
+                .background(Color.bbBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+                }
+                .markdownMargin(top: .em(0.35), bottom: .em(0.35))
+            }
+            .markdownBlockStyle(\.blockquote) { configuration in
+                HStack(spacing: 0) {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Color.bbAccent.opacity(0.55))
+                        .frame(width: 3)
+                    configuration.label
+                        .markdownTextStyle {
+                            ForegroundColor(Color.bbSubtext)
+                        }
+                        .padding(.leading, 10)
+                }
+                .markdownMargin(top: .em(0.25), bottom: .em(0.25))
+            }
+            .markdownBlockStyle(\.paragraph) { configuration in
+                configuration.label
+                    .relativeLineSpacing(.em(0.3))
+                    .markdownMargin(top: .zero, bottom: .em(0.45))
+            }
+            .markdownBlockStyle(\.heading1) { configuration in
+                configuration.label
+                    .markdownTextStyle {
+                        FontWeight(.semibold)
+                        FontSize(.em(1.18))
+                        ForegroundColor(Color.bbInk)
+                    }
+                    .markdownMargin(top: .em(0.35), bottom: .em(0.25))
+            }
+            .markdownBlockStyle(\.heading2) { configuration in
+                configuration.label
+                    .markdownTextStyle {
+                        FontWeight(.semibold)
+                        FontSize(.em(1.10))
+                        ForegroundColor(Color.bbInk)
+                    }
+                    .markdownMargin(top: .em(0.3), bottom: .em(0.2))
+            }
+            .markdownBlockStyle(\.heading3) { configuration in
+                configuration.label
+                    .markdownTextStyle {
+                        FontWeight(.semibold)
+                        FontSize(.em(1.05))
+                        ForegroundColor(Color.bbInk)
+                    }
+                    .markdownMargin(top: .em(0.25), bottom: .em(0.15))
+            }
+            .bbMessageTextStyle()
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                Color.bbCard,
+                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.bbSeparator, lineWidth: 0.5)
+            }
     }
 }
 

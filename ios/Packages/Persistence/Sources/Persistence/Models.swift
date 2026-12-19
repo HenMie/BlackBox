@@ -223,6 +223,33 @@ public final class CachedSocialGenerationIntent {
     }
 }
 
+/// 每个服务器、账号与会话的聊天输入草稿。
+@Model
+public final class CachedChatDraft {
+    @Attribute(.unique) public var id: String
+    public var serverKey: String
+    public var ownerUserId: String
+    public var conversationId: String
+    public var text: String
+    public var updatedAt: Date
+
+    public init(
+        id: String,
+        serverKey: String,
+        ownerUserId: String,
+        conversationId: String,
+        text: String,
+        updatedAt: Date = .now
+    ) {
+        self.id = id
+        self.serverKey = serverKey
+        self.ownerUserId = ownerUserId
+        self.conversationId = conversationId
+        self.text = text
+        self.updatedAt = updatedAt
+    }
+}
+
 public enum PersistenceModelContainer {
     /// App 使用的 ModelContainer 配置(纯模型层,不含 sync 逻辑)。
     public static func makeContainer(inMemory: Bool = false, namespace: String? = nil) throws -> ModelContainer {
@@ -234,6 +261,7 @@ public enum PersistenceModelContainer {
             PendingRun.self,
             CachedMomentCommentDraft.self,
             CachedSocialGenerationIntent.self,
+            CachedChatDraft.self,
         ])
         let configuration = ModelConfiguration(namespace, schema: schema, isStoredInMemoryOnly: inMemory)
         return try ModelContainer(for: schema, configurations: [configuration])

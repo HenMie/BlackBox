@@ -250,6 +250,57 @@ final class ConversationListStoreTests: XCTestCase {
         XCTAssertEqual(Set(remainingPendingRuns), ["user-1|conv-2|u2", "other-user|conv-1|u3"])
     }
 
+    func testDraftPreviewReloadDeleteCascadeAndCharacterEditSync() async throws {
+        let scenario = ConversationListScenario()
+        ConversationListURLProtocol.scenario = scenario
+        let client = makeClient()
+        let container = try PersistenceModelContainer.makeContainer(inMemory: true)
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let identity = IdentityStore(client: client, defaults: defaults)
+        await identity.load()
+        let serverKey = ServerIdentity.storageKey(for: client.baseURL)
+        let draftStore = ChatDraftStore(container: container, serverKey: serverKey, ownerUserId: "user-1")
+        draftStore.save(text: "周末\n  记得带伞", conversationId: "conv-1")
+        draftStore.save(text: "第二条草稿", conversationId: "conv-2")
+
+        let store = ConversationListStore(
+            client: client,
+            container: container,
+            identity: identity,
+            pins: ConversationPinStore(scope: suite, defaults: defaults),
+            readMarks: ConversationReadMarkStore(scope: suite, defaults: defaults),
+            defaults: defaults,
+            serverKey: serverKey,
+            onSessionExpired: {}
+        )
+        await store.load()
+
+        XCTAssertEqual(store.items.first(where: { $0.id == "conv-1" })?.draftPreview, "周末 记得带伞")
+        XCTAssertEqual(store.items.first(where: { $0.id == "conv-2" })?.draftPreview, "第二条草稿")
+
+        // Updating draft externally + reloadDrafts() updates list preview immediately
+        draftStore.save(text: "   \n  ", conversationId: "conv-2")
+        store.reloadDrafts()
+        XCTAssertNil(store.items.first(where: { $0.id == "conv-2" })?.draftPreview)
+
+        // Character edit sync updates displayed character name & avatar immediately
+        store.updateCharacter(id: "char-1", name: "新小满", avatarUrl: "https://example.invalid/new.png")
+        let edited = try XCTUnwrap(store.items.first(where: { $0.id == "conv-1" }))
+        XCTAssertEqual(edited.characterName, "新小满")
+        XCTAssertEqual(edited.characterAvatarUrl, "https://example.invalid/new.png")
+        let cachedCharacter = try ModelContext(container).fetch(FetchDescriptor<CachedCharacter>(
+            predicate: #Predicate { $0.id == "char-1" }
+        )).first
+        XCTAssertEqual(cachedCharacter?.name, "新小满")
+        XCTAssertEqual(cachedCharacter?.avatarUrl, "https://example.invalid/new.png")
+
+        // Deleting conversation removes its draft from SwiftData while keeping other records clean
+        await store.delete(edited)
+        XCTAssertEqual(draftStore.load(conversationId: "conv-1"), "")
+    }
+
     func testFailedDeleteLeavesItemsSourceSnapshotsAndLocalArtifactsUntouched() async throws {
         let scenario = ConversationListScenario()
         ConversationListURLProtocol.scenario = scenario

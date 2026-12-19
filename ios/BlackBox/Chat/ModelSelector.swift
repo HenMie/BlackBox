@@ -34,6 +34,7 @@ final class ModelSelectorStore {
     private(set) var presets: [Components.Schemas.ModelPresetResponse] = []
     private(set) var currentPresetId: String?
     private(set) var currentPresetName: String?
+    private(set) var currentGenerationConfig: Components.Schemas.GenerationConfigRequest?
     private(set) var conversationTitle: String?
     private var titleRevision = 0
     private(set) var switchingPresetId: String?
@@ -85,6 +86,7 @@ final class ModelSelectorStore {
             self.presets = presets.filter(\.isEnabled)
             currentPresetId = conversation.modelPresetId
             currentPresetName = conversation.presetName
+            currentGenerationConfig = conversation.generationConfig
             if titleRevision == expectedTitleRevision {
                 conversationTitle = conversation.title
             }
@@ -104,13 +106,18 @@ final class ModelSelectorStore {
         switchingPresetId = preset.id
         defer { switchingPresetId = nil }
         do {
+            let adaptedConfig = Self.adaptedGenerationConfig(
+                from: currentGenerationConfig,
+                for: preset
+            )
             let updated = try await client.updateConversationModel(
                 id: conversationId,
                 modelPresetId: preset.id,
-                generationConfig: Self.defaultGenerationConfig(for: preset)
+                generationConfig: adaptedConfig
             )
             currentPresetId = updated.modelPresetId
             currentPresetName = updated.presetName
+            currentGenerationConfig = updated.generationConfig
             onToast(BBToastMessage("已切换到 \(preset.name)"))
             return true
         } catch APIError.unauthenticated {
@@ -125,12 +132,70 @@ final class ModelSelectorStore {
     static func defaultGenerationConfig(
         for preset: Components.Schemas.ModelPresetResponse
     ) -> Components.Schemas.GenerationConfigRequest {
-        Components.Schemas.GenerationConfigRequest(
-            maxTokens: min(max(preset.maxOutputTokens, 1), 65_535),
-            reasoningEffort: nil,
-            temperature: nil,
-            thinkingMode: "auto",
-            topP: nil
+        adaptedGenerationConfig(from: nil, for: preset)
+    }
+
+    /// 切换会话模型时保留已有生成参数，仅丢弃或钳制与目标模型能力/输出上限不兼容的字段。
+    /// 当会话尚未设置有效 `maxTokens` 时，使用 `TaskModelStore.defaultMaxTokens(for:)`（上限 4096）而非 65535。
+    static func adaptedGenerationConfig(
+        from existing: Components.Schemas.GenerationConfigRequest?,
+        for preset: Components.Schemas.ModelPresetResponse
+    ) -> Components.Schemas.GenerationConfigRequest {
+        let capabilities = decodeCapabilities(for: preset)
+        let presetMax = max(1, min(preset.maxOutputTokens, 65_535))
+        let maxTokens: Int32
+        if let existingMax = existing?.maxTokens, existingMax > 0 {
+            maxTokens = min(existingMax, presetMax)
+        } else {
+            maxTokens = min(TaskModelStore.defaultMaxTokens(for: preset), presetMax)
+        }
+
+        let temperature = capabilities?.temperature == true ? existing?.temperature : nil
+        let topP = capabilities?.top_p == true ? existing?.topP : nil
+        let topK = capabilities?.top_k == true ? existing?.topK : nil
+
+        let thinkingMode: String
+        if let mode = existing?.thinkingMode, ["auto", "enabled", "disabled"].contains(mode) {
+            thinkingMode = (mode == "auto" || capabilities?.thinking == true) ? mode : "auto"
+        } else {
+            thinkingMode = "auto"
+        }
+
+        let reasoningEffort: String?
+        if capabilities?.reasoning == true,
+           let effort = existing?.reasoningEffort?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !effort.isEmpty {
+            if let allowed = capabilities?.reasoning_efforts, !allowed.isEmpty {
+                reasoningEffort = allowed.contains(effort) ? effort : nil
+            } else {
+                reasoningEffort = effort
+            }
+        } else {
+            reasoningEffort = nil
+        }
+
+        let reasoningBudget = capabilities?.reasoning == true ? existing?.reasoningBudget : nil
+        let reasoningEnabled = capabilities?.reasoning == true ? existing?.reasoningEnabled : nil
+
+        return Components.Schemas.GenerationConfigRequest(
+            frequencyPenalty: existing?.frequencyPenalty,
+            maxTokens: maxTokens,
+            presencePenalty: existing?.presencePenalty,
+            reasoningBudget: reasoningBudget,
+            reasoningEffort: reasoningEffort,
+            reasoningEnabled: reasoningEnabled,
+            seed: existing?.seed,
+            temperature: temperature,
+            thinkingMode: thinkingMode,
+            topK: topK,
+            topP: topP
         )
+    }
+
+    private static func decodeCapabilities(
+        for preset: Components.Schemas.ModelPresetResponse
+    ) -> TaskModelCapabilities? {
+        guard let data = try? JSONEncoder().encode(preset.capabilities) else { return nil }
+        return try? JSONDecoder().decode(TaskModelCapabilities.self, from: data)
     }
 }

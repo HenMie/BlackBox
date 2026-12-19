@@ -19,6 +19,7 @@ enum SocialModelTask: String, Identifiable, CaseIterable, Sendable {
 struct TaskModelCapabilities: Decodable {
     let temperature: Bool?
     let top_p: Bool?
+    let top_k: Bool?
     let reasoning: Bool?
     let thinking: Bool?
     let reasoning_efforts: [String]?

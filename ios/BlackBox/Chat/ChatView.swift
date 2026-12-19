@@ -60,6 +60,24 @@ struct ChatHeaderDisplay: Equatable, Sendable {
     }
 }
 
+/// 聊天滚动位置计算辅助（用于「回到最新」浮层胶囊显隐判定）。
+enum ChatScrollMetrics {
+    static let jumpButtonThreshold: CGFloat = 240
+
+    static func distanceFromBottom(
+        contentHeight: CGFloat,
+        contentOffsetY: CGFloat,
+        containerHeight: CGFloat,
+        bottomInset: CGFloat
+    ) -> CGFloat {
+        max(0, (contentHeight + bottomInset) - (contentOffsetY + containerHeight))
+    }
+
+    static func shouldShowJumpButton(distance: CGFloat) -> Bool {
+        distance > jumpButtonThreshold
+    }
+}
+
 /// P4 聊天页(核心页)。
 /// 对齐 iOS 27 HIG:原生 Liquid Glass 导航栏(无废弃 toolbarBackground)、
 /// 顶栏唯一伙伴主页入口(.principal + zoom 共享转场)、
@@ -70,6 +88,7 @@ struct ChatView: View {
     var onMarkRead: (Int) -> Void = { _ in }
     var onStreamingChange: (Bool) -> Void = { _ in }
     var onTitleChanged: (String?) -> Void = { _ in }
+    var onCharacterEdited: (CharacterSummary) -> Void = { _ in }
     var onCharacterDeleted: () -> Void = {}
 
     @Environment(AppState.self) private var appState
@@ -80,11 +99,21 @@ struct ChatView: View {
     @State private var modelSelector: ModelSelectorStore?
     @State private var promptContext: ConversationPromptStore?
     @State private var suggestionStore: StickerSuggestionStore?
+    @State private var chatDrafts: ChatDraftStore?
+    @State private var draftCacheGeneration: Int?
+    @State private var draftSaveTask: Task<Void, Never>?
+    @State private var didRestoreDraft = false
+    @State private var currentCharacterName: String
+    @State private var currentCharacterAvatarUrl: String?
     @Namespace private var partnerZoom
     @State private var draft = ""
     @State private var sendHaptic = 0
     @State private var deleteHaptic = 0
     @State private var modelSwitchHaptic = 0
+    @State private var scrollToBottomHaptic = 0
+    @State private var scrollToBottomTrigger = 0
+    @State private var isScrolledAwayFromBottom = false
+    @State private var hasUnreadWhileScrolledUp = false
     @State private var previewImage: ChatStore.PendingImage?
     @State private var fullscreenImage: ChatMessage.ImageRef?
     @State private var showStickerPicker = false
@@ -103,6 +132,25 @@ struct ChatView: View {
     @State private var emptyAppeared = false
 
     private static let icebreakers = ["今天过得怎么样？", "给我讲讲你吧", "最近有什么开心的事？"]
+    private static let bottomAnchorID = "chat-bottom-anchor"
+
+    init(
+        target: ChatTarget,
+        onMarkRead: @escaping (Int) -> Void = { _ in },
+        onStreamingChange: @escaping (Bool) -> Void = { _ in },
+        onTitleChanged: @escaping (String?) -> Void = { _ in },
+        onCharacterEdited: @escaping (CharacterSummary) -> Void = { _ in },
+        onCharacterDeleted: @escaping () -> Void = {}
+    ) {
+        self.target = target
+        self.onMarkRead = onMarkRead
+        self.onStreamingChange = onStreamingChange
+        self.onTitleChanged = onTitleChanged
+        self.onCharacterEdited = onCharacterEdited
+        self.onCharacterDeleted = onCharacterDeleted
+        _currentCharacterName = State(initialValue: target.characterName)
+        _currentCharacterAvatarUrl = State(initialValue: target.characterAvatarUrl)
+    }
 
     var body: some View {
         sheetStack
@@ -129,13 +177,15 @@ struct ChatView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
         .task { await prepareAndLoad() }
+        .onDisappear { flushDraft() }
         .onChange(of: scenePhase) { _, phase in
-            guard let store else { return }
             switch phase {
             case .active:
+                guard let store else { return }
                 Task { await store.handleBecameActive() }
             case .inactive, .background:
-                store.handleBecameInactive()
+                flushDraft()
+                store?.handleBecameInactive()
             @unknown default:
                 break
             }
@@ -153,19 +203,67 @@ struct ChatView: View {
         }
         .onChange(of: draft) { _, text in
             suggestionStore?.update(draft: text)
+            scheduleDraftSave(text)
+        }
+        .onChange(of: appState.authState) { _, auth in
+            if auth != .authenticated {
+                detachDraftStore()
+            }
+        }
+        .onChange(of: appState.cacheGeneration) { _, newGeneration in
+            if let expected = draftCacheGeneration, expected != newGeneration {
+                detachDraftStore()
+            }
+        }
+        .onChange(of: latestAssistantKey) { old, new in
+            guard old != nil, let new, old != new else { return }
+            if isScrolledAwayFromBottom {
+                hasUnreadWhileScrolledUp = true
+            }
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.25), value: suggestionStore?.suggestion)
+        .animation(reduceMotion ? nil : .spring(duration: 0.25), value: isScrolledAwayFromBottom)
     }
 
-    /// 悬浮底栏簇:智能贴纸推荐条 + Liquid Glass 输入栏。
+    private var latestAssistantKey: String? {
+        guard let last = store?.displayedMessages.last, !last.isMine else { return nil }
+        return "\(last.id):\(last.text.count)"
+    }
+
+    /// 悬浮底栏簇:回到最新浮层胶囊 + 智能贴纸推荐条 + Liquid Glass 输入栏。
     private var bottomComposerCluster: some View {
         VStack(spacing: 6) {
+            if isScrolledAwayFromBottom, store?.phase == .loaded, store?.activePath.isEmpty == false {
+                Button {
+                    scrollToBottomHaptic += 1
+                    hasUnreadWhileScrolledUp = false
+                    scrollToBottomTrigger += 1
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down")
+                            .font(.caption.weight(.semibold))
+                            .accessibilityHidden(true)
+                        Text(hasUnreadWhileScrolledUp ? "有新回复" : "回到最新")
+                            .font(.bbCaption.weight(.medium))
+                    }
+                    .foregroundStyle(hasUnreadWhileScrolledUp ? Color.bbAccent : Color.bbInk)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .contentShape(Capsule())
+                    .bbFloatingGlassCapsule(interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(hasUnreadWhileScrolledUp ? "有新回复，点按回到最新" : "回到最新消息")
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
+            }
+
             if let store, let suggestionStore, let suggestion = suggestionStore.suggestion {
                 StickerSuggestionStrip(
                     sticker: suggestion,
                     onPick: {
                         store.send(stickerMediaId: suggestion.mediaId)
                         suggestionStore.notePicked()
+                        scrollToBottomTrigger += 1
                         sendHaptic += 1
                     },
                     onDismiss: { suggestionStore.dismiss() }
@@ -183,8 +281,10 @@ struct ChatView: View {
                 previewImage = image
             } onSend: {
                 guard let store else { return }
-                store.send(text: draft)
-                draft = ""
+                let textToSend = draft
+                clearDraft()
+                store.send(text: textToSend)
+                scrollToBottomTrigger += 1
                 sendHaptic += 1
             } onStop: {
                 guard let store else { return }
@@ -204,9 +304,19 @@ struct ChatView: View {
                     character: character,
                     client: appState.client,
                     onSessionExpired: { appState.noteSessionExpired() },
+                    onEdited: { updated in
+                        currentCharacterName = updated.name
+                        currentCharacterAvatarUrl = updated.avatarUrl
+                        updateCachedCharacter(updated)
+                        onCharacterEdited(updated)
+                    },
                     onDeleted: {
+                        clearDraft()
                         detailCharacter = nil
                         onCharacterDeleted()
+                    },
+                    onOpenChat: {
+                        detailCharacter = nil
                     },
                     zoomNamespace: partnerZoom,
                     zoomSourceID: "partnerAvatar"
@@ -218,8 +328,9 @@ struct ChatView: View {
             .sheet(item: $previewImage) { image in
                 ImagePreviewSheet(image: image, initialCaption: draft) { caption in
                     previewImage = nil
-                    draft = ""
+                    clearDraft()
                     store?.send(text: caption, image: image)
+                    scrollToBottomTrigger += 1
                     sendHaptic += 1
                 } onCancel: {
                     previewImage = nil
@@ -255,13 +366,14 @@ struct ChatView: View {
             .sheet(isPresented: $showStickerPicker) {
                 StickerPickerView { mediaId in
                     store?.send(stickerMediaId: mediaId)
+                    scrollToBottomTrigger += 1
                     sendHaptic += 1
                 }
             }
             .sheet(isPresented: $showRenameSheet) {
                 RenameConversationSheet(
                     initialTitle: activeConversationTitle,
-                    characterName: target.characterName
+                    characterName: currentCharacterName
                 ) { newTitle in
                     await renameConversation(to: newTitle)
                 }
@@ -311,6 +423,7 @@ struct ChatView: View {
                 set: { store?.toast = $0 }
             ))
             .sensoryFeedback(.impact(weight: .light), trigger: sendHaptic)
+            .sensoryFeedback(.impact(weight: .light), trigger: scrollToBottomHaptic)
             .sensoryFeedback(.warning, trigger: deleteHaptic)
             .sensoryFeedback(.selection, trigger: modelSwitchHaptic)
             .sensoryFeedback(.success, trigger: store?.completedStreamCount ?? 0) { old, new in
@@ -389,15 +502,15 @@ struct ChatView: View {
                     .opacity(reduceMotion || emptyAppeared ? 1 : 0)
                     .animation(reduceMotion ? nil : .spring(duration: 0.45), value: emptyAppeared)
                 CharacterAvatarView(
-                    name: target.characterName,
-                    avatarUrl: target.characterAvatarUrl,
+                    name: currentCharacterName,
+                    avatarUrl: currentCharacterAvatarUrl,
                     size: 64
                 )
                 .accessibilityHidden(true)
                 .opacity(reduceMotion || emptyAppeared ? 1 : 0)
                 .offset(y: reduceMotion || emptyAppeared ? 0 : 10)
                 .animation(reduceMotion ? nil : .spring(duration: 0.45).delay(0.06), value: emptyAppeared)
-                Text("和 \(target.characterName) 说点什么吧")
+                Text("和 \(currentCharacterName) 说点什么吧")
                     .font(.bbListTitle)
                     .foregroundStyle(Color.bbInk)
                     .opacity(reduceMotion || emptyAppeared ? 1 : 0)
@@ -407,6 +520,7 @@ struct ChatView: View {
                     ForEach(Array(Self.icebreakers.enumerated()), id: \.element) { index, prompt in
                         Button {
                             store.send(text: prompt)
+                            scrollToBottomTrigger += 1
                             sendHaptic += 1
                         } label: {
                             Text(prompt)
@@ -446,31 +560,63 @@ struct ChatView: View {
     // MARK: - 消息流
 
     private func messageList(_ store: ChatStore) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if store.isShowingStaleCache {
-                    Text("内容可能不是最新")
-                        .font(.bbCaption)
-                        .foregroundStyle(Color.bbSubtext)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 4)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if store.isShowingStaleCache {
+                        Text("内容可能不是最新")
+                            .font(.bbCaption)
+                            .foregroundStyle(Color.bbSubtext)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                    }
+                    if store.hasMoreAbove {
+                        ProgressView()
+                            .padding(.vertical, 8)
+                            .onAppear { Task { await store.loadEarlierIfNeeded() } }
+                    }
+                    messageRows(store)
+                    queuedRows(store)
+                    streamingTail(store)
+                    Color.clear
+                        .frame(height: 1)
+                        .id(Self.bottomAnchorID)
+                        .accessibilityHidden(true)
                 }
-                if store.hasMoreAbove {
-                    ProgressView()
-                        .padding(.vertical, 8)
-                        .onAppear { Task { await store.loadEarlierIfNeeded() } }
-                }
-                messageRows(store)
-                queuedRows(store)
-                streamingTail(store)
+                .padding(.vertical, 12)
+                .bbReadableWidth(760)
+                .containerRelativeFrame(.vertical, alignment: .top)
             }
-            .padding(.vertical, 12)
-            .bbReadableWidth(760)
-            .containerRelativeFrame(.vertical, alignment: .top)
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                let distance = ChatScrollMetrics.distanceFromBottom(
+                    contentHeight: geo.contentSize.height,
+                    contentOffsetY: geo.contentOffset.y,
+                    containerHeight: geo.containerSize.height,
+                    bottomInset: geo.contentInsets.bottom
+                )
+                return ChatScrollMetrics.shouldShowJumpButton(distance: distance)
+            } action: { _, away in
+                if isScrolledAwayFromBottom != away {
+                    isScrolledAwayFromBottom = away
+                    if !away {
+                        hasUnreadWhileScrolledUp = false
+                    }
+                }
+            }
+            .onChange(of: scrollToBottomTrigger) { _, _ in
+                hasUnreadWhileScrolledUp = false
+                if reduceMotion {
+                    proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+                } else {
+                    withAnimation(.spring(duration: 0.3)) {
+                        proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+                    }
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(duration: 0.3), value: store.displayedMessages.count)
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
-        .animation(reduceMotion ? nil : .spring(duration: 0.3), value: store.displayedMessages.count)
     }
 
     @ViewBuilder
@@ -525,8 +671,8 @@ struct ChatView: View {
             ?? (message.usageStatus == "unknown" ? "用量未知" : nil)
         return MessageRowView(
             message: message,
-            characterName: target.characterName,
-            characterAvatarUrl: target.characterAvatarUrl,
+            characterName: currentCharacterName,
+            characterAvatarUrl: currentCharacterAvatarUrl,
             branch: store.branchInfo(of: message),
             isStreaming: isStreamingThis,
             recallCount: store.recallCountByMessage[message.id] ?? message.recallCount,
@@ -563,7 +709,7 @@ struct ChatView: View {
     private func streamingTail(_ store: ChatStore) -> some View {
         if store.streamPhase == .awaitingReply || store.streamPhase == .reconnecting {
             HStack {
-                CharacterAvatarView(name: target.characterName, avatarUrl: target.characterAvatarUrl, size: 30)
+                CharacterAvatarView(name: currentCharacterName, avatarUrl: currentCharacterAvatarUrl, size: 30)
                     .accessibilityHidden(true)
                 BreathingDot().padding(.leading, 4)
                 Spacer()
@@ -642,7 +788,7 @@ struct ChatView: View {
             activeIdentityName = nil
         }
         return ChatHeaderDisplay.resolve(
-            characterName: target.characterName,
+            characterName: currentCharacterName,
             conversationTitle: activeConversationTitle,
             isStreaming: store?.isStreaming == true,
             activeIdentityName: activeIdentityName
@@ -657,7 +803,7 @@ struct ChatView: View {
                 Task { await openCharacterDetail() }
             } label: {
                 HStack(spacing: 8) {
-                    CharacterAvatarView(name: target.characterName, avatarUrl: target.characterAvatarUrl, size: 30)
+                    CharacterAvatarView(name: currentCharacterName, avatarUrl: currentCharacterAvatarUrl, size: 30)
                         .matchedTransitionSource(id: "partnerAvatar", in: partnerZoom)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
@@ -772,11 +918,71 @@ struct ChatView: View {
         }
         return CharacterSummary(
             id: target.characterId,
-            name: target.characterName,
-            avatarUrl: target.characterAvatarUrl,
+            name: currentCharacterName,
+            avatarUrl: currentCharacterAvatarUrl,
             memoryEnabled: true,
             createdAt: .now
         )
+    }
+
+    private func updateCachedCharacter(_ updated: CharacterSummary) {
+        guard let container = appState.modelContainer else { return }
+        let context = ModelContext(container)
+        let id = updated.id
+        if let rows = try? context.fetch(FetchDescriptor<CachedCharacter>(
+            predicate: #Predicate { $0.id == id }
+        )), !rows.isEmpty {
+            for row in rows {
+                row.name = updated.name
+                row.avatarUrl = updated.avatarUrl
+                row.memoryEnabled = updated.memoryEnabled
+                row.diaryEnabled = updated.diaryEnabled
+            }
+            try? context.save()
+        }
+    }
+
+    private var canPersistDraft: Bool {
+        guard let expectedGeneration = draftCacheGeneration else { return false }
+        return appState.authState == .authenticated
+            && appState.modelContainer != nil
+            && appState.cacheGeneration == expectedGeneration
+    }
+
+    private func detachDraftStore() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        chatDrafts = nil
+        draftCacheGeneration = nil
+    }
+
+    private func scheduleDraftSave(_ text: String) {
+        draftSaveTask?.cancel()
+        guard let chatDrafts, let expectedGeneration = draftCacheGeneration, canPersistDraft else { return }
+        let conversationId = target.conversationId
+        draftSaveTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            self.draftSaveTask = nil
+            guard appState.authState == .authenticated,
+                  appState.modelContainer != nil,
+                  appState.cacheGeneration == expectedGeneration else { return }
+            chatDrafts.save(text: text, conversationId: conversationId)
+        }
+    }
+
+    private func flushDraft() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        guard canPersistDraft else { return }
+        chatDrafts?.save(text: draft, conversationId: target.conversationId)
+    }
+
+    private func clearDraft() {
+        draftSaveTask?.cancel()
+        draftSaveTask = nil
+        draft = ""
+        guard canPersistDraft else { return }
+        chatDrafts?.remove(conversationId: target.conversationId)
     }
 
     private func isOfflineOrTransportError(_ error: Error) -> Bool {
@@ -914,6 +1120,17 @@ struct ChatView: View {
                 client: appState.client,
                 onSessionExpired: { appState.noteSessionExpired() }
             )
+        }
+        if chatDrafts == nil || draftCacheGeneration != appState.cacheGeneration {
+            chatDrafts = appState.chatDraftStore()
+            draftCacheGeneration = chatDrafts != nil ? appState.cacheGeneration : nil
+        }
+        if !didRestoreDraft, let chatDrafts {
+            didRestoreDraft = true
+            let saved = chatDrafts.load(conversationId: target.conversationId)
+            if draft.isEmpty && !saved.isEmpty {
+                draft = saved
+            }
         }
         guard let store else { return }
         if !appState.isNetworkReachable {

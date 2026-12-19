@@ -17,13 +17,14 @@ final class ModelSelectorTests: XCTestCase {
     private func preset(
         id: String,
         name: String? = nil,
-        maxOutputTokens: Int32 = 4096
+        maxOutputTokens: Int32 = 4096,
+        capabilities: [String: Any] = ["temperature": false, "top_p": false]
     ) throws -> Components.Schemas.ModelPresetResponse {
         let json: [String: Any] = [
             "id": id, "created_at": "2026-09-08T00:00:00Z", "updated_at": "2026-09-08T00:00:00Z",
             "name": name ?? id, "provider": "openai", "model_name": "gpt-5.6-terra",
             "max_output_tokens": maxOutputTokens,
-            "capabilities": ["temperature": false, "top_p": false],
+            "capabilities": capabilities,
             "is_enabled": true, "preset_type": "text", "is_valid": true, "is_global": true,
             "input_price_per_million": 0, "cache_write_input_price_per_million": 0,
             "cache_read_input_price_per_million": 0, "output_price_per_million": 0,
@@ -76,13 +77,40 @@ final class ModelSelectorTests: XCTestCase {
 
     // MARK: - 切换语义
 
-    func testSwitchSendsTargetPresetDefaultsInsteadOfPreviousConfig() async throws {
-        let old = try preset(id: "old", maxOutputTokens: 65_535)
-        let new = try preset(id: "new", name: "新模型", maxOutputTokens: 4096)
-        // 会话当前配置属于旧模型:温度 0.7 + max_tokens 65535 + thinking enabled。
+    func testSwitchPreservesCompatibleConfigAndDropsIncompatibleFields() async throws {
+        let old = try preset(
+            id: "old",
+            maxOutputTokens: 65_535,
+            capabilities: ["temperature": true, "top_p": true, "top_k": true, "thinking": true, "reasoning": true, "reasoning_efforts": ["low", "medium", "high"]]
+        )
+        let capableNew = try preset(
+            id: "capable",
+            name: "全能模型",
+            maxOutputTokens: 8192,
+            capabilities: ["temperature": true, "top_p": true, "top_k": true, "thinking": true, "reasoning": true, "reasoning_efforts": ["low", "high"]]
+        )
+        let limitedNew = try preset(
+            id: "limited",
+            name: "精简模型",
+            maxOutputTokens: 2048,
+            capabilities: ["temperature": false, "top_p": false, "top_k": false, "thinking": false, "reasoning": false]
+        )
+        let richConfig = Components.Schemas.GenerationConfigRequest(
+            frequencyPenalty: 0.3,
+            maxTokens: 16_384,
+            presencePenalty: 0.2,
+            reasoningBudget: 2048,
+            reasoningEffort: "high",
+            reasoningEnabled: true,
+            seed: 42,
+            temperature: 0.7,
+            thinkingMode: "enabled",
+            topK: 40,
+            topP: 0.9
+        )
         let transport = ModelSelectorTestTransport(
-            conversation: conversation(presetId: old.id, presetName: old.name),
-            presets: [old, new]
+            conversation: conversation(presetId: old.id, presetName: old.name, config: richConfig),
+            presets: [old, capableNew, limitedNew]
         )
         var toasts: [BBToastMessage] = []
         let store = makeStore(transport, toast: { toasts.append($0) })
@@ -90,31 +118,91 @@ final class ModelSelectorTests: XCTestCase {
         XCTAssertEqual(store.currentPresetId, old.id)
         XCTAssertEqual(store.pillTitle, old.name)
 
-        let switched = await store.select(new)
+        // Switching to a capable preset preserves user parameters and clamps maxTokens to target limit
+        let switchedCapable = await store.select(capableNew)
+        XCTAssertTrue(switchedCapable)
+        XCTAssertEqual(store.currentPresetId, capableNew.id)
+        XCTAssertEqual(toasts.last, BBToastMessage("已切换到 全能模型"))
+        let capableRecorded = await transport.lastUpdate()
+        let capableRequest = try XCTUnwrap(capableRecorded)
+        XCTAssertEqual(capableRequest.generationConfig.maxTokens, 8192)
+        XCTAssertEqual(capableRequest.generationConfig.temperature, 0.7)
+        XCTAssertEqual(capableRequest.generationConfig.topP, 0.9)
+        XCTAssertEqual(capableRequest.generationConfig.presencePenalty, 0.2)
+        XCTAssertEqual(capableRequest.generationConfig.frequencyPenalty, 0.3)
+        XCTAssertEqual(capableRequest.generationConfig.topK, 40)
+        XCTAssertEqual(capableRequest.generationConfig.seed, 42)
+        XCTAssertEqual(capableRequest.generationConfig.thinkingMode, "enabled")
+        XCTAssertEqual(capableRequest.generationConfig.reasoningEffort, "high")
+        XCTAssertEqual(capableRequest.generationConfig.reasoningBudget, 2048)
+        XCTAssertEqual(capableRequest.generationConfig.reasoningEnabled, true)
 
-        XCTAssertTrue(switched)
-        XCTAssertNil(store.selectionError)
-        XCTAssertEqual(store.currentPresetId, new.id)
-        XCTAssertEqual(store.pillTitle, "新模型")
-        XCTAssertEqual(toasts.last, BBToastMessage("已切换到 新模型"))
-        XCTAssertFalse(store.isSwitching)
-
-        let recorded = await transport.lastUpdate()
-        let request = try XCTUnwrap(recorded)
-        XCTAssertEqual(request.modelPresetId, new.id)
-        // 目标预设的默认配置:清空上一个模型的调参,上限收到目标模型输出上限。
-        XCTAssertNil(request.generationConfig.temperature)
-        XCTAssertNil(request.generationConfig.topP)
-        XCTAssertNil(request.generationConfig.reasoningEffort)
-        XCTAssertEqual(request.generationConfig.thinkingMode, "auto")
-        XCTAssertEqual(request.generationConfig.maxTokens, 4096)
+        // Switching to a limited preset drops unsupported capability fields and clamps maxTokens
+        let switchedLimited = await store.select(limitedNew)
+        XCTAssertTrue(switchedLimited)
+        XCTAssertEqual(store.currentPresetId, limitedNew.id)
+        XCTAssertEqual(store.pillTitle, "精简模型")
+        let limitedRecorded = await transport.lastUpdate()
+        let limitedRequest = try XCTUnwrap(limitedRecorded)
+        XCTAssertEqual(limitedRequest.generationConfig.maxTokens, 2048)
+        XCTAssertNil(limitedRequest.generationConfig.temperature)
+        XCTAssertNil(limitedRequest.generationConfig.topP)
+        XCTAssertNil(limitedRequest.generationConfig.reasoningEffort)
+        XCTAssertNil(limitedRequest.generationConfig.reasoningBudget)
+        XCTAssertNil(limitedRequest.generationConfig.reasoningEnabled)
+        XCTAssertEqual(limitedRequest.generationConfig.thinkingMode, "auto")
+        XCTAssertEqual(limitedRequest.generationConfig.presencePenalty, 0.2)
+        XCTAssertEqual(limitedRequest.generationConfig.frequencyPenalty, 0.3)
+        XCTAssertNil(limitedRequest.generationConfig.topK)
+        XCTAssertEqual(limitedRequest.generationConfig.seed, 42)
     }
 
-    func testDefaultGenerationConfigClampsToServerCeiling() throws {
+    func testSwitchWithThinkingOnlyDropsReasoningFieldsAndTopK() throws {
+        let thinkingOnly = try preset(
+            id: "thinking-only",
+            maxOutputTokens: 4096,
+            capabilities: ["thinking": true, "reasoning": false, "top_k": false]
+        )
+        let existing = Components.Schemas.GenerationConfigRequest(
+            maxTokens: 2048,
+            reasoningBudget: 1024,
+            reasoningEffort: "medium",
+            reasoningEnabled: true,
+            thinkingMode: "enabled",
+            topK: 32
+        )
+        let adapted = ModelSelectorStore.adaptedGenerationConfig(from: existing, for: thinkingOnly)
+        XCTAssertEqual(adapted.thinkingMode, "enabled")
+        XCTAssertNil(adapted.reasoningEnabled)
+        XCTAssertNil(adapted.reasoningBudget)
+        XCTAssertNil(adapted.reasoningEffort)
+        XCTAssertNil(adapted.topK)
+        XCTAssertEqual(adapted.maxTokens, 2048)
+    }
+
+    func testSwitchDropsDisallowedReasoningEffort() throws {
+        let target = try preset(
+            id: "restricted",
+            maxOutputTokens: 4096,
+            capabilities: ["reasoning": true, "reasoning_efforts": ["low", "medium"]]
+        )
+        let existing = Components.Schemas.GenerationConfigRequest(
+            maxTokens: 1024,
+            reasoningEffort: "xhigh",
+            thinkingMode: "auto"
+        )
+        let adapted = ModelSelectorStore.adaptedGenerationConfig(from: existing, for: target)
+        XCTAssertNil(adapted.reasoningEffort)
+        XCTAssertEqual(adapted.maxTokens, 1024)
+    }
+
+    func testDefaultGenerationConfigCapsMaxTokensAt4096() throws {
         let huge = try preset(id: "huge", maxOutputTokens: 200_000)
         let config = ModelSelectorStore.defaultGenerationConfig(for: huge)
-        // 与前端 outputLimit 一致:上限 65535(服务端再按预设上限校验)。
-        XCTAssertEqual(config.maxTokens, 65_535)
+        XCTAssertEqual(config.maxTokens, 4096)
+
+        let small = try preset(id: "small", maxOutputTokens: 2048)
+        XCTAssertEqual(ModelSelectorStore.defaultGenerationConfig(for: small).maxTokens, 2048)
 
         let zero = try preset(id: "zero", maxOutputTokens: 0)
         // max_tokens 必须为正(服务端 bad_request)。
