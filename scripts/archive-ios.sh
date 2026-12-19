@@ -76,6 +76,7 @@ xcodebuild \
   -configuration Prod \
   -destination 'generic/platform=iOS' \
   -archivePath "$archive_path" \
+  -skipPackagePluginValidation \
   API_BASE_URL="$api_base_url" \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \

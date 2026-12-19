@@ -119,6 +119,7 @@ check-ios-contract: ## Verify generated and vendored iOS OpenAPI contracts
 test-ios: ios-generate ## Run deterministic iOS package and app tests
 	cd ios/Packages/Networking && swift test --skip 'IntegrationTests'
 	cd ios && xcodebuild -project BlackBox.xcodeproj -scheme $(IOS_SCHEME_DEV) \
+		-skipPackagePluginValidation \
 		-destination '$(IOS_PHONE_DESTINATION)' \
 		-destination '$(IOS_TABLET_DESTINATION)' test
 
@@ -126,6 +127,7 @@ test-ios-prod: ios-generate ## Run Prod-config app unit tests (iPhone + iPad)
 	# Prod 归档必须关闭 testability;ENABLE_TESTABILITY=YES 只作为本调用命令行覆盖,
 	# 不写入 ios/project.yml 的 Prod 配置,因此 archive-ios 产物不受影响。
 	cd ios && xcodebuild -project BlackBox.xcodeproj -scheme $(IOS_SCHEME_PROD) \
+		-skipPackagePluginValidation \
 		-destination '$(IOS_PHONE_DESTINATION)' \
 		-destination '$(IOS_TABLET_DESTINATION)' \
 		ENABLE_TESTABILITY=YES \
