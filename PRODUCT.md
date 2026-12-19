@@ -12,10 +12,13 @@ Primary users use BlackBox as a long-running relationship and communication
 product. They return to ongoing conversations expecting tone, memory, identity,
 and relationship context to remain continuous instead of feeling reset on each
 session. **100% of end-user functionality lives in the native iOS client** (on
-both iPhone and iPad) — including chat, thinking/reasoning view, chat history
-import, characters, memories, diaries, moments, calendar, prompt templates,
-stickers, usage analytics, self-service password change, and self-service data
-backup/export/restore/archive import. End users never need to open the web app.
+both iPhone and iPad) — including chat (with in-place edit, server-side search,
+keepsake bookmarks, Markdown/JSON export, archiving, and quick model tuning),
+thinking/reasoning view, chat history import, characters, transparent memories
+(including Hindsight mental models and operation tracking), diaries, two-way
+moments, media gallery, calendar, prompt templates, stickers, usage analytics,
+self-service password change, and self-service data backup/export/restore/archive
+import. End users never need to open the web app.
 
 Secondary users are system administrators who manage user accounts, model
 providers, model catalog & task defaults, error logs, audit logs, and system

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06T23:55:00+08:00",
+  "generatedAt": "2026-12-20T02:24:00+08:00",
   "title": "Design System: BlackBox",
   "extensions": {
     "colorMeta": {
@@ -128,9 +128,9 @@
       "name": "Avatar — Fallback",
       "kind": "custom",
       "refersTo": "avatar-fallback",
-      "description": "无图头像兜底：正圆 + 首字 + 杏茶淡染底。",
+      "description": "无图头像兜底：正圆 + 墨灰首字（WCAG AA）+ 杏茶淡染底。",
       "html": "<div class=\"ds-avatar\">小</div>",
-      "css": ".ds-avatar { width: 44px; height: 44px; border-radius: 50%; background: rgba(169, 85, 54, 0.15); color: #A95536; display: flex; align-items: center; justify-content: center; font: 500 18px/1 -apple-system, 'PingFang SC', sans-serif; }"
+      "css": ".ds-avatar { width: 44px; height: 44px; border-radius: 50%; background: rgba(169, 85, 54, 0.15); color: #2B2622; display: flex; align-items: center; justify-content: center; font: 500 18px/1 -apple-system, 'PingFang SC', sans-serif; }"
     },
     {
       "name": "Empty State",
