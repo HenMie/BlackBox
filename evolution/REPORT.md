@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-20T00:05:44+08:00`
-- **Generations Logged**: `14` (`BASELINE`: 1, `KEEP`: 12, `META`: 1, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`986.67`** / `1000.00` (**`+693.54`**)
+- **Generated**: `2026-12-20T00:41:13+08:00`
+- **Generations Logged**: `15` (`BASELINE`: 1, `KEEP`: 13, `META`: 1, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`903.22`** / `1000.00` (**`+610.09`**)
 - **Mechanical Invariants**: **`40/40`** passing (`P0=0`, `P1=0`, `P2=0`)
-- **Backlog Closure**: **`13/21`** verified closed (8 remaining)
+- **Backlog Closure**: **`14/21`** verified closed (7 remaining)
 
 ## Generation Ledger
 
@@ -24,6 +24,7 @@
 | 11 | `EVO-WEB-02` | `web-admin-ops` | **KEEP** | 895.04 | +57.72 | 27/34 | 829 | `533d116e` | Hardened logoutAllSessions with 401 refresh, sessionEpoch isolation & fallback refresh revocation; hardened cross-tab token refresh with SecurityError-safe Web Locks, superseded retry & JWT sub guard; added ModelProvidersWorkspace registerSessionReset, decrypt/import sessionGeneration guards & presetsLoading/Error forwarding; unified isHindsightHealthy; pruned dead exports & all 6 orphan i18n keys (Critic REJECT->PASS; Vitest 158/158, Next.js build exit 0, 4/4 Web Admin invariants PASS). |
 | 12 | `EVO-INFRA-01` | `infra-e2e-ci` | **KEEP** | 952.33 | +57.29 | 32/34 | 829 | `904b189e` | Fixed Playwright make target (dev-api), strict-mode table locator & unmaskable cleanup try/catch, and global regex replace; trimmed .dockerignore context; added ESLint + tsc + infra unit tests to CI; hardened non-root Dockerfile + production blackbox-storage-init bind-mount ownership init, Nginx security headers/dynamic resolver/WebSocket map & trailing-slash stripping, loopback-only docker-compose.dev.yml ports, and updated frontend/README.md & scripts/AGENTS.md (Critic REJECT->PASS; 32/34 invariants, 5/5 infra invariants PASS, 12/12 tests/infra PASS). |
 | 13 | `EVO-META-01` | `meta-harness` | **META** | 986.67 | +34.34 | 40/40 | 849 | `bc59fd01` | Calibrated 2 Rust scanners with multiline/raw-string-safe comment stripping and numeric limit checks, promoted 6 Wave 1-3 Critic catches to 40/40 permanent invariants, wired tests/infra (12 tests) as a permanent hard gate in evaluate_fitness.py, protected all 4 harness/verifier files, and enforced unconditional invariant-count & hard-gate name-set monotonic ratchets (Critic REJECT->PASS across 2 rounds; 40/40 invariants PASS, 849/849 standard tests, 13/13 backlog closed). |
+| 14 | `EVO-S2-01` | `rust-reliability` | **KEEP** | 903.22 | -83.45 | 40/40 | 867 | `32993a2e` | Fixed P0 social_notifications t.job_id SQL join (verified via live Postgres EXPLAIN), wired all 8 extended sampling/reasoning params into social generation & effective_config with Gemini reasoning_budget protection, added backend 5xx error_logs capture + ios/web error-report source, and added trimmed admin username audit logging; XHigh Critic caught 3 blockers fixed before merge. |
 
 ## Backlog Status
 
@@ -42,7 +43,7 @@
 | `EVO-WEB-02` | `P1` | `web-admin-ops` | **done** | 11 | `533d116e` | Harden Admin logoutAllSessions, cross-tab token refresh, ModelProvidersWorkspace secret/session isolation, Hindsight health parity & i18n/dead-code cleanup |
 | `EVO-INFRA-01` | `P1` | `infra-e2e-ci` | **done** | 12 | `904b189e` | Repair E2E config & strict-mode locator, trim 33.5GB .dockerignore context, harden Dockerfile/Nginx/Compose/CI, and garden stale docs |
 | `EVO-META-01` | `P1` | `meta-harness` | **done** | 13 | `bc59fd01` | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
-| `EVO-S2-01` | `P0` | `rust-reliability` | **open** | - | - | Season 2 Backend Reliability & Observability: fix P0 social_notifications t.job_id worker crasher, wire 8 extended social sampling params, record backend 5xx & iOS error-report source, and audit admin username edits |
+| `EVO-S2-01` | `P0` | `rust-reliability` | **done** | 14 | `32993a2e` | Season 2 Backend Reliability & Observability: fix P0 social_notifications t.job_id worker crasher, wire 8 extended social sampling params, record backend 5xx & iOS error-report source, and audit admin username edits |
 | `EVO-S2-02` | `P0` | `ios-core` | **open** | - | - | Season 2 iOS Chat Craft Polish: persistent per-conversation drafts with list preview, non-destructive refresh merging, ScrollViewReader + floating jump-to-bottom pill, Markdown assistant bubbles, zoomable fullscreen pan/save/share, generation_config preservation on model switch, and Chat-to-CharacterDetail nav & avatar sync |
 | `EVO-S2-03` | `P0` | `ios-core` | **open** | - | - | Season 2 Feature #1 — Server-Side Chat Search, Message Bookmarks (Keepsakes), Conversation Archiving, Single-Chat Export, In-Place Edit & Per-Chat Quick Tuning |
 | `EVO-S2-04` | `P0` | `ios-core` | **open** | - | - | Season 2 Feature #2 — Transparent Memory 2.0: Mental Models ('TA 眼中的我'), Semantic Recall/Reflect ('问问 TA 记得什么'), Source/Type Filter Ribbon, Forgotten-Memory Restore Bin, and Real Async Operation Polling |

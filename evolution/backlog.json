@@ -299,9 +299,9 @@
         "cargo test --manifest-path rust/Cargo.toml --workspace",
         "make check-ios-contract"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 14,
+      "commit_sha": "32993a2e"
     },
     {
       "id": "EVO-S2-02",
