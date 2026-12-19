@@ -29,6 +29,7 @@ IPA **没有签名**，因此不能直接安装到非越狱设备——这是有
 | Secret | `DOCKERHUB_USERNAME` | 镜像推送（既有） |
 | Secret | `DOCKERHUB_TOKEN` | 镜像推送（既有） |
 | Variable | `IOS_API_BASE_URL`（可选） | `ios-ipa`：提供时固化进 `Info.plist` 的公开 Prod API 地址；未提供则不内置地址 |
+| Variable | `IOS_SOURCE_DOWNLOAD_PROXY_PREFIX`（可选） | `ios-source`：为软件源内 IPA 下载链添加自定义 HTTPS 反代前缀（留空则直连 GitHub Releases） |
 
 `IOS_API_BASE_URL` 用 Repository variable（Settings → Secrets and variables →
 Actions → **Variables**），不是 secret：它是写进产物的公开地址，不是凭据。它是
@@ -123,3 +124,19 @@ Payload 内混入签名、AppleDouble `._*` 条目、符号链接被展开、缺
 由 `scripts/ios-project-version.sh` 严格解析（取值必须唯一，否则非 0 退出）。发布时
 tag 推导出的版本会覆盖归档期望值，因此 **tag 与 `project.yml` 不一致会直接失败**，
 不会产出"名字是 v0.6.0、内容是 0.5.0"的产物。
+
+## 手机端第三方软件源（GitHub Pages）
+
+为方便直接在 iPhone 上拉取并自签名，仓库提供自动同步的第三方软件源工作流
+`.github/workflows/ios-source.yml`（由 `scripts/build-ios-source.py` 生成）：
+
+- **软件源 JSON 地址**：`https://henmie.github.io/BlackBox/appstore.json`
+- **下载引导页**：`https://henmie.github.io/BlackBox/`
+- **兼容工具**：同时输出平铺最新版本字段与嵌套 `versions[]` 历史版本数组，兼容**万能签**、
+  **全能签**、**轻松签（ESign）**、**Feather**、**AltStore** 与 **SideStore**。
+- **自动更新**：每次 `Release, Publish Docker & iOS IPA` 完成后自动重新扫描 GitHub
+  Releases 中的无签名 IPA 并部署到 GitHub Pages；也支持在 Actions 中手动触发（可选收录
+  prerelease）。
+- **自定义加速反代（可选）**：如需为手机下载加速，可在仓库 Actions Variables 设置公开
+  HTTPS 前缀 `IOS_SOURCE_DOWNLOAD_PROXY_PREFIX`（例如 `https://gh-mirror.example.com/`），
+  重新运行 `Publish iOS Software Source (GitHub Pages)` 即可生效，无需修改代码。

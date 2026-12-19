@@ -1,0 +1,79 @@
+name: Publish iOS Software Source (GitHub Pages)
+
+on:
+  workflow_run:
+    workflows:
+      - "Release, Publish Docker & iOS IPA"
+    types:
+      - completed
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/build-ios-source.py"
+      - ".github/workflows/ios-source.yml"
+      - "ios/BlackBox/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+      - "ios/BlackBox/Info-Prod.plist"
+      - "ios/project.yml"
+  workflow_dispatch:
+    inputs:
+      include_prereleases:
+        description: "是否将预发布版本（-rc/-beta/-alpha）一并收录到软件源"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build iOS Software Source
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Generate appstore.json and landing page
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IOS_SOURCE_DOWNLOAD_PROXY_PREFIX: ${{ vars.IOS_SOURCE_DOWNLOAD_PROXY_PREFIX }}
+          INCLUDE_PRERELEASES: ${{ inputs.include_prereleases }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [ "${INCLUDE_PRERELEASES:-false}" = "true" ]; then
+            extra_args+=(--include-prereleases)
+          fi
+          python3 scripts/build-ios-source.py \
+            --repo "${GITHUB_REPOSITORY}" \
+            --site-base-url "${{ steps.pages.outputs.base_url }}" \
+            --output-dir build/ios-source \
+            "${extra_args[@]}"
+          ls -lh build/ios-source
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/ios-source
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
