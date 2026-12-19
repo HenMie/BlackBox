@@ -10,6 +10,7 @@ const useAdminAuditLogsMock = vi.fn();
 const useAdminErrorLogsMock = vi.fn();
 const useAdminErrorLogDetailMock = vi.fn();
 const useAdminErrorStatsMock = vi.fn();
+const deleteErrorLogMock = vi.fn();
 const deleteErrorLogsMock = vi.fn();
 const cleanupErrorLogsMock = vi.fn();
 const refetchErrorLogsMock = vi.fn();
@@ -19,6 +20,25 @@ const toastErrorMock = vi.fn();
 const formatAuditActionLabelMock = vi.fn();
 const formatAuditTargetMock = vi.fn();
 const formatAuditDetailMock = vi.fn();
+
+const navMocks = vi.hoisted(() => ({
+  pathname: "/admin/logs",
+  replace: vi.fn(),
+  searchParams: new URLSearchParams(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: (...args: unknown[]) => navMocks.replace(...args),
+    back: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+  usePathname: () => navMocks.pathname,
+  useSearchParams: () => navMocks.searchParams,
+  redirect: vi.fn(),
+}));
 
 vi.mock("next-intl", () => ({
   useLocale: () => "zh-CN",
@@ -52,6 +72,7 @@ vi.mock("@/hooks/use-admin-error-logs", () => ({
   useAdminErrorLogs: (...args: unknown[]) => useAdminErrorLogsMock(...args),
   useAdminErrorLogDetail: (...args: unknown[]) => useAdminErrorLogDetailMock(...args),
   useAdminErrorStats: (...args: unknown[]) => useAdminErrorStatsMock(...args),
+  adminDeleteErrorLog: (...args: unknown[]) => deleteErrorLogMock(...args),
   adminDeleteErrorLogs: (...args: unknown[]) => deleteErrorLogsMock(...args),
   adminCleanupErrorLogs: (...args: unknown[]) => cleanupErrorLogsMock(...args),
 }));
@@ -65,10 +86,14 @@ vi.mock("@/lib/admin-audit-log", () => ({
 
 describe("Admin observability pages", () => {
   beforeEach(() => {
+    navMocks.pathname = "/admin/logs";
+    navMocks.replace.mockReset();
+    navMocks.searchParams = new URLSearchParams();
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
     refetchErrorLogsMock.mockReset();
     refetchErrorStatsMock.mockReset();
+    deleteErrorLogMock.mockReset().mockResolvedValue(undefined);
     deleteErrorLogsMock.mockReset().mockResolvedValue({ deleted: 1 });
     cleanupErrorLogsMock.mockReset().mockResolvedValue({ status: "ok" });
     formatAuditActionLabelMock.mockImplementation((action: string) => {
@@ -91,6 +116,8 @@ describe("Admin observability pages", () => {
             target_id: "user-1",
             target_type: "user",
             admin_id: "admin-1",
+            admin_email: "ops@example.com",
+            admin_username: "Ops",
           },
         ],
         total: 1,
@@ -173,13 +200,22 @@ describe("Admin observability pages", () => {
     expect(screen.getAllByText("用户 Alice").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("角色变更").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("127.0.0.1").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("admin-1").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Ops (ops@example.com)").length).toBeGreaterThanOrEqual(1);
 
     await user.click(actionSelect);
     expect(await screen.findByRole("option", { name: "user.update" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "user.revoke_sessions" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "error_log.delete" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "system_settings.update" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "model_provider.decrypt" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "查看模型方案密钥" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    await user.click(within(screen.getByRole("table")).getByRole("button", { name: "admin.logTable.inspect" }));
+    const inspectDialog = await screen.findByRole("dialog");
+    expect(within(inspectDialog).getByText("admin.logTable.inspectTitle")).toBeInTheDocument();
+    expect(within(inspectDialog).getByText("admin.logTable.rawJson")).toBeInTheDocument();
+    expect(within(inspectDialog).getByRole("button", { name: "admin.logTable.copyJson" })).toBeInTheDocument();
   });
 
   it("validates admin_id UUID before querying, filters by full row UUID on click, and renders model_preset.decrypt", async () => {
@@ -239,6 +275,10 @@ describe("Admin observability pages", () => {
       per_page: 20,
       action: undefined,
       admin_id: fullAdminUuid,
+      target_type: undefined,
+      target_id: undefined,
+      from: undefined,
+      to: undefined,
     });
   });
 
@@ -255,6 +295,8 @@ describe("Admin observability pages", () => {
             target_id: "user-1",
             target_type: "user",
             admin_id: "admin-1",
+            admin_email: "ops@example.com",
+            admin_username: "Ops",
           },
         ],
         total: 25,
@@ -553,5 +595,106 @@ describe("Admin observability pages", () => {
     expect(await screen.findByRole("option", { name: "admin.errorTable.sourceIos" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "admin.errorTable.sourceWeb" })).toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "admin.errorTable.sourceFrontend" })).toBeInTheDocument();
+  });
+
+  it("validates error-log user_id and status_code filters and deletes a single entry from detail inspector", async () => {
+    const user = userEvent.setup();
+    render(<AdminErrorLogsPage />);
+
+    const userIdInput = screen.getByRole("textbox", { name: "admin.errorTable.userIdFilter" });
+    await user.type(userIdInput, "not-uuid");
+    expect(screen.getByText("admin.errorTable.invalidUserId")).toBeInTheDocument();
+    expect(userIdInput).toHaveAttribute("aria-invalid", "true");
+
+    const statusInput = screen.getByRole("spinbutton", { name: "admin.errorTable.statusCodeFilter" });
+    fireEvent.change(statusInput, { target: { value: "999" } });
+    expect(screen.getByText("admin.errorTable.invalidStatusCode")).toBeInTheDocument();
+    expect(statusInput).toHaveAttribute("aria-invalid", "true");
+
+    expect(screen.getByRole("textbox", { name: "admin.errorTable.searchQuery" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "admin.errorTable.requestIdFilter" })).toBeInTheDocument();
+
+    await user.click(within(screen.getByRole("table")).getByRole("button", { name: "admin.errorTable.viewDetail" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "admin.errorTable.copyJson" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "admin.errorTable.copyRequestId" })).toBeInTheDocument();
+    expect(within(dialog).getByText("admin.errorTable.rawJson")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "admin.errorTable.deleteSingle" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(deleteErrorLogMock).not.toHaveBeenCalled();
+    await user.click(within(confirmDialog).getByRole("button", { name: "common.delete" }));
+
+    await waitFor(() => {
+      expect(deleteErrorLogMock).toHaveBeenCalledWith("err-1");
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("admin.errorTable.deletedSingle");
+  });
+
+  it("validates audit-log date range and exposes target_type and target_id filters", () => {
+    render(<AdminLogsPage />);
+
+    expect(screen.getByRole("textbox", { name: "admin.logTable.targetTypeFilter" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "admin.logTable.targetIdFilter" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("admin.logTable.fromDate"), { target: { value: "2026-03-20" } });
+    fireEvent.change(screen.getByLabelText("admin.logTable.toDate"), { target: { value: "2026-03-10" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("admin.logTable.invalidDateRange");
+  });
+
+  it("syncs error-log filters from external URL changes instead of reverting via router.replace", async () => {
+    navMocks.pathname = "/admin/errors";
+    navMocks.searchParams = new URLSearchParams("level=error&q=timeout");
+    const { rerender } = render(<AdminErrorLogsPage />);
+
+    expect(useAdminErrorLogsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        level: "error",
+        q: "timeout",
+      }),
+    );
+    expect(navMocks.replace).not.toHaveBeenCalled();
+
+    navMocks.searchParams = new URLSearchParams("");
+    rerender(<AdminErrorLogsPage />);
+
+    await waitFor(() => {
+      expect(useAdminErrorLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          level: undefined,
+          q: undefined,
+          page: 1,
+        }),
+      );
+    });
+    expect(navMocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("syncs audit-log filters from external URL changes instead of reverting via router.replace", async () => {
+    navMocks.pathname = "/admin/logs";
+    navMocks.searchParams = new URLSearchParams("target_type=user&target_id=user-1");
+    const { rerender } = render(<AdminLogsPage />);
+
+    expect(useAdminAuditLogsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        target_type: "user",
+        target_id: "user-1",
+      }),
+    );
+    expect(navMocks.replace).not.toHaveBeenCalled();
+
+    navMocks.searchParams = new URLSearchParams("");
+    rerender(<AdminLogsPage />);
+
+    await waitFor(() => {
+      expect(useAdminAuditLogsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          target_type: undefined,
+          target_id: undefined,
+          page: 1,
+        }),
+      );
+    });
+    expect(navMocks.replace).not.toHaveBeenCalled();
   });
 });

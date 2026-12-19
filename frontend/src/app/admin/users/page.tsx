@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
@@ -13,6 +15,14 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  Check,
+  CheckCircle2,
+  Ban,
+  Copy,
+  LogOut,
+  FileWarning,
+  ScrollText,
+  X,
 } from "lucide-react";
 import { PublicRegistrationCard } from "@/components/admin/public-registration-card";
 import { Card, CardContent } from "@/components/ui/card";
@@ -59,6 +69,7 @@ import {
   adminUpdateUser,
   adminResetUserPassword,
   adminDeleteUser,
+  adminRevokeUserSessions,
   useAdminSystemSettings,
   updateAdminSystemSettings,
   type AdminUser,
@@ -108,10 +119,17 @@ function resolveAdminUserActionError(error: unknown, fallback: string) {
   return fallback;
 }
 
-type PendingUserAction = "role" | "status" | "edit" | "reset";
+type PendingUserAction = "role" | "status" | "edit" | "reset" | "revoke";
 type PendingConfirmAction =
   | { kind: "role"; user: AdminUser; nextRole: "admin" | "user" }
-  | { kind: "status"; user: AdminUser; nextStatus: "active" | "disabled" };
+  | { kind: "status"; user: AdminUser; nextStatus: "active" | "disabled" }
+  | { kind: "revoke"; user: AdminUser };
+
+function parsePositivePageParam(raw: string | null): number {
+  if (!raw) return 1;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
 
 function removePendingUserAction(
   current: Readonly<Record<string, PendingUserAction>>,
@@ -122,26 +140,128 @@ function removePendingUserAction(
   ) as Readonly<Record<string, PendingUserAction>>;
 }
 
+function UserStatusBadge({ status }: { status: string }) {
+  const tUser = useTranslations("admin.userTable");
+  const isActive = status === "active";
+  return (
+    <Badge
+      variant="outline"
+      className={
+        isActive
+          ? "gap-1 border-moss/35 bg-moss/10 text-foreground"
+          : "gap-1 border-destructive/30 bg-destructive/10 text-destructive"
+      }
+    >
+      {isActive ? (
+        <CheckCircle2 className="size-3 text-moss" aria-hidden="true" />
+      ) : (
+        <Ban className="size-3" aria-hidden="true" />
+      )}
+      {isActive ? tUser("statusActive") : tUser("statusDisabled")}
+    </Badge>
+  );
+}
+
 export default function AdminUsersPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-6"><Skeleton className="h-64 w-full rounded-[1.75rem]" /></div>}>
+      <AdminUsersPageInner />
+    </Suspense>
+  );
+}
+
+function AdminUsersPageInner() {
   const locale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const t = useTranslations("admin");
   const tUser = useTranslations("admin.userTable");
   const tAuth = useTranslations("auth");
   const tCommon = useTranslations("common");
   const tPag = useTranslations("admin.pagination");
 
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const [page, setPage] = useState(1);
+  const initialQuery = searchParams.get("q") ?? "";
+  const initialRole = searchParams.get("role") ?? "";
+  const initialStatus = searchParams.get("status") ?? "";
+  const initialPage = parsePositivePageParam(searchParams.get("page"));
+  const currentQs = searchParams.toString();
+
+  const [prevExternalQs, setPrevExternalQs] = useState(currentQs);
+  const [pendingReplaceQs, setPendingReplaceQs] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState(initialQuery);
+  const [search, setSearch] = useState(initialQuery.trim());
+  const [roleFilter, setRoleFilter] = useState<string>(initialRole);
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
+  const [page, setPage] = useState(initialPage);
+
+  if (currentQs !== prevExternalQs) {
+    setPrevExternalQs(currentQs);
+    if (currentQs === pendingReplaceQs) {
+      setPendingReplaceQs(null);
+    } else {
+      setPendingReplaceQs(null);
+      const nextQuery = searchParams.get("q") ?? "";
+      const nextSearch = nextQuery.trim();
+      const nextRole = searchParams.get("role") ?? "";
+      const nextStatus = searchParams.get("status") ?? "";
+      const nextPage = parsePositivePageParam(searchParams.get("page"));
+      setSearchInput(nextQuery);
+      setSearch(nextSearch);
+      setRoleFilter(nextRole);
+      setStatusFilter(nextStatus);
+      setPage(nextPage);
+    }
+  }
+
+  const latestFiltersRef = useRef({
+    q: search,
+    role: roleFilter,
+    status: statusFilter,
+    page,
+  });
 
   useEffect(() => {
+    latestFiltersRef.current = {
+      q: search,
+      role: roleFilter,
+      status: statusFilter,
+      page,
+    };
+  }, [search, roleFilter, statusFilter, page]);
+
+  const replaceUsersQuery = useCallback(
+    (
+      overrides: Partial<{
+        q: string;
+        role: string;
+        status: string;
+        page: number;
+      }>,
+    ) => {
+      const nextFilters = { ...latestFiltersRef.current, ...overrides };
+      latestFiltersRef.current = nextFilters;
+      const next = new URLSearchParams();
+      if (nextFilters.q) next.set("q", nextFilters.q);
+      if (nextFilters.role) next.set("role", nextFilters.role);
+      if (nextFilters.status) next.set("status", nextFilters.status);
+      if (nextFilters.page > 1) next.set("page", String(nextFilters.page));
+      const nextQs = next.toString();
+      setPendingReplaceQs(nextQs);
+      router.replace(nextQs ? `${pathname}?${nextQs}` : pathname, { scroll: false });
+    },
+    [pathname, router],
+  );
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
     const timer = window.setTimeout(() => {
-      setSearch(searchInput.trim());
+      if (trimmed === latestFiltersRef.current.q) return;
+      setSearch(trimmed);
+      replaceUsersQuery({ q: trimmed, page: 1 });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, replaceUsersQuery]);
 
   const { data, loading, error: usersError, refetch } = useAdminUsers({
     page,
@@ -174,6 +294,9 @@ export default function AdminUsersPage() {
   const [resetting, setResetting] = useState(false);
 
   const [confirmAction, setConfirmAction] = useState<PendingConfirmAction | null>(null);
+  const [diagnosticsTarget, setDiagnosticsTarget] = useState<AdminUser | null>(null);
+  const [copiedUserId, setCopiedUserId] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
   const [savingRegistration, setSavingRegistration] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleteError, setDeleteError] = useState("");
@@ -186,6 +309,7 @@ export default function AdminUsersPage() {
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
   const createSubmitLabel = creating ? tCommon("creating") : tCommon("create");
   const deleteSubmitLabel = deleting ? tCommon("deleting") : tCommon("delete");
+  const hasActiveFilters = Boolean(searchInput.trim() || roleFilter || statusFilter);
 
   useEffect(
     () =>
@@ -210,6 +334,8 @@ export default function AdminUsersPage() {
         setResetError("");
         setResetting(false);
         setConfirmAction(null);
+        setDiagnosticsTarget(null);
+        setCopiedUserId(false);
         setSavingRegistration(false);
         setDeleteTarget(null);
         setDeleteError("");
@@ -339,23 +465,65 @@ export default function AdminUsersPage() {
     setConfirmAction({ kind: "status", user, nextStatus });
   }
 
+  function requestRevokeSessions(user: AdminUser) {
+    setConfirmAction({ kind: "revoke", user });
+  }
+
+  function clearCopiedUserIdTimer() {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      clearCopiedUserIdTimer();
+    };
+  }, []);
+
+  function openDiagnosticsDialog(user: AdminUser) {
+    clearCopiedUserIdTimer();
+    setCopiedUserId(false);
+    setDiagnosticsTarget(user);
+  }
+
+  async function handleCopyUserId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      clearCopiedUserIdTimer();
+      setCopiedUserId(true);
+      toast.success(tCommon("copied"));
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedUserId(false);
+      }, 2000);
+    } catch {
+      toast.error(tCommon("copyFailed"));
+    }
+  }
+
   async function executeConfirmAction() {
     if (!confirmAction) return;
     const { user } = confirmAction;
     const sessionGeneration = sessionGenerationRef.current;
     setPendingUserActions((current) => ({
       ...current,
-      [user.id]: confirmAction.kind === "role" ? "role" : "status",
+      [user.id]: confirmAction.kind,
     }));
     try {
       if (confirmAction.kind === "role") {
         await adminUpdateUser(user.id, { role: confirmAction.nextRole });
         if (sessionGeneration !== sessionGenerationRef.current) return;
         toast.success(tUser("roleUpdated"));
-      } else {
+      } else if (confirmAction.kind === "status") {
         await adminUpdateUser(user.id, { status: confirmAction.nextStatus });
         if (sessionGeneration !== sessionGenerationRef.current) return;
         toast.success(tUser("statusUpdated"));
+      } else {
+        const res = await adminRevokeUserSessions(user.id);
+        if (sessionGeneration !== sessionGenerationRef.current) return;
+        toast.success(tUser("revokeSessionsSuccess", { count: res.revoked_count }));
       }
       setConfirmAction(null);
       void refetch();
@@ -469,8 +637,10 @@ export default function AdminUsersPage() {
           <Select
             value={roleFilter || "all"}
             onValueChange={(v) => {
-              setRoleFilter(v === "all" ? "" : v);
+              const nextRole = v === "all" ? "" : v;
+              setRoleFilter(nextRole);
               setPage(1);
+              replaceUsersQuery({ role: nextRole, page: 1 });
             }}
           >
             <SelectTrigger className="w-[140px]" aria-label={tUser("allRoles")}>
@@ -485,8 +655,10 @@ export default function AdminUsersPage() {
           <Select
             value={statusFilter || "all"}
             onValueChange={(v) => {
-              setStatusFilter(v === "all" ? "" : v);
+              const nextStatus = v === "all" ? "" : v;
+              setStatusFilter(nextStatus);
               setPage(1);
+              replaceUsersQuery({ status: nextStatus, page: 1 });
             }}
           >
             <SelectTrigger className="w-[140px]" aria-label={tUser("allStatuses")}>
@@ -498,6 +670,25 @@ export default function AdminUsersPage() {
               <SelectItem value="disabled">{tUser("statusDisabled")}</SelectItem>
             </SelectContent>
           </Select>
+          {hasActiveFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                setSearchInput("");
+                setSearch("");
+                setRoleFilter("");
+                setStatusFilter("");
+                setPage(1);
+                replaceUsersQuery({ q: "", role: "", status: "", page: 1 });
+              }}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+              {tUser("clearFilters")}
+            </Button>
+          ) : null}
         </div>
       </section>
 
@@ -572,18 +763,7 @@ export default function AdminUsersPage() {
                             </Badge>
                           </td>
                           <td className="px-4 py-4">
-                            <Badge
-                              variant="outline"
-                              className={
-                                user.status === "active"
-                                  ? "border-primary/20 bg-gold-soft/45 text-foreground"
-                                  : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
-                              }
-                            >
-                              {user.status === "active"
-                                ? tUser("statusActive")
-                                : tUser("statusDisabled")}
-                            </Badge>
+                            <UserStatusBadge status={user.status} />
                           </td>
                           <td className="px-4 py-4 text-xs text-muted-foreground">
                             {new Date(user.created_at).toLocaleDateString(locale)}
@@ -596,8 +776,10 @@ export default function AdminUsersPage() {
                               user={user}
                               isSelf={isSelf}
                               pendingAction={pendingUserActions[user.id]}
+                              onInspect={openDiagnosticsDialog}
                               onEdit={openEditDialog}
                               onResetPassword={openResetPasswordDialog}
+                              onRevokeSessions={requestRevokeSessions}
                               onToggleRole={requestToggleRole}
                               onToggleStatus={requestToggleStatus}
                               onDelete={openDeleteDialog}
@@ -635,8 +817,10 @@ export default function AdminUsersPage() {
                           user={user}
                           isSelf={isSelf}
                           pendingAction={pendingUserActions[user.id]}
+                          onInspect={openDiagnosticsDialog}
                           onEdit={openEditDialog}
                           onResetPassword={openResetPasswordDialog}
+                          onRevokeSessions={requestRevokeSessions}
                           onToggleRole={requestToggleRole}
                           onToggleStatus={requestToggleStatus}
                           onDelete={openDeleteDialog}
@@ -649,18 +833,7 @@ export default function AdminUsersPage() {
                         >
                           {user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}
                         </Badge>
-                        <Badge
-                          variant="outline"
-                          className={
-                            user.status === "active"
-                              ? "border-primary/20 bg-gold-soft/45 text-foreground"
-                              : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
-                          }
-                        >
-                          {user.status === "active"
-                            ? tUser("statusActive")
-                            : tUser("statusDisabled")}
-                        </Badge>
+                        <UserStatusBadge status={user.status} />
                       </div>
                       <div className="rounded-[1rem] bg-paper-muted/35 px-3 py-2 text-xs leading-5 text-muted-foreground">
                         <p>
@@ -689,7 +862,11 @@ export default function AdminUsersPage() {
                       aria-label={tPag("prev")}
                       title={tPag("prev")}
                       disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
+                      onClick={() => {
+                        const nextPage = page - 1;
+                        setPage(nextPage);
+                        replaceUsersQuery({ page: nextPage });
+                      }}
                     >
                       <ChevronLeft className="size-4" aria-hidden="true" />
                     </Button>
@@ -700,7 +877,11 @@ export default function AdminUsersPage() {
                       aria-label={tPag("next")}
                       title={tPag("next")}
                       disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
+                      onClick={() => {
+                        const nextPage = page + 1;
+                        setPage(nextPage);
+                        replaceUsersQuery({ page: nextPage });
+                      }}
                     >
                       <ChevronRight className="size-4" aria-hidden="true" />
                     </Button>
@@ -936,6 +1117,140 @@ export default function AdminUsersPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={!!diagnosticsTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            clearCopiedUserIdTimer();
+            setDiagnosticsTarget(null);
+            setCopiedUserId(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{tUser("diagnostics")}</DialogTitle>
+            <DialogDescription>
+              {diagnosticsTarget
+                ? tUser("diagnosticsDesc", { email: diagnosticsTarget.email })
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {diagnosticsTarget ? (() => {
+            const diagIsSelf = Boolean(currentAdminId && diagnosticsTarget.id === currentAdminId);
+            const diagRevoking = pendingUserActions[diagnosticsTarget.id] === "revoke";
+            return (
+              <div className="space-y-4 text-sm">
+                <dl className="grid gap-3 rounded-[1rem] bg-paper-muted/40 p-3.5 text-xs sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">{tUser("userId")}</dt>
+                    <dd className="mt-1 flex items-center justify-between gap-2">
+                      <span className="break-all font-mono">{diagnosticsTarget.id}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 shrink-0 gap-1 px-2 text-xs"
+                        onClick={() => void handleCopyUserId(diagnosticsTarget.id)}
+                      >
+                        {copiedUserId ? (
+                          <Check className="size-3.5 text-moss" aria-hidden="true" />
+                        ) : (
+                          <Copy className="size-3.5" aria-hidden="true" />
+                        )}
+                        {copiedUserId ? tCommon("copied") : tCommon("copy")}
+                      </Button>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("email")}</dt>
+                    <dd className="mt-1 break-all font-medium">{diagnosticsTarget.email}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("username")}</dt>
+                    <dd className="mt-1 font-medium">{diagnosticsTarget.username}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("role")}</dt>
+                    <dd className="mt-1">
+                      <Badge variant={diagnosticsTarget.role === "admin" ? "default" : "secondary"}>
+                        {diagnosticsTarget.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}
+                      </Badge>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("status")}</dt>
+                    <dd className="mt-1">
+                      <UserStatusBadge status={diagnosticsTarget.status} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("timezone")}</dt>
+                    <dd className="mt-1 font-mono">{diagnosticsTarget.timezone}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("createdAt")}</dt>
+                    <dd className="mt-1 tabular-nums">
+                      {formatTimestamp(diagnosticsTarget.created_at, locale)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("updatedAt")}</dt>
+                    <dd className="mt-1 tabular-nums">
+                      {formatTimestamp(diagnosticsTarget.updated_at, locale)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{tUser("lastOnlineAt")}</dt>
+                    <dd className="mt-1 tabular-nums">
+                      {formatTimestamp(diagnosticsTarget.last_online_at, locale)}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline" size="sm" className="gap-1.5">
+                    <Link href={`/admin/errors?user_id=${encodeURIComponent(diagnosticsTarget.id)}`}>
+                      <FileWarning className="size-3.5" aria-hidden="true" />
+                      {tUser("viewErrorLogs")}
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline" size="sm" className="gap-1.5">
+                    <Link href={`/admin/logs?target_id=${encodeURIComponent(diagnosticsTarget.id)}`}>
+                      <ScrollText className="size-3.5" aria-hidden="true" />
+                      {tUser("viewAuditLogs")}
+                    </Link>
+                  </Button>
+                </div>
+
+                <div className="space-y-2 border-t border-paper-border/50 pt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={diagIsSelf || diagRevoking}
+                    onClick={() => requestRevokeSessions(diagnosticsTarget)}
+                    className="gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    {diagRevoking ? (
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <LogOut className="size-3.5" aria-hidden="true" />
+                    )}
+                    {tUser("revokeSessions")}
+                  </Button>
+                  {diagIsSelf ? (
+                    <p className="text-xs text-muted-foreground">
+                      {tUser("revokeSessionsSelfHint")}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })() : null}
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog
         open={!!confirmAction}
         onOpenChange={(open) => {
@@ -960,7 +1275,9 @@ export default function AdminUsersPage() {
                   ? confirmAction.nextStatus === "disabled"
                     ? tUser("confirmDisable", { email: confirmAction.user.email })
                     : tUser("confirmEnable", { email: confirmAction.user.email })
-                  : ""}
+                  : confirmAction?.kind === "revoke"
+                    ? tUser("revokeSessionsConfirm", { email: confirmAction.user.email })
+                    : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -972,7 +1289,8 @@ export default function AdminUsersPage() {
               }}
               disabled={confirmBusy}
               className={
-                confirmAction?.kind === "status" && confirmAction.nextStatus === "disabled"
+                (confirmAction?.kind === "status" && confirmAction.nextStatus === "disabled") ||
+                confirmAction?.kind === "revoke"
                   ? "gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   : "gap-1.5"
               }
@@ -1036,8 +1354,10 @@ function UserActions({
   user,
   isSelf,
   pendingAction,
+  onInspect,
   onEdit,
   onResetPassword,
+  onRevokeSessions,
   onToggleRole,
   onToggleStatus,
   onDelete,
@@ -1045,8 +1365,10 @@ function UserActions({
   user: AdminUser;
   isSelf: boolean;
   pendingAction?: PendingUserAction;
+  onInspect: (u: AdminUser) => void;
   onEdit: (u: AdminUser) => void;
   onResetPassword: (u: AdminUser) => void;
+  onRevokeSessions: (u: AdminUser) => void;
   onToggleRole: (u: AdminUser) => void;
   onToggleStatus: (u: AdminUser) => void;
   onDelete: (u: AdminUser) => void;
@@ -1079,9 +1401,15 @@ function UserActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => onInspect(user)}>
+          {tUser("diagnostics")}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onEdit(user)}>{tUser("editUser")}</DropdownMenuItem>
         <DropdownMenuItem onClick={() => onResetPassword(user)}>
           {tUser("resetPassword")}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={isSelf} onClick={() => onRevokeSessions(user)}>
+          {tUser("revokeSessions")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={isSelf} onClick={() => onToggleRole(user)}>

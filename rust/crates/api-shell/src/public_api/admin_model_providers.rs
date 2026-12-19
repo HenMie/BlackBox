@@ -11,7 +11,11 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row};
 use uuid::Uuid;
 
-use super::{admin::ip_address_from_headers, error::ApiError, middleware::AdminUser};
+use super::{
+    admin::{ModelReferenceImpactResponse, ip_address_from_headers},
+    error::ApiError,
+    middleware::AdminUser,
+};
 use crate::app::AppState;
 
 async fn write_provider_audit_in_tx(
@@ -549,6 +553,37 @@ pub async fn update_provider_config(
         .find(|row| row.get::<Uuid, _>("id") == id)
         .ok_or_else(|| ApiError::internal("Updated model provider disappeared"))?;
     Ok(Json(provider_from_row(&row)))
+}
+
+fn provider_impact_query() -> &'static str {
+    "SELECT \
+       (SELECT COUNT(*)::BIGINT FROM model_presets WHERE provider_config_id = $1) AS model_entries_count, \
+       (SELECT COUNT(*)::BIGINT FROM conversations WHERE model_preset_id IN (SELECT id FROM model_presets WHERE provider_config_id = $1)) AS conversations_count, \
+       (SELECT COUNT(*)::BIGINT FROM user_model_profiles WHERE model_preset_id IN (SELECT id FROM model_presets WHERE provider_config_id = $1)) AS user_profiles_count, \
+       (SELECT COUNT(*)::BIGINT FROM admin_model_task_defaults WHERE model_preset_id IN (SELECT id FROM model_presets WHERE provider_config_id = $1)) AS task_defaults_count"
+}
+
+pub async fn get_provider_config_impact(
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<ModelReferenceImpactResponse>, ApiError> {
+    let pool = pool(&state)?;
+    let _current = load_provider(pool, id).await?;
+    let row = sqlx::query(provider_impact_query())
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to inspect model provider impact"))?;
+    let map_err = |_| ApiError::internal("Failed to decode model provider impact");
+    Ok(Json(ModelReferenceImpactResponse {
+        model_entries_count: row.try_get("model_entries_count").map_err(map_err)?,
+        conversations_count: row.try_get("conversations_count").map_err(map_err)?,
+        user_profiles_count: row.try_get("user_profiles_count").map_err(map_err)?,
+        task_defaults_count: row.try_get("task_defaults_count").map_err(map_err)?,
+        // `prompt_templates` has no `model_preset_id` column in the current schema.
+        prompt_templates_count: 0,
+    }))
 }
 
 pub async fn delete_provider_config(
@@ -1171,5 +1206,38 @@ mod tests {
         let ssrf_url: ProviderConfigUpdateRequest =
             serde_json::from_value(json!({ "base_url": "http://127.0.0.1:8080/v1" })).unwrap();
         assert!(resolve_provider_config_update(&current, &ssrf_url).is_err());
+    }
+
+    #[test]
+    fn provider_impact_query_uses_bigint_counts_and_real_referencing_tables() {
+        let sql = super::provider_impact_query();
+        assert!(sql.contains("FROM model_presets WHERE provider_config_id = $1"));
+        assert!(sql.contains("FROM conversations WHERE model_preset_id IN"));
+        assert!(sql.contains("FROM user_model_profiles WHERE model_preset_id IN"));
+        assert!(sql.contains("FROM admin_model_task_defaults WHERE model_preset_id IN"));
+        assert!(sql.contains("::BIGINT"));
+        assert!(!sql.contains("prompt_templates"));
+    }
+
+    #[tokio::test]
+    async fn get_provider_config_impact_reaches_db_pool_boundary() {
+        let err = super::get_provider_config_impact(
+            axum::extract::Path(uuid::Uuid::nil()),
+            axum::extract::State(crate::app::AppState::test_stub()),
+            crate::public_api::middleware::AdminUser(crate::public_api::middleware::AuthUser {
+                id: uuid::Uuid::nil(),
+                email: "admin@example.com".to_string(),
+                username: "admin".to_string(),
+                timezone: "UTC".to_string(),
+                display_settings: serde_json::json!({}),
+                status: "active".to_string(),
+                role: "admin".to_string(),
+                last_online_at: None,
+            }),
+        )
+        .await
+        .expect_err("impact handler reaches db pool");
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 }

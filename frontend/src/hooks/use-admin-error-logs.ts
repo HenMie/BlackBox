@@ -92,12 +92,19 @@ function resolveAdminErrorLogError(error: unknown, fallback: string) {
 
 // ── Hooks ────────────────────────────────────────────────────────
 
+const ERROR_LOG_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function useAdminErrorLogs(params: {
   page?: number;
   per_page?: number;
   level?: string;
   source?: string;
   path?: string;
+  user_id?: string;
+  request_id?: string;
+  status_code?: string | number;
+  q?: string;
   start_date?: string;
   end_date?: string;
 }) {
@@ -110,6 +117,10 @@ export function useAdminErrorLogs(params: {
     params.level ?? null,
     params.source ?? null,
     params.path ?? null,
+    params.user_id ?? null,
+    params.request_id ?? null,
+    params.status_code ?? null,
+    params.q ?? null,
     params.start_date ?? null,
     params.end_date ?? null,
   ]);
@@ -126,14 +137,30 @@ export function useAdminErrorLogs(params: {
     const hasEndDate = Boolean(params.end_date?.trim());
     const formattedStartDate = formatErrorLogDateParam(params.start_date, "start");
     const formattedEndDate = formatErrorLogDateParam(params.end_date, "end");
-    const hasInvalidDateRange =
+    const trimmedUserId = params.user_id?.trim() ?? "";
+    const trimmedStatusRaw =
+      params.status_code === undefined || params.status_code === null
+        ? ""
+        : String(params.status_code).trim();
+    const parsedStatusCode =
+      trimmedStatusRaw.length === 0
+        ? null
+        : /^\d{3}$/.test(trimmedStatusRaw)
+          ? Number.parseInt(trimmedStatusRaw, 10)
+          : Number.NaN;
+    const hasInvalidFilters =
       (hasStartDate && !formattedStartDate) ||
       (hasEndDate && !formattedEndDate) ||
       (formattedStartDate !== null &&
         formattedEndDate !== null &&
-        Date.parse(formattedStartDate) > Date.parse(formattedEndDate));
+        Date.parse(formattedStartDate) > Date.parse(formattedEndDate)) ||
+      (trimmedUserId.length > 0 && !ERROR_LOG_UUID_PATTERN.test(trimmedUserId)) ||
+      (parsedStatusCode !== null &&
+        (!Number.isInteger(parsedStatusCode) ||
+          parsedStatusCode < 100 ||
+          parsedStatusCode > 599));
 
-    if (hasInvalidDateRange) {
+    if (hasInvalidFilters) {
       setError(null);
       setLoading(false);
       return;
@@ -148,6 +175,10 @@ export function useAdminErrorLogs(params: {
       if (params.level) qs.set("level", params.level);
       if (params.source) qs.set("source", params.source);
       if (params.path) qs.set("path", params.path);
+      if (trimmedUserId) qs.set("user_id", trimmedUserId);
+      if (params.request_id?.trim()) qs.set("request_id", params.request_id.trim());
+      if (parsedStatusCode !== null) qs.set("status_code", String(parsedStatusCode));
+      if (params.q?.trim()) qs.set("q", params.q.trim());
       if (formattedStartDate) qs.set("start_date", formattedStartDate);
       if (formattedEndDate) qs.set("end_date", formattedEndDate);
       const res = await api<ErrorLogListResponse>(`/v1/admin/error-logs?${qs}`);
@@ -168,6 +199,10 @@ export function useAdminErrorLogs(params: {
     params.level,
     params.source,
     params.path,
+    params.user_id,
+    params.request_id,
+    params.status_code,
+    params.q,
     params.start_date,
     params.end_date,
     paramsKey,
@@ -315,6 +350,10 @@ export async function adminDeleteErrorLogs(body: {
     method: "DELETE",
     body: JSON.stringify(body),
   }))!;
+}
+
+export async function adminDeleteErrorLog(id: string): Promise<void> {
+  await api(`/v1/admin/error-logs/${id}`, { method: "DELETE" });
 }
 
 export async function adminCleanupErrorLogs(

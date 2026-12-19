@@ -129,6 +129,8 @@ pub struct AdminModelTaskDefaultUpdateRequest {
 pub struct AdminAuditLogResponse {
     pub id: Uuid,
     pub admin_id: Option<Uuid>,
+    pub admin_email: Option<String>,
+    pub admin_username: Option<String>,
     pub action: String,
     pub target_type: Option<String>,
     pub target_id: Option<String>,
@@ -205,12 +207,62 @@ pub struct ErrorLogCleanupResponse {
     pub retention_days: i32,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AdminRevokeSessionsResponse {
+    pub revoked_count: u64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminUsageWindowSummary {
+    pub request_count: i64,
+    pub prompt_tokens: i64,
+    pub completion_tokens: i64,
+    pub total_tokens: i64,
+    pub estimated_cost: f64,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AdminPipelineQueueCounts {
+    pub pending: i64,
+    pub running: i64,
+    pub failed: i64,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AdminPipelineHealthResponse {
+    pub async_jobs: AdminPipelineQueueCounts,
+    pub social_generation_tasks: AdminPipelineQueueCounts,
+    pub bark_notification_deliveries: AdminPipelineQueueCounts,
+    pub social_memory_jobs: AdminPipelineQueueCounts,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AdminUsageSummaryResponse {
+    pub today: AdminUsageWindowSummary,
+    pub last_7_days: AdminUsageWindowSummary,
+    pub last_30_days: AdminUsageWindowSummary,
+    pub pipeline_health: AdminPipelineHealthResponse,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct ModelReferenceImpactResponse {
+    pub model_entries_count: i64,
+    pub conversations_count: i64,
+    pub user_profiles_count: i64,
+    pub task_defaults_count: i64,
+    pub prompt_templates_count: i64,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminAuditLogQuery {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
     pub action: Option<String>,
     pub admin_id: Option<Uuid>,
+    pub target_type: Option<String>,
+    pub target_id: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -335,6 +387,10 @@ pub struct ErrorLogListQuery {
     pub level: Option<String>,
     pub source: Option<String>,
     pub path: Option<String>,
+    pub user_id: Option<String>,
+    pub request_id: Option<String>,
+    pub status_code: Option<i32>,
+    pub q: Option<String>,
     pub start_date: Option<DateTime<Utc>>,
     pub end_date: Option<DateTime<Utc>>,
 }
@@ -504,6 +560,8 @@ struct AdminModelTaskDefaultRow {
 struct AdminAuditLogRow {
     id: Uuid,
     admin_id: Option<Uuid>,
+    admin_email: Option<String>,
+    admin_username: Option<String>,
     action: String,
     target_type: Option<String>,
     target_id: Option<String>,
@@ -792,13 +850,111 @@ fn admin_model_task_default_audit_insert_query() -> &'static str {
      VALUES ($1, $2, 'model_task_default.update', 'model_task_default', $3, $4, $5)"
 }
 
+fn admin_usage_summary_query() -> &'static str {
+    "SELECT \
+       COUNT(*) FILTER (WHERE created_at >= $1)::BIGINT AS today_requests, \
+       COALESCE(SUM(prompt_tokens) FILTER (WHERE created_at >= $1), 0)::BIGINT AS today_prompt_tokens, \
+       COALESCE(SUM(completion_tokens) FILTER (WHERE created_at >= $1), 0)::BIGINT AS today_completion_tokens, \
+       COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= $1), 0)::BIGINT AS today_total_tokens, \
+       COALESCE(SUM(estimated_cost) FILTER (WHERE created_at >= $1), 0)::DOUBLE PRECISION AS today_estimated_cost, \
+       COUNT(*) FILTER (WHERE created_at >= $2)::BIGINT AS d7_requests, \
+       COALESCE(SUM(prompt_tokens) FILTER (WHERE created_at >= $2), 0)::BIGINT AS d7_prompt_tokens, \
+       COALESCE(SUM(completion_tokens) FILTER (WHERE created_at >= $2), 0)::BIGINT AS d7_completion_tokens, \
+       COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= $2), 0)::BIGINT AS d7_total_tokens, \
+       COALESCE(SUM(estimated_cost) FILTER (WHERE created_at >= $2), 0)::DOUBLE PRECISION AS d7_estimated_cost, \
+       COUNT(*) FILTER (WHERE created_at >= $3)::BIGINT AS d30_requests, \
+       COALESCE(SUM(prompt_tokens) FILTER (WHERE created_at >= $3), 0)::BIGINT AS d30_prompt_tokens, \
+       COALESCE(SUM(completion_tokens) FILTER (WHERE created_at >= $3), 0)::BIGINT AS d30_completion_tokens, \
+       COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= $3), 0)::BIGINT AS d30_total_tokens, \
+       COALESCE(SUM(estimated_cost) FILTER (WHERE created_at >= $3), 0)::DOUBLE PRECISION AS d30_estimated_cost \
+     FROM token_usage_ledger \
+     WHERE created_at >= $3"
+}
+
+fn admin_async_jobs_health_query() -> &'static str {
+    "SELECT \
+       COUNT(*) FILTER (WHERE status IN ('pending', 'queued'))::BIGINT AS pending_count, \
+       COUNT(*) FILTER (WHERE status IN ('running', 'processing'))::BIGINT AS running_count, \
+       COUNT(*) FILTER (WHERE status IN ('failed', 'uncertain'))::BIGINT AS failed_count \
+     FROM async_jobs"
+}
+
+fn admin_social_generation_tasks_health_query() -> &'static str {
+    "SELECT \
+       COUNT(*) FILTER (WHERE j.status IN ('pending', 'queued'))::BIGINT AS pending_count, \
+       COUNT(*) FILTER (WHERE j.status IN ('running', 'processing'))::BIGINT AS running_count, \
+       COUNT(*) FILTER (WHERE j.status IN ('failed', 'uncertain'))::BIGINT AS failed_count \
+     FROM social_generation_tasks AS s \
+     JOIN async_jobs AS j ON j.id = s.job_id"
+}
+
+fn admin_bark_deliveries_health_query() -> &'static str {
+    "SELECT \
+       COUNT(*) FILTER (WHERE status = 'pending')::BIGINT AS pending_count, \
+       COUNT(*) FILTER (WHERE status = 'processing')::BIGINT AS running_count, \
+       COUNT(*) FILTER (WHERE status IN ('failed', 'uncertain'))::BIGINT AS failed_count \
+     FROM bark_notification_deliveries"
+}
+
+fn admin_social_memory_jobs_health_query() -> &'static str {
+    "SELECT \
+       COUNT(*) FILTER (WHERE status = 'pending')::BIGINT AS pending_count, \
+       COUNT(*) FILTER (WHERE status = 'processing')::BIGINT AS running_count, \
+       COUNT(*) FILTER (WHERE status = 'failed')::BIGINT AS failed_count \
+     FROM social_memory_jobs"
+}
+
+fn usage_window_cutoffs(now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>, DateTime<Utc>) {
+    let today_start = now
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight UTC is always valid")
+        .and_utc();
+    (
+        today_start,
+        now - Duration::days(7),
+        now - Duration::days(30),
+    )
+}
+
+fn admin_model_preset_impact_query() -> &'static str {
+    "SELECT \
+       (SELECT COUNT(*)::BIGINT FROM conversations WHERE model_preset_id = $1) AS conversations_count, \
+       (SELECT COUNT(*)::BIGINT FROM user_model_profiles WHERE model_preset_id = $1) AS user_profiles_count, \
+       (SELECT COUNT(*)::BIGINT FROM admin_model_task_defaults WHERE model_preset_id = $1) AS task_defaults_count"
+}
+
+fn admin_model_task_default_detail_for_clear_query() -> &'static str {
+    "SELECT defaults.task_type, defaults.model_preset_id, presets.name AS preset_name, \
+            presets.provider, presets.model_name, presets.preset_type \
+     FROM admin_model_task_defaults AS defaults \
+     LEFT JOIN model_presets AS presets ON presets.id = defaults.model_preset_id \
+     WHERE defaults.task_type = $1 LIMIT 1 FOR UPDATE OF defaults"
+}
+
+fn admin_model_task_default_delete_query() -> &'static str {
+    "DELETE FROM admin_model_task_defaults WHERE task_type = $1"
+}
+
+fn should_audit_task_default_clear(rows_affected: u64) -> bool {
+    rows_affected == 1
+}
+
+fn admin_model_task_default_clear_audit_insert_query() -> &'static str {
+    "INSERT INTO admin_audit_logs \
+     (id, admin_id, action, target_type, target_id, detail, ip_address) \
+     VALUES ($1, $2, 'model_task_default.clear', 'model_task_default', $3, $4, $5)"
+}
+
 fn admin_audit_log_count_query() -> &'static str {
-    "SELECT COUNT(*)::BIGINT AS count FROM admin_audit_logs"
+    "SELECT COUNT(*)::BIGINT AS count FROM admin_audit_logs AS l"
 }
 
 fn admin_audit_log_list_query() -> &'static str {
-    "SELECT id, admin_id, action, target_type, target_id, detail, ip_address, created_at \
-     FROM admin_audit_logs"
+    "SELECT l.id, l.admin_id, u.email AS admin_email, u.username AS admin_username, \
+            l.action, l.target_type, l.target_id, l.detail, l.ip_address, l.created_at \
+     FROM admin_audit_logs AS l \
+     LEFT JOIN users AS u ON u.id = l.admin_id"
 }
 
 fn error_log_total_query() -> &'static str {
@@ -827,6 +983,17 @@ fn error_log_list_query() -> &'static str {
 
 fn error_log_delete_before_date_query() -> &'static str {
     "DELETE FROM error_logs WHERE created_at < $1"
+}
+
+fn error_log_delete_single_query() -> &'static str {
+    "DELETE FROM error_logs WHERE id = $1 \
+     RETURNING id, level, source, request_id, path, status_code"
+}
+
+fn error_log_delete_audit_insert_query() -> &'static str {
+    "INSERT INTO admin_audit_logs \
+     (id, admin_id, action, target_type, target_id, detail, ip_address) \
+     VALUES ($1, $2, 'error_log.delete', 'error_log', $3, $4, $5)"
 }
 
 fn validate_error_log_cleanup_retention_days(retention_days: i32) -> Result<(), ApiError> {
@@ -1002,17 +1169,20 @@ fn admin_model_task_default_mutation_row_from_pg(
     }
 }
 
-fn admin_audit_log_row_from_pg(row: sqlx::postgres::PgRow) -> AdminAuditLogRow {
-    AdminAuditLogRow {
-        id: row.get("id"),
-        admin_id: row.get("admin_id"),
-        action: row.get("action"),
-        target_type: row.get("target_type"),
-        target_id: row.get("target_id"),
-        detail: row.get("detail"),
-        ip_address: row.get("ip_address"),
-        created_at: row.get("created_at"),
-    }
+fn admin_audit_log_row_from_pg(row: sqlx::postgres::PgRow) -> Result<AdminAuditLogRow, ApiError> {
+    let map_err = |_| ApiError::internal("Failed to decode admin audit log row");
+    Ok(AdminAuditLogRow {
+        id: row.try_get("id").map_err(map_err)?,
+        admin_id: row.try_get("admin_id").map_err(map_err)?,
+        admin_email: row.try_get("admin_email").map_err(map_err)?,
+        admin_username: row.try_get("admin_username").map_err(map_err)?,
+        action: row.try_get("action").map_err(map_err)?,
+        target_type: row.try_get("target_type").map_err(map_err)?,
+        target_id: row.try_get("target_id").map_err(map_err)?,
+        detail: row.try_get("detail").map_err(map_err)?,
+        ip_address: row.try_get("ip_address").map_err(map_err)?,
+        created_at: row.try_get("created_at").map_err(map_err)?,
+    })
 }
 
 fn error_log_level_count_row_from_pg(row: sqlx::postgres::PgRow) -> ErrorLogLevelCountRow {
@@ -1261,6 +1431,14 @@ fn admin_user_password_reset_audit_detail(user: &AdminUserRow) -> Value {
     serde_json::json!({
         "email": user.email,
         "username": user.username,
+    })
+}
+
+fn admin_user_revoke_sessions_audit_detail(user: &AdminUserRow, revoked_count: u64) -> Value {
+    serde_json::json!({
+        "email": user.email,
+        "username": user.username,
+        "revoked_count": revoked_count,
     })
 }
 
@@ -2002,6 +2180,8 @@ fn admin_audit_log_response_from_row(row: AdminAuditLogRow) -> AdminAuditLogResp
     AdminAuditLogResponse {
         id: row.id,
         admin_id: row.admin_id,
+        admin_email: row.admin_email,
+        admin_username: row.admin_username,
         action: row.action,
         target_type: row.target_type,
         target_id: row.target_id,
@@ -2137,74 +2317,195 @@ fn push_admin_user_filters(
     }
 }
 
+fn escape_like_pattern(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn parse_optional_rfc3339(
+    raw: Option<&str>,
+    field: &str,
+) -> Result<Option<DateTime<Utc>>, ApiError> {
+    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    DateTime::parse_from_rfc3339(trimmed)
+        .map(|dt| Some(dt.with_timezone(&Utc)))
+        .map_err(|_| ApiError::unprocessable(format!("{field} must be a valid RFC3339 timestamp")))
+}
+
+fn parse_optional_uuid(raw: Option<&str>, field: &str) -> Result<Option<Uuid>, ApiError> {
+    let Some(trimmed) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    Uuid::parse_str(trimmed)
+        .map(Some)
+        .map_err(|_| ApiError::unprocessable(format!("{field} must be a valid UUID")))
+}
+
+fn validate_optional_status_code(code: Option<i32>) -> Result<Option<i32>, ApiError> {
+    if let Some(value) = code
+        && !(100..=599).contains(&value)
+    {
+        return Err(ApiError::unprocessable(
+            "status_code must be between 100 and 599",
+        ));
+    }
+    Ok(code)
+}
+
+#[derive(Debug, Clone, Default)]
+struct AdminAuditLogFilterParams<'a> {
+    action: Option<&'a str>,
+    admin_id: Option<Uuid>,
+    target_type: Option<&'a str>,
+    target_id: Option<&'a str>,
+    from: Option<DateTime<Utc>>,
+    to: Option<DateTime<Utc>>,
+}
+
+fn push_clause(builder: &mut QueryBuilder<'_, Postgres>, has_filter: &mut bool) {
+    if *has_filter {
+        builder.push(" AND ");
+    } else {
+        builder.push(" WHERE ");
+        *has_filter = true;
+    }
+}
+
 fn push_admin_audit_log_filters(
     builder: &mut QueryBuilder<'_, Postgres>,
-    action: Option<&str>,
-    admin_id: Option<Uuid>,
+    filters: &AdminAuditLogFilterParams<'_>,
 ) {
     let mut has_filter = false;
-    if let Some(action) = action.filter(|value| !value.is_empty()) {
+    if let Some(action) = filters
+        .action
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
+        builder.push("l.action = ").push_bind(action.to_owned());
+    }
+    if let Some(admin_id) = filters.admin_id {
+        push_clause(builder, &mut has_filter);
+        builder.push("l.admin_id = ").push_bind(admin_id);
+    }
+    if let Some(target_type) = filters
+        .target_type
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
         builder
-            .push(" WHERE action = ")
-            .push_bind(action.to_owned());
-        has_filter = true;
+            .push("l.target_type = ")
+            .push_bind(target_type.to_owned());
     }
-    if let Some(admin_id) = admin_id {
-        if has_filter {
-            builder.push(" AND ");
-        } else {
-            builder.push(" WHERE ");
-        }
-        builder.push("admin_id = ").push_bind(admin_id);
+    if let Some(target_id) = filters
+        .target_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
+        builder
+            .push("l.target_id = ")
+            .push_bind(target_id.to_owned());
     }
+    if let Some(from) = filters.from {
+        push_clause(builder, &mut has_filter);
+        builder.push("l.created_at >= ").push_bind(from);
+    }
+    if let Some(to) = filters.to {
+        push_clause(builder, &mut has_filter);
+        builder.push("l.created_at <= ").push_bind(to);
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct ErrorLogFilterParams<'a> {
+    level: Option<&'a str>,
+    source: Option<&'a str>,
+    path: Option<&'a str>,
+    user_id: Option<Uuid>,
+    request_id: Option<&'a str>,
+    status_code: Option<i32>,
+    q: Option<&'a str>,
+    start_date: Option<DateTime<Utc>>,
+    end_date: Option<DateTime<Utc>>,
 }
 
 fn push_error_log_filters(
     builder: &mut QueryBuilder<'_, Postgres>,
-    level: Option<&str>,
-    source: Option<&str>,
-    path: Option<&str>,
-    start_date: Option<DateTime<Utc>>,
-    end_date: Option<DateTime<Utc>>,
+    filters: &ErrorLogFilterParams<'_>,
 ) {
     let mut has_filter = false;
-    if let Some(level) = level.filter(|value| !value.is_empty()) {
-        builder.push(" WHERE level = ").push_bind(level.to_owned());
-        has_filter = true;
+    if let Some(level) = filters
+        .level
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
+        builder.push("level = ").push_bind(level.to_owned());
     }
-    if let Some(source) = source.filter(|value| !value.is_empty()) {
-        if has_filter {
-            builder.push(" AND ");
-        } else {
-            builder.push(" WHERE ");
-        }
+    if let Some(source) = filters
+        .source
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
         builder.push("source = ").push_bind(source.to_owned());
-        has_filter = true;
     }
-    if let Some(path) = path.filter(|value| !value.is_empty()) {
-        if has_filter {
-            builder.push(" AND ");
-        } else {
-            builder.push(" WHERE ");
-        }
-        builder.push("path ILIKE ").push_bind(format!("%{path}%"));
-        has_filter = true;
+    if let Some(path) = filters
+        .path
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
+        builder
+            .push("path ILIKE ")
+            .push_bind(format!("%{}%", escape_like_pattern(path)))
+            .push(" ESCAPE '\\'");
     }
-    if let Some(start_date) = start_date {
-        if has_filter {
-            builder.push(" AND ");
-        } else {
-            builder.push(" WHERE ");
-        }
+    if let Some(user_id) = filters.user_id {
+        push_clause(builder, &mut has_filter);
+        builder.push("user_id = ").push_bind(user_id);
+    }
+    if let Some(request_id) = filters
+        .request_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        push_clause(builder, &mut has_filter);
+        builder
+            .push("request_id ILIKE ")
+            .push_bind(format!("{}%", escape_like_pattern(request_id)))
+            .push(" ESCAPE '\\'");
+    }
+    if let Some(status_code) = filters.status_code {
+        push_clause(builder, &mut has_filter);
+        builder.push("status_code = ").push_bind(status_code);
+    }
+    if let Some(q) = filters.q.map(str::trim).filter(|value| !value.is_empty()) {
+        let pattern = format!("%{}%", escape_like_pattern(q));
+        push_clause(builder, &mut has_filter);
+        builder
+            .push("(message ILIKE ")
+            .push_bind(pattern.clone())
+            .push(" ESCAPE '\\' OR COALESCE(path, '') ILIKE ")
+            .push_bind(pattern)
+            .push(" ESCAPE '\\')");
+    }
+    if let Some(start_date) = filters.start_date {
+        push_clause(builder, &mut has_filter);
         builder.push("created_at >= ").push_bind(start_date);
-        has_filter = true;
     }
-    if let Some(end_date) = end_date {
-        if has_filter {
-            builder.push(" AND ");
-        } else {
-            builder.push(" WHERE ");
-        }
+    if let Some(end_date) = filters.end_date {
+        push_clause(builder, &mut has_filter);
         builder.push("created_at <= ").push_bind(end_date);
     }
 }
@@ -2370,6 +2671,107 @@ pub async fn read_admin_stats(
     Ok(Json(admin_stats_response_from_row(
         admin_stats_row_from_pg(row),
     )))
+}
+
+fn decode_pipeline_counts(
+    row: &sqlx::postgres::PgRow,
+) -> Result<AdminPipelineQueueCounts, ApiError> {
+    let map_err = |_| ApiError::internal("Failed to decode pipeline health counts");
+    Ok(AdminPipelineQueueCounts {
+        pending: row.try_get("pending_count").map_err(map_err)?,
+        running: row.try_get("running_count").map_err(map_err)?,
+        failed: row.try_get("failed_count").map_err(map_err)?,
+    })
+}
+
+pub async fn read_admin_usage_summary(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminUsageSummaryResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let (today_cutoff, d7_cutoff, d30_cutoff) = usage_window_cutoffs(Utc::now());
+    let usage_row = sqlx::query(admin_usage_summary_query())
+        .bind(today_cutoff)
+        .bind(d7_cutoff)
+        .bind(d30_cutoff)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin usage summary"))?;
+    let map_usage_err = |_| ApiError::internal("Failed to decode admin usage summary");
+    let today = AdminUsageWindowSummary {
+        request_count: usage_row.try_get("today_requests").map_err(map_usage_err)?,
+        prompt_tokens: usage_row
+            .try_get("today_prompt_tokens")
+            .map_err(map_usage_err)?,
+        completion_tokens: usage_row
+            .try_get("today_completion_tokens")
+            .map_err(map_usage_err)?,
+        total_tokens: usage_row
+            .try_get("today_total_tokens")
+            .map_err(map_usage_err)?,
+        estimated_cost: usage_row
+            .try_get("today_estimated_cost")
+            .map_err(map_usage_err)?,
+    };
+    let last_7_days = AdminUsageWindowSummary {
+        request_count: usage_row.try_get("d7_requests").map_err(map_usage_err)?,
+        prompt_tokens: usage_row
+            .try_get("d7_prompt_tokens")
+            .map_err(map_usage_err)?,
+        completion_tokens: usage_row
+            .try_get("d7_completion_tokens")
+            .map_err(map_usage_err)?,
+        total_tokens: usage_row
+            .try_get("d7_total_tokens")
+            .map_err(map_usage_err)?,
+        estimated_cost: usage_row
+            .try_get("d7_estimated_cost")
+            .map_err(map_usage_err)?,
+    };
+    let last_30_days = AdminUsageWindowSummary {
+        request_count: usage_row.try_get("d30_requests").map_err(map_usage_err)?,
+        prompt_tokens: usage_row
+            .try_get("d30_prompt_tokens")
+            .map_err(map_usage_err)?,
+        completion_tokens: usage_row
+            .try_get("d30_completion_tokens")
+            .map_err(map_usage_err)?,
+        total_tokens: usage_row
+            .try_get("d30_total_tokens")
+            .map_err(map_usage_err)?,
+        estimated_cost: usage_row
+            .try_get("d30_estimated_cost")
+            .map_err(map_usage_err)?,
+    };
+
+    let async_jobs_row = sqlx::query(admin_async_jobs_health_query())
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load async jobs health"))?;
+    let social_tasks_row = sqlx::query(admin_social_generation_tasks_health_query())
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load social generation task health"))?;
+    let bark_row = sqlx::query(admin_bark_deliveries_health_query())
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load Bark delivery health"))?;
+    let social_memory_row = sqlx::query(admin_social_memory_jobs_health_query())
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load social memory job health"))?;
+
+    Ok(Json(AdminUsageSummaryResponse {
+        today,
+        last_7_days,
+        last_30_days,
+        pipeline_health: AdminPipelineHealthResponse {
+            async_jobs: decode_pipeline_counts(&async_jobs_row)?,
+            social_generation_tasks: decode_pipeline_counts(&social_tasks_row)?,
+            bark_notification_deliveries: decode_pipeline_counts(&bark_row)?,
+            social_memory_jobs: decode_pipeline_counts(&social_memory_row)?,
+        },
+    }))
 }
 
 pub async fn read_admin_user(
@@ -2602,6 +3004,39 @@ pub async fn reset_admin_user_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn revoke_admin_user_sessions(
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+) -> Result<Json<AdminRevokeSessionsResponse>, ApiError> {
+    if user_id == admin.0.id {
+        return Err(ApiError::bad_request("Cannot revoke your own sessions"));
+    }
+    let pool = db_pool(&state)?;
+    let current = load_admin_user_row(pool, user_id).await?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to revoke user sessions"))?;
+    let revoked_count = revoke_user_sessions(&mut tx, user_id, "admin_revoked").await?;
+    audit_admin_user_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "user.revoke_sessions",
+        user_id,
+        &admin_user_revoke_sessions_audit_detail(&current, revoked_count),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to revoke user sessions"))?;
+
+    Ok(Json(AdminRevokeSessionsResponse { revoked_count }))
+}
+
 pub async fn delete_admin_user(
     Path(user_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -2715,6 +3150,37 @@ pub async fn read_admin_model_preset(
     Ok(Json(admin_model_preset_response_from_row(
         admin_model_preset_row_from_pg(row),
     )))
+}
+
+pub async fn read_admin_model_preset_impact(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<ModelReferenceImpactResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let exists =
+        sqlx::query("SELECT id FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1")
+            .bind(preset_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load admin model preset"))?;
+    if exists.is_none() {
+        return Err(ApiError::not_found("Model Preset not found"));
+    }
+    let row = sqlx::query(admin_model_preset_impact_query())
+        .bind(preset_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load model preset impact"))?;
+    let map_err = |_| ApiError::internal("Failed to decode model preset impact");
+    Ok(Json(ModelReferenceImpactResponse {
+        model_entries_count: 0,
+        conversations_count: row.try_get("conversations_count").map_err(map_err)?,
+        user_profiles_count: row.try_get("user_profiles_count").map_err(map_err)?,
+        task_defaults_count: row.try_get("task_defaults_count").map_err(map_err)?,
+        // `prompt_templates` has no `model_preset_id` column in the current schema.
+        prompt_templates_count: 0,
+    }))
 }
 
 pub async fn create_admin_model_preset(
@@ -3150,29 +3616,111 @@ pub async fn update_admin_model_task_default(
     )))
 }
 
+pub async fn clear_admin_model_task_default(
+    Path(task_type): Path<String>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    if !ADMIN_MODEL_TASK_TYPES.contains(&task_type.as_str()) {
+        return Err(ApiError::bad_request(format!(
+            "Invalid task_type. Must be one of: {:?}",
+            ADMIN_MODEL_TASK_TYPES
+        )));
+    }
+
+    let pool = db_pool(&state)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to clear admin model task default"))?;
+    let existing = sqlx::query(admin_model_task_default_detail_for_clear_query())
+        .bind(&task_type)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model task default"))?;
+    if let Some(row) = existing {
+        let map_err = |_| ApiError::internal("Failed to decode admin model task default");
+        let preset_id: Uuid = row.try_get("model_preset_id").map_err(map_err)?;
+        let preset_name: Option<String> = row.try_get("preset_name").map_err(map_err)?;
+        let provider: Option<String> = row.try_get("provider").map_err(map_err)?;
+        let model_name: Option<String> = row.try_get("model_name").map_err(map_err)?;
+        let preset_type: Option<String> = row.try_get("preset_type").map_err(map_err)?;
+        let deleted = sqlx::query(admin_model_task_default_delete_query())
+            .bind(&task_type)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to clear admin model task default"))?;
+        if should_audit_task_default_clear(deleted.rows_affected()) {
+            let detail = serde_json::json!({
+                "task_type": task_type.clone(),
+                "model_preset_id": preset_id.to_string(),
+                "name": preset_name,
+                "provider": provider,
+                "model_name": model_name,
+                "preset_type": preset_type,
+            });
+            let ip_address = ip_address_from_headers(&headers);
+            sqlx::query(admin_model_task_default_clear_audit_insert_query())
+                .bind(Uuid::new_v4())
+                .bind(admin.0.id)
+                .bind(&task_type)
+                .bind(&detail)
+                .bind(&ip_address)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| {
+                    ApiError::internal("Failed to audit admin model task default clear")
+                })?;
+        }
+    }
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to clear admin model task default"))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn read_admin_audit_logs(
     Query(query): Query<AdminAuditLogQuery>,
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> Result<Json<AdminAuditLogListResponse>, ApiError> {
     let (page, per_page) = validate_admin_audit_log_pagination(query.page, query.per_page)?;
+    let from = parse_optional_rfc3339(query.from.as_deref(), "from")?;
+    let to = parse_optional_rfc3339(query.to.as_deref(), "to")?;
+    if let (Some(from_ts), Some(to_ts)) = (from, to)
+        && from_ts > to_ts
+    {
+        return Err(ApiError::unprocessable("from must be on or before to"));
+    }
+    let filters = AdminAuditLogFilterParams {
+        action: query.action.as_deref(),
+        admin_id: query.admin_id,
+        target_type: query.target_type.as_deref(),
+        target_id: query.target_id.as_deref(),
+        from,
+        to,
+    };
     let pool = db_pool(&state)?;
 
     let mut count_builder: QueryBuilder<'_, Postgres> =
         QueryBuilder::new(admin_audit_log_count_query());
-    push_admin_audit_log_filters(&mut count_builder, query.action.as_deref(), query.admin_id);
+    push_admin_audit_log_filters(&mut count_builder, &filters);
     let count_row = count_builder
         .build()
         .fetch_one(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to count admin audit logs"))?;
-    let total: i64 = count_row.get("count");
+    let total: i64 = count_row
+        .try_get("count")
+        .map_err(|_| ApiError::internal("Failed to decode admin audit log count"))?;
 
     let offset = i64::from(page - 1) * i64::from(per_page);
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(admin_audit_log_list_query());
-    push_admin_audit_log_filters(&mut builder, query.action.as_deref(), query.admin_id);
+    push_admin_audit_log_filters(&mut builder, &filters);
     builder
-        .push(" ORDER BY created_at DESC OFFSET ")
+        .push(" ORDER BY l.created_at DESC OFFSET ")
         .push_bind(offset)
         .push(" LIMIT ")
         .push_bind(i64::from(per_page));
@@ -3183,12 +3731,13 @@ pub async fn read_admin_audit_logs(
         .await
         .map_err(|_| ApiError::internal("Failed to load admin audit logs"))?;
 
+    let items = rows
+        .into_iter()
+        .map(|row| admin_audit_log_row_from_pg(row).map(admin_audit_log_response_from_row))
+        .collect::<Result<Vec<_>, _>>()?;
+
     Ok(Json(AdminAuditLogListResponse {
-        items: rows
-            .into_iter()
-            .map(admin_audit_log_row_from_pg)
-            .map(admin_audit_log_response_from_row)
-            .collect(),
+        items,
         total,
         page,
         per_page,
@@ -3251,34 +3800,42 @@ pub async fn read_error_logs(
     _admin: AdminUser,
 ) -> Result<Json<ErrorLogListResponse>, ApiError> {
     let (page, per_page) = validate_error_log_pagination(query.page, query.per_page)?;
+    let user_id = parse_optional_uuid(query.user_id.as_deref(), "user_id")?;
+    let status_code = validate_optional_status_code(query.status_code)?;
+    if let (Some(start), Some(end)) = (query.start_date, query.end_date)
+        && start > end
+    {
+        return Err(ApiError::unprocessable(
+            "start_date must be on or before end_date",
+        ));
+    }
+    let filters = ErrorLogFilterParams {
+        level: query.level.as_deref(),
+        source: query.source.as_deref(),
+        path: query.path.as_deref(),
+        user_id,
+        request_id: query.request_id.as_deref(),
+        status_code,
+        q: query.q.as_deref(),
+        start_date: query.start_date,
+        end_date: query.end_date,
+    };
     let pool = db_pool(&state)?;
 
     let mut count_builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(error_log_total_query());
-    push_error_log_filters(
-        &mut count_builder,
-        query.level.as_deref(),
-        query.source.as_deref(),
-        query.path.as_deref(),
-        query.start_date,
-        query.end_date,
-    );
+    push_error_log_filters(&mut count_builder, &filters);
     let count_row = count_builder
         .build()
         .fetch_one(pool)
         .await
         .map_err(|_| ApiError::internal("Failed to count error logs"))?;
-    let total: i64 = count_row.get("count");
+    let total: i64 = count_row
+        .try_get("count")
+        .map_err(|_| ApiError::internal("Failed to decode error log count"))?;
 
     let offset = i64::from(page - 1) * i64::from(per_page);
     let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(error_log_list_query());
-    push_error_log_filters(
-        &mut builder,
-        query.level.as_deref(),
-        query.source.as_deref(),
-        query.path.as_deref(),
-        query.start_date,
-        query.end_date,
-    );
+    push_error_log_filters(&mut builder, &filters);
     builder
         .push(" ORDER BY created_at DESC OFFSET ")
         .push_bind(offset)
@@ -3301,6 +3858,48 @@ pub async fn read_error_logs(
         page,
         per_page,
     }))
+}
+
+pub async fn delete_error_log(
+    Path(error_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete error log"))?;
+    let row = sqlx::query(error_log_delete_single_query())
+        .bind(error_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete error log"))?
+        .ok_or_else(|| ApiError::not_found("Error log not found"))?;
+    let map_err = |_| ApiError::internal("Failed to decode deleted error log");
+    let detail = serde_json::json!({
+        "level": row.try_get::<String, _>("level").map_err(map_err)?,
+        "source": row.try_get::<String, _>("source").map_err(map_err)?,
+        "request_id": row.try_get::<Option<String>, _>("request_id").map_err(map_err)?,
+        "path": row.try_get::<Option<String>, _>("path").map_err(map_err)?,
+        "status_code": row.try_get::<Option<i32>, _>("status_code").map_err(map_err)?,
+    });
+    let ip_address = ip_address_from_headers(&headers);
+    sqlx::query(error_log_delete_audit_insert_query())
+        .bind(Uuid::new_v4())
+        .bind(admin.0.id)
+        .bind(error_id.to_string())
+        .bind(&detail)
+        .bind(&ip_address)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit error log deletion"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete error log"))?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn delete_error_logs(
@@ -3385,8 +3984,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        ADMIN_MODEL_PRESET_DECRYPT_AUDIT_ACTION, ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery,
-        AdminAuditLogResponse, AdminAuditLogRow, AdminHindsightConfigResponse,
+        ADMIN_MODEL_PRESET_DECRYPT_AUDIT_ACTION, ADMIN_MODEL_TASK_TYPES, AdminAuditLogFilterParams,
+        AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow, AdminHindsightConfigResponse,
         AdminModelPresetCreateRequest, AdminModelPresetMutationRow, AdminModelPresetQuery,
         AdminModelPresetResponse, AdminModelPresetRow, AdminModelPresetUpdateRequest,
         AdminModelPresetValidationRow, AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
@@ -3395,42 +3994,53 @@ mod tests {
         AdminUserListQuery, AdminUserListResponse, AdminUserPasswordResetRequest,
         AdminUserResponse, AdminUserRow, AdminUserUpdateChanges, AdminUserUpdateRequest,
         ErrorLogCleanupRequest, ErrorLogCleanupResponse, ErrorLogDeleteRequest,
-        ErrorLogDeleteResponse, ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse,
-        ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow,
-        admin_audit_log_count_query, admin_audit_log_list_query, admin_audit_log_response_from_row,
-        admin_model_preset_audit_insert_query, admin_model_preset_create_audit_detail,
-        admin_model_preset_create_query, admin_model_preset_decrypt_audit_detail,
-        admin_model_preset_delete_audit_detail, admin_model_preset_delete_query,
-        admin_model_preset_detail_query, admin_model_preset_list_query,
+        ErrorLogDeleteResponse, ErrorLogFilterParams, ErrorLogLevelCountRow, ErrorLogListQuery,
+        ErrorLogListResponse, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
+        SystemSettingsRow, admin_async_jobs_health_query, admin_audit_log_count_query,
+        admin_audit_log_list_query, admin_audit_log_response_from_row,
+        admin_bark_deliveries_health_query, admin_model_preset_audit_insert_query,
+        admin_model_preset_create_audit_detail, admin_model_preset_create_query,
+        admin_model_preset_decrypt_audit_detail, admin_model_preset_delete_audit_detail,
+        admin_model_preset_delete_query, admin_model_preset_detail_query,
+        admin_model_preset_impact_query, admin_model_preset_list_query,
         admin_model_preset_response_from_row, admin_model_preset_update_query,
         admin_model_preset_validation_query, admin_model_preset_validation_update_query,
-        admin_model_task_default_audit_insert_query, admin_model_task_default_insert_query,
+        admin_model_task_default_audit_insert_query,
+        admin_model_task_default_clear_audit_insert_query, admin_model_task_default_delete_query,
+        admin_model_task_default_detail_for_clear_query, admin_model_task_default_insert_query,
         admin_model_task_default_list_query, admin_model_task_default_response,
         admin_model_task_default_update_query, admin_model_task_defaults_delete_for_preset_query,
-        admin_stats_query, admin_stats_response_from_row, admin_user_admin_count_query,
-        admin_user_audit_insert_query, admin_user_count_query, admin_user_create_audit_detail,
-        admin_user_create_query, admin_user_delete_audit_detail, admin_user_delete_query,
-        admin_user_detail_query, admin_user_list_query, admin_user_password_reset_audit_detail,
-        admin_user_password_reset_query, admin_user_response_from_row, admin_user_update_changes,
-        admin_user_update_query, build_admin_model_preset_update_plan, cleanup_error_logs,
-        create_admin_model_preset, create_admin_user, decrypt_admin_model_preset_key,
-        default_display_settings, delete_admin_model_preset, delete_admin_user, delete_error_logs,
+        admin_social_generation_tasks_health_query, admin_social_memory_jobs_health_query,
+        admin_stats_query, admin_stats_response_from_row, admin_usage_summary_query,
+        admin_user_admin_count_query, admin_user_audit_insert_query, admin_user_count_query,
+        admin_user_create_audit_detail, admin_user_create_query, admin_user_delete_audit_detail,
+        admin_user_delete_query, admin_user_detail_query, admin_user_list_query,
+        admin_user_password_reset_audit_detail, admin_user_password_reset_query,
+        admin_user_response_from_row, admin_user_revoke_sessions_audit_detail,
+        admin_user_update_changes, admin_user_update_query, build_admin_model_preset_update_plan,
+        cleanup_error_logs, clear_admin_model_task_default, create_admin_model_preset,
+        create_admin_user, decrypt_admin_model_preset_key, default_display_settings,
+        delete_admin_model_preset, delete_admin_user, delete_error_log, delete_error_logs,
         error_log_by_level_query, error_log_cleanup_task_payload,
-        error_log_delete_before_date_query, error_log_detail_query, error_log_last_24h_query,
+        error_log_delete_audit_insert_query, error_log_delete_before_date_query,
+        error_log_delete_single_query, error_log_detail_query, error_log_last_24h_query,
         error_log_list_query, error_log_response_from_row, error_log_stats_response_from_rows,
-        error_log_total_query, global_model_preset_for_task_default_query, ip_address_from_headers,
-        read_admin_audit_logs, read_admin_model_preset, read_admin_model_presets,
-        read_admin_model_task_default, read_admin_model_task_defaults, read_admin_stats,
-        read_admin_user, read_admin_users, read_error_log, read_error_log_stats, read_error_logs,
-        read_hindsight_config, read_system_settings, response_from_row,
-        system_settings_audit_insert_query, system_settings_insert_default_query,
-        system_settings_query, system_settings_update_registration_query,
-        update_admin_model_preset, update_admin_model_task_default, update_admin_user,
-        update_system_settings, validate_admin_model_preset, validate_admin_model_preset_create,
+        error_log_total_query, escape_like_pattern, global_model_preset_for_task_default_query,
+        ip_address_from_headers, parse_optional_rfc3339, parse_optional_uuid,
+        read_admin_audit_logs, read_admin_model_preset, read_admin_model_preset_impact,
+        read_admin_model_presets, read_admin_model_task_default, read_admin_model_task_defaults,
+        read_admin_stats, read_admin_usage_summary, read_admin_user, read_admin_users,
+        read_error_log, read_error_log_stats, read_error_logs, read_hindsight_config,
+        read_system_settings, response_from_row, revoke_admin_user_sessions,
+        should_audit_task_default_clear, system_settings_audit_insert_query,
+        system_settings_insert_default_query, system_settings_query,
+        system_settings_update_registration_query, update_admin_model_preset,
+        update_admin_model_task_default, update_admin_user, update_system_settings,
+        usage_window_cutoffs, validate_admin_model_preset, validate_admin_model_preset_create,
         validate_admin_model_preset_update, validate_admin_model_task_default_preset,
         validate_admin_model_task_default_preset_availability, validate_admin_user_create,
         validate_admin_user_password_reset, validate_admin_user_update,
-        validate_error_log_cleanup_retention_days,
+        validate_error_log_cleanup_retention_days, validate_optional_status_code,
     };
     use crate::{
         app::AppState,
@@ -4558,6 +5168,8 @@ mod tests {
         let response = admin_audit_log_response_from_row(AdminAuditLogRow {
             id: sample_audit_id(),
             admin_id: Some(sample_user_id()),
+            admin_email: Some("admin@example.com".to_string()),
+            admin_username: Some("Admin".to_string()),
             action: "user.update".to_string(),
             target_type: Some("user".to_string()),
             target_id: Some("target-1".to_string()),
@@ -4571,6 +5183,8 @@ mod tests {
             AdminAuditLogResponse {
                 id: sample_audit_id(),
                 admin_id: Some(sample_user_id()),
+                admin_email: Some("admin@example.com".to_string()),
+                admin_username: Some("Admin".to_string()),
                 action: "user.update".to_string(),
                 target_type: Some("user".to_string()),
                 target_id: Some("target-1".to_string()),
@@ -4583,35 +5197,49 @@ mod tests {
 
     #[test]
     fn admin_audit_log_public_handler_prep_is_read_only_query_shape() {
+        let admin_id = sample_user_id();
+        let filters = AdminAuditLogFilterParams {
+            action: Some("user.update"),
+            admin_id: Some(admin_id),
+            target_type: Some("user"),
+            target_id: Some("target-1"),
+            from: Some(ts("2026-01-01T00:00:00Z")),
+            to: Some(ts("2026-01-31T23:59:59Z")),
+        };
         let mut count_builder: QueryBuilder<'_, Postgres> =
             QueryBuilder::new(admin_audit_log_count_query());
-        super::push_admin_audit_log_filters(
-            &mut count_builder,
-            Some("user.update"),
-            Some(sample_user_id()),
-        );
+        super::push_admin_audit_log_filters(&mut count_builder, &filters);
         let count_sql = count_builder.sql();
-        assert!(count_sql.contains("FROM admin_audit_logs"));
-        assert!(count_sql.contains("WHERE action ="));
-        assert!(count_sql.contains("AND admin_id ="));
+        assert!(count_sql.contains("FROM admin_audit_logs AS l"));
+        assert!(count_sql.contains("WHERE l.action ="));
+        assert!(count_sql.contains("AND l.admin_id ="));
+        assert!(count_sql.contains("AND l.target_type ="));
+        assert!(count_sql.contains("AND l.target_id ="));
+        assert!(count_sql.contains("AND l.created_at >="));
+        assert!(count_sql.contains("AND l.created_at <="));
 
         let mut list_builder: QueryBuilder<'_, Postgres> =
             QueryBuilder::new(admin_audit_log_list_query());
-        super::push_admin_audit_log_filters(&mut list_builder, None, None);
+        super::push_admin_audit_log_filters(
+            &mut list_builder,
+            &AdminAuditLogFilterParams::default(),
+        );
         list_builder
-            .push(" ORDER BY created_at DESC OFFSET ")
+            .push(" ORDER BY l.created_at DESC OFFSET ")
             .push_bind(0_i64)
             .push(" LIMIT ")
             .push_bind(20_i64);
         let list_sql = list_builder.sql();
-        assert!(list_sql.contains("FROM admin_audit_logs"));
-        assert!(list_sql.contains("ORDER BY created_at DESC"));
+        assert!(list_sql.contains("FROM admin_audit_logs AS l"));
+        assert!(list_sql.contains("LEFT JOIN users AS u ON u.id = l.admin_id"));
+        assert!(list_sql.contains("u.email AS admin_email"));
+        assert!(list_sql.contains("u.username AS admin_username"));
+        assert!(list_sql.contains("ORDER BY l.created_at DESC"));
         assert!(list_sql.contains("OFFSET"));
         assert!(list_sql.contains("LIMIT"));
         assert!(!list_sql.contains("INSERT"));
         assert!(!list_sql.contains("UPDATE"));
         assert!(!list_sql.contains("DELETE"));
-        assert!(!list_sql.contains("admin_audit_logs WHERE action ="));
     }
 
     #[test]
@@ -4709,27 +5337,37 @@ mod tests {
 
     #[test]
     fn error_log_list_public_handler_prep_is_read_only_query_shape() {
+        let filters = ErrorLogFilterParams {
+            level: Some("error"),
+            source: Some("backend"),
+            path: Some("/api/v1/chat"),
+            user_id: Some(sample_user_id()),
+            request_id: Some("req-100"),
+            status_code: Some(502),
+            q: Some("50%_err\\boom"),
+            start_date: Some(ts("2026-01-01T00:00:00Z")),
+            end_date: Some(ts("2026-01-31T00:00:00Z")),
+        };
         let mut count_builder: QueryBuilder<'_, Postgres> =
             QueryBuilder::new(error_log_total_query());
-        super::push_error_log_filters(
-            &mut count_builder,
-            Some("error"),
-            Some("backend"),
-            Some("/api/v1/chat"),
-            Some(ts("2026-01-01T00:00:00Z")),
-            Some(ts("2026-01-31T00:00:00Z")),
-        );
+        super::push_error_log_filters(&mut count_builder, &filters);
         let count_sql = count_builder.sql();
         assert!(count_sql.contains("FROM error_logs"));
         assert!(count_sql.contains("WHERE level ="));
         assert!(count_sql.contains("AND source ="));
         assert!(count_sql.contains("AND path ILIKE"));
+        assert!(count_sql.contains("ESCAPE '\\'"));
+        assert!(count_sql.contains("AND user_id ="));
+        assert!(count_sql.contains("AND request_id ILIKE"));
+        assert!(count_sql.contains("AND status_code ="));
+        assert!(count_sql.contains("AND (message ILIKE"));
+        assert!(count_sql.contains("OR COALESCE(path, '') ILIKE"));
         assert!(count_sql.contains("AND created_at >="));
         assert!(count_sql.contains("AND created_at <="));
 
         let mut list_builder: QueryBuilder<'_, Postgres> =
             QueryBuilder::new(error_log_list_query());
-        super::push_error_log_filters(&mut list_builder, None, None, None, None, None);
+        super::push_error_log_filters(&mut list_builder, &ErrorLogFilterParams::default());
         list_builder
             .push(" ORDER BY created_at DESC OFFSET ")
             .push_bind(20_i64)
@@ -5468,5 +6106,200 @@ mod tests {
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert!(err.detail.contains("Invalid task_type"));
         assert!(err.detail.contains("main_chat"));
+    }
+
+    #[test]
+    fn gen20_like_escaping_and_filter_validators() {
+        assert_eq!(escape_like_pattern("100%_a\\b"), "100\\%\\_a\\\\b");
+        assert_eq!(escape_like_pattern("plain"), "plain");
+
+        assert_eq!(parse_optional_rfc3339(None, "from").unwrap(), None);
+        assert_eq!(parse_optional_rfc3339(Some("  "), "from").unwrap(), None);
+        assert_eq!(
+            parse_optional_rfc3339(Some("2026-03-18T10:00:00+02:00"), "from").unwrap(),
+            Some(ts("2026-03-18T08:00:00Z"))
+        );
+        let bad_ts = parse_optional_rfc3339(Some("2026-03-18"), "from").unwrap_err();
+        assert_eq!(bad_ts.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        assert_eq!(parse_optional_uuid(None, "user_id").unwrap(), None);
+        assert_eq!(parse_optional_uuid(Some(" "), "user_id").unwrap(), None);
+        assert_eq!(
+            parse_optional_uuid(Some(&sample_user_id().to_string()), "user_id").unwrap(),
+            Some(sample_user_id())
+        );
+        let bad_uuid = parse_optional_uuid(Some("not-a-uuid"), "user_id").unwrap_err();
+        assert_eq!(bad_uuid.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        assert_eq!(validate_optional_status_code(None).unwrap(), None);
+        assert_eq!(validate_optional_status_code(Some(100)).unwrap(), Some(100));
+        assert_eq!(validate_optional_status_code(Some(599)).unwrap(), Some(599));
+        assert_eq!(
+            validate_optional_status_code(Some(99)).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            validate_optional_status_code(Some(600)).unwrap_err().status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[test]
+    fn gen20_usage_summary_and_pipeline_queries_cast_safely_and_match_schema() {
+        let (today, d7, d30) = usage_window_cutoffs(ts("2026-03-18T14:30:00Z"));
+        assert_eq!(today, ts("2026-03-18T00:00:00Z"));
+        assert_eq!(d7, ts("2026-03-11T14:30:00Z"));
+        assert_eq!(d30, ts("2026-02-16T14:30:00Z"));
+
+        let usage_sql = admin_usage_summary_query();
+        assert!(usage_sql.contains("FROM token_usage_ledger"));
+        assert!(usage_sql.contains("COALESCE(SUM(prompt_tokens)"));
+        assert!(usage_sql.contains("::BIGINT"));
+        assert!(usage_sql.contains("::DOUBLE PRECISION"));
+
+        assert!(admin_async_jobs_health_query().contains("FROM async_jobs"));
+        let social_sql = admin_social_generation_tasks_health_query();
+        assert!(social_sql.contains("FROM social_generation_tasks AS s"));
+        assert!(social_sql.contains("JOIN async_jobs AS j ON j.id = s.job_id"));
+        assert!(admin_bark_deliveries_health_query().contains("FROM bark_notification_deliveries"));
+        assert!(admin_social_memory_jobs_health_query().contains("FROM social_memory_jobs"));
+
+        let impact_sql = admin_model_preset_impact_query();
+        assert!(impact_sql.contains("FROM conversations WHERE model_preset_id = $1"));
+        assert!(impact_sql.contains("FROM user_model_profiles WHERE model_preset_id = $1"));
+        assert!(impact_sql.contains("FROM admin_model_task_defaults WHERE model_preset_id = $1"));
+        assert!(!impact_sql.contains("prompt_templates"));
+
+        let clear_detail_sql = admin_model_task_default_detail_for_clear_query();
+        assert!(clear_detail_sql.contains("admin_model_task_defaults"));
+        assert!(clear_detail_sql.contains("LIMIT 1 FOR UPDATE OF defaults"));
+        assert!(
+            admin_model_task_default_delete_query()
+                .contains("DELETE FROM admin_model_task_defaults")
+        );
+        assert!(!should_audit_task_default_clear(0));
+        assert!(should_audit_task_default_clear(1));
+        assert!(!should_audit_task_default_clear(2));
+        assert!(
+            admin_model_task_default_clear_audit_insert_query()
+                .contains("'model_task_default.clear'")
+        );
+        assert!(error_log_delete_single_query().contains("DELETE FROM error_logs WHERE id = $1"));
+        assert!(error_log_delete_audit_insert_query().contains("'error_log.delete'"));
+
+        assert_eq!(
+            admin_user_revoke_sessions_audit_detail(&sample_admin_user_row(), 3),
+            json!({
+                "email": "user@example.com",
+                "username": "User",
+                "revoked_count": 3,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn gen20_handlers_validate_inputs_and_reach_db_boundary() {
+        let usage_err = read_admin_usage_summary(State(AppState::test_stub()), sample_admin())
+            .await
+            .expect_err("usage summary reaches db pool");
+        assert_eq!(usage_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(usage_err.detail, "database pool not configured");
+
+        let self_revoke_err = revoke_admin_user_sessions(
+            Path(sample_admin().0.id),
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err("self session revoke must be rejected with 400");
+        assert_eq!(self_revoke_err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(self_revoke_err.detail, "Cannot revoke your own sessions");
+
+        let revoke_err = revoke_admin_user_sessions(
+            Path(sample_user_id()),
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err("valid revoke reaches db pool");
+        assert_eq!(revoke_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        let audit_bad_range = read_admin_audit_logs(
+            Query(AdminAuditLogQuery {
+                from: Some("2026-04-02T00:00:00Z".to_string()),
+                to: Some("2026-04-01T00:00:00Z".to_string()),
+                ..AdminAuditLogQuery::default()
+            }),
+            State(AppState::test_stub()),
+            sample_admin(),
+        )
+        .await
+        .expect_err("inverted audit range must return 422");
+        assert_eq!(audit_bad_range.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let error_bad_uuid = read_error_logs(
+            Query(ErrorLogListQuery {
+                user_id: Some("bad-uuid".to_string()),
+                ..ErrorLogListQuery::default()
+            }),
+            State(AppState::test_stub()),
+            sample_admin(),
+        )
+        .await
+        .expect_err("invalid user_id must return 422");
+        assert_eq!(error_bad_uuid.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let error_bad_status = read_error_logs(
+            Query(ErrorLogListQuery {
+                status_code: Some(999),
+                ..ErrorLogListQuery::default()
+            }),
+            State(AppState::test_stub()),
+            sample_admin(),
+        )
+        .await
+        .expect_err("invalid status_code must return 422");
+        assert_eq!(error_bad_status.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let del_err = delete_error_log(
+            Path(sample_error_id()),
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err("single error delete reaches db pool");
+        assert_eq!(del_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        let impact_err = read_admin_model_preset_impact(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub()),
+            sample_admin(),
+        )
+        .await
+        .expect_err("preset impact reaches db pool");
+        assert_eq!(impact_err.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        let clear_bad_task = clear_admin_model_task_default(
+            Path("bogus".to_string()),
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err("invalid task_type must return 400");
+        assert_eq!(clear_bad_task.status, StatusCode::BAD_REQUEST);
+
+        let clear_err = clear_admin_model_task_default(
+            Path("main_chat".to_string()),
+            State(AppState::test_stub()),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err("clear task default reaches db pool");
+        assert_eq!(clear_err.status, StatusCode::INTERNAL_SERVER_ERROR);
     }
 }

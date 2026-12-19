@@ -51,3 +51,9 @@ export async function saveAdminModelTaskDefault(
     },
   );
 }
+
+export async function clearAdminModelTaskDefault(taskType: string): Promise<void> {
+  await api(`${ADMIN_MODEL_TASK_DEFAULTS_PATH}/${taskType}`, {
+    method: "DELETE",
+  });
+}

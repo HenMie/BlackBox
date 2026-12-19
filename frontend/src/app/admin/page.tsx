@@ -10,16 +10,25 @@ import {
   Shield,
   ArrowRight,
   AlertTriangle,
+  CheckCircle2,
   Clock,
   Bot,
   Brain,
+  Gauge,
   RefreshCw,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { StaggerContainer, StaggerItem, CountUpNumber } from "@/components/motion";
-import { useAdminStats, useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
+import {
+  useAdminStats,
+  useAdminAuditLogs,
+  useAdminUsageSummary,
+  type AdminAuditLog,
+  type AdminPipelineQueueCounts,
+} from "@/hooks/use-admin";
 import { useAdminErrorStats } from "@/hooks/use-admin-error-logs";
 import { useAdminHindsightConfig } from "@/hooks/use-admin-hindsight-config";
 import { useAdminModelProviders } from "@/hooks/use-admin-model-providers";
@@ -32,13 +41,26 @@ import {
 import { isHindsightHealthy } from "@/lib/hindsight-health";
 
 const STAT_CARDS = [
-  { key: "totalUsers", icon: Users },
-  { key: "activeUsers", icon: Activity },
-  { key: "disabledUsers", icon: Users },
-  { key: "adminUsers", icon: Shield },
-  { key: "totalConversations", icon: MessageSquare },
-  { key: "totalMessages", icon: MessageSquare },
+  { key: "totalUsers", icon: Users, href: "/admin/users" },
+  { key: "activeUsers", icon: Activity, href: "/admin/users?status=active" },
+  { key: "disabledUsers", icon: Users, href: "/admin/users?status=disabled" },
+  { key: "adminUsers", icon: Shield, href: "/admin/users?role=admin" },
+  { key: "totalConversations", icon: MessageSquare, href: "/admin/logs" },
+  { key: "totalMessages", icon: MessageSquare, href: "/admin/errors" },
 ] as const;
+
+const PIPELINE_QUEUES = [
+  { key: "async_jobs", labelKey: "queueAsyncJobs" },
+  { key: "social_generation_tasks", labelKey: "queueSocialTasks" },
+  { key: "bark_notification_deliveries", labelKey: "queueBarkDeliveries" },
+  { key: "social_memory_jobs", labelKey: "queueSocialMemory" },
+] as const;
+
+function resolveQueueHealth(counts: AdminPipelineQueueCounts): "healthy" | "active" | "attention" {
+  if (counts.failed > 0) return "attention";
+  if (counts.pending > 0 || counts.running > 0) return "active";
+  return "healthy";
+}
 
 const STAT_FIELD_MAP: Record<string, string> = {
   totalUsers: "total_users",
@@ -53,6 +75,7 @@ export default function AdminDashboardPage() {
   const locale = useLocale();
   const t = useTranslations("admin");
   const tc = useTranslations("common");
+  const tUsage = useTranslations("admin.usage");
   const tLog = useTranslations("admin.logTable");
   const tErr = useTranslations("admin.errorTable");
   const tPreset = useTranslations("admin.modelPresets");
@@ -64,6 +87,12 @@ export default function AdminDashboardPage() {
     error: statsError,
     refetch: refetchStats,
   } = useAdminStats();
+  const {
+    data: usageSummary,
+    loading: usageLoading,
+    error: usageError,
+    refetch: refetchUsage,
+  } = useAdminUsageSummary();
   const {
     data: errorStats,
     loading: errorStatsLoading,
@@ -102,6 +131,7 @@ export default function AdminDashboardPage() {
 
   const dashboardErrors = [
     statsError,
+    usageError,
     errorStatsError,
     logsError,
     hindsightError,
@@ -110,6 +140,7 @@ export default function AdminDashboardPage() {
 
   const handleRetryAll = () => {
     if (statsError) void refetchStats();
+    if (usageError) void refetchUsage();
     if (errorStatsError) void refetchErrorStats();
     if (logsError) void refetchLogs();
     if (hindsightError) void refreshHindsight();
@@ -122,6 +153,7 @@ export default function AdminDashboardPage() {
         targetModelProvider: tLog("friendly.targetModelProvider"),
         targetModelPreset: tLog("friendly.targetModelPreset"),
         targetModelTaskDefault: tLog("friendly.targetModelTaskDefault"),
+        targetErrorLog: tLog("friendly.targetErrorLog"),
         targetUser: tLog("friendly.targetUser"),
         targetGeneric: tLog("friendly.targetGeneric"),
         role: tLog("friendly.fields.role"),
@@ -220,10 +252,11 @@ export default function AdminDashboardPage() {
                   <Skeleton className="h-6 w-20" />
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                    <span
-                      className={`size-2 rounded-full ${hindsightHealthy ? "bg-moss" : "bg-destructive"}`}
-                      aria-hidden="true"
-                    />
+                    {hindsightHealthy ? (
+                      <CheckCircle2 className="size-4 shrink-0 text-moss" aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+                    )}
                     {hindsightHealthy
                       ? tPreset("hindsightHealthy")
                       : hindsightConfig?.runtime_status?.trim() ||
@@ -257,40 +290,179 @@ export default function AdminDashboardPage() {
       ) : null}
 
       <StaggerContainer className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {STAT_CARDS.map(({ key, icon: Icon }) => (
+        {STAT_CARDS.map(({ key, icon: Icon, href }) => (
           <StaggerItem key={key}>
-            <Card className="rounded-[1.6rem] border-paper-border/25 bg-paper/76 shadow-none">
-              <CardContent className="px-4 py-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] text-muted-foreground">
-                      {t(`stats.${key}` as Parameters<typeof t>[0])}
-                    </p>
-                    <div className="mt-2">
-                      {statsLoading ? (
-                        <Skeleton className="h-7 w-12" />
-                      ) : (
-                        <CountUpNumber
-                          value={
-                            stats
-                              ? (stats as unknown as Record<string, number>)[STAT_FIELD_MAP[key]] ??
-                                0
-                              : 0
-                          }
-                          className="text-2xl font-semibold tabular-nums"
-                        />
-                      )}
+            <Link
+              href={href}
+              className="group block rounded-[1.6rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <Card className="h-full rounded-[1.6rem] border-paper-border/25 bg-paper/76 shadow-none transition-colors group-hover:border-primary/30 group-hover:bg-paper-strong">
+                <CardContent className="px-4 py-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] text-muted-foreground">
+                        {t(`stats.${key}` as Parameters<typeof t>[0])}
+                      </p>
+                      <div className="mt-2">
+                        {statsLoading ? (
+                          <Skeleton className="h-7 w-12" />
+                        ) : (
+                          <CountUpNumber
+                            value={
+                              stats
+                                ? (stats as unknown as Record<string, number>)[STAT_FIELD_MAP[key]] ??
+                                  0
+                                : 0
+                            }
+                            className="text-2xl font-semibold tabular-nums"
+                          />
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary transition-colors group-hover:bg-gold-soft">
+                      <Icon className="size-4" aria-hidden="true" />
                     </div>
                   </div>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
-                    <Icon className="size-4" aria-hidden="true" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Link>
           </StaggerItem>
         ))}
       </StaggerContainer>
+
+      <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none">
+        <CardHeader className="flex-row items-center justify-between gap-3 border-b border-paper-border/40 px-5 pb-4">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Gauge className="size-4 text-primary" aria-hidden="true" />
+            {tUsage("title")}
+          </CardTitle>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void refetchUsage()}
+            disabled={usageLoading}
+            className="gap-1.5 rounded-full text-xs"
+          >
+            <RefreshCw className={`size-3.5 ${usageLoading ? "animate-spin" : ""}`} aria-hidden="true" />
+            {tUsage("refresh")}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-5 px-5 py-4">
+          {usageLoading ? (
+            <div className="grid gap-3 md:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <Skeleton key={idx} className="h-28 w-full rounded-[1.25rem]" />
+              ))}
+            </div>
+          ) : usageError || !usageSummary ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[1.25rem] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <span>{usageError || tUsage("loadFailed")}</span>
+            </div>
+          ) : (
+            <>
+              <div className="grid gap-3 md:grid-cols-3">
+                {(
+                  [
+                    { labelKey: "today", data: usageSummary.today },
+                    { labelKey: "last7Days", data: usageSummary.last_7_days },
+                    { labelKey: "last30Days", data: usageSummary.last_30_days },
+                  ] as const
+                ).map(({ labelKey, data: windowSummary }) => (
+                  <div
+                    key={labelKey}
+                    className="paper-note rounded-[1.3rem] border-paper-border/40 px-4 py-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {tUsage(labelKey)}
+                      </p>
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {tUsage("requests", {
+                          count: windowSummary.request_count.toLocaleString(locale),
+                        })}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between gap-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">{tUsage("totalTokens")}</p>
+                        <p className="text-xl font-semibold tabular-nums">
+                          {windowSummary.total_tokens.toLocaleString(locale)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs text-muted-foreground">{tUsage("estimatedCost")}</p>
+                        <p className="text-sm font-medium tabular-nums">
+                          ${windowSummary.estimated_cost.toFixed(4)}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-xs tabular-nums text-muted-foreground">
+                      {tUsage("promptTokens")}:{" "}
+                      {windowSummary.prompt_tokens.toLocaleString(locale)} ·{" "}
+                      {tUsage("completionTokens")}:{" "}
+                      {windowSummary.completion_tokens.toLocaleString(locale)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {tUsage("pipelineTitle")}
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {PIPELINE_QUEUES.map(({ key, labelKey }) => {
+                    const counts = usageSummary.pipeline_health[key];
+                    const health = resolveQueueHealth(counts);
+                    return (
+                      <div
+                        key={key}
+                        className="paper-note rounded-[1.2rem] border-paper-border/40 px-3.5 py-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-xs font-medium">
+                            {tUsage(labelKey)}
+                          </p>
+                          <Badge
+                            variant="outline"
+                            className={
+                              health === "attention"
+                                ? "gap-1 border-destructive/30 bg-destructive/10 text-destructive"
+                                : health === "active"
+                                  ? "gap-1 border-primary/25 bg-gold-soft/60 text-foreground"
+                                  : "gap-1 border-moss/35 bg-moss/10 text-foreground"
+                            }
+                          >
+                            {health === "attention" ? (
+                              <AlertTriangle className="size-3" aria-hidden="true" />
+                            ) : health === "active" ? (
+                              <Clock className="size-3" aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 className="size-3 text-moss" aria-hidden="true" />
+                            )}
+                            {health === "attention"
+                              ? tUsage("healthAttention")
+                              : health === "active"
+                                ? tUsage("healthActive")
+                                : tUsage("healthHealthy")}
+                          </Badge>
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
+                          <span>{tUsage("pendingLabel", { count: counts.pending })}</span>
+                          <span>{tUsage("runningLabel", { count: counts.running })}</span>
+                          <span className={counts.failed > 0 ? "font-medium text-destructive" : ""}>
+                            {tUsage("failedLabel", { count: counts.failed })}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none">
         <CardHeader className="flex-row items-center justify-between gap-3 border-b border-paper-border/40 px-5 pb-4">

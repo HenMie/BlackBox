@@ -138,4 +138,79 @@ describe("admin audit task type labels", () => {
       ),
     ).toBe("Role: User -> Admin · Username: Alice -> Admin Alice");
   });
+
+  it("localizes user.revoke_sessions and error_log.delete in en and zh-CN", () => {
+    expect(
+      formatAuditActionLabel("user.revoke_sessions", enMessages.admin.logTable.actions),
+    ).toBe("Sessions Revoked");
+    expect(
+      formatAuditActionLabel("user.revoke_sessions", zhMessages.admin.logTable.actions),
+    ).toBe("强制退出全部会话");
+    expect(
+      formatAuditActionLabel("error_log.delete", enMessages.admin.logTable.actions),
+    ).toBe("Error Log Deleted");
+    expect(
+      formatAuditActionLabel("error_log.delete", zhMessages.admin.logTable.actions),
+    ).toBe("删除错误日志");
+
+    const options = {
+      labels: {
+        targetModelPreset: "Model Preset",
+        targetModelTaskDefault: "Task Default",
+        targetUser: "User",
+        targetErrorLog: "Error Log",
+        targetGeneric: "Target",
+        role: "Role",
+        status: "Status",
+        name: "Name",
+        provider: "Provider",
+        baseUrl: "Base URL",
+        model: "Model",
+        type: "Type",
+        apiKey: "API Key",
+        taskType: "Task",
+        publicRegistration: "Public Registration",
+        revokedSessions: "Revoked sessions",
+        level: "Level",
+        source: "Source",
+        statusCode: "Status Code",
+        path: "Path",
+        requestId: "Request ID",
+        updated: "Updated",
+        unknown: "-",
+      },
+      joiner: " · ",
+    };
+
+    expect(
+      formatAuditDetail(
+        {
+          id: "log-revoke-1",
+          admin_id: "admin-1",
+          action: "user.revoke_sessions",
+          target_type: "user",
+          target_id: "user-1",
+          detail: { email: "bob@example.com", revoked_count: 4 },
+          ip_address: "127.0.0.1",
+          created_at: "2026-03-18T01:02:03Z",
+        },
+        options,
+      ),
+    ).toBe("User: bob@example.com · Revoked sessions: 4");
+
+    const errorDeleteLog = {
+      id: "log-err-del-1",
+      admin_id: "admin-1",
+      action: "error_log.delete",
+      target_type: "error_log",
+      target_id: "12345678-1234-1234-1234-123456789abc",
+      detail: { level: "error", source: "backend", status_code: 500, path: "/api/v1/chat", request_id: "req-42" },
+      ip_address: "127.0.0.1",
+      created_at: "2026-03-18T01:02:03Z",
+    };
+    expect(formatAuditTarget(errorDeleteLog, options)).toBe("Error Log #12345678...");
+    expect(formatAuditDetail(errorDeleteLog, options)).toBe(
+      "Level: error · Source: backend · Status Code: 500 · Path: /api/v1/chat · Request ID: req-42",
+    );
+  });
 });

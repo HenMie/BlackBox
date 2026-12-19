@@ -22,10 +22,17 @@ export type AuditDisplayOptions = {
     targetModelPreset: string;
     targetModelTaskDefault: string;
     targetUser: string;
+    targetErrorLog?: string;
     targetGeneric: string;
     role: string;
     status: string;
     username?: string;
+    revokedSessions?: string;
+    level?: string;
+    source?: string;
+    path?: string;
+    statusCode?: string;
+    requestId?: string;
     name: string;
     provider: string;
     adapter?: string;
@@ -242,6 +249,10 @@ export function formatAuditTarget(log: AdminAuditLog, options: AuditDisplayOptio
     return `${options.labels.targetUser} #${shortId(log.target_id) ?? options.labels.unknown}`;
   }
 
+  if (log.action === "error_log.delete") {
+    return `${options.labels.targetErrorLog ?? "Error Log"} #${shortId(log.target_id) ?? options.labels.unknown}`;
+  }
+
   return `${options.labels.targetGeneric} #${shortId(log.target_id) ?? options.labels.unknown}`;
 }
 
@@ -288,6 +299,32 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
   if (log.action === "user.password_reset") {
     const email = asString(detail.email);
     return email ? `${options.labels.targetUser}: ${email}` : options.labels.updated;
+  }
+
+  if (log.action === "user.revoke_sessions") {
+    const email = asString(detail.email);
+    const revokedCount = asString(detail.revoked_count);
+    const parts = [
+      email ? `${options.labels.targetUser}: ${email}` : null,
+      revokedCount ? `${options.labels.revokedSessions ?? "Revoked sessions"}: ${revokedCount}` : null,
+    ].filter(Boolean) as string[];
+    return parts.length > 0 ? parts.join(joiner) : options.labels.updated;
+  }
+
+  if (log.action === "error_log.delete") {
+    const level = asString(detail.level);
+    const source = asString(detail.source);
+    const statusCode = asString(detail.status_code);
+    const path = asString(detail.path);
+    const requestId = asString(detail.request_id);
+    const parts = [
+      level ? `${options.labels.level ?? "Level"}: ${level}` : null,
+      source ? `${options.labels.source ?? "Source"}: ${source}` : null,
+      statusCode ? `${options.labels.statusCode ?? "Status"}: ${statusCode}` : null,
+      path ? `${options.labels.path ?? "Path"}: ${path}` : null,
+      requestId ? `${options.labels.requestId ?? "Request ID"}: ${requestId}` : null,
+    ].filter(Boolean) as string[];
+    return parts.length > 0 ? parts.join(joiner) : options.labels.unknown;
   }
 
   if (log.action === "user.create" || log.action === "user.delete") {

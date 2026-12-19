@@ -177,6 +177,22 @@ export function useAdminModelEntries(providerId: string | null) {
   return { models, loading, error, refresh };
 }
 
+export type ModelReferenceImpact = Readonly<{
+  model_entries_count: number;
+  conversations_count: number;
+  user_profiles_count: number;
+  task_defaults_count: number;
+  prompt_templates_count: number;
+}>;
+
+export function fetchAdminModelProviderImpact(id: string) {
+  return api<ModelReferenceImpact>(`${PROVIDERS_PATH}/${id}/impact`);
+}
+
+export function fetchAdminModelPresetImpact(id: string) {
+  return api<ModelReferenceImpact>(`/v1/admin/model-presets/${id}/impact`);
+}
+
 export function createAdminModelProvider(body: ProviderConfigCreate) {
   return api<ProviderConfig>(PROVIDERS_PATH, { method: "POST", body: JSON.stringify(body) });
 }

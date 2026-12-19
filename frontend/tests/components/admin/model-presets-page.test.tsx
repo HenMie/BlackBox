@@ -12,6 +12,8 @@ const createAdminModelProviderMock = vi.fn();
 const decryptAdminModelProviderKeyMock = vi.fn();
 const deleteAdminModelEntryMock = vi.fn();
 const deleteAdminModelProviderMock = vi.fn();
+const fetchAdminModelPresetImpactMock = vi.fn();
+const fetchAdminModelProviderImpactMock = vi.fn();
 const updateAdminModelEntryMock = vi.fn();
 const updateAdminModelProviderMock = vi.fn();
 const validateAdminModelProviderMock = vi.fn();
@@ -51,6 +53,10 @@ const defaultProviders: MockProvider[] = [
 ];
 
 let mockProviders: MockProvider[] = defaultProviders;
+let mockEntries: Array<Record<string, unknown>> = [];
+let mockCatalogModels: Array<Record<string, unknown>> = [
+  { provider_id: "openai", provider_name: "OpenAI", name: "Catalog model", model_id: "catalog-model" },
+];
 let mockPresetsLoading = false;
 let mockPresetsError: string | null = null;
 
@@ -87,36 +93,7 @@ vi.mock("@/hooks/use-admin-model-providers", () => ({
     refresh: refreshProviders,
   }),
   useAdminModelEntries: () => ({
-    models: [
-      {
-        id: "model-1",
-        provider_config_id: "provider-1",
-        provider_key: "openai",
-        provider_display_name: "OpenAI",
-        name: "GPT-5.6 Terra",
-        model_name: "gpt-5.6-terra",
-        catalog_provider_id: null,
-        catalog_model_id: null,
-        preset_type: "text",
-        max_output_tokens: 65535,
-        capabilities: {
-          temperature: true,
-          top_k: 40,
-          reasoning_budget: 2048,
-          response_format: "json_object",
-          reasoning_efforts: ["low", "high"],
-        },
-        is_enabled: true,
-        is_valid: true,
-        catalog_available: true,
-        input_price_per_million: 4,
-        cache_write_input_price_per_million: 0,
-        cache_read_input_price_per_million: 0,
-        output_price_per_million: 20,
-        created_at: "2026-01-01",
-        updated_at: "2026-01-01",
-      },
-    ],
+    models: mockEntries,
     loading: false,
     error: null,
     refresh: refreshModels,
@@ -126,6 +103,8 @@ vi.mock("@/hooks/use-admin-model-providers", () => ({
   decryptAdminModelProviderKey: (...args: unknown[]) => decryptAdminModelProviderKeyMock(...args),
   deleteAdminModelEntry: (...args: unknown[]) => deleteAdminModelEntryMock(...args),
   deleteAdminModelProvider: (...args: unknown[]) => deleteAdminModelProviderMock(...args),
+  fetchAdminModelPresetImpact: (...args: unknown[]) => fetchAdminModelPresetImpactMock(...args),
+  fetchAdminModelProviderImpact: (...args: unknown[]) => fetchAdminModelProviderImpactMock(...args),
   updateAdminModelEntry: (...args: unknown[]) => updateAdminModelEntryMock(...args),
   updateAdminModelProvider: (...args: unknown[]) => updateAdminModelProviderMock(...args),
   validateAdminModelProvider: (...args: unknown[]) => validateAdminModelProviderMock(...args),
@@ -144,7 +123,7 @@ vi.mock("@/hooks/use-admin-model-catalog", () => ({
       model_count: 1,
     },
     providers: [{ provider_id: "openai", name: "OpenAI", api_url: null }],
-    models: [{ provider_id: "openai", provider_name: "OpenAI", name: "Catalog model", model_id: "catalog-model" }],
+    models: mockCatalogModels,
     loading: false,
     syncing: false,
     error: null,
@@ -197,6 +176,41 @@ function createDeferred<T>() {
 describe("AdminModelPresetsPage", () => {
   beforeEach(() => {
     mockProviders = defaultProviders;
+    mockEntries = [
+      {
+        id: "model-1",
+        provider_config_id: "provider-1",
+        provider_key: "openai",
+        provider_display_name: "OpenAI",
+        name: "GPT-5.6 Terra",
+        model_name: "gpt-5.6-terra",
+        catalog_provider_id: null,
+        catalog_model_id: null,
+        preset_type: "text",
+        max_output_tokens: 65535,
+        capabilities: {
+          temperature: true,
+          top_p: true,
+          top_k: 40,
+          thinking: true,
+          reasoning_budget: 2048,
+          response_format: "json_object",
+          reasoning_efforts: ["low", "high"],
+        },
+        is_enabled: true,
+        is_valid: true,
+        catalog_available: true,
+        input_price_per_million: 4,
+        cache_write_input_price_per_million: 0,
+        cache_read_input_price_per_million: 0,
+        output_price_per_million: 20,
+        created_at: "2026-01-01",
+        updated_at: "2026-01-01",
+      },
+    ];
+    mockCatalogModels = [
+      { provider_id: "openai", provider_name: "OpenAI", name: "Catalog model", model_id: "catalog-model" },
+    ];
     mockPresetsLoading = false;
     mockPresetsError = null;
     refreshProviders.mockReset().mockResolvedValue(undefined);
@@ -212,6 +226,20 @@ describe("AdminModelPresetsPage", () => {
     });
     deleteAdminModelEntryMock.mockReset().mockResolvedValue({});
     deleteAdminModelProviderMock.mockReset().mockResolvedValue({});
+    fetchAdminModelPresetImpactMock.mockReset().mockResolvedValue({
+      model_entries_count: 0,
+      conversations_count: 7,
+      user_profiles_count: 2,
+      task_defaults_count: 1,
+      prompt_templates_count: 0,
+    });
+    fetchAdminModelProviderImpactMock.mockReset().mockResolvedValue({
+      model_entries_count: 3,
+      conversations_count: 12,
+      user_profiles_count: 4,
+      task_defaults_count: 2,
+      prompt_templates_count: 0,
+    });
     updateAdminModelEntryMock.mockReset().mockResolvedValue({});
     updateAdminModelProviderMock.mockReset().mockResolvedValue({ id: "provider-1" });
     validateAdminModelProviderMock.mockReset();
@@ -261,6 +289,11 @@ describe("AdminModelPresetsPage", () => {
 
     const providerDialog = await screen.findByRole("alertdialog");
     expect(within(providerDialog).getByText("deleteConfirm.OpenAI")).toBeInTheDocument();
+    expect(await within(providerDialog).findByText("impactModelEntries.3")).toBeInTheDocument();
+    expect(within(providerDialog).getByText("impactConversations.12")).toBeInTheDocument();
+    expect(within(providerDialog).getByText("impactUserProfiles.4")).toBeInTheDocument();
+    expect(within(providerDialog).getByText("impactTaskDefaults.2")).toBeInTheDocument();
+    expect(within(providerDialog).getByText("impactPromptTemplates.0")).toBeInTheDocument();
     await user.click(within(providerDialog).getByRole("button", { name: "delete" }));
     await waitFor(() => expect(deleteAdminModelProviderMock).toHaveBeenCalledWith("provider-1"));
 
@@ -270,6 +303,8 @@ describe("AdminModelPresetsPage", () => {
 
     const modelDialog = await screen.findByRole("alertdialog");
     expect(within(modelDialog).getByText("modelDeleteConfirm.GPT-5.6 Terra")).toBeInTheDocument();
+    expect(await within(modelDialog).findByText("impactConversations.7")).toBeInTheDocument();
+    expect(within(modelDialog).getByText("impactTaskDefaults.1")).toBeInTheDocument();
     await user.click(within(modelDialog).getByRole("button", { name: "delete" }));
     await waitFor(() =>
       expect(deleteAdminModelEntryMock).toHaveBeenCalledWith("provider-1", "model-1"),
@@ -657,5 +692,81 @@ describe("AdminModelPresetsPage", () => {
     });
 
     expect(screen.queryByText("sk-stale-old-key")).not.toBeInTheDocument();
+  });
+
+  it("renders dual-channel provider statuses, imported catalog guard, truncation banner, and extended capabilities", async () => {
+    const user = userEvent.setup();
+    mockProviders = [
+      { ...defaultProviders[0], is_enabled: true, is_valid: true },
+      { ...defaultProviders[0], id: "provider-2", display_name: "Unverified Co", is_enabled: true, is_valid: false },
+      { ...defaultProviders[0], id: "provider-3", display_name: "Disabled Co", is_enabled: false, is_valid: true },
+    ];
+    mockEntries = [
+      {
+        ...mockEntries[0],
+        catalog_provider_id: "openai",
+        catalog_model_id: "catalog-model",
+      },
+    ];
+    mockCatalogModels = Array.from({ length: 45 }, (_, idx) => ({
+      provider_id: "openai",
+      provider_name: "OpenAI",
+      name: idx === 0 ? "Catalog model" : `Catalog ${idx}`,
+      model_id: idx === 0 ? "catalog-model" : `catalog-${idx}`,
+    }));
+    validateAdminModelProviderMock.mockResolvedValueOnce({
+      id: "provider-2",
+      is_valid: false,
+      message: "unauthorized",
+    });
+
+    render(<AdminModelPresetsPage />);
+
+    // Dual-channel text badges visible without relying on color dots
+    expect(screen.getAllByText("valid").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("unverified")).toBeInTheDocument();
+    expect(screen.getByText("statusDisabled")).toBeInTheDocument();
+
+    // Extended capability badges on model row
+    expect(screen.getByText("top_p")).toBeInTheDocument();
+    expect(screen.getByText("thinking")).toBeInTheDocument();
+    expect(screen.getByText("efforts:low/high")).toBeInTheDocument();
+
+    // Catalog already-imported model is marked and disabled + truncation notice rendered
+    expect(screen.getByRole("button", { name: "alreadyImported" })).toBeDisabled();
+    expect(screen.getByText("catalogTruncated.40.45")).toBeInTheDocument();
+
+    // Failed validation upgrades status badge from unverified -> statusInvalid
+    await user.click(screen.getByRole("button", { name: /Unverified Co/i }));
+    await user.click(screen.getByRole("button", { name: "validate" }));
+    await waitFor(() => expect(screen.getAllByText("statusInvalid").length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("rejects non-positive-integer top_k and reasoning_budget values before saving a model", async () => {
+    const user = userEvent.setup();
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "editModel.GPT-5.6 Terra" }));
+    const dialog = await screen.findByRole("dialog");
+
+    const topKInput = within(dialog).getByLabelText("topK");
+    const reasoningBudgetInput = within(dialog).getByLabelText("reasoningBudget");
+
+    fireEvent.change(topKInput, { target: { value: "0" } });
+    await user.click(within(dialog).getByRole("button", { name: "save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("invalidTopK");
+    expect(topKInput).toHaveAttribute("aria-invalid", "true");
+    expect(toastError).toHaveBeenCalledWith("invalidTopK");
+    expect(updateAdminModelEntryMock).not.toHaveBeenCalled();
+
+    fireEvent.change(topKInput, { target: { value: "40" } });
+    fireEvent.change(reasoningBudgetInput, { target: { value: "1.5" } });
+    await user.click(within(dialog).getByRole("button", { name: "save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "invalidReasoningBudget",
+    );
+    expect(reasoningBudgetInput).toHaveAttribute("aria-invalid", "true");
+    expect(toastError).toHaveBeenCalledWith("invalidReasoningBudget");
+    expect(updateAdminModelEntryMock).not.toHaveBeenCalled();
   });
 });

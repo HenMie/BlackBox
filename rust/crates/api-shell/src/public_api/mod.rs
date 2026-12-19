@@ -343,6 +343,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route("/api/v1/admin/stats", get(admin::read_admin_stats))
         .route(
+            "/api/v1/admin/usage/summary",
+            get(admin::read_admin_usage_summary),
+        )
+        .route(
             "/api/v1/admin/users",
             get(admin::read_admin_users).post(admin::create_admin_user),
         )
@@ -357,6 +361,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             post(admin::reset_admin_user_password),
         )
         .route(
+            "/api/v1/admin/users/{user_id}/revoke-sessions",
+            post(admin::revoke_admin_user_sessions),
+        )
+        .route(
             "/api/v1/admin/model-presets",
             get(admin::read_admin_model_presets).post(admin::create_admin_model_preset),
         )
@@ -369,6 +377,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/admin/model-providers/{config_id}",
             patch(admin_model_providers::update_provider_config)
                 .delete(admin_model_providers::delete_provider_config),
+        )
+        .route(
+            "/api/v1/admin/model-providers/{config_id}/impact",
+            get(admin_model_providers::get_provider_config_impact),
         )
         .route(
             "/api/v1/admin/model-providers/{config_id}/validate",
@@ -395,6 +407,10 @@ pub fn build_public_api_router() -> Router<AppState> {
                 .delete(admin::delete_admin_model_preset),
         )
         .route(
+            "/api/v1/admin/model-presets/{preset_id}/impact",
+            get(admin::read_admin_model_preset_impact),
+        )
+        .route(
             "/api/v1/admin/model-presets/{preset_id}/validate",
             post(admin::validate_admin_model_preset),
         )
@@ -408,7 +424,9 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/admin/model-task-defaults/{task_type}",
-            get(admin::read_admin_model_task_default).patch(admin::update_admin_model_task_default),
+            get(admin::read_admin_model_task_default)
+                .patch(admin::update_admin_model_task_default)
+                .delete(admin::clear_admin_model_task_default),
         )
         .route(
             "/api/v1/admin/model-catalog/status",
@@ -444,7 +462,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/admin/error-logs/{error_id}",
-            get(admin::read_error_log),
+            get(admin::read_error_log).delete(admin::delete_error_log),
         )
         .route(
             "/api/v1/calendar/{character_id}",

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminDashboardPage from "@/app/admin/page";
 
 const useAdminStatsMock = vi.fn();
+const useAdminUsageSummaryMock = vi.fn();
 const useAdminErrorStatsMock = vi.fn();
 const useAdminAuditLogsMock = vi.fn();
 const useAdminHindsightConfigMock = vi.fn();
@@ -29,6 +30,7 @@ vi.mock("next-intl", () => ({
 
 vi.mock("@/hooks/use-admin", () => ({
   useAdminStats: () => useAdminStatsMock(),
+  useAdminUsageSummary: () => useAdminUsageSummaryMock(),
   useAdminAuditLogs: (...args: unknown[]) => useAdminAuditLogsMock(...args),
 }));
 
@@ -81,6 +83,40 @@ describe("AdminDashboardPage", () => {
         admin_users: 2,
         total_conversations: 44,
         total_messages: 188,
+      },
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    useAdminUsageSummaryMock.mockReturnValue({
+      data: {
+        today: {
+          request_count: 5,
+          prompt_tokens: 1000,
+          completion_tokens: 500,
+          total_tokens: 1500,
+          estimated_cost: 0.0123,
+        },
+        last_7_days: {
+          request_count: 25,
+          prompt_tokens: 12000,
+          completion_tokens: 8000,
+          total_tokens: 20000,
+          estimated_cost: 0.25,
+        },
+        last_30_days: {
+          request_count: 100,
+          prompt_tokens: 50000,
+          completion_tokens: 30000,
+          total_tokens: 80000,
+          estimated_cost: 1.5,
+        },
+        pipeline_health: {
+          async_jobs: { pending: 0, running: 0, failed: 0 },
+          social_generation_tasks: { pending: 2, running: 1, failed: 0 },
+          bark_notification_deliveries: { pending: 0, running: 0, failed: 3 },
+          social_memory_jobs: { pending: 0, running: 0, failed: 0 },
+        },
       },
       loading: false,
       error: null,
@@ -151,6 +187,40 @@ describe("AdminDashboardPage", () => {
       "href",
       "/admin/logs",
     );
+    expect(screen.getByRole("link", { name: /admin.stats.totalUsers/i })).toHaveAttribute(
+      "href",
+      "/admin/users",
+    );
+    expect(screen.getByRole("link", { name: /admin.stats.activeUsers/i })).toHaveAttribute(
+      "href",
+      "/admin/users?status=active",
+    );
+    expect(screen.getByRole("link", { name: /admin.stats.disabledUsers/i })).toHaveAttribute(
+      "href",
+      "/admin/users?status=disabled",
+    );
+    expect(screen.getByRole("link", { name: /admin.stats.adminUsers/i })).toHaveAttribute(
+      "href",
+      "/admin/users?role=admin",
+    );
+    expect(screen.getByRole("link", { name: /admin.stats.totalConversations/i })).toHaveAttribute(
+      "href",
+      "/admin/logs",
+    );
+    expect(screen.getByRole("link", { name: /admin.stats.totalMessages/i })).toHaveAttribute(
+      "href",
+      "/admin/errors",
+    );
+
+    // Usage summary & dual-channel pipeline health panel (no '~' prefixes on token counts)
+    expect(screen.getByText("admin.usage.title")).toBeInTheDocument();
+    expect(screen.getByText("1,500")).toBeInTheDocument();
+    expect(screen.getByText("20,000")).toBeInTheDocument();
+    expect(screen.getByText("80,000")).toBeInTheDocument();
+    expect(screen.queryByText(/~\s*\d/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("admin.usage.healthHealthy").length).toBe(2);
+    expect(screen.getByText("admin.usage.healthActive")).toBeInTheDocument();
+    expect(screen.getByText("admin.usage.healthAttention")).toBeInTheDocument();
   });
 
   it("displays an inline retry alert when dashboard data fails to load", () => {

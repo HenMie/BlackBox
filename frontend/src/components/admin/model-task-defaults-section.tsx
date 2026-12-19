@@ -2,12 +2,23 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Select,
   SelectContent,
@@ -16,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  clearAdminModelTaskDefault,
   saveAdminModelTaskDefault,
   useAdminModelTaskDefaults,
   type AdminModelTaskDefault,
@@ -192,6 +204,9 @@ function AdminTaskDefaultRow({
   const currentPresetId = current?.model_preset_id ?? UNSELECTED_VALUE;
   const [selectedPresetId, setSelectedPresetId] = useState<string>(currentPresetId);
   const [saving, setSaving] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [clearError, setClearError] = useState("");
   const [error, setError] = useState("");
   const currentPresetIdRef = useRef(currentPresetId);
   const saveButtonLabel = saving ? tc("saving") : tc("save");
@@ -222,6 +237,22 @@ function AdminTaskDefaultRow({
       setError(resolveAdminTaskDefaultSaveError(err, tc("saveFailed")));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleClear() {
+    setClearError("");
+    setClearing(true);
+    try {
+      await clearAdminModelTaskDefault(taskType);
+      setClearConfirmOpen(false);
+      setSelectedPresetId(UNSELECTED_VALUE);
+      toast.success(t("clearDefaultSuccess"));
+      onSaved();
+    } catch (err) {
+      setClearError(resolveAdminTaskDefaultSaveError(err, t("clearDefaultFailed")));
+    } finally {
+      setClearing(false);
     }
   }
 
@@ -261,20 +292,42 @@ function AdminTaskDefaultRow({
             </SelectContent>
           </Select>
         </div>
-        <Button
-          size="sm"
-          onClick={handleSave}
-          disabled={saving || !dirty || selectedPresetId === UNSELECTED_VALUE}
-          aria-busy={saving ? "true" : undefined}
-          aria-live={saving ? "polite" : undefined}
-          aria-atomic={saving ? "true" : undefined}
-          aria-label={saveButtonLabel}
-          title={saveButtonLabel}
-          className="gap-1.5"
-        >
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
-          {saveButtonLabel}
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          <Button
+            size="sm"
+            onClick={handleSave}
+            disabled={saving || clearing || !dirty || selectedPresetId === UNSELECTED_VALUE}
+            aria-busy={saving ? "true" : undefined}
+            aria-live={saving ? "polite" : undefined}
+            aria-atomic={saving ? "true" : undefined}
+            aria-label={saveButtonLabel}
+            title={saveButtonLabel}
+            className="gap-1.5"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            {saveButtonLabel}
+          </Button>
+          {current?.is_configured ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setClearError("");
+                setClearConfirmOpen(true);
+              }}
+              disabled={saving || clearing}
+              className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              {clearing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {t("clearDefault")}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {presets.length === 0 && !presetsLoadFailed ? (
         <p className="mt-2 text-xs text-muted-foreground">{t("noMatchingPresets")}</p>
@@ -286,6 +339,43 @@ function AdminTaskDefaultRow({
           className="mt-2"
         />
       ) : null}
+      <AlertDialog
+        open={clearConfirmOpen}
+        onOpenChange={(open) => {
+          if (!clearing) {
+            setClearConfirmOpen(open);
+            if (!open) setClearError("");
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("clearDefault")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("clearDefaultConfirm", { task: label })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {clearError ? (
+            <AdminTaskDefaultInlineAlert
+              title={t("clearDefaultFailed")}
+              detail={clearError}
+            />
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clearing}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleClear();
+              }}
+              disabled={clearing}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {clearing ? tc("deleting") : t("clearDefault")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

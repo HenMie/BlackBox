@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   error: "",
   refresh: vi.fn(),
   save: vi.fn(),
+  clear: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-providers", () => ({
@@ -35,6 +36,7 @@ vi.mock("@/hooks/use-admin-model-task-defaults", () => ({
     refresh: mocks.refresh,
   }),
   saveAdminModelTaskDefault: (...args: unknown[]) => mocks.save(...args),
+  clearAdminModelTaskDefault: (...args: unknown[]) => mocks.clear(...args),
 }));
 
 function getTaskRow(label: string) {
@@ -80,6 +82,7 @@ describe("ModelTaskDefaultsSection", () => {
     mocks.defaults = [];
     mocks.refresh.mockReset();
     mocks.save.mockReset().mockResolvedValue(undefined);
+    mocks.clear.mockReset().mockResolvedValue(undefined);
     mocks.error = "";
   });
 
@@ -299,5 +302,91 @@ describe("ModelTaskDefaultsSection", () => {
     const alert = screen.getByRole("alert", { name: "defaultLoadFailed" });
     expect(alert).toHaveAccessibleDescription("admin preset registry unavailable");
     expect(screen.queryByText("noMatchingPresets")).not.toBeInTheDocument();
+  });
+
+  it("clears a configured task default via explicit button and confirmation dialog", async () => {
+    const user = userEvent.setup();
+    mocks.defaults = [
+      {
+        id: "default-chat",
+        task_type: "main_chat",
+        model_preset_id: "preset-chat",
+        preset_name: "Chat Default",
+        provider: "openai",
+        model_name: "gpt-5.6-terra",
+        preset_type: "text",
+        is_configured: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    render(
+      <ModelTaskDefaultsSection
+        presets={[textPreset("preset-chat", "Chat Default")]}
+        presetsVersion={0}
+      />,
+    );
+
+    const row = getTaskRow("taskTypes.main_chat");
+    await user.click(within(row).getByRole("button", { name: "clearDefault" }));
+    expect(mocks.clear).not.toHaveBeenCalled();
+
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: "clearDefault" }));
+
+    await waitFor(() => {
+      expect(mocks.clear).toHaveBeenCalledWith("main_chat");
+    });
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders clear-default failures inside the open confirmation dialog and clears on reopen", async () => {
+    const user = userEvent.setup();
+    mocks.clear.mockRejectedValueOnce(new Error("task default locked"));
+    mocks.defaults = [
+      {
+        id: "default-chat",
+        task_type: "main_chat",
+        model_preset_id: "preset-chat",
+        preset_name: "Chat Default",
+        provider: "openai",
+        model_name: "gpt-5.6-terra",
+        preset_type: "text",
+        is_configured: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    render(
+      <ModelTaskDefaultsSection
+        presets={[textPreset("preset-chat", "Chat Default")]}
+        presetsVersion={0}
+      />,
+    );
+
+    const row = getTaskRow("taskTypes.main_chat");
+    await user.click(within(row).getByRole("button", { name: "clearDefault" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: "clearDefault" }));
+
+    const alert = await within(confirmDialog).findByRole("alert", {
+      name: "clearDefaultFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("task default locked");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(within(row).queryByRole("alert", { name: "clearDefaultFailed" })).not.toBeInTheDocument();
+
+    // Closing and reopening clears the stale dialog error
+    await user.click(within(confirmDialog).getByRole("button", { name: "cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    await user.click(within(row).getByRole("button", { name: "clearDefault" }));
+    const reopenedDialog = await screen.findByRole("alertdialog");
+    expect(
+      within(reopenedDialog).queryByRole("alert", { name: "clearDefaultFailed" }),
+    ).not.toBeInTheDocument();
   });
 });

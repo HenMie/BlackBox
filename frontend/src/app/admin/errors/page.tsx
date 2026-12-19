@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import {
   AlertTriangle,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -11,6 +13,7 @@ import {
   Eye,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -45,6 +48,7 @@ import {
   useAdminErrorLogs,
   useAdminErrorLogDetail,
   useAdminErrorStats,
+  adminDeleteErrorLog,
   adminDeleteErrorLogs,
   adminCleanupErrorLogs,
   type ErrorLog,
@@ -81,6 +85,15 @@ const SOURCE_LABEL_KEYS: Record<string, string> = {
   frontend: "sourceFrontend",
 };
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parsePositivePageParam(raw: string | null): number {
+  if (!raw) return 1;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
+
 function clampRetentionDays(raw: string): number {
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed)) return 30;
@@ -88,19 +101,53 @@ function clampRetentionDays(raw: string): number {
 }
 
 export default function AdminErrorLogsPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-6xl px-4 py-6"><Skeleton className="h-64 w-full rounded-[1.75rem]" /></div>}>
+      <AdminErrorLogsPageInner />
+    </Suspense>
+  );
+}
+
+function AdminErrorLogsPageInner() {
   const locale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const t = useTranslations("admin");
   const tErr = useTranslations("admin.errorTable");
   const tCommon = useTranslations("common");
   const tPag = useTranslations("admin.pagination");
 
-  const [page, setPage] = useState(1);
-  const [levelFilter, setLevelFilter] = useState<string>("");
-  const [sourceFilter, setSourceFilter] = useState<string>("");
-  const [pathInput, setPathInput] = useState("");
-  const [pathFilter, setPathFilter] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const initialPage = parsePositivePageParam(searchParams.get("page"));
+  const initialLevel = searchParams.get("level") ?? "";
+  const initialSource = searchParams.get("source") ?? "";
+  const initialPath = searchParams.get("path") ?? "";
+  const initialQuery = searchParams.get("q") ?? "";
+  const initialUserId = searchParams.get("user_id") ?? "";
+  const initialRequestId = searchParams.get("request_id") ?? "";
+  const initialStatusCode = searchParams.get("status_code") ?? "";
+  const initialStartDate = searchParams.get("start_date") ?? "";
+  const initialEndDate = searchParams.get("end_date") ?? "";
+
+  const currentQs = searchParams.toString();
+  const [prevExternalQs, setPrevExternalQs] = useState(currentQs);
+  const [pendingReplaceQs, setPendingReplaceQs] = useState<string | null>(null);
+
+  const [page, setPage] = useState(initialPage);
+  const [levelFilter, setLevelFilter] = useState<string>(initialLevel);
+  const [sourceFilter, setSourceFilter] = useState<string>(initialSource);
+  const [pathInput, setPathInput] = useState(initialPath);
+  const [pathFilter, setPathFilter] = useState(initialPath.trim());
+  const [queryInput, setQueryInput] = useState(initialQuery);
+  const [queryFilter, setQueryFilter] = useState(initialQuery.trim());
+  const [userIdInput, setUserIdInput] = useState(initialUserId);
+  const [userIdFilter, setUserIdFilter] = useState(initialUserId.trim());
+  const [requestIdInput, setRequestIdInput] = useState(initialRequestId);
+  const [requestIdFilter, setRequestIdFilter] = useState(initialRequestId.trim());
+  const [statusCodeInput, setStatusCodeInput] = useState(initialStatusCode);
+  const [statusCodeFilter, setStatusCodeFilter] = useState(initialStatusCode.trim());
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [endDate, setEndDate] = useState(initialEndDate);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [cleanupDaysInput, setCleanupDaysInput] = useState("30");
@@ -108,18 +155,215 @@ export default function AdminErrorLogsPage() {
   const [cleaningUp, setCleaningUp] = useState(false);
   const [deleteSelectedOpen, setDeleteSelectedOpen] = useState(false);
   const [deletingSelected, setDeletingSelected] = useState(false);
+  const [deleteSingleOpen, setDeleteSingleOpen] = useState(false);
+  const [deletingSingle, setDeletingSingle] = useState(false);
+  const [copiedField, setCopiedField] = useState<"json" | "requestId" | "stack" | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const sessionGenerationRef = useRef(0);
 
+  if (currentQs !== prevExternalQs) {
+    setPrevExternalQs(currentQs);
+    if (currentQs === pendingReplaceQs) {
+      setPendingReplaceQs(null);
+    } else {
+      setPendingReplaceQs(null);
+      const nextPage = parsePositivePageParam(searchParams.get("page"));
+      const nextLevel = searchParams.get("level") ?? "";
+      const nextSource = searchParams.get("source") ?? "";
+      const nextPath = searchParams.get("path") ?? "";
+      const nextQuery = searchParams.get("q") ?? "";
+      const nextUserId = searchParams.get("user_id") ?? "";
+      const nextRequestId = searchParams.get("request_id") ?? "";
+      const nextStatusCode = searchParams.get("status_code") ?? "";
+      const nextStartDate = searchParams.get("start_date") ?? "";
+      const nextEndDate = searchParams.get("end_date") ?? "";
+      setPage(nextPage);
+      setLevelFilter(nextLevel);
+      setSourceFilter(nextSource);
+      setPathInput(nextPath);
+      setPathFilter(nextPath.trim());
+      setQueryInput(nextQuery);
+      setQueryFilter(nextQuery.trim());
+      setUserIdInput(nextUserId);
+      setUserIdFilter(nextUserId.trim());
+      setRequestIdInput(nextRequestId);
+      setRequestIdFilter(nextRequestId.trim());
+      setStatusCodeInput(nextStatusCode);
+      setStatusCodeFilter(nextStatusCode.trim());
+      setStartDate(nextStartDate);
+      setEndDate(nextEndDate);
+    }
+  }
+
+  const latestFiltersRef = useRef({
+    level: levelFilter,
+    source: sourceFilter,
+    path: pathFilter,
+    q: queryFilter,
+    userId: userIdFilter,
+    requestId: requestIdFilter,
+    statusCode: statusCodeFilter,
+    startDate,
+    endDate,
+    page,
+  });
+
   useEffect(() => {
+    latestFiltersRef.current = {
+      level: levelFilter,
+      source: sourceFilter,
+      path: pathFilter,
+      q: queryFilter,
+      userId: userIdFilter,
+      requestId: requestIdFilter,
+      statusCode: statusCodeFilter,
+      startDate,
+      endDate,
+      page,
+    };
+  }, [
+    levelFilter,
+    sourceFilter,
+    pathFilter,
+    queryFilter,
+    userIdFilter,
+    requestIdFilter,
+    statusCodeFilter,
+    startDate,
+    endDate,
+    page,
+  ]);
+
+  const replaceErrorsQuery = useCallback(
+    (
+      overrides: Partial<{
+        level: string;
+        source: string;
+        path: string;
+        q: string;
+        userId: string;
+        requestId: string;
+        statusCode: string;
+        startDate: string;
+        endDate: string;
+        page: number;
+      }>,
+    ) => {
+      const nextFilters = { ...latestFiltersRef.current, ...overrides };
+      latestFiltersRef.current = nextFilters;
+      const next = new URLSearchParams();
+      if (nextFilters.level) next.set("level", nextFilters.level);
+      if (nextFilters.source) next.set("source", nextFilters.source);
+      if (nextFilters.path) next.set("path", nextFilters.path);
+      if (nextFilters.q) next.set("q", nextFilters.q);
+      if (nextFilters.userId) next.set("user_id", nextFilters.userId);
+      if (nextFilters.requestId) next.set("request_id", nextFilters.requestId);
+      if (nextFilters.statusCode) next.set("status_code", nextFilters.statusCode);
+      if (nextFilters.startDate) next.set("start_date", nextFilters.startDate);
+      if (nextFilters.endDate) next.set("end_date", nextFilters.endDate);
+      if (nextFilters.page > 1) next.set("page", String(nextFilters.page));
+      const nextQs = next.toString();
+      setPendingReplaceQs(nextQs);
+      router.replace(nextQs ? `${pathname}?${nextQs}` : pathname, { scroll: false });
+    },
+    [pathname, router],
+  );
+
+  const clearCopiedTimer = () => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearCopiedTimer();
+    };
+  }, []);
+
+  const trimmedUserIdInput = userIdInput.trim();
+  const userIdInvalid = trimmedUserIdInput.length > 0 && !UUID_PATTERN.test(trimmedUserIdInput);
+  const trimmedStatusCodeInput = statusCodeInput.trim();
+  const statusCodeInvalid =
+    trimmedStatusCodeInput.length > 0 &&
+    (!/^\d{3}$/.test(trimmedStatusCodeInput) ||
+      Number.parseInt(trimmedStatusCodeInput, 10) < 100 ||
+      Number.parseInt(trimmedStatusCodeInput, 10) > 599);
+
+  useEffect(() => {
+    const trimmed = pathInput.trim();
     const timer = window.setTimeout(() => {
-      setPathFilter(pathInput.trim());
+      if (trimmed === latestFiltersRef.current.path) return;
+      setPathFilter(trimmed);
+      replaceErrorsQuery({ path: trimmed, page: 1 });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [pathInput]);
+  }, [pathInput, replaceErrorsQuery]);
+
+  useEffect(() => {
+    const trimmed = queryInput.trim();
+    const timer = window.setTimeout(() => {
+      if (trimmed === latestFiltersRef.current.q) return;
+      setQueryFilter(trimmed);
+      replaceErrorsQuery({ q: trimmed, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [queryInput, replaceErrorsQuery]);
+
+  useEffect(() => {
+    const trimmed = userIdInput.trim();
+    if (trimmed.length > 0 && !UUID_PATTERN.test(trimmed)) return;
+    const timer = window.setTimeout(() => {
+      if (trimmed === latestFiltersRef.current.userId) return;
+      setUserIdFilter(trimmed);
+      replaceErrorsQuery({ userId: trimmed, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [userIdInput, replaceErrorsQuery]);
+
+  useEffect(() => {
+    const trimmed = requestIdInput.trim();
+    const timer = window.setTimeout(() => {
+      if (trimmed === latestFiltersRef.current.requestId) return;
+      setRequestIdFilter(trimmed);
+      replaceErrorsQuery({ requestId: trimmed, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [requestIdInput, replaceErrorsQuery]);
+
+  useEffect(() => {
+    const trimmed = statusCodeInput.trim();
+    if (
+      trimmed.length > 0 &&
+      (!/^\d{3}$/.test(trimmed) ||
+        Number.parseInt(trimmed, 10) < 100 ||
+        Number.parseInt(trimmed, 10) > 599)
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (trimmed === latestFiltersRef.current.statusCode) return;
+      setStatusCodeFilter(trimmed);
+      replaceErrorsQuery({ statusCode: trimmed, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [statusCodeInput, replaceErrorsQuery]);
 
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [page, levelFilter, sourceFilter, pathFilter, startDate, endDate]);
+  }, [
+    page,
+    levelFilter,
+    sourceFilter,
+    pathFilter,
+    queryFilter,
+    userIdFilter,
+    requestIdFilter,
+    statusCodeFilter,
+    startDate,
+    endDate,
+  ]);
 
   const formatLevelLabel = (level: string) => {
     const key = LEVEL_LABEL_KEYS[level];
@@ -144,6 +388,10 @@ export default function AdminErrorLogsPage() {
     level: levelFilter || undefined,
     source: sourceFilter || undefined,
     path: pathFilter || undefined,
+    user_id: userIdFilter || undefined,
+    request_id: requestIdFilter || undefined,
+    status_code: statusCodeFilter || undefined,
+    q: queryFilter || undefined,
     start_date: startDate || undefined,
     end_date: endDate || undefined,
   });
@@ -172,6 +420,14 @@ export default function AdminErrorLogsPage() {
         setSourceFilter("");
         setPathInput("");
         setPathFilter("");
+        setQueryInput("");
+        setQueryFilter("");
+        setUserIdInput("");
+        setUserIdFilter("");
+        setRequestIdInput("");
+        setRequestIdFilter("");
+        setStatusCodeInput("");
+        setStatusCodeFilter("");
         setStartDate("");
         setEndDate("");
         setSelectedId(null);
@@ -181,8 +437,23 @@ export default function AdminErrorLogsPage() {
         setCleaningUp(false);
         setDeleteSelectedOpen(false);
         setDeletingSelected(false);
+        setDeleteSingleOpen(false);
+        setDeletingSingle(false);
+        setCopiedField(null);
       }),
     [],
+  );
+
+  const hasActiveFilters = Boolean(
+    levelFilter ||
+      sourceFilter ||
+      pathInput.trim() ||
+      queryInput.trim() ||
+      userIdInput.trim() ||
+      requestIdInput.trim() ||
+      statusCodeInput.trim() ||
+      startDate ||
+      endDate,
   );
 
   const toggleSelect = (id: string) => {
@@ -243,12 +514,40 @@ export default function AdminErrorLogsPage() {
     }
   };
 
-  const handleCopyStackTrace = async (stack: string) => {
+  const handleCopyText = async (value: string, field: "json" | "requestId" | "stack") => {
     try {
-      await navigator.clipboard.writeText(stack);
+      await navigator.clipboard.writeText(value);
+      clearCopiedTimer();
+      setCopiedField(field);
       toast.success(tCommon("copied"));
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedField((current) => (current === field ? null : current));
+      }, 2000);
     } catch {
       toast.error(tCommon("copyFailed"));
+    }
+  };
+
+  const handleDeleteSingle = async () => {
+    if (!detail || deletingSingle) return;
+    const sessionGeneration = sessionGenerationRef.current;
+    setDeletingSingle(true);
+    try {
+      await adminDeleteErrorLog(detail.id);
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+      toast.success(tErr("deletedSingle"));
+      setDeleteSingleOpen(false);
+      setSelectedId(null);
+      void refetch();
+      void refetchStats();
+    } catch (error) {
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+      toast.error(resolveAdminErrorActionError(error, tCommon("deleteFailed")));
+    } finally {
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setDeletingSingle(false);
+      }
     }
   };
 
@@ -362,8 +661,10 @@ export default function AdminErrorLogsPage() {
           <Select
             value={levelFilter || "all"}
             onValueChange={(v) => {
-              setLevelFilter(v === "all" ? "" : v);
+              const nextLevel = v === "all" ? "" : v;
+              setLevelFilter(nextLevel);
               setPage(1);
+              replaceErrorsQuery({ level: nextLevel, page: 1 });
             }}
           >
             <SelectTrigger className="w-[150px]" aria-label={tErr("allLevels")}>
@@ -381,8 +682,10 @@ export default function AdminErrorLogsPage() {
           <Select
             value={sourceFilter || "all"}
             onValueChange={(v) => {
-              setSourceFilter(v === "all" ? "" : v);
+              const nextSource = v === "all" ? "" : v;
+              setSourceFilter(nextSource);
               setPage(1);
+              replaceErrorsQuery({ source: nextSource, page: 1 });
             }}
           >
             <SelectTrigger className="w-[150px]" aria-label={tErr("allSources")}>
@@ -398,6 +701,16 @@ export default function AdminErrorLogsPage() {
             </SelectContent>
           </Select>
           <Input
+            placeholder={tErr("searchQuery")}
+            value={queryInput}
+            onChange={(e) => {
+              setQueryInput(e.target.value);
+              setPage(1);
+            }}
+            aria-label={tErr("searchQuery")}
+            className="w-[200px]"
+          />
+          <Input
             placeholder={tErr("path")}
             value={pathInput}
             onChange={(e) => {
@@ -405,15 +718,54 @@ export default function AdminErrorLogsPage() {
               setPage(1);
             }}
             aria-label={tErr("path")}
-            className="w-[200px]"
+            className="w-[180px]"
+          />
+          <Input
+            placeholder={tErr("userIdFilter")}
+            value={userIdInput}
+            onChange={(e) => {
+              setUserIdInput(e.target.value);
+              setPage(1);
+            }}
+            aria-label={tErr("userIdFilter")}
+            aria-invalid={userIdInvalid ? "true" : undefined}
+            aria-describedby={userIdInvalid ? "error-logs-user-id-error" : undefined}
+            className="w-[210px] font-mono text-xs"
+          />
+          <Input
+            placeholder={tErr("requestIdFilter")}
+            value={requestIdInput}
+            onChange={(e) => {
+              setRequestIdInput(e.target.value);
+              setPage(1);
+            }}
+            aria-label={tErr("requestIdFilter")}
+            className="w-[170px] font-mono text-xs"
+          />
+          <Input
+            type="number"
+            min={100}
+            max={599}
+            placeholder={tErr("statusCodeFilter")}
+            value={statusCodeInput}
+            onChange={(e) => {
+              setStatusCodeInput(e.target.value);
+              setPage(1);
+            }}
+            aria-label={tErr("statusCodeFilter")}
+            aria-invalid={statusCodeInvalid ? "true" : undefined}
+            aria-describedby={statusCodeInvalid ? "error-logs-status-code-error" : undefined}
+            className="w-[120px] tabular-nums"
           />
           <Input
             type="date"
             value={startDate}
             max={endDate || undefined}
             onChange={(e) => {
-              setStartDate(e.target.value);
+              const nextStart = e.target.value;
+              setStartDate(nextStart);
               setPage(1);
+              replaceErrorsQuery({ startDate: nextStart, page: 1 });
             }}
             aria-label={tErr("startDate")}
             aria-invalid={dateRangeInvalid ? "true" : undefined}
@@ -428,8 +780,10 @@ export default function AdminErrorLogsPage() {
             value={endDate}
             min={startDate || undefined}
             onChange={(e) => {
-              setEndDate(e.target.value);
+              const nextEnd = e.target.value;
+              setEndDate(nextEnd);
               setPage(1);
+              replaceErrorsQuery({ endDate: nextEnd, page: 1 });
             }}
             aria-label={tErr("endDate")}
             aria-invalid={dateRangeInvalid ? "true" : undefined}
@@ -439,7 +793,57 @@ export default function AdminErrorLogsPage() {
             title={tErr("endDate")}
             className="w-[150px]"
           />
+          {hasActiveFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                setLevelFilter("");
+                setSourceFilter("");
+                setPathInput("");
+                setPathFilter("");
+                setQueryInput("");
+                setQueryFilter("");
+                setUserIdInput("");
+                setUserIdFilter("");
+                setRequestIdInput("");
+                setRequestIdFilter("");
+                setStatusCodeInput("");
+                setStatusCodeFilter("");
+                setStartDate("");
+                setEndDate("");
+                setPage(1);
+                replaceErrorsQuery({
+                  level: "",
+                  source: "",
+                  path: "",
+                  q: "",
+                  userId: "",
+                  requestId: "",
+                  statusCode: "",
+                  startDate: "",
+                  endDate: "",
+                  page: 1,
+                });
+              }}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+              {tErr("clearFilters")}
+            </Button>
+          ) : null}
         </div>
+        {userIdInvalid ? (
+          <p id="error-logs-user-id-error" role="alert" className="mt-2 text-xs text-destructive">
+            {tErr("invalidUserId")}
+          </p>
+        ) : null}
+        {statusCodeInvalid ? (
+          <p id="error-logs-status-code-error" role="alert" className="mt-2 text-xs text-destructive">
+            {tErr("invalidStatusCode")}
+          </p>
+        ) : null}
         {dateRangeInvalid ? (
           <p
             id="error-logs-date-range-error"
@@ -663,7 +1067,11 @@ export default function AdminErrorLogsPage() {
                       aria-label={tPag("prev")}
                       title={tPag("prev")}
                       disabled={page <= 1}
-                      onClick={() => setPage(page - 1)}
+                      onClick={() => {
+                        const nextPage = page - 1;
+                        setPage(nextPage);
+                        replaceErrorsQuery({ page: nextPage });
+                      }}
                     >
                       <ChevronLeft className="size-4" aria-hidden="true" />
                     </Button>
@@ -674,7 +1082,11 @@ export default function AdminErrorLogsPage() {
                       aria-label={tPag("next")}
                       title={tPag("next")}
                       disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
+                      onClick={() => {
+                        const nextPage = page + 1;
+                        setPage(nextPage);
+                        replaceErrorsQuery({ page: nextPage });
+                      }}
                     >
                       <ChevronRight className="size-4" aria-hidden="true" />
                     </Button>
@@ -688,9 +1100,15 @@ export default function AdminErrorLogsPage() {
 
       <Dialog
         open={!!selectedId}
-        onOpenChange={(open) => !open && setSelectedId(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            clearCopiedTimer();
+            setSelectedId(null);
+            setCopiedField(null);
+          }
+        }}
       >
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{tErr("detail")}</DialogTitle>
             <DialogDescription>
@@ -708,6 +1126,58 @@ export default function AdminErrorLogsPage() {
             </div>
           ) : detail ? (
             <div className="space-y-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    onClick={() =>
+                      void handleCopyText(JSON.stringify(detail, null, 2), "json")
+                    }
+                  >
+                    {copiedField === "json" ? (
+                      <Check className="size-3.5 text-moss" aria-hidden="true" />
+                    ) : (
+                      <Copy className="size-3.5" aria-hidden="true" />
+                    )}
+                    {copiedField === "json" ? tCommon("copied") : tErr("copyJson")}
+                  </Button>
+                  {detail.request_id ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() =>
+                        void handleCopyText(detail.request_id ?? "", "requestId")
+                      }
+                    >
+                      {copiedField === "requestId" ? (
+                        <Check className="size-3.5 text-moss" aria-hidden="true" />
+                      ) : (
+                        <Copy className="size-3.5" aria-hidden="true" />
+                      )}
+                      {copiedField === "requestId"
+                        ? tCommon("copied")
+                        : tErr("copyRequestId")}
+                    </Button>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 gap-1.5 border-destructive/30 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  onClick={() => setDeleteSingleOpen(true)}
+                  disabled={deletingSingle}
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  {tErr("deleteSingle")}
+                </Button>
+              </div>
+
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground">{tErr("message")}</p>
                 <p className="break-words font-medium">{detail.message}</p>
@@ -792,11 +1262,15 @@ export default function AdminErrorLogsPage() {
                       size="sm"
                       className="h-7 gap-1 px-2 text-xs"
                       onClick={() =>
-                        void handleCopyStackTrace(detail.stack_trace ?? "")
+                        void handleCopyText(detail.stack_trace ?? "", "stack")
                       }
                     >
-                      <Copy className="size-3.5" aria-hidden="true" />
-                      {tCommon("copy")}
+                      {copiedField === "stack" ? (
+                        <Check className="size-3.5 text-moss" aria-hidden="true" />
+                      ) : (
+                        <Copy className="size-3.5" aria-hidden="true" />
+                      )}
+                      {copiedField === "stack" ? tCommon("copied") : tCommon("copy")}
                     </Button>
                   </div>
                   <pre className="max-h-72 overflow-auto rounded-[1rem] bg-paper-muted/50 p-3 text-xs leading-6">
@@ -813,10 +1287,48 @@ export default function AdminErrorLogsPage() {
                   </pre>
                 </div>
               ) : null}
+
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">{tErr("rawJson")}</p>
+                <pre className="max-h-60 overflow-auto rounded-[1rem] bg-paper-muted/40 p-3 font-mono text-xs leading-6 text-muted-foreground">
+                  {JSON.stringify(detail, null, 2)}
+                </pre>
+              </div>
             </div>
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={deleteSingleOpen}
+        onOpenChange={(open) => {
+          if (!deletingSingle) setDeleteSingleOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tErr("deleteSingle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tErr("deleteSingleConfirm")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingSingle}>
+              {tCommon("cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDeleteSingle();
+              }}
+              disabled={deletingSingle}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingSingle ? tCommon("deleting") : tCommon("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={deleteSelectedOpen}

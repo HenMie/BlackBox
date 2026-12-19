@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
+  Ban,
   Check,
   Copy,
   Eye,
@@ -59,7 +61,11 @@ import {
   decryptAdminModelProviderKey,
   deleteAdminModelEntry,
   deleteAdminModelProvider,
+  fetchAdminModelPresetImpact,
+  fetchAdminModelProviderImpact,
   type ModelEntry,
+  type ModelReferenceImpact,
+  type ProviderConfig,
   type ProviderConfigUpdate,
   updateAdminModelEntry,
   updateAdminModelProvider,
@@ -109,7 +115,10 @@ type ModelForm = {
   max_output_tokens: string;
   is_enabled: boolean;
   temperature: boolean;
+  topP: boolean;
+  thinking: boolean;
   reasoning: boolean;
+  reasoningEfforts: string;
   topK: string;
   reasoningBudget: string;
   parallelToolCalls: boolean;
@@ -128,7 +137,10 @@ const EMPTY_MODEL: ModelForm = {
   max_output_tokens: "65535",
   is_enabled: true,
   temperature: true,
+  topP: false,
+  thinking: false,
   reasoning: false,
+  reasoningEfforts: "",
   topK: "",
   reasoningBudget: "",
   parallelToolCalls: false,
@@ -141,6 +153,11 @@ const EMPTY_MODEL: ModelForm = {
 };
 
 function modelFormFromEntry(entry: ModelEntry): ModelForm {
+  const efforts = Array.isArray(entry.capabilities.reasoning_efforts)
+    ? entry.capabilities.reasoning_efforts
+        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .join(", ")
+    : "";
   return {
     name: entry.name,
     model_id: entry.model_name,
@@ -148,7 +165,10 @@ function modelFormFromEntry(entry: ModelEntry): ModelForm {
     max_output_tokens: String(entry.max_output_tokens),
     is_enabled: entry.is_enabled,
     temperature: entry.capabilities.temperature !== false,
+    topP: entry.capabilities.top_p === true,
+    thinking: entry.capabilities.thinking === true,
     reasoning: entry.capabilities.reasoning === true,
+    reasoningEfforts: efforts,
     topK:
       typeof entry.capabilities.top_k === "number"
         ? String(entry.capabilities.top_k)
@@ -177,6 +197,79 @@ function modelFormFromEntry(entry: ModelEntry): ModelForm {
     output_price_per_million: String(entry.output_price_per_million),
   };
 }
+
+function getProviderStatusKind(
+  provider: ProviderConfig,
+  failedValidationIds: ReadonlySet<string>,
+): "disabled" | "valid" | "invalid" | "unverified" {
+  if (!provider.is_enabled) return "disabled";
+  if (provider.is_valid) return "valid";
+  if (failedValidationIds.has(provider.id)) return "invalid";
+  return "unverified";
+}
+
+function ProviderStatusBadge({
+  provider,
+  failedValidationIds,
+  compact = false,
+}: {
+  provider: ProviderConfig;
+  failedValidationIds: ReadonlySet<string>;
+  compact?: boolean;
+}) {
+  const t = useTranslations("admin.modelProviders");
+  const kind = getProviderStatusKind(provider, failedValidationIds);
+  const className =
+    kind === "valid"
+      ? "gap-1 border-moss/35 bg-moss/10 text-foreground"
+      : kind === "invalid"
+        ? "gap-1 border-destructive/30 bg-destructive/10 text-destructive"
+        : kind === "disabled"
+          ? "gap-1 border-paper-border/70 bg-paper-muted/70 text-muted-foreground"
+          : "gap-1 border-primary/25 bg-gold-soft/50 text-foreground";
+  return (
+    <Badge
+      variant="outline"
+      className={`${className} ${compact ? "shrink-0 px-2 py-0.5 text-[11px]" : ""}`}
+    >
+      {kind === "valid" ? (
+        <Check className="size-3 shrink-0 text-moss" aria-hidden="true" />
+      ) : kind === "invalid" ? (
+        <XCircle className="size-3 shrink-0" aria-hidden="true" />
+      ) : kind === "disabled" ? (
+        <Ban className="size-3 shrink-0" aria-hidden="true" />
+      ) : (
+        <AlertTriangle className="size-3 shrink-0 text-primary" aria-hidden="true" />
+      )}
+      {kind === "valid"
+        ? t("valid")
+        : kind === "invalid"
+          ? t("statusInvalid")
+          : kind === "disabled"
+            ? t("statusDisabled")
+            : t("unverified")}
+    </Badge>
+  );
+}
+
+function modelCapabilityBadges(capabilities: Record<string, unknown>): string[] {
+  const tags: string[] = [];
+  if (capabilities.top_p === true) tags.push("top_p");
+  if (typeof capabilities.top_k === "number") tags.push(`top_k:${capabilities.top_k}`);
+  if (capabilities.thinking === true) tags.push("thinking");
+  if (capabilities.reasoning === true) tags.push("reasoning");
+  if (Array.isArray(capabilities.reasoning_efforts) && capabilities.reasoning_efforts.length > 0) {
+    tags.push(`efforts:${capabilities.reasoning_efforts.join("/")}`);
+  }
+  if (typeof capabilities.response_format === "string" && capabilities.response_format.trim()) {
+    tags.push(capabilities.response_format.trim());
+  }
+  if (capabilities.parallel_tool_calls === true) tags.push("parallel_tool_calls");
+  return tags;
+}
+
+const CATALOG_VISIBLE_LIMIT = 40;
+const CATALOG_FETCH_LIMIT = 100;
 
 function numeric(value: string, fallback = 0) {
   const parsed = Number(value);
@@ -239,6 +332,12 @@ export default function ModelProvidersWorkspace() {
   const [deletingModel, setDeletingModel] = useState(false);
   const [pendingDelete, setPendingDelete] =
     useState<PendingDeleteTarget | null>(null);
+  const [deleteImpact, setDeleteImpact] = useState<ModelReferenceImpact | null>(null);
+  const [deleteImpactLoading, setDeleteImpactLoading] = useState(false);
+  const [deleteImpactError, setDeleteImpactError] = useState(false);
+  const [failedValidationIds, setFailedValidationIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [savingModel, setSavingModel] = useState(false);
   const [importingModelKeys, setImportingModelKeys] = useState<Set<string>>(
     () => new Set(),
@@ -246,6 +345,8 @@ export default function ModelProvidersWorkspace() {
   const [providerFormError, setProviderFormError] = useState("");
   const [createProviderError, setCreateProviderError] = useState("");
   const [maxOutputTokensError, setMaxOutputTokensError] = useState("");
+  const [topKError, setTopKError] = useState("");
+  const [reasoningBudgetError, setReasoningBudgetError] = useState("");
   const [extensionsError, setExtensionsError] = useState("");
   const [providerForm, setProviderForm] = useState<ProviderForm>(
     DEFAULT_PROVIDER_FORM,
@@ -258,6 +359,7 @@ export default function ModelProvidersWorkspace() {
   const sessionGenerationRef = useRef(0);
   const selectedProviderIdRef = useRef<string | null>(null);
   const decryptRequestRef = useRef(0);
+  const impactRequestRef = useRef(0);
   const importingModelKeysRef = useRef<Set<string>>(new Set());
 
   const selectedProvider =
@@ -296,6 +398,7 @@ export default function ModelProvidersWorkspace() {
       registerSessionReset(() => {
         sessionGenerationRef.current += 1;
         decryptRequestRef.current += 1;
+        impactRequestRef.current += 1;
         selectedProviderIdRef.current = null;
         importingModelKeysRef.current.clear();
         setPresetsRevision(0);
@@ -316,11 +419,17 @@ export default function ModelProvidersWorkspace() {
         setDeletingProvider(false);
         setDeletingModel(false);
         setPendingDelete(null);
+        setDeleteImpact(null);
+        setDeleteImpactLoading(false);
+        setDeleteImpactError(false);
+        setFailedValidationIds(new Set());
         setSavingModel(false);
         setImportingModelKeys(new Set());
         setProviderFormError("");
         setCreateProviderError("");
         setMaxOutputTokensError("");
+        setTopKError("");
+        setReasoningBudgetError("");
         setExtensionsError("");
         setProviderForm(DEFAULT_PROVIDER_FORM);
         setCreateProviderForm(DEFAULT_PROVIDER_FORM);
@@ -377,17 +486,31 @@ export default function ModelProvidersWorkspace() {
       ),
     [entries.models, modelQuery],
   );
-  const visibleCatalogModels = useMemo(
+  const filteredCatalogModels = useMemo(
     () =>
-      catalog.models
-        .filter((model) =>
-          `${model.provider_name} ${model.name} ${model.model_id}`
-            .toLowerCase()
-            .includes(catalogQuery.trim().toLowerCase()),
-        )
-        .slice(0, 40),
+      catalog.models.filter((model) =>
+        `${model.provider_name} ${model.name} ${model.model_id}`
+          .toLowerCase()
+          .includes(catalogQuery.trim().toLowerCase()),
+      ),
     [catalog.models, catalogQuery],
   );
+  const visibleCatalogModels = useMemo(
+    () => filteredCatalogModels.slice(0, CATALOG_VISIBLE_LIMIT),
+    [filteredCatalogModels],
+  );
+  const catalogTruncated =
+    filteredCatalogModels.length > CATALOG_VISIBLE_LIMIT ||
+    catalog.models.length >= CATALOG_FETCH_LIMIT;
+  const importedCatalogKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const model of entries.models) {
+      if (model.catalog_provider_id && model.catalog_model_id) {
+        keys.add(`${model.catalog_provider_id}:${model.catalog_model_id}`);
+      }
+    }
+    return keys;
+  }, [entries.models]);
 
   async function saveProvider(mode: "create" | "update") {
     const form = mode === "create" ? createProviderForm : providerForm;
@@ -455,6 +578,12 @@ export default function ModelProvidersWorkspace() {
         setProviderDialogOpen(false);
         setCreateProviderForm(DEFAULT_PROVIDER_FORM);
       } else {
+        setFailedValidationIds((current) => {
+          if (!selectedProvider || !current.has(selectedProvider.id)) return current;
+          const nextSet = new Set(current);
+          nextSet.delete(selectedProvider.id);
+          return nextSet;
+        });
         setProviderForm((current) => ({ ...current, api_key: "" }));
         if (trimmedApiKey) {
           decryptRequestRef.current += 1;
@@ -475,11 +604,18 @@ export default function ModelProvidersWorkspace() {
 
   async function validateProvider() {
     if (!selectedProvider) return;
+    const providerId = selectedProvider.id;
     const sessionGeneration = sessionGenerationRef.current;
     setValidatingProvider(true);
     try {
-      const result = await validateAdminModelProvider(selectedProvider.id);
+      const result = await validateAdminModelProvider(providerId);
       if (sessionGeneration !== sessionGenerationRef.current) return;
+      setFailedValidationIds((current) => {
+        const next = new Set(current);
+        if (result.is_valid) next.delete(providerId);
+        else next.add(providerId);
+        return next;
+      });
       toast[result.is_valid ? "success" : "error"](result.message);
       await refreshProviders();
       await entries.refresh();
@@ -540,23 +676,63 @@ export default function ModelProvidersWorkspace() {
     }
   }
 
+  async function loadDeleteImpact(target: PendingDeleteTarget) {
+    const requestId = ++impactRequestRef.current;
+    const sessionGeneration = sessionGenerationRef.current;
+    setDeleteImpact(null);
+    setDeleteImpactError(false);
+    setDeleteImpactLoading(true);
+    try {
+      const impact =
+        target.kind === "provider"
+          ? await fetchAdminModelProviderImpact(target.id)
+          : await fetchAdminModelPresetImpact(target.id);
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        impactRequestRef.current !== requestId
+      ) {
+        return;
+      }
+      setDeleteImpact(impact);
+    } catch {
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        impactRequestRef.current !== requestId
+      ) {
+        return;
+      }
+      setDeleteImpactError(true);
+    } finally {
+      if (
+        sessionGeneration === sessionGenerationRef.current &&
+        impactRequestRef.current === requestId
+      ) {
+        setDeleteImpactLoading(false);
+      }
+    }
+  }
+
   function requestDeleteProvider() {
     if (!selectedProvider) return;
-    setPendingDelete({
+    const target: PendingDeleteTarget = {
       kind: "provider",
       id: selectedProvider.id,
       name: selectedProvider.display_name,
-    });
+    };
+    setPendingDelete(target);
+    void loadDeleteImpact(target);
   }
 
   function requestDeleteModel(model: ModelEntry) {
     if (!selectedProvider) return;
-    setPendingDelete({
+    const target: PendingDeleteTarget = {
       kind: "model",
       providerId: selectedProvider.id,
       id: model.id,
       name: model.name,
-    });
+    };
+    setPendingDelete(target);
+    void loadDeleteImpact(target);
   }
 
   async function confirmDelete() {
@@ -570,7 +746,11 @@ export default function ModelProvidersWorkspace() {
         await refreshProviders();
         await syncPresets();
         if (sessionGeneration !== sessionGenerationRef.current) return;
+        impactRequestRef.current += 1;
         setPendingDelete(null);
+        setDeleteImpact(null);
+        setDeleteImpactError(false);
+        setDeleteImpactLoading(false);
         toast.success(t("deleted"));
       } catch (cause) {
         if (sessionGeneration !== sessionGenerationRef.current) return;
@@ -591,7 +771,11 @@ export default function ModelProvidersWorkspace() {
       await refreshProviders();
       await syncPresets();
       if (sessionGeneration !== sessionGenerationRef.current) return;
+      impactRequestRef.current += 1;
       setPendingDelete(null);
+      setDeleteImpact(null);
+      setDeleteImpactError(false);
+      setDeleteImpactLoading(false);
       toast.success(t("modelDeleted"));
     } catch (cause) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
@@ -609,6 +793,8 @@ export default function ModelProvidersWorkspace() {
     setEditingModel(model ?? null);
     setModelForm(model ? modelFormFromEntry(model) : EMPTY_MODEL);
     setMaxOutputTokensError("");
+    setTopKError("");
+    setReasoningBudgetError("");
     setExtensionsError("");
     setModelDialogOpen(true);
   }
@@ -621,6 +807,8 @@ export default function ModelProvidersWorkspace() {
     )
       return;
     setMaxOutputTokensError("");
+    setTopKError("");
+    setReasoningBudgetError("");
     setExtensionsError("");
     const sessionGeneration = sessionGenerationRef.current;
     setSavingModel(true);
@@ -660,17 +848,38 @@ export default function ModelProvidersWorkspace() {
       const topKValue = modelForm.topK.trim();
       const reasoningBudgetValue = modelForm.reasoningBudget.trim();
       const responseFormatValue = modelForm.responseFormat.trim();
+      const reasoningEffortsList = modelForm.reasoningEfforts
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
 
       const capabilities: Record<string, unknown> = {
         ...editingModel?.capabilities,
         temperature: modelForm.temperature,
+        top_p: modelForm.topP,
+        thinking: modelForm.thinking,
         reasoning: modelForm.reasoning,
         parallel_tool_calls: modelForm.parallelToolCalls,
         provider_extensions: providerExtensions as Record<string, unknown>,
       };
 
+      if (reasoningEffortsList.length > 0) {
+        capabilities.reasoning_efforts = reasoningEffortsList;
+      } else if (editingModel) {
+        capabilities.reasoning_efforts = null;
+      } else {
+        delete capabilities.reasoning_efforts;
+      }
+
       if (topKValue) {
-        capabilities.top_k = numeric(topKValue);
+        const parsedTopK = parsePositiveIntegerInput(topKValue, 1);
+        if (parsedTopK === null) {
+          const message = t("invalidTopK");
+          setTopKError(message);
+          toast.error(message);
+          return;
+        }
+        capabilities.top_k = parsedTopK;
       } else if (editingModel) {
         capabilities.top_k = null;
       } else {
@@ -678,7 +887,17 @@ export default function ModelProvidersWorkspace() {
       }
 
       if (reasoningBudgetValue) {
-        capabilities.reasoning_budget = numeric(reasoningBudgetValue);
+        const parsedReasoningBudget = parsePositiveIntegerInput(
+          reasoningBudgetValue,
+          1,
+        );
+        if (parsedReasoningBudget === null) {
+          const message = t("invalidReasoningBudget");
+          setReasoningBudgetError(message);
+          toast.error(message);
+          return;
+        }
+        capabilities.reasoning_budget = parsedReasoningBudget;
       } else if (editingModel) {
         capabilities.reasoning_budget = null;
       } else {
@@ -882,7 +1101,7 @@ export default function ModelProvidersWorkspace() {
                     setProviderSecretVisible(false);
                     setSelectedId(provider.id);
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-3 text-left transition-colors ${provider.id === selectedId ? "bg-gold-soft/70 text-foreground" : "text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"}`}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-3 text-left transition-colors ${provider.id === selectedId ? "bg-gold-soft/70 text-foreground" : "text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"}`}
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">
@@ -893,11 +1112,10 @@ export default function ModelProvidersWorkspace() {
                       {t("modelCount", { count: provider.model_count })}
                     </span>
                   </span>
-                  <span
-                    className={`size-2 shrink-0 rounded-full ${provider.is_valid ? "bg-moss" : "bg-muted-foreground/40"}`}
-                    aria-label={
-                      provider.is_valid ? t("valid") : t("unverified")
-                    }
+                  <ProviderStatusBadge
+                    provider={provider}
+                    failedValidationIds={failedValidationIds}
+                    compact
                   />
                 </button>
               ))
@@ -920,19 +1138,12 @@ export default function ModelProvidersWorkspace() {
             <CardHeader className="border-b border-paper-border/35 pb-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <CardTitle className="flex items-center gap-2 text-lg">
+                  <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
                     {selectedProvider.display_name}
-                    {selectedProvider.is_valid ? (
-                      <Badge variant="outline">
-                        <Check className="mr-1 size-3.5" aria-hidden="true" />
-                        {t("valid")}
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary">
-                        <XCircle className="mr-1 size-3.5" aria-hidden="true" />
-                        {t("unverified")}
-                      </Badge>
-                    )}
+                    <ProviderStatusBadge
+                      provider={selectedProvider}
+                      failedValidationIds={failedValidationIds}
+                    />
                   </CardTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {selectedProvider.provider_key} ·{" "}
@@ -1218,6 +1429,18 @@ export default function ModelProvidersWorkspace() {
                           <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
                             {model.model_name}
                           </p>
+                          {modelCapabilityBadges(model.capabilities).length > 0 ? (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {modelCapabilityBadges(model.capabilities).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="rounded-full bg-paper-muted/70 px-2 py-0.5 font-mono text-[10px] text-muted-foreground"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
                         <div className="flex gap-1">
                           <Button
@@ -1377,6 +1600,21 @@ export default function ModelProvidersWorkspace() {
                   </Button>
                 </form>
 
+                {catalogTruncated ? (
+                  <div
+                    role="status"
+                    className="mt-3 flex items-start gap-2 rounded-lg border border-primary/25 bg-gold-soft/35 px-3 py-2 text-xs text-foreground"
+                  >
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    <span>
+                      {t("catalogTruncated", {
+                        shown: visibleCatalogModels.length,
+                        total: Math.max(filteredCatalogModels.length, catalog.models.length),
+                      })}
+                    </span>
+                  </div>
+                ) : null}
+
                 <div className="mt-3 max-h-64 divide-y divide-paper-border/25 overflow-y-auto rounded-lg border border-paper-border/35">
                   {catalog.loading ? (
                     <p className="p-4 text-sm text-muted-foreground">
@@ -1388,17 +1626,27 @@ export default function ModelProvidersWorkspace() {
                     </p>
                   ) : (
                     visibleCatalogModels.map((model) => {
-                      const importKey = `${selectedProvider.id}:${model.provider_id}:${model.model_id}`;
+                      const catalogKey = `${model.provider_id}:${model.model_id}`;
+                      const importKey = `${selectedProvider.id}:${catalogKey}`;
                       const isImporting = importingModelKeys.has(importKey);
+                      const isImported = importedCatalogKeys.has(catalogKey);
                       return (
                         <div
-                          key={`${model.provider_id}:${model.model_id}`}
+                          key={catalogKey}
                           className="flex items-center justify-between gap-3 px-3 py-2.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium">
-                              {model.name}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-sm font-medium">
+                                {model.name}
+                              </p>
+                              {isImported ? (
+                                <Badge variant="outline" className="gap-1 border-moss/35 bg-moss/10 text-[11px]">
+                                  <Check className="size-3 text-moss" aria-hidden="true" />
+                                  {t("alreadyImported")}
+                                </Badge>
+                              ) : null}
+                            </div>
                             <p className="truncate text-xs text-muted-foreground">
                               {model.provider_name} · {model.model_id}
                             </p>
@@ -1406,7 +1654,7 @@ export default function ModelProvidersWorkspace() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            disabled={isImporting}
+                            disabled={isImporting || isImported}
                             aria-busy={isImporting ? "true" : undefined}
                             onClick={() => void importCatalogModel(model)}
                           >
@@ -1415,10 +1663,12 @@ export default function ModelProvidersWorkspace() {
                                 className="size-4 animate-spin"
                                 aria-hidden="true"
                               />
+                            ) : isImported ? (
+                              <Check className="size-4 text-moss" aria-hidden="true" />
                             ) : (
                               <Plus className="size-4" aria-hidden="true" />
                             )}
-                            {t("import")}
+                            {isImported ? t("alreadyImported") : t("import")}
                           </Button>
                         </div>
                       );
@@ -1583,6 +1833,8 @@ export default function ModelProvidersWorkspace() {
           setModelDialogOpen(open);
           if (!open) {
             setMaxOutputTokensError("");
+            setTopKError("");
+            setReasoningBudgetError("");
             setExtensionsError("");
           }
         }}
@@ -1690,14 +1942,27 @@ export default function ModelProvidersWorkspace() {
                   id="model-top-k"
                   type="number"
                   min={1}
+                  step={1}
                   value={modelForm.topK}
-                  onChange={(event) =>
+                  aria-invalid={topKError ? "true" : undefined}
+                  aria-describedby={topKError ? "model-top-k-error" : undefined}
+                  onChange={(event) => {
+                    if (topKError) setTopKError("");
                     setModelForm((current) => ({
                       ...current,
                       topK: event.target.value,
-                    }))
-                  }
+                    }));
+                  }}
                 />
+                {topKError ? (
+                  <p
+                    id="model-top-k-error"
+                    role="alert"
+                    className="text-xs text-destructive"
+                  >
+                    {topKError}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="model-reasoning-budget">
@@ -1707,14 +1972,31 @@ export default function ModelProvidersWorkspace() {
                   id="model-reasoning-budget"
                   type="number"
                   min={1}
+                  step={1}
                   value={modelForm.reasoningBudget}
-                  onChange={(event) =>
+                  aria-invalid={reasoningBudgetError ? "true" : undefined}
+                  aria-describedby={
+                    reasoningBudgetError
+                      ? "model-reasoning-budget-error"
+                      : undefined
+                  }
+                  onChange={(event) => {
+                    if (reasoningBudgetError) setReasoningBudgetError("");
                     setModelForm((current) => ({
                       ...current,
                       reasoningBudget: event.target.value,
-                    }))
-                  }
+                    }));
+                  }}
                 />
+                {reasoningBudgetError ? (
+                  <p
+                    id="model-reasoning-budget-error"
+                    role="alert"
+                    className="text-xs text-destructive"
+                  >
+                    {reasoningBudgetError}
+                  </p>
+                ) : null}
               </div>
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
@@ -1804,6 +2086,30 @@ export default function ModelProvidersWorkspace() {
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
+                  checked={modelForm.topP}
+                  onCheckedChange={(checked) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      topP: checked === true,
+                    }))
+                  }
+                />
+                {t("topP")}
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={modelForm.thinking}
+                  onCheckedChange={(checked) =>
+                    setModelForm((current) => ({
+                      ...current,
+                      thinking: checked === true,
+                    }))
+                  }
+                />
+                {t("thinking")}
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
                   checked={modelForm.reasoning}
                   onCheckedChange={(checked) =>
                     setModelForm((current) => ({
@@ -1814,6 +2120,22 @@ export default function ModelProvidersWorkspace() {
                 />
                 {t("reasoning")}
               </label>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="model-reasoning-efforts">
+                {t("reasoningEfforts")}
+              </Label>
+              <Input
+                id="model-reasoning-efforts"
+                value={modelForm.reasoningEfforts}
+                onChange={(event) =>
+                  setModelForm((current) => ({
+                    ...current,
+                    reasoningEfforts: event.target.value,
+                  }))
+                }
+                placeholder={t("reasoningEffortsPlaceholder")}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="model-input-price">{t("inputPrice")}</Label>
@@ -1915,7 +2237,11 @@ export default function ModelProvidersWorkspace() {
         open={!!pendingDelete}
         onOpenChange={(open) => {
           if (!open && !deletingTarget) {
+            impactRequestRef.current += 1;
             setPendingDelete(null);
+            setDeleteImpact(null);
+            setDeleteImpactLoading(false);
+            setDeleteImpactError(false);
           }
         }}
       >
@@ -1934,6 +2260,56 @@ export default function ModelProvidersWorkspace() {
                 : ""}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {pendingDelete ? (
+            <div className="rounded-lg border border-paper-border/60 bg-paper-muted/40 px-3 py-2.5 text-xs">
+              {deleteImpactLoading ? (
+                <p className="flex items-center gap-2 text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  {t("impactLoading")}
+                </p>
+              ) : deleteImpactError ? (
+                <p className="flex items-center gap-1.5 text-destructive">
+                  <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                  {t("impactLoadFailed")}
+                </p>
+              ) : deleteImpact ? (
+                <div className="space-y-1.5">
+                  <p className="font-medium text-foreground">
+                    {t("impactSummaryTitle")}
+                  </p>
+                  <ul className="grid gap-1 tabular-nums text-muted-foreground sm:grid-cols-2">
+                    {pendingDelete.kind === "provider" ? (
+                      <li>
+                        {t("impactModelEntries", {
+                          count: deleteImpact.model_entries_count,
+                        })}
+                      </li>
+                    ) : null}
+                    <li>
+                      {t("impactConversations", {
+                        count: deleteImpact.conversations_count,
+                      })}
+                    </li>
+                    <li>
+                      {t("impactUserProfiles", {
+                        count: deleteImpact.user_profiles_count,
+                      })}
+                    </li>
+                    <li>
+                      {t("impactTaskDefaults", {
+                        count: deleteImpact.task_defaults_count,
+                      })}
+                    </li>
+                    <li>
+                      {t("impactPromptTemplates", {
+                        count: deleteImpact.prompt_templates_count,
+                      })}
+                    </li>
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingTarget}>
               {tc("cancel")}

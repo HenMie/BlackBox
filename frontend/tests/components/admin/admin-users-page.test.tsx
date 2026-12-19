@@ -13,10 +13,18 @@ const mocks = vi.hoisted(() => ({
   refetchSettings: vi.fn(),
   refetchUsers: vi.fn(),
   resetUserPassword: vi.fn(),
+  revokeUserSessions: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   updateSettings: vi.fn(),
   updateUser: vi.fn(),
+  useAdminUsers: vi.fn(),
+}));
+
+const navMocks = vi.hoisted(() => ({
+  pathname: "/admin/users",
+  replace: vi.fn(),
+  searchParams: new URLSearchParams(),
 }));
 
 const adminUsersState = vi.hoisted(() => ({
@@ -41,6 +49,19 @@ const adminSystemSettingsState = vi.hoisted(() => ({
   error: "",
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: (...args: unknown[]) => navMocks.replace(...args),
+    back: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+  usePathname: () => navMocks.pathname,
+  useSearchParams: () => navMocks.searchParams,
+  redirect: vi.fn(),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     error: (...args: unknown[]) => mocks.toastError(...args),
@@ -53,15 +74,19 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 vi.mock("@/hooks/use-admin", () => ({
-  useAdminUsers: () => ({
-    data: adminUsersState.data,
-    loading: adminUsersState.loading,
-    error: adminUsersState.error,
-    refetch: mocks.refetchUsers,
-  }),
+  useAdminUsers: (...args: unknown[]) => {
+    mocks.useAdminUsers(...args);
+    return {
+      data: adminUsersState.data,
+      loading: adminUsersState.loading,
+      error: adminUsersState.error,
+      refetch: mocks.refetchUsers,
+    };
+  },
   adminCreateUser: (...args: unknown[]) => mocks.createUser(...args),
   adminUpdateUser: (...args: unknown[]) => mocks.updateUser(...args),
   adminResetUserPassword: (...args: unknown[]) => mocks.resetUserPassword(...args),
+  adminRevokeUserSessions: (...args: unknown[]) => mocks.revokeUserSessions(...args),
   adminDeleteUser: (...args: unknown[]) => mocks.deleteUser(...args),
   useAdminSystemSettings: () => ({
     data: adminSystemSettingsState.data,
@@ -117,12 +142,17 @@ describe("AdminUsersPage", () => {
     mocks.createUser.mockReset();
     mocks.deleteUser.mockReset();
     mocks.resetUserPassword.mockReset().mockResolvedValue(undefined);
+    mocks.revokeUserSessions.mockReset().mockResolvedValue({ revoked_count: 3 });
     mocks.refetchSettings.mockReset().mockResolvedValue(undefined);
     mocks.refetchUsers.mockReset().mockResolvedValue(undefined);
     mocks.toastError.mockReset();
     mocks.toastSuccess.mockReset();
     mocks.updateSettings.mockReset().mockResolvedValue(undefined);
     mocks.updateUser.mockReset();
+    mocks.useAdminUsers.mockReset();
+    navMocks.pathname = "/admin/users";
+    navMocks.replace.mockReset();
+    navMocks.searchParams = new URLSearchParams();
   });
 
   it("toggles public registration from the users page", async () => {
@@ -498,5 +528,84 @@ describe("AdminUsersPage", () => {
     ).toHaveAttribute("title", "actionsFor");
     expect(screen.getByRole("button", { name: "prev" })).toHaveAttribute("title", "prev");
     expect(screen.getByRole("button", { name: "next" })).toHaveAttribute("title", "next");
+  });
+
+  it("opens user diagnostics with deep links and revokes sessions for non-self users only", async () => {
+    const user = userEvent.setup();
+    adminUsersState.data = {
+      items: [
+        makeAdminUser({ id: "current-admin", email: "me@example.test", role: "admin" }),
+        makeAdminUser({ id: "user-2", email: "member@example.test", timezone: "UTC" }),
+      ],
+      total: 2,
+      page: 1,
+      per_page: 20,
+    };
+
+    render(<AdminUsersPage />);
+
+    const table = screen.getByRole("table");
+    const actionButtons = within(table).getAllByRole("button", { name: "actionsFor" });
+
+    // Self diagnostics disables Force Logout All Sessions with hint
+    await user.click(actionButtons[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "diagnostics" }));
+    const selfDialog = await screen.findByRole("dialog");
+    expect(within(selfDialog).getByRole("button", { name: "revokeSessions" })).toBeDisabled();
+    expect(within(selfDialog).getByText("revokeSessionsSelfHint")).toBeInTheDocument();
+    expect(within(selfDialog).getByRole("link", { name: "viewErrorLogs" })).toHaveAttribute(
+      "href",
+      "/admin/errors?user_id=current-admin",
+    );
+    expect(within(selfDialog).getByRole("link", { name: "viewAuditLogs" })).toHaveAttribute(
+      "href",
+      "/admin/logs?target_id=current-admin",
+    );
+    await user.keyboard("{Escape}");
+
+    // Non-self diagnostics allows session revocation with confirmation dialog
+    await user.click(actionButtons[1]);
+    await user.click(await screen.findByRole("menuitem", { name: "diagnostics" }));
+    const memberDialog = await screen.findByRole("dialog");
+    expect(within(memberDialog).getByText("UTC")).toBeInTheDocument();
+    await user.click(within(memberDialog).getByRole("button", { name: "revokeSessions" }));
+
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(mocks.revokeUserSessions).not.toHaveBeenCalled();
+    await user.click(within(confirmDialog).getByRole("button", { name: "confirm" }));
+
+    await waitFor(() => {
+      expect(mocks.revokeUserSessions).toHaveBeenCalledWith("user-2");
+    });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("revokeSessionsSuccess");
+  });
+
+  it("syncs filter state from external URL changes instead of reverting via router.replace", async () => {
+    navMocks.searchParams = new URLSearchParams("status=active&q=alice");
+    const { rerender } = render(<AdminUsersPage />);
+
+    expect(mocks.useAdminUsers).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: "active",
+        search: "alice",
+      }),
+    );
+    expect(navMocks.replace).not.toHaveBeenCalled();
+
+    // Simulate clicking sidebar link back to /admin/users while mounted
+    navMocks.searchParams = new URLSearchParams("");
+    rerender(<AdminUsersPage />);
+
+    await waitFor(() => {
+      expect(mocks.useAdminUsers).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: undefined,
+          search: undefined,
+          role: undefined,
+          page: 1,
+        }),
+      );
+    });
+    expect(navMocks.replace).not.toHaveBeenCalled();
   });
 });
